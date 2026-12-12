@@ -1,0 +1,5 @@
+//! Front-end-facing models: menus, commands and dialog layouts recovered
+//! from the original Nightingale resources. The Flutter shell consumes these
+//! through the bridge; nothing here draws anything.
+
+pub mod menus;
