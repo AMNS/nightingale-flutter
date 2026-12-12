@@ -44,4 +44,5 @@ pub mod pitch_utils;
 pub mod render;
 pub mod smufl_metadata;
 pub mod space_time;
+pub mod ui;
 pub mod utility;
