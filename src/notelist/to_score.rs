@@ -424,13 +424,13 @@ pub fn notelist_to_score_with_config(
                 NotelistRecord::GraceNote { .. } => {
                     pending_grace_indices.push(idx);
                 }
-                NotelistRecord::Note { time, .. } | NotelistRecord::Rest { time, .. } => {
-                    if !pending_grace_indices.is_empty() {
-                        grace_note_groups
-                            .entry(*time)
-                            .or_default()
-                            .append(&mut pending_grace_indices);
-                    }
+                NotelistRecord::Note { time, .. } | NotelistRecord::Rest { time, .. }
+                    if !pending_grace_indices.is_empty() =>
+                {
+                    grace_note_groups
+                        .entry(*time)
+                        .or_default()
+                        .append(&mut pending_grace_indices);
                 }
                 _ => {} // Barlines, dynamics, text, etc. — skip, don't flush grace notes
             }
@@ -2614,9 +2614,9 @@ pub fn notelist_to_score_with_config(
             let is_compound = num >= 6 && num % 3 == 0;
             if is_compound {
                 // Compound meter: group in dotted beats (3 sub-beats)
-                code_to_l_dur(beat_l_dur(denom), 1) as i32 // dotted = 1.5× base
+                code_to_l_dur(beat_l_dur(denom), 1) // dotted = 1.5× base
             } else {
-                code_to_l_dur(beat_l_dur(denom), 0) as i32
+                code_to_l_dur(beat_l_dur(denom), 0)
             }
         })
         .collect();
