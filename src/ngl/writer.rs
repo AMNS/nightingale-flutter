@@ -250,13 +250,11 @@ impl LinkMap {
     /// - Objects can be restored to original state after writing
     pub fn from_interpreted_score(score: &InterpretedScore) -> Result<Self> {
         let mut map = LinkMap::new();
-        let mut file_index: Link = 1;
 
         // Walk all objects in heap order
         // Note: InterpretedScore.objects[0] is unused (index 0 reserved for NILINK)
         for memory_link in 1..score.objects.len() {
-            map.insert(memory_link as Link, file_index);
-            file_index += 1;
+            map.insert(memory_link as Link, memory_link as Link);
         }
 
         Ok(map)

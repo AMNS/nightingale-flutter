@@ -775,7 +775,7 @@ impl MidiExporter {
                 // Dynamics are attached to specific staves via first_sync_l
                 // For simplicity, we'll update all staves in the current part
                 // (More precise would be to track which staff the dynamic is visually on)
-                for (_staff_num, dynamic_val) in staff_to_dynamic.iter_mut() {
+                for dynamic_val in staff_to_dynamic.values_mut() {
                     *dynamic_val = dynamic.dynamic_type;
                 }
             }
