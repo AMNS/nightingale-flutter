@@ -137,10 +137,15 @@ pub fn unpack_ksinfo_n105(data: &[u8], offset: usize) -> KsInfo {
     // KSITEM_5 bitfield on 68k/PPC (MSB-first bitfield ordering):
     //   char letcode:7;     // bits 7-1 (MSB)
     //   Boolean sharp:1;    // bit 0 (LSB)
-    for i in 0..crate::basic_types::MAX_KSITEMS {
+    for (i, slot) in ks_info
+        .ks_item
+        .iter_mut()
+        .enumerate()
+        .take(crate::basic_types::MAX_KSITEMS)
+    {
         let item_offset = offset + i * 2;
         let b = data[item_offset];
-        ks_info.ks_item[i] = KsItem {
+        *slot = KsItem {
             letcode: ((b >> 1) & 0x7F) as i8,
             sharp: b & 1,
         };

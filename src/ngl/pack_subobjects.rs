@@ -569,9 +569,13 @@ fn pack_subobj_header_n105(header: &SubObjHeader, link_map: &SubobjLinkMap, buf:
 /// Source: NObjTypesN105.h lines 37-41
 fn pack_ksinfo_n105(ks_info: &KsInfo, buf: &mut [u8], offset: usize) {
     // Pack KSItem array (7 items x 2 bytes each = 14 bytes)
-    for i in 0..crate::basic_types::MAX_KSITEMS {
+    for (i, item) in ks_info
+        .ks_item
+        .iter()
+        .enumerate()
+        .take(crate::basic_types::MAX_KSITEMS)
+    {
         let item_offset = offset + i * 2;
-        let item = &ks_info.ks_item[i];
 
         // Byte 0: letcode (7 bits, MSB) | sharp (1 bit, LSB)
         let letcode_bits = ((item.letcode as u8) & 0x7F) << 1;
