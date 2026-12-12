@@ -950,8 +950,13 @@ pub fn draw_keysig(
                 if n_items > 0 {
                     // Normal key signature: draw sharps/flats
                     // Reference: DrawUtils.cp:977-987
-                    for k in 0..n_items.min(7) as usize {
-                        let ks_item = &akeysig.ks_info.ks_item[k];
+                    for (k, ks_item) in akeysig
+                        .ks_info
+                        .ks_item
+                        .iter()
+                        .enumerate()
+                        .take(n_items.min(7) as usize)
+                    {
                         let is_sharp = ks_item.sharp != 0;
                         let halfln = get_ks_y_offset(ks_ctx.clef_type, ks_item.letcode, is_sharp);
 
@@ -968,8 +973,9 @@ pub fn draw_keysig(
                     let prev = &ks_ctx.prev_ks_info;
                     let prev_n = prev.n_ks_items;
                     if prev_n > 0 {
-                        for k in 0..prev_n.min(7) as usize {
-                            let ks_item = &prev.ks_item[k];
+                        for (k, ks_item) in
+                            prev.ks_item.iter().enumerate().take(prev_n.min(7) as usize)
+                        {
                             let is_sharp = ks_item.sharp != 0;
                             let halfln =
                                 get_ks_y_offset(ks_ctx.clef_type, ks_item.letcode, is_sharp);

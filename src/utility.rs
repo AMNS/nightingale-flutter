@@ -90,11 +90,7 @@ pub fn shorten_stem(half_ln: i16, stem_down: bool, staff_lines: i16) -> bool {
 
     // Below staff (halfLn > bottom line) with stem down → shorten
     let bottom_half_ln = 2 * (staff_lines - 1);
-    if half_ln > (bottom_half_ln - STRICT_SHORTSTEM) && stem_down {
-        return true;
-    }
-
-    false
+    half_ln > (bottom_half_ln - STRICT_SHORTSTEM) && stem_down
 }
 
 /// NFLAGS — number of flags for a given duration code.

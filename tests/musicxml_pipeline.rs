@@ -25,14 +25,18 @@ fn read_xml_file(path: &Path) -> Result<String, String> {
             if bytes.starts_with(&[0xFE, 0xFF]) {
                 // UTF-16 BE
                 let u16s: Vec<u16> = bytes[2..]
-                    .chunks_exact(2)
+                    .as_chunks::<2>()
+                    .0
+                    .iter()
                     .map(|c| u16::from_be_bytes([c[0], c[1]]))
                     .collect();
                 Ok(String::from_utf16_lossy(&u16s))
             } else if bytes.starts_with(&[0xFF, 0xFE]) {
                 // UTF-16 LE
                 let u16s: Vec<u16> = bytes[2..]
-                    .chunks_exact(2)
+                    .as_chunks::<2>()
+                    .0
+                    .iter()
                     .map(|c| u16::from_le_bytes([c[0], c[1]]))
                     .collect();
                 Ok(String::from_utf16_lossy(&u16s))

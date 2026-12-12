@@ -41,3 +41,6 @@ nightingale/.flutter-plugins-dependencies
 # Sonata.ttf is Copyright Fantazia Fonts and Sounds; place in assets/fonts/ locally
 # for the og_comparison test suite; it is not required for normal builds.
 assets/fonts/Sonata.ttf
+
+# Raw resource dumps from rsrc_extract (large, regenerable); JSON is committed
+/assets/og-ui/raw/

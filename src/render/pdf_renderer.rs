@@ -450,7 +450,7 @@ impl PdfRenderer {
             let mut cmap = UnicodeCmap::new(cmap_name, system_info);
             for (&gid, &cp) in &self.used_glyphs {
                 if let Some(ch) = char::from_u32(cp) {
-                    cmap.pair_with_multiple(gid, [ch].into_iter());
+                    cmap.pair_with_multiple(gid, [ch]);
                 }
             }
             pdf.cmap(tounicode_ref, &cmap.finish());

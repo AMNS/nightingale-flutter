@@ -1,0 +1,3634 @@
+[
+  {
+    "id": 1,
+    "title": "\u0014",
+    "mdef_id": 0,
+    "enable_flags": 4294967287,
+    "items": [
+      {
+        "text": "About Nightingale…",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "Nightingale Help…",
+        "cmd_key": "?",
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "-",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      }
+    ]
+  },
+  {
+    "id": 3,
+    "title": "Edit",
+    "mdef_id": 19999,
+    "enable_flags": 4290476795,
+    "items": [
+      {
+        "text": "Undo",
+        "cmd_key": "Z",
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "-",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "Cut",
+        "cmd_key": "X",
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "Copy",
+        "cmd_key": "C",
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "Paste Insert",
+        "cmd_key": "V",
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "Paste Merge",
+        "cmd_key": "V",
+        "icon": 0,
+        "mark": 0,
+        "style": 32
+      },
+      {
+        "text": "Clear",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "-",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "Double Selection…",
+        "cmd_key": "D",
+        "icon": 0,
+        "mark": 0,
+        "style": 32
+      },
+      {
+        "text": "-",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "Clear System",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "Copy System",
+        "cmd_key": "C",
+        "icon": 0,
+        "mark": 0,
+        "style": 32
+      },
+      {
+        "text": "Clear Pages",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "Copy Pages",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "-",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "Select All",
+        "cmd_key": "A",
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "Extend Selection",
+        "cmd_key": "A",
+        "icon": 0,
+        "mark": 0,
+        "style": 32
+      },
+      {
+        "text": "-",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "QuickChange™…",
+        "cmd_key": "H",
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "Get Info…",
+        "cmd_key": "I",
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "Modifier Info…",
+        "cmd_key": "I",
+        "icon": 0,
+        "mark": 0,
+        "style": 32
+      },
+      {
+        "text": "-",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "Search for Notes/Rests",
+        "cmd_key": "J",
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "Search Again",
+        "cmd_key": "K",
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      }
+    ]
+  },
+  {
+    "id": 4,
+    "title": "Test",
+    "mdef_id": 19999,
+    "enable_flags": 4294964975,
+    "items": [
+      {
+        "text": "Browser…",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "Heap Browser…",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "Context",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "-",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "Update Measure on click",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "Select/Insert on click",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "Frame objRects on click",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "-",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "Debug…",
+        "cmd_key": "0",
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "Show Debug Window",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "-",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "Delete Objects…",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "Reset Measure Number Positions",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "Print Music Font Tables",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      }
+    ]
+  },
+  {
+    "id": 6,
+    "title": "Notes/Rests",
+    "mdef_id": 19999,
+    "enable_flags": 4294377183,
+    "items": [
+      {
+        "text": "Set Duration…",
+        "cmd_key": "D",
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "Remove Rhythmic Gaps/Resynchronize",
+        "cmd_key": "\\",
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "Insert by Position",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "Clarify Rhythm",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "-",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "Set Whole/Multibar Rests",
+        "cmd_key": "R",
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "Fill Empty Measures…",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "-",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "Transpose Chromatic…",
+        "cmd_key": "T",
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "Transpose Diatonic…",
+        "cmd_key": "T",
+        "icon": 0,
+        "mark": 0,
+        "style": 32
+      },
+      {
+        "text": "Transpose Key…",
+        "cmd_key": "T",
+        "icon": 0,
+        "mark": 0,
+        "style": 32
+      },
+      {
+        "text": "Enharmonic Respell",
+        "cmd_key": "E",
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "Delete Redundant Accidentals",
+        "cmd_key": "-",
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "Add Redundant Accidentals…",
+        "cmd_key": "+",
+        "icon": 0,
+        "mark": 0,
+        "style": 32
+      },
+      {
+        "text": "Check Range",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "-",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "Add Modifiers…",
+        "cmd_key": "&",
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "Remove Modifiers",
+        "cmd_key": "K",
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "-",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "Multivoice Notation…",
+        "cmd_key": "M",
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "Flip Direction",
+        "cmd_key": "F",
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      }
+    ]
+  },
+  {
+    "id": 7,
+    "title": "View",
+    "mdef_id": 19999,
+    "enable_flags": 4294639479,
+    "items": [
+      {
+        "text": "Go to…",
+        "cmd_key": "G",
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "Go to Selection",
+        "cmd_key": "G",
+        "icon": 0,
+        "mark": 0,
+        "style": 32
+      },
+      {
+        "text": "-",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "Reduce",
+        "cmd_key": "[",
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "Enlarge",
+        "cmd_key": "]",
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "Reduce/Enlarge to",
+        "cmd_key": "\u001b",
+        "icon": 0,
+        "mark": 25,
+        "style": 0
+      },
+      {
+        "text": "-",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "Look at One Voice…",
+        "cmd_key": "L",
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "Look at All Voices",
+        "cmd_key": "L",
+        "icon": 0,
+        "mark": 0,
+        "style": 32
+      },
+      {
+        "text": "Show Duration Problems",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "Show Sync Lines",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "Show Invisibles",
+        "cmd_key": "H",
+        "icon": 0,
+        "mark": 0,
+        "style": 32
+      },
+      {
+        "text": "Show System Boxes",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "Color Voices",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "Pianoroll",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "-",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "Redraw screen",
+        "cmd_key": "`",
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "-",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "Show Clipboard",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "Show Palette",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "Show Search Pattern",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      }
+    ]
+  },
+  {
+    "id": 9,
+    "title": "Master Page",
+    "mdef_id": 19999,
+    "enable_flags": 4294962935,
+    "items": [
+      {
+        "text": "Add Part/Staff...",
+        "cmd_key": "A",
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "Delete Part/Staff",
+        "cmd_key": "D",
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "-",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "Group Parts",
+        "cmd_key": "G",
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "Ungroup Parts",
+        "cmd_key": "U",
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "Split Part",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "Distribute Staves Evenly",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "-",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "Staff Size…",
+        "cmd_key": "T",
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "Staff and Ledger Lines…",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "Margins…",
+        "cmd_key": "M",
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "-",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "Instrument...",
+        "cmd_key": "I",
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      }
+    ]
+  },
+  {
+    "id": 11,
+    "title": "Groups",
+    "mdef_id": 19999,
+    "enable_flags": 4294967007,
+    "items": [
+      {
+        "text": "Beam by Beat",
+        "cmd_key": "B",
+        "icon": 0,
+        "mark": 0,
+        "style": 32
+      },
+      {
+        "text": "Beam Notes",
+        "cmd_key": "B",
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "Break Beam Before",
+        "cmd_key": "B",
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "Flip Fractional Beam",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "-",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "Create Tuplet",
+        "cmd_key": "3",
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "Fancy Tuplet…",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "-",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "Create Octave Sign…",
+        "cmd_key": "8",
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      }
+    ]
+  },
+  {
+    "id": 13,
+    "title": "Format",
+    "mdef_id": 19999,
+    "enable_flags": 4294967295,
+    "items": [
+      {
+        "text": "Hide Staff",
+        "cmd_key": "H",
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "Show All Staves",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      }
+    ]
+  },
+  {
+    "id": 20,
+    "title": "(Fonts)",
+    "mdef_id": 0,
+    "enable_flags": 4294967295,
+    "items": []
+  },
+  {
+    "id": 21,
+    "title": "(Sizes)",
+    "mdef_id": 0,
+    "enable_flags": 4294967295,
+    "items": [
+      {
+        "text": "5",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "6",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "7",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "8",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "9",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "10",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "11",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "12",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "14",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "16",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "18",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "20",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "24",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "28",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "32",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "36",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "48",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "56",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      }
+    ]
+  },
+  {
+    "id": 22,
+    "title": "(RelSizes)",
+    "mdef_id": 0,
+    "enable_flags": 4294967039,
+    "items": [
+      {
+        "text": "Tiny",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "Very Small",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "Small",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "Medium",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "Large",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "Very Large",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "Jumbo",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "-",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "Staff Height",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      }
+    ]
+  },
+  {
+    "id": 25,
+    "title": " ",
+    "mdef_id": 19999,
+    "enable_flags": 4294967295,
+    "items": [
+      {
+        "text": "25%",
+        "cmd_key": "1",
+        "icon": 0,
+        "mark": 0,
+        "style": 32
+      },
+      {
+        "text": "38%",
+        "cmd_key": "2",
+        "icon": 0,
+        "mark": 0,
+        "style": 32
+      },
+      {
+        "text": "50%",
+        "cmd_key": "3",
+        "icon": 0,
+        "mark": 0,
+        "style": 32
+      },
+      {
+        "text": "75%",
+        "cmd_key": "4",
+        "icon": 0,
+        "mark": 0,
+        "style": 32
+      },
+      {
+        "text": "100%",
+        "cmd_key": "5",
+        "icon": 0,
+        "mark": 0,
+        "style": 32
+      },
+      {
+        "text": "150%",
+        "cmd_key": "6",
+        "icon": 0,
+        "mark": 0,
+        "style": 32
+      },
+      {
+        "text": "200%",
+        "cmd_key": "7",
+        "icon": 0,
+        "mark": 0,
+        "style": 32
+      },
+      {
+        "text": "300%",
+        "cmd_key": "8",
+        "icon": 0,
+        "mark": 0,
+        "style": 32
+      },
+      {
+        "text": "400%",
+        "cmd_key": "9",
+        "icon": 0,
+        "mark": 0,
+        "style": 32
+      },
+      {
+        "text": "600%",
+        "cmd_key": "0",
+        "icon": 0,
+        "mark": 0,
+        "style": 32
+      }
+    ]
+  },
+  {
+    "id": 30,
+    "title": "(Transpose Popup)",
+    "mdef_id": 0,
+    "enable_flags": 4294967291,
+    "items": [
+      {
+        "text": "Perf Unison",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "-",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "Aug Unison",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "dim 2nd",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "min 2nd",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "Maj 2nd",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "Aug 2nd",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "min 3rd",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "Maj 3rd",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "dim 4th",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "Perf 4th",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "Aug 4th",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "dim 5th",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "Perf 5th",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "Aug 5th",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "min 6th",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "Maj 6th",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "min 7th",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "Maj 7th",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      }
+    ]
+  },
+  {
+    "id": 31,
+    "title": "(Go to)",
+    "mdef_id": 0,
+    "enable_flags": 4294967295,
+    "items": [
+      {
+        "text": "page number",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "measure number",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "rehearsal mark",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      }
+    ]
+  },
+  {
+    "id": 32,
+    "title": "DTranspose Popup",
+    "mdef_id": 0,
+    "enable_flags": 4294967291,
+    "items": [
+      {
+        "text": "Unison",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "-",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "2nd",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "3rd",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "4th",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "5th",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "6th",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "7th",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      }
+    ]
+  },
+  {
+    "id": 33,
+    "title": "(Octave Popup)",
+    "mdef_id": 0,
+    "enable_flags": 4294967231,
+    "items": [
+      {
+        "text": "Up 4 Octaves",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "Up 3 Octaves",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "Up 2 Octaves",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "Up 1 Octave",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "Up",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "-",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "Down",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "Down 1 Octave",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "Down 2 Octaves",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "Down 3 Octaves",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "Down 4 Octaves",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      }
+    ]
+  },
+  {
+    "id": 35,
+    "title": "Text styles",
+    "mdef_id": 0,
+    "enable_flags": 4294966271,
+    "items": [
+      {
+        "text": "Style 1",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "Style 2",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "Style 3",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "Style 4",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "Style 5",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "Style 6",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "Style 7",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "Style 8",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "Style 9",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "-",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "Other",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      }
+    ]
+  },
+  {
+    "id": 36,
+    "title": "Style Choice",
+    "mdef_id": 0,
+    "enable_flags": 4294967295,
+    "items": [
+      {
+        "text": "Style 1",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "Style 2",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "Style 3",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "Style 4",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "Style 5",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "Style 6",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "Style 7",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "Style 8",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "Style 9",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "Part Name",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "Measure Number",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "Rehearsal Mark",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "Tempo Mark",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "Chord Symbol",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "Page Number",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      }
+    ]
+  },
+  {
+    "id": 37,
+    "title": "Flow-in text styles",
+    "mdef_id": 0,
+    "enable_flags": 4294967295,
+    "items": [
+      {
+        "text": "Style 1",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "Style 2",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "Style 3",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "Style 4",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "Style 5",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "Style 6",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "Style 7",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "Style 8",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "Style 9",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      }
+    ]
+  },
+  {
+    "id": 50,
+    "title": "",
+    "mdef_id": 0,
+    "enable_flags": 4294967295,
+    "items": [
+      {
+        "text": "voice",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "staff",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "velocity",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "appearance",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "size",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "stem length",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "accidental",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      }
+    ]
+  },
+  {
+    "id": 51,
+    "title": " ",
+    "mdef_id": 0,
+    "enable_flags": 4294965243,
+    "items": [
+      {
+        "text": "normal",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "-",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "\"x\" - shape",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "harmonic",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "chord slash",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "hollow square",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "filled square",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "hollow diamond",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "filled diamond",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "halfnote",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "-",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "head invisible",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "all invisible",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      }
+    ]
+  },
+  {
+    "id": 52,
+    "title": " ",
+    "mdef_id": 0,
+    "enable_flags": 4294967295,
+    "items": [
+      {
+        "text": "normal",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "small",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      }
+    ]
+  },
+  {
+    "id": 53,
+    "title": " ",
+    "mdef_id": 0,
+    "enable_flags": 4294967295,
+    "items": [
+      {
+        "text": "visible",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "invisible",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      }
+    ]
+  },
+  {
+    "id": 54,
+    "title": " ",
+    "mdef_id": 0,
+    "enable_flags": 4294967295,
+    "items": [
+      {
+        "text": "v-pos above",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "v-pos below",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "h-pos offset",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "style",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      }
+    ]
+  },
+  {
+    "id": 55,
+    "title": " ",
+    "mdef_id": 0,
+    "enable_flags": 4294967295,
+    "items": [
+      {
+        "text": "Bracket",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "Numerals",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      }
+    ]
+  },
+  {
+    "id": 56,
+    "title": " ",
+    "mdef_id": 0,
+    "enable_flags": 4294967295,
+    "items": [
+      {
+        "text": "Both visible",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "Left only visible",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "Neither visible",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      }
+    ]
+  },
+  {
+    "id": 57,
+    "title": " ",
+    "mdef_id": 0,
+    "enable_flags": 4294967295,
+    "items": [
+      {
+        "text": "v-pos above",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "v-pos below",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "h-pos offset",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      }
+    ]
+  },
+  {
+    "id": 58,
+    "title": " ",
+    "mdef_id": 0,
+    "enable_flags": 4294967295,
+    "items": [
+      {
+        "text": "normal",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "in ()",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      }
+    ]
+  },
+  {
+    "id": 59,
+    "title": " ",
+    "mdef_id": 0,
+    "enable_flags": 4294967295,
+    "items": [
+      {
+        "text": "shape/position",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "appearance",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      }
+    ]
+  },
+  {
+    "id": 60,
+    "title": " ",
+    "mdef_id": 0,
+    "enable_flags": 4294967295,
+    "items": [
+      {
+        "text": "solid",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "dashed",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      }
+    ]
+  },
+  {
+    "id": 62,
+    "title": " ",
+    "mdef_id": 0,
+    "enable_flags": 4294967295,
+    "items": [
+      {
+        "text": "v-pos above",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "v-pos below",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "h-pos offset",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "M.M. visibility",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      }
+    ]
+  },
+  {
+    "id": 70,
+    "title": " ",
+    "mdef_id": 0,
+    "enable_flags": 4294967295,
+    "items": [
+      {
+        "text": "Visibility",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "Type",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      }
+    ]
+  },
+  {
+    "id": 71,
+    "title": " ",
+    "mdef_id": 0,
+    "enable_flags": 4294967295,
+    "items": [
+      {
+        "text": "Single",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "Double",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "Final Double",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "Repeat ||:",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "Repeat :||",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "Repeat :||:",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      }
+    ]
+  },
+  {
+    "id": 80,
+    "title": "(Endings Popup)",
+    "mdef_id": 0,
+    "enable_flags": 4294967295,
+    "items": []
+  },
+  {
+    "id": 101,
+    "title": "(Parts Popup)",
+    "mdef_id": 0,
+    "enable_flags": 4294967295,
+    "items": []
+  },
+  {
+    "id": 133,
+    "title": "(PrefCard Popup)",
+    "mdef_id": 0,
+    "enable_flags": 4294967295,
+    "items": [
+      {
+        "text": "General Preferences",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "File Preferences",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "Engraver Preferences",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      }
+    ]
+  },
+  {
+    "id": 134,
+    "title": "(Space Table Popup)",
+    "mdef_id": 0,
+    "enable_flags": 4294967291,
+    "items": [
+      {
+        "text": "Standard",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "-",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      }
+    ]
+  },
+  {
+    "id": 135,
+    "title": "(Music Font Popup)",
+    "mdef_id": 0,
+    "enable_flags": 4294967295,
+    "items": []
+  },
+  {
+    "id": 139,
+    "title": " ",
+    "mdef_id": 129,
+    "enable_flags": 4294967295,
+    "items": []
+  },
+  {
+    "id": 140,
+    "title": " ",
+    "mdef_id": 129,
+    "enable_flags": 4294967295,
+    "items": []
+  },
+  {
+    "id": 141,
+    "title": "",
+    "mdef_id": 129,
+    "enable_flags": 4294967295,
+    "items": []
+  },
+  {
+    "id": 143,
+    "title": "",
+    "mdef_id": 129,
+    "enable_flags": 4294967295,
+    "items": []
+  },
+  {
+    "id": 150,
+    "title": "(Staff lines popup)",
+    "mdef_id": 0,
+    "enable_flags": 4294967295,
+    "items": [
+      {
+        "text": "6 lines",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "5 lines",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "4 lines",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "3 lines",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "2 lines",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "1 line",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "0 lines",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      }
+    ]
+  },
+  {
+    "id": 200,
+    "title": " ",
+    "mdef_id": 0,
+    "enable_flags": 4294967295,
+    "items": [
+      {
+        "text": "C#",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "C",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "B",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "Bb",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "A",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "Ab",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "G#",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "G",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "F#",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "F",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "E",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "Eb",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "D",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "Db",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      }
+    ]
+  },
+  {
+    "id": 201,
+    "title": " ",
+    "mdef_id": 0,
+    "enable_flags": 4294967295,
+    "items": [
+      {
+        "text": "Maj",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "Ma",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "min",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "mi",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "aug",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "dim",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "sus",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "alt",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      }
+    ]
+  },
+  {
+    "id": 202,
+    "title": " ",
+    "mdef_id": 0,
+    "enable_flags": 4294967295,
+    "items": [
+      {
+        "text": "13",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "b13",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "#11",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "11",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "9",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "7",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "Æ7",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "+7",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "–7",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "7#9",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "7b9",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "7#5",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "7b5",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "+6",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "4",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "o",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "¿",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "Æ",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "–",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      }
+    ]
+  },
+  {
+    "id": 203,
+    "title": " ",
+    "mdef_id": 0,
+    "enable_flags": 4294967295,
+    "items": [
+      {
+        "text": "13",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "b13",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "#11",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "11",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "#9",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "9",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "n9",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "b9",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "#5",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "b5",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "b5 #5",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      }
+    ]
+  },
+  {
+    "id": 208,
+    "title": "Play/Rec",
+    "mdef_id": 19999,
+    "enable_flags": 4291229663,
+    "items": [
+      {
+        "text": "Play Entire",
+        "cmd_key": "1",
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "Continue Play",
+        "cmd_key": "2",
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "Play Selection",
+        "cmd_key": "4",
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "ALL NOTES OFF",
+        "cmd_key": "'",
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "-",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "Record Insert…",
+        "cmd_key": "5",
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "Transcribe Recording…",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "Record Merge…",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "Step Record Insert",
+        "cmd_key": "6",
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "Step Record Merge",
+        "cmd_key": "7",
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "-",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "MIDI Preferences…",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "Metronome…",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "MIDI Dynamics Prefs…",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "MIDI System Setup...",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "-",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "Instrument MIDI Settings...",
+        "cmd_key": "M",
+        "icon": 0,
+        "mark": 0,
+        "style": 32
+      },
+      {
+        "text": "Transpose MIDI",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "-",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "OMS MIDI Setup ...",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "Open Current OMS Studio Setup ...",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      }
+    ]
+  },
+  {
+    "id": 300,
+    "title": " ",
+    "mdef_id": 0,
+    "enable_flags": 4294967295,
+    "items": []
+  },
+  {
+    "id": 72,
+    "title": "",
+    "mdef_id": 129,
+    "enable_flags": 4294967295,
+    "items": [
+      {
+        "text": "Visibility",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "Size",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      }
+    ]
+  },
+  {
+    "id": 142,
+    "title": "",
+    "mdef_id": 129,
+    "enable_flags": 4294967295,
+    "items": []
+  },
+  {
+    "id": 72,
+    "title": "",
+    "mdef_id": 129,
+    "enable_flags": 4294967295,
+    "items": [
+      {
+        "text": "Normal",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "Small",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      }
+    ]
+  },
+  {
+    "id": 49,
+    "title": " ",
+    "mdef_id": 0,
+    "enable_flags": 4294967295,
+    "items": [
+      {
+        "text": "Note/Rest",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "Slur/Tie",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "Text",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "Lyric",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "Chord Sym",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "Tempo Mark",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "Barline",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "Dynamic",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "Clef",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "Key Signature",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "Time Signature",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "Tuplet",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "Beamset",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "Line",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "Patch Change",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "Pan",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      }
+    ]
+  },
+  {
+    "id": 74,
+    "title": "",
+    "mdef_id": 129,
+    "enable_flags": 4294967295,
+    "items": [
+      {
+        "text": "Thickness",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      }
+    ]
+  },
+  {
+    "id": 75,
+    "title": "",
+    "mdef_id": 129,
+    "enable_flags": 4294967295,
+    "items": [
+      {
+        "text": "Normal",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "Thin",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      }
+    ]
+  },
+  {
+    "id": 5,
+    "title": "Score",
+    "mdef_id": 19999,
+    "enable_flags": 4293897711,
+    "items": [
+      {
+        "text": "Master Page",
+        "cmd_key": ";",
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "Work on Page Format",
+        "cmd_key": "F",
+        "icon": 0,
+        "mark": 0,
+        "style": 32
+      },
+      {
+        "text": "Combine Parts...",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "-",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "Left End of Systems…",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "Define Text Styles…",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "Measure Numbers…",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "Page Numbers/Headers/Footers…",
+        "cmd_key": "N",
+        "icon": 0,
+        "mark": 0,
+        "style": 32
+      },
+      {
+        "text": "-",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "Add System",
+        "cmd_key": "9",
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "Add Page",
+        "cmd_key": "9",
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "-",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "Flow In Text/Lyrics...",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "-",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "Respace Measures…",
+        "cmd_key": "R",
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "Reformat Systems…",
+        "cmd_key": "=",
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "Justify Systems",
+        "cmd_key": "J",
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "Realign with Selection",
+        "cmd_key": "R",
+        "icon": 0,
+        "mark": 0,
+        "style": 32
+      },
+      {
+        "text": "Auto Respace Measures",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "-",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "Move Measures Up",
+        "cmd_key": "U",
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "Move Measures Down",
+        "cmd_key": "Y",
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "Move System Up",
+        "cmd_key": "U",
+        "icon": 0,
+        "mark": 0,
+        "style": 32
+      },
+      {
+        "text": "Move System Down",
+        "cmd_key": "Y",
+        "icon": 0,
+        "mark": 0,
+        "style": 32
+      }
+    ]
+  },
+  {
+    "id": 2,
+    "title": "File",
+    "mdef_id": 0,
+    "enable_flags": 4286447551,
+    "items": [
+      {
+        "text": "New",
+        "cmd_key": "N",
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "Open…",
+        "cmd_key": "O",
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "Open Read-only…",
+        "cmd_key": "O",
+        "icon": 0,
+        "mark": 0,
+        "style": 32
+      },
+      {
+        "text": "Close",
+        "cmd_key": "W",
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "Close All",
+        "cmd_key": "W",
+        "icon": 0,
+        "mark": 0,
+        "style": 32
+      },
+      {
+        "text": "-",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "Save",
+        "cmd_key": "S",
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "Save As…",
+        "cmd_key": "S",
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "Revert",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "Extract Parts…",
+        "cmd_key": "E",
+        "icon": 0,
+        "mark": 0,
+        "style": 32
+      },
+      {
+        "text": "Import MIDI File…",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "Export MIDI File…",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "Open NoteScan File…",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "Open Finale ETF File...",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "Open Notelist File...",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "MIDI Map...",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "-",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "Screen Page Layout…",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "Page Setup…",
+        "cmd_key": "P",
+        "icon": 0,
+        "mark": 0,
+        "style": 32
+      },
+      {
+        "text": "Print…",
+        "cmd_key": "P",
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "Save PostScript…",
+        "cmd_key": "S",
+        "icon": 0,
+        "mark": 0,
+        "style": 32
+      },
+      {
+        "text": "Save Selection Notelist…",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "-",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "Score Info…",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "Preferences…",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "Search in Files",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "Quit",
+        "cmd_key": "Q",
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      }
+    ]
+  },
+  {
+    "id": 8,
+    "title": "Play/Rec",
+    "mdef_id": 0,
+    "enable_flags": 4294434687,
+    "items": [
+      {
+        "text": "Play Entire",
+        "cmd_key": "1",
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "Continue Play",
+        "cmd_key": "2",
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "Play Selection",
+        "cmd_key": "4",
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "Mute Part...",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "Relative Playback Speed...",
+        "cmd_key": "0",
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "ALL NOTES OFF",
+        "cmd_key": "'",
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "-",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "Record Insert…",
+        "cmd_key": "5",
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "Transcribe Recording…",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "Record Merge…",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "Step Record Insert",
+        "cmd_key": "6",
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "Step Record Merge",
+        "cmd_key": "7",
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "-",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "MIDI Preferences…",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "Metronome…",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "MIDI Thru…",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "MIDI Dynamics Prefs…",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "MIDI Modifier Effects…",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "-",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      },
+      {
+        "text": "Instrument MIDI Settings...",
+        "cmd_key": "M",
+        "icon": 0,
+        "mark": 0,
+        "style": 32
+      },
+      {
+        "text": "Transposed Score",
+        "cmd_key": null,
+        "icon": 0,
+        "mark": 0,
+        "style": 0
+      }
+    ]
+  }
+]

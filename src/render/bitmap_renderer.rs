@@ -260,7 +260,7 @@ impl BitmapRenderer {
     /// Load a SMuFL-compatible music font (e.g. Bravura.otf).
     pub fn load_music_font(&mut self, data: Vec<u8>) -> bool {
         // Scan SMuFL Private Use Area (U+E000..U+F8FF)
-        if let Some(font) = LoadedFont::load(data, &[0xE000..=0xF8FF]) {
+        if let Some(font) = LoadedFont::load(data, std::slice::from_ref(&(0xE000..=0xF8FF))) {
             self.music_font = Some(font);
             true
         } else {
@@ -288,7 +288,7 @@ impl BitmapRenderer {
         use crate::draw::draw_utils::sonata_char_to_smufl;
 
         // Sonata glyphs live at regular character positions (0x20..0xFF)
-        if let Some(font) = LoadedFont::load(data, &[0x20..=0xFF]) {
+        if let Some(font) = LoadedFont::load(data, std::slice::from_ref(&(0x20..=0xFF))) {
             // Build reverse mapping: SMuFL code point → Sonata char code
             let mut rev = HashMap::new();
             for sonata_ch in 0x20u8..=0xFF {
@@ -1305,19 +1305,18 @@ impl MusicRenderer for BitmapRenderer {
 /// Classify a font name as serif or sans-serif.
 fn is_serif_font(name: &str) -> bool {
     let lower = name.to_ascii_lowercase();
-    if lower.contains("helvetica")
-        || lower.contains("arial")
-        || lower.contains("sans")
-        || lower.contains("gill")
-        || lower.contains("futura")
-        || lower.contains("avenir")
-        || lower.contains("verdana")
-        || lower.contains("tahoma")
-        || lower.contains("calibri")
-    {
-        return false;
-    }
-    true
+    const SANS_FONTS: [&str; 9] = [
+        "helvetica",
+        "arial",
+        "sans",
+        "gill",
+        "futura",
+        "avenir",
+        "verdana",
+        "tahoma",
+        "calibri",
+    ];
+    !SANS_FONTS.iter().any(|f| lower.contains(f))
 }
 
 // ── Tests ───────────────────────────────────────────────────────────────
