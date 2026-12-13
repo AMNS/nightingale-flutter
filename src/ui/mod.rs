@@ -4,8 +4,11 @@
 
 pub mod edit_menu;
 pub mod file_menu;
+pub mod format_menu;
+pub mod master_page_menu;
 pub mod menus;
 pub mod notes_menu;
 pub mod og_ui;
+pub mod play_record_menu;
 pub mod score_menu;
 pub mod view_menu;
