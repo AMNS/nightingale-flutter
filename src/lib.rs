@@ -30,6 +30,7 @@ pub mod defs;
 pub mod doc_types;
 pub mod draw;
 pub mod duration;
+pub mod edit;
 pub mod layout;
 pub mod limits;
 pub mod midi;
