@@ -7,6 +7,7 @@
 //! `GroupsSubState`.
 
 use super::file_menu::DocFlags;
+use super::groups_commands::{groups_command_state, SelectionFacts};
 
 /// Inputs `FixGroupsMenu` reads, besides the document flags.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -53,6 +54,15 @@ impl GroupsMenuState {
     pub fn is_enabled(&self, command_code: usize) -> Option<bool> {
         self.enabled.get(command_code).copied().flatten()
     }
+}
+
+/// Compute the Groups menu state from selection facts. The beam, tuplet and
+/// ottava routines run only when the gate lets them, as in OG.
+pub fn groups_menu_state_from_facts(
+    ctx: &GroupsContext,
+    facts: &SelectionFacts,
+) -> GroupsMenuState {
+    groups_menu_state(ctx, Some(groups_command_state(facts).sub))
 }
 
 /// Compute the Groups menu state.
@@ -200,6 +210,17 @@ mod tests {
         let s = groups_menu_state(&ctx(true, false), Some(sub));
         assert_eq!(s.is_enabled(cmd::BEAM), Some(true));
         assert_eq!(s.is_enabled(cmd::OTTAVA), Some(false));
+    }
+
+    #[test]
+    fn facts_path_sets_tuplets_even_in_the_grace_only_case() {
+        let facts = SelectionFacts {
+            tupleable: true,
+            ..SelectionFacts::default()
+        };
+        let s = groups_menu_state_from_facts(&ctx(false, true), &facts);
+        assert_eq!(s.is_enabled(cmd::TUPLET), Some(true));
+        assert_eq!(s.is_enabled(cmd::FANCY_TUPLET), Some(true));
     }
 
     #[test]
