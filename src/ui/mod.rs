@@ -5,4 +5,5 @@
 pub mod edit_menu;
 pub mod file_menu;
 pub mod menus;
+pub mod notes_menu;
 pub mod score_menu;
