@@ -4,6 +4,7 @@
 
 pub mod edit_menu;
 pub mod file_menu;
+pub mod fix_menus;
 pub mod format_menu;
 pub mod groups_commands;
 pub mod groups_menu;
