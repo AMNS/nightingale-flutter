@@ -9,6 +9,7 @@ pub mod groups_commands;
 pub mod groups_menu;
 pub mod master_page_menu;
 pub mod menus;
+pub mod move_meas_sys;
 pub mod notes_menu;
 pub mod og_ui;
 pub mod play_record_menu;
