@@ -1,23 +1,17 @@
-//! rsrc_extract — dump a classic Mac resource fork (Nightingale.rsrc) into
-//! a directory the Flutter front end can consume.
+//! rsrc_extract: read a classic Mac resource fork (Nightingale.rsrc) and write
+//! the menus and dialogs in the compact text format defined in
+//! `nightingale_core::ui::og_ui`.
 //!
-//! Output layout (under the output directory):
-//!   index.json          every resource: type, id, name, attributes, size
-//!   raw/<TYPE>/<id>.bin raw resource bytes, one file per resource
-//!   menus.json          decoded MENU resources (title, items with cmd keys)
-//!   dialogs.json        decoded DLOG+DITL resources (bounds, title, items)
+//! Usage: rsrc_extract <Nightingale.rsrc> <out.txt>
 //!
-//! Usage: rsrc_extract <Nightingale.rsrc> <out_dir>
-//!
-//! Format reference: Inside Macintosh, "Resource Manager" (resource map,
-//! type list, reference list). Multi-byte values are big-endian. Menu and
-//! dialog layouts are from the Menu Manager and Dialog Manager chapters.
-//! Verified by hand against Nightingale5p6's Edit menu (ID 3).
+//! Multi-byte values are big-endian. Layouts follow Inside Macintosh (Resource
+//! Manager, Menu Manager, Dialog Manager) and were checked against raw bytes of
+//! Nightingale 5.6: the Edit menu (ID 3), DLOG 454, and DITL 128.
 
 use std::fs;
 use std::path::Path;
 
-use serde::Serialize;
+use nightingale_core::ui::og_ui::{self, Dialog, DialogItem, Menu, MenuItem, OgUi};
 
 #[derive(Debug)]
 enum ExtractError {
@@ -50,15 +44,7 @@ type Result<T> = std::result::Result<T, ExtractError>;
 struct Resource {
     kind: [u8; 4],
     id: i16,
-    name: Option<String>,
-    attributes: u8,
     data: Vec<u8>,
-}
-
-impl Resource {
-    fn kind_str(&self) -> String {
-        String::from_utf8_lossy(&self.kind).into_owned()
-    }
 }
 
 /// Bounds-checked big-endian readers over a byte slice.
@@ -94,9 +80,8 @@ impl<'a> Reader<'a> {
     }
 }
 
-/// Decode MacRoman bytes. Only the printable ASCII range is needed in
-/// practice; the high half is mapped through the common subset so titles
-/// with ellipses or em-dashes come out right.
+/// Decode MacRoman bytes. The high half is mapped only for the characters that
+/// appear in Nightingale's menu and dialog text.
 fn mac_roman_to_string(bytes: &[u8]) -> String {
     bytes
         .iter()
@@ -113,15 +98,14 @@ fn mac_roman_to_string(bytes: &[u8]) -> String {
         .collect()
 }
 
-/// Parse every resource in the fork. Layout:
-/// header(16) -> data area; map at map_offset -> type list and name list.
+/// Parse every resource in the fork. Layout: header(16) -> data area; the map
+/// at map_offset holds the type list and the name list.
 fn read_fork(bytes: &[u8]) -> Result<Vec<Resource>> {
     let r = Reader { bytes };
     let data_offset = r.u32(0, "fork header")? as usize;
     let map_offset = r.u32(4, "fork header")? as usize;
 
     let type_list = map_offset + r.u16(map_offset + 24, "map header")? as usize;
-    let name_list = map_offset + r.u16(map_offset + 26, "map header")? as usize;
     let type_count = r.u16(type_list, "type list")? as usize + 1;
 
     let mut out = Vec::new();
@@ -135,69 +119,22 @@ fn read_fork(bytes: &[u8]) -> Result<Vec<Resource>> {
         for k in 0..count {
             let rf = ref_list + k * 12;
             let id = r.i16(rf, "reference entry")?;
-            let name_off = r.u16(rf + 2, "reference entry")?;
-            let attributes = r.u8(rf + 4, "reference entry")?;
             let data_rel = {
                 let s = r.slice(rf + 5, 3, "reference entry")?;
                 ((s[0] as usize) << 16) | ((s[1] as usize) << 8) | s[2] as usize
             };
-
-            let name = if name_off == 0xFFFF {
-                None
-            } else {
-                let (s, _) = r.pstring(name_list + name_off as usize, "name list")?;
-                Some(s)
-            };
-
             let data_at = data_offset + data_rel;
             let len = r.u32(data_at, "resource data")? as usize;
             let data = r.slice(data_at + 4, len, "resource data")?.to_vec();
-
-            out.push(Resource {
-                kind,
-                id,
-                name,
-                attributes,
-                data,
-            });
+            out.push(Resource { kind, id, data });
         }
     }
     Ok(out)
 }
 
-#[derive(Serialize)]
-struct IndexEntry {
-    kind: String,
-    id: i16,
-    name: Option<String>,
-    attributes: u8,
-    bytes: usize,
-    path: String,
-}
-
-#[derive(Serialize)]
-struct MenuItem {
-    text: String,
-    /// Command-key equivalent as a character, if any (0 means none).
-    cmd_key: Option<char>,
-    icon: u8,
-    mark: u8,
-    style: u8,
-}
-
-#[derive(Serialize)]
-struct Menu {
-    id: i16,
-    title: String,
-    /// Resource ID of the MDEF (0 = standard menu definition).
-    mdef_id: i16,
-    enable_flags: u32,
-    items: Vec<MenuItem>,
-}
-
 /// MENU resource: 14-byte header (id, width, height, mdef id, filler, enable
 /// flags), a Pascal title, then items of `pstring text, icon, key, mark, style`.
-/// A zero-length text item at the end of the data ends the list.
+/// A zero-length text item marks the end of the list.
 fn decode_menu(res: &Resource) -> Result<Menu> {
     let r = Reader { bytes: &res.data };
     let id = r.i16(0, "menu header")?;
@@ -234,33 +171,6 @@ fn decode_menu(res: &Resource) -> Result<Menu> {
     })
 }
 
-#[derive(Serialize)]
-struct DialogItem {
-    /// Item type with the disable flag (bit 7) stripped.
-    kind: u8,
-    disabled: bool,
-    /// top, left, bottom, right in dialog-local pixels.
-    rect: [i16; 4],
-    /// Text for text/static-text/edit items, otherwise None.
-    text: Option<String>,
-    /// Raw item data, hex-encoded, for types we do not decode further.
-    data_hex: String,
-}
-
-#[derive(Serialize)]
-struct Dialog {
-    id: i16,
-    items_resource_id: i16,
-    /// top, left, bottom, right in global pixels.
-    bounds: [i16; 4],
-    proc_id: i16,
-    visible: bool,
-    go_away: bool,
-    ref_con: u32,
-    title: String,
-    items: Vec<DialogItem>,
-}
-
 /// DLOG: bounds(8), procID(2), visible(1), filler(1), goAway(1), filler(1),
 /// refCon(4), DITL id(2), Pascal title.
 fn decode_dialog(dlog: &Resource, ditl: Option<&Resource>) -> Result<Dialog> {
@@ -275,7 +185,7 @@ fn decode_dialog(dlog: &Resource, ditl: Option<&Resource>) -> Result<Dialog> {
     let visible = r.u8(10, "dialog flags")? != 0;
     let go_away = r.u8(12, "dialog flags")? != 0;
     let ref_con = r.u32(14, "dialog refcon")?;
-    let items_resource_id = r.i16(18, "dialog items id")?;
+    let items_id = r.i16(18, "dialog items id")?;
     let (title, _) = r.pstring(20, "dialog title")?;
 
     let items = match ditl {
@@ -285,7 +195,7 @@ fn decode_dialog(dlog: &Resource, ditl: Option<&Resource>) -> Result<Dialog> {
 
     Ok(Dialog {
         id: dlog.id,
-        items_resource_id,
+        items_id,
         bounds,
         proc_id,
         visible,
@@ -296,8 +206,15 @@ fn decode_dialog(dlog: &Resource, ditl: Option<&Resource>) -> Result<Dialog> {
     })
 }
 
+/// Item types that carry text: 4 button, 5 check box, 6 radio button,
+/// 8 static text, 16 edit text.
+fn carries_text(kind: u8) -> bool {
+    matches!(kind, 4..=6 | 8 | 16)
+}
+
 /// DITL: count-1 (2), then items each: placeholder handle(4), rect(8),
-/// type(1), data length (1), data, padded to an even offset.
+/// type(1), data length(1), data, padded to an even offset. The length byte
+/// is the literal data length, not length minus one.
 fn decode_ditl(bytes: &[u8]) -> Result<Vec<DialogItem>> {
     let r = Reader { bytes };
     let count = r.u16(0, "item list count")? as usize + 1;
@@ -316,17 +233,18 @@ fn decode_ditl(bytes: &[u8]) -> Result<Vec<DialogItem>> {
         let data = r.slice(pos + 14, data_len, "item data")?;
 
         let kind = type_byte & 0x7F;
-        // Text-bearing item types: 4 = button, 5 = check box, 6 = radio,
-        // 8 = static text, 16 = edit text. Data is the text itself.
-        let text = matches!(kind, 4..=6 | 8 | 16).then(|| mac_roman_to_string(data));
-        let data_hex = data.iter().map(|b| format!("{b:02x}")).collect();
+        let (text, data) = if carries_text(kind) {
+            (Some(mac_roman_to_string(data)), None)
+        } else {
+            (None, Some(data.to_vec()))
+        };
 
         items.push(DialogItem {
             kind,
             disabled: type_byte & 0x80 != 0,
             rect,
             text,
-            data_hex,
+            data,
         });
 
         pos = (pos + 14 + data_len + 1) & !1;
@@ -334,64 +252,29 @@ fn decode_ditl(bytes: &[u8]) -> Result<Vec<DialogItem>> {
     Ok(items)
 }
 
-fn write_raw(out: &Path, res: &Resource) -> Result<String> {
-    let kind = res.kind_str();
-    let dir = out.join("raw").join(&kind);
-    fs::create_dir_all(&dir)?;
-    let file = format!("{}.bin", res.id);
-    fs::write(dir.join(&file), &res.data)?;
-    Ok(format!("raw/{kind}/{file}"))
-}
-
-fn write_json<T: Serialize>(
-    path: &Path,
-    value: &T,
-) -> std::result::Result<(), Box<dyn std::error::Error>> {
-    let text = serde_json::to_string_pretty(value)?;
-    fs::write(path, text + "\n")?;
-    Ok(())
-}
-
 fn run(input: &str, out: &Path) -> std::result::Result<(), Box<dyn std::error::Error>> {
     let bytes = fs::read(input)?;
     let resources = read_fork(&bytes)?;
-    fs::create_dir_all(out)?;
 
-    let mut index = Vec::with_capacity(resources.len());
-    for res in &resources {
-        index.push(IndexEntry {
-            kind: res.kind_str(),
-            id: res.id,
-            name: res.name.clone(),
-            attributes: res.attributes,
-            bytes: res.data.len(),
-            path: write_raw(out, res)?,
-        });
-    }
-    write_json(&out.join("index.json"), &index)?;
-
-    let mut menus = Vec::new();
+    let mut ui = OgUi::default();
     for res in resources.iter().filter(|r| &r.kind == b"MENU") {
-        menus.push(decode_menu(res)?);
+        ui.menu.push(decode_menu(res)?);
     }
-    write_json(&out.join("menus.json"), &menus)?;
-
-    let mut dialogs = Vec::new();
     for dlog in resources.iter().filter(|r| &r.kind == b"DLOG") {
         // The DLOG names its item list (DITL) by resource ID at offset 18.
         let items_id = Reader { bytes: &dlog.data }.i16(18, "dialog items id")?;
         let ditl = resources
             .iter()
             .find(|r| &r.kind == b"DITL" && r.id == items_id);
-        dialogs.push(decode_dialog(dlog, ditl)?);
+        ui.dialog.push(decode_dialog(dlog, ditl)?);
     }
-    write_json(&out.join("dialogs.json"), &dialogs)?;
 
+    fs::write(out, og_ui::write(&ui)?)?;
     println!(
-        "{} resources, {} menus, {} dialogs -> {}",
+        "{} resources: {} menus, {} dialogs -> {}",
         resources.len(),
-        menus.len(),
-        dialogs.len(),
+        ui.menu.len(),
+        ui.dialog.len(),
         out.display()
     );
     Ok(())
@@ -400,7 +283,7 @@ fn run(input: &str, out: &Path) -> std::result::Result<(), Box<dyn std::error::E
 fn main() {
     let args: Vec<String> = std::env::args().collect();
     if args.len() != 3 {
-        eprintln!("usage: rsrc_extract <Nightingale.rsrc> <out_dir>");
+        eprintln!("usage: rsrc_extract <Nightingale.rsrc> <out.txt>");
         std::process::exit(2);
     }
     if let Err(e) = run(&args[1], Path::new(&args[2])) {
@@ -430,8 +313,6 @@ mod tests {
         Resource {
             kind: *b"MENU",
             id: 3,
-            name: None,
-            attributes: 0,
             data: d,
         }
     }
@@ -468,6 +349,17 @@ mod tests {
         assert_eq!(items[0].rect, [0x98, 0xe4, 0xac, 0x134]);
         assert_eq!(items[1].text.as_deref(), Some("Cancel"));
         assert!(!items[1].disabled);
+    }
+
+    #[test]
+    fn non_text_items_keep_raw_bytes() {
+        // A user item (type 0) with 3 bytes of data.
+        let mut d = vec![0x00, 0x00];
+        d.extend_from_slice(&[0, 0, 0, 0]);
+        d.extend_from_slice(&[0x00, 0x00, 0x00, 0x10, 0x00, 0x10, 0x00, 0x20]); // rect
+        d.extend_from_slice(&[0x00, 0x03, 0xaa, 0xbb, 0xcc]); // type, length, data
+        let items = decode_ditl(&d).expect("ditl decodes");
+        assert_eq!(items[0].data.as_deref(), Some(&[0xaa, 0xbb, 0xcc][..]));
     }
 
     #[test]

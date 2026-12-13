@@ -1,0 +1,10316 @@
+[[menu]]
+id = 1
+title = "\u0014"
+enable_flags = 4294967287
+
+[[menu.items]]
+text = "About Nightingale…"
+
+[[menu.items]]
+text = "Nightingale Help…"
+key = "?"
+
+[[menu.items]]
+text = "-"
+
+[[menu]]
+id = 3
+title = "Edit"
+mdef_id = 19999
+enable_flags = 4290476795
+
+[[menu.items]]
+text = "Undo"
+key = "Z"
+
+[[menu.items]]
+text = "-"
+
+[[menu.items]]
+text = "Cut"
+key = "X"
+
+[[menu.items]]
+text = "Copy"
+key = "C"
+
+[[menu.items]]
+text = "Paste Insert"
+key = "V"
+
+[[menu.items]]
+text = "Paste Merge"
+key = "V"
+style = 32
+
+[[menu.items]]
+text = "Clear"
+
+[[menu.items]]
+text = "-"
+
+[[menu.items]]
+text = "Double Selection…"
+key = "D"
+style = 32
+
+[[menu.items]]
+text = "-"
+
+[[menu.items]]
+text = "Clear System"
+
+[[menu.items]]
+text = "Copy System"
+key = "C"
+style = 32
+
+[[menu.items]]
+text = "Clear Pages"
+
+[[menu.items]]
+text = "Copy Pages"
+
+[[menu.items]]
+text = "-"
+
+[[menu.items]]
+text = "Select All"
+key = "A"
+
+[[menu.items]]
+text = "Extend Selection"
+key = "A"
+style = 32
+
+[[menu.items]]
+text = "-"
+
+[[menu.items]]
+text = "QuickChange™…"
+key = "H"
+
+[[menu.items]]
+text = "Get Info…"
+key = "I"
+
+[[menu.items]]
+text = "Modifier Info…"
+key = "I"
+style = 32
+
+[[menu.items]]
+text = "-"
+
+[[menu.items]]
+text = "Search for Notes/Rests"
+key = "J"
+
+[[menu.items]]
+text = "Search Again"
+key = "K"
+
+[[menu]]
+id = 4
+title = "Test"
+mdef_id = 19999
+enable_flags = 4294964975
+
+[[menu.items]]
+text = "Browser…"
+
+[[menu.items]]
+text = "Heap Browser…"
+
+[[menu.items]]
+text = "Context"
+
+[[menu.items]]
+text = "-"
+
+[[menu.items]]
+text = "Update Measure on click"
+
+[[menu.items]]
+text = "Select/Insert on click"
+
+[[menu.items]]
+text = "Frame objRects on click"
+
+[[menu.items]]
+text = "-"
+
+[[menu.items]]
+text = "Debug…"
+key = "0"
+
+[[menu.items]]
+text = "Show Debug Window"
+
+[[menu.items]]
+text = "-"
+
+[[menu.items]]
+text = "Delete Objects…"
+
+[[menu.items]]
+text = "Reset Measure Number Positions"
+
+[[menu.items]]
+text = "Print Music Font Tables"
+
+[[menu]]
+id = 6
+title = "Notes/Rests"
+mdef_id = 19999
+enable_flags = 4294377183
+
+[[menu.items]]
+text = "Set Duration…"
+key = "D"
+
+[[menu.items]]
+text = "Remove Rhythmic Gaps/Resynchronize"
+key = '\'
+
+[[menu.items]]
+text = "Insert by Position"
+
+[[menu.items]]
+text = "Clarify Rhythm"
+
+[[menu.items]]
+text = "-"
+
+[[menu.items]]
+text = "Set Whole/Multibar Rests"
+key = "R"
+
+[[menu.items]]
+text = "Fill Empty Measures…"
+
+[[menu.items]]
+text = "-"
+
+[[menu.items]]
+text = "Transpose Chromatic…"
+key = "T"
+
+[[menu.items]]
+text = "Transpose Diatonic…"
+key = "T"
+style = 32
+
+[[menu.items]]
+text = "Transpose Key…"
+key = "T"
+style = 32
+
+[[menu.items]]
+text = "Enharmonic Respell"
+key = "E"
+
+[[menu.items]]
+text = "Delete Redundant Accidentals"
+key = "-"
+
+[[menu.items]]
+text = "Add Redundant Accidentals…"
+key = "+"
+style = 32
+
+[[menu.items]]
+text = "Check Range"
+
+[[menu.items]]
+text = "-"
+
+[[menu.items]]
+text = "Add Modifiers…"
+key = "&"
+
+[[menu.items]]
+text = "Remove Modifiers"
+key = "K"
+
+[[menu.items]]
+text = "-"
+
+[[menu.items]]
+text = "Multivoice Notation…"
+key = "M"
+
+[[menu.items]]
+text = "Flip Direction"
+key = "F"
+
+[[menu]]
+id = 7
+title = "View"
+mdef_id = 19999
+enable_flags = 4294639479
+
+[[menu.items]]
+text = "Go to…"
+key = "G"
+
+[[menu.items]]
+text = "Go to Selection"
+key = "G"
+style = 32
+
+[[menu.items]]
+text = "-"
+
+[[menu.items]]
+text = "Reduce"
+key = "["
+
+[[menu.items]]
+text = "Enlarge"
+key = "]"
+
+[[menu.items]]
+text = "Reduce/Enlarge to"
+key = "\u001B"
+mark = 25
+
+[[menu.items]]
+text = "-"
+
+[[menu.items]]
+text = "Look at One Voice…"
+key = "L"
+
+[[menu.items]]
+text = "Look at All Voices"
+key = "L"
+style = 32
+
+[[menu.items]]
+text = "Show Duration Problems"
+
+[[menu.items]]
+text = "Show Sync Lines"
+
+[[menu.items]]
+text = "Show Invisibles"
+key = "H"
+style = 32
+
+[[menu.items]]
+text = "Show System Boxes"
+
+[[menu.items]]
+text = "Color Voices"
+
+[[menu.items]]
+text = "Pianoroll"
+
+[[menu.items]]
+text = "-"
+
+[[menu.items]]
+text = "Redraw screen"
+key = "`"
+
+[[menu.items]]
+text = "-"
+
+[[menu.items]]
+text = "Show Clipboard"
+
+[[menu.items]]
+text = "Show Palette"
+
+[[menu.items]]
+text = "Show Search Pattern"
+
+[[menu]]
+id = 9
+title = "Master Page"
+mdef_id = 19999
+enable_flags = 4294962935
+
+[[menu.items]]
+text = "Add Part/Staff..."
+key = "A"
+
+[[menu.items]]
+text = "Delete Part/Staff"
+key = "D"
+
+[[menu.items]]
+text = "-"
+
+[[menu.items]]
+text = "Group Parts"
+key = "G"
+
+[[menu.items]]
+text = "Ungroup Parts"
+key = "U"
+
+[[menu.items]]
+text = "Split Part"
+
+[[menu.items]]
+text = "Distribute Staves Evenly"
+
+[[menu.items]]
+text = "-"
+
+[[menu.items]]
+text = "Staff Size…"
+key = "T"
+
+[[menu.items]]
+text = "Staff and Ledger Lines…"
+
+[[menu.items]]
+text = "Margins…"
+key = "M"
+
+[[menu.items]]
+text = "-"
+
+[[menu.items]]
+text = "Instrument..."
+key = "I"
+
+[[menu]]
+id = 11
+title = "Groups"
+mdef_id = 19999
+enable_flags = 4294967007
+
+[[menu.items]]
+text = "Beam by Beat"
+key = "B"
+style = 32
+
+[[menu.items]]
+text = "Beam Notes"
+key = "B"
+
+[[menu.items]]
+text = "Break Beam Before"
+key = "B"
+
+[[menu.items]]
+text = "Flip Fractional Beam"
+
+[[menu.items]]
+text = "-"
+
+[[menu.items]]
+text = "Create Tuplet"
+key = "3"
+
+[[menu.items]]
+text = "Fancy Tuplet…"
+
+[[menu.items]]
+text = "-"
+
+[[menu.items]]
+text = "Create Octave Sign…"
+key = "8"
+
+[[menu]]
+id = 13
+title = "Format"
+mdef_id = 19999
+enable_flags = 4294967295
+
+[[menu.items]]
+text = "Hide Staff"
+key = "H"
+
+[[menu.items]]
+text = "Show All Staves"
+
+[[menu]]
+id = 20
+title = "(Fonts)"
+enable_flags = 4294967295
+items = []
+
+[[menu]]
+id = 21
+title = "(Sizes)"
+enable_flags = 4294967295
+
+[[menu.items]]
+text = "5"
+
+[[menu.items]]
+text = "6"
+
+[[menu.items]]
+text = "7"
+
+[[menu.items]]
+text = "8"
+
+[[menu.items]]
+text = "9"
+
+[[menu.items]]
+text = "10"
+
+[[menu.items]]
+text = "11"
+
+[[menu.items]]
+text = "12"
+
+[[menu.items]]
+text = "14"
+
+[[menu.items]]
+text = "16"
+
+[[menu.items]]
+text = "18"
+
+[[menu.items]]
+text = "20"
+
+[[menu.items]]
+text = "24"
+
+[[menu.items]]
+text = "28"
+
+[[menu.items]]
+text = "32"
+
+[[menu.items]]
+text = "36"
+
+[[menu.items]]
+text = "48"
+
+[[menu.items]]
+text = "56"
+
+[[menu]]
+id = 22
+title = "(RelSizes)"
+enable_flags = 4294967039
+
+[[menu.items]]
+text = "Tiny"
+
+[[menu.items]]
+text = "Very Small"
+
+[[menu.items]]
+text = "Small"
+
+[[menu.items]]
+text = "Medium"
+
+[[menu.items]]
+text = "Large"
+
+[[menu.items]]
+text = "Very Large"
+
+[[menu.items]]
+text = "Jumbo"
+
+[[menu.items]]
+text = "-"
+
+[[menu.items]]
+text = "Staff Height"
+
+[[menu]]
+id = 25
+title = " "
+mdef_id = 19999
+enable_flags = 4294967295
+
+[[menu.items]]
+text = "25%"
+key = "1"
+style = 32
+
+[[menu.items]]
+text = "38%"
+key = "2"
+style = 32
+
+[[menu.items]]
+text = "50%"
+key = "3"
+style = 32
+
+[[menu.items]]
+text = "75%"
+key = "4"
+style = 32
+
+[[menu.items]]
+text = "100%"
+key = "5"
+style = 32
+
+[[menu.items]]
+text = "150%"
+key = "6"
+style = 32
+
+[[menu.items]]
+text = "200%"
+key = "7"
+style = 32
+
+[[menu.items]]
+text = "300%"
+key = "8"
+style = 32
+
+[[menu.items]]
+text = "400%"
+key = "9"
+style = 32
+
+[[menu.items]]
+text = "600%"
+key = "0"
+style = 32
+
+[[menu]]
+id = 30
+title = "(Transpose Popup)"
+enable_flags = 4294967291
+
+[[menu.items]]
+text = "Perf Unison"
+
+[[menu.items]]
+text = "-"
+
+[[menu.items]]
+text = "Aug Unison"
+
+[[menu.items]]
+text = "dim 2nd"
+
+[[menu.items]]
+text = "min 2nd"
+
+[[menu.items]]
+text = "Maj 2nd"
+
+[[menu.items]]
+text = "Aug 2nd"
+
+[[menu.items]]
+text = "min 3rd"
+
+[[menu.items]]
+text = "Maj 3rd"
+
+[[menu.items]]
+text = "dim 4th"
+
+[[menu.items]]
+text = "Perf 4th"
+
+[[menu.items]]
+text = "Aug 4th"
+
+[[menu.items]]
+text = "dim 5th"
+
+[[menu.items]]
+text = "Perf 5th"
+
+[[menu.items]]
+text = "Aug 5th"
+
+[[menu.items]]
+text = "min 6th"
+
+[[menu.items]]
+text = "Maj 6th"
+
+[[menu.items]]
+text = "min 7th"
+
+[[menu.items]]
+text = "Maj 7th"
+
+[[menu]]
+id = 31
+title = "(Go to)"
+enable_flags = 4294967295
+
+[[menu.items]]
+text = "page number"
+
+[[menu.items]]
+text = "measure number"
+
+[[menu.items]]
+text = "rehearsal mark"
+
+[[menu]]
+id = 32
+title = "DTranspose Popup"
+enable_flags = 4294967291
+
+[[menu.items]]
+text = "Unison"
+
+[[menu.items]]
+text = "-"
+
+[[menu.items]]
+text = "2nd"
+
+[[menu.items]]
+text = "3rd"
+
+[[menu.items]]
+text = "4th"
+
+[[menu.items]]
+text = "5th"
+
+[[menu.items]]
+text = "6th"
+
+[[menu.items]]
+text = "7th"
+
+[[menu]]
+id = 33
+title = "(Octave Popup)"
+enable_flags = 4294967231
+
+[[menu.items]]
+text = "Up 4 Octaves"
+
+[[menu.items]]
+text = "Up 3 Octaves"
+
+[[menu.items]]
+text = "Up 2 Octaves"
+
+[[menu.items]]
+text = "Up 1 Octave"
+
+[[menu.items]]
+text = "Up"
+
+[[menu.items]]
+text = "-"
+
+[[menu.items]]
+text = "Down"
+
+[[menu.items]]
+text = "Down 1 Octave"
+
+[[menu.items]]
+text = "Down 2 Octaves"
+
+[[menu.items]]
+text = "Down 3 Octaves"
+
+[[menu.items]]
+text = "Down 4 Octaves"
+
+[[menu]]
+id = 35
+title = "Text styles"
+enable_flags = 4294966271
+
+[[menu.items]]
+text = "Style 1"
+
+[[menu.items]]
+text = "Style 2"
+
+[[menu.items]]
+text = "Style 3"
+
+[[menu.items]]
+text = "Style 4"
+
+[[menu.items]]
+text = "Style 5"
+
+[[menu.items]]
+text = "Style 6"
+
+[[menu.items]]
+text = "Style 7"
+
+[[menu.items]]
+text = "Style 8"
+
+[[menu.items]]
+text = "Style 9"
+
+[[menu.items]]
+text = "-"
+
+[[menu.items]]
+text = "Other"
+
+[[menu]]
+id = 36
+title = "Style Choice"
+enable_flags = 4294967295
+
+[[menu.items]]
+text = "Style 1"
+
+[[menu.items]]
+text = "Style 2"
+
+[[menu.items]]
+text = "Style 3"
+
+[[menu.items]]
+text = "Style 4"
+
+[[menu.items]]
+text = "Style 5"
+
+[[menu.items]]
+text = "Style 6"
+
+[[menu.items]]
+text = "Style 7"
+
+[[menu.items]]
+text = "Style 8"
+
+[[menu.items]]
+text = "Style 9"
+
+[[menu.items]]
+text = "Part Name"
+
+[[menu.items]]
+text = "Measure Number"
+
+[[menu.items]]
+text = "Rehearsal Mark"
+
+[[menu.items]]
+text = "Tempo Mark"
+
+[[menu.items]]
+text = "Chord Symbol"
+
+[[menu.items]]
+text = "Page Number"
+
+[[menu]]
+id = 37
+title = "Flow-in text styles"
+enable_flags = 4294967295
+
+[[menu.items]]
+text = "Style 1"
+
+[[menu.items]]
+text = "Style 2"
+
+[[menu.items]]
+text = "Style 3"
+
+[[menu.items]]
+text = "Style 4"
+
+[[menu.items]]
+text = "Style 5"
+
+[[menu.items]]
+text = "Style 6"
+
+[[menu.items]]
+text = "Style 7"
+
+[[menu.items]]
+text = "Style 8"
+
+[[menu.items]]
+text = "Style 9"
+
+[[menu]]
+id = 50
+title = ""
+enable_flags = 4294967295
+
+[[menu.items]]
+text = "voice"
+
+[[menu.items]]
+text = "staff"
+
+[[menu.items]]
+text = "velocity"
+
+[[menu.items]]
+text = "appearance"
+
+[[menu.items]]
+text = "size"
+
+[[menu.items]]
+text = "stem length"
+
+[[menu.items]]
+text = "accidental"
+
+[[menu]]
+id = 51
+title = " "
+enable_flags = 4294965243
+
+[[menu.items]]
+text = "normal"
+
+[[menu.items]]
+text = "-"
+
+[[menu.items]]
+text = '"x" - shape'
+
+[[menu.items]]
+text = "harmonic"
+
+[[menu.items]]
+text = "chord slash"
+
+[[menu.items]]
+text = "hollow square"
+
+[[menu.items]]
+text = "filled square"
+
+[[menu.items]]
+text = "hollow diamond"
+
+[[menu.items]]
+text = "filled diamond"
+
+[[menu.items]]
+text = "halfnote"
+
+[[menu.items]]
+text = "-"
+
+[[menu.items]]
+text = "head invisible"
+
+[[menu.items]]
+text = "all invisible"
+
+[[menu]]
+id = 52
+title = " "
+enable_flags = 4294967295
+
+[[menu.items]]
+text = "normal"
+
+[[menu.items]]
+text = "small"
+
+[[menu]]
+id = 53
+title = " "
+enable_flags = 4294967295
+
+[[menu.items]]
+text = "visible"
+
+[[menu.items]]
+text = "invisible"
+
+[[menu]]
+id = 54
+title = " "
+enable_flags = 4294967295
+
+[[menu.items]]
+text = "v-pos above"
+
+[[menu.items]]
+text = "v-pos below"
+
+[[menu.items]]
+text = "h-pos offset"
+
+[[menu.items]]
+text = "style"
+
+[[menu]]
+id = 55
+title = " "
+enable_flags = 4294967295
+
+[[menu.items]]
+text = "Bracket"
+
+[[menu.items]]
+text = "Numerals"
+
+[[menu]]
+id = 56
+title = " "
+enable_flags = 4294967295
+
+[[menu.items]]
+text = "Both visible"
+
+[[menu.items]]
+text = "Left only visible"
+
+[[menu.items]]
+text = "Neither visible"
+
+[[menu]]
+id = 57
+title = " "
+enable_flags = 4294967295
+
+[[menu.items]]
+text = "v-pos above"
+
+[[menu.items]]
+text = "v-pos below"
+
+[[menu.items]]
+text = "h-pos offset"
+
+[[menu]]
+id = 58
+title = " "
+enable_flags = 4294967295
+
+[[menu.items]]
+text = "normal"
+
+[[menu.items]]
+text = "in ()"
+
+[[menu]]
+id = 59
+title = " "
+enable_flags = 4294967295
+
+[[menu.items]]
+text = "shape/position"
+
+[[menu.items]]
+text = "appearance"
+
+[[menu]]
+id = 60
+title = " "
+enable_flags = 4294967295
+
+[[menu.items]]
+text = "solid"
+
+[[menu.items]]
+text = "dashed"
+
+[[menu]]
+id = 62
+title = " "
+enable_flags = 4294967295
+
+[[menu.items]]
+text = "v-pos above"
+
+[[menu.items]]
+text = "v-pos below"
+
+[[menu.items]]
+text = "h-pos offset"
+
+[[menu.items]]
+text = "M.M. visibility"
+
+[[menu]]
+id = 70
+title = " "
+enable_flags = 4294967295
+
+[[menu.items]]
+text = "Visibility"
+
+[[menu.items]]
+text = "Type"
+
+[[menu]]
+id = 71
+title = " "
+enable_flags = 4294967295
+
+[[menu.items]]
+text = "Single"
+
+[[menu.items]]
+text = "Double"
+
+[[menu.items]]
+text = "Final Double"
+
+[[menu.items]]
+text = "Repeat ||:"
+
+[[menu.items]]
+text = "Repeat :||"
+
+[[menu.items]]
+text = "Repeat :||:"
+
+[[menu]]
+id = 80
+title = "(Endings Popup)"
+enable_flags = 4294967295
+items = []
+
+[[menu]]
+id = 101
+title = "(Parts Popup)"
+enable_flags = 4294967295
+items = []
+
+[[menu]]
+id = 133
+title = "(PrefCard Popup)"
+enable_flags = 4294967295
+
+[[menu.items]]
+text = "General Preferences"
+
+[[menu.items]]
+text = "File Preferences"
+
+[[menu.items]]
+text = "Engraver Preferences"
+
+[[menu]]
+id = 134
+title = "(Space Table Popup)"
+enable_flags = 4294967291
+
+[[menu.items]]
+text = "Standard"
+
+[[menu.items]]
+text = "-"
+
+[[menu]]
+id = 135
+title = "(Music Font Popup)"
+enable_flags = 4294967295
+items = []
+
+[[menu]]
+id = 139
+title = " "
+mdef_id = 129
+enable_flags = 4294967295
+items = []
+
+[[menu]]
+id = 140
+title = " "
+mdef_id = 129
+enable_flags = 4294967295
+items = []
+
+[[menu]]
+id = 141
+title = ""
+mdef_id = 129
+enable_flags = 4294967295
+items = []
+
+[[menu]]
+id = 143
+title = ""
+mdef_id = 129
+enable_flags = 4294967295
+items = []
+
+[[menu]]
+id = 150
+title = "(Staff lines popup)"
+enable_flags = 4294967295
+
+[[menu.items]]
+text = "6 lines"
+
+[[menu.items]]
+text = "5 lines"
+
+[[menu.items]]
+text = "4 lines"
+
+[[menu.items]]
+text = "3 lines"
+
+[[menu.items]]
+text = "2 lines"
+
+[[menu.items]]
+text = "1 line"
+
+[[menu.items]]
+text = "0 lines"
+
+[[menu]]
+id = 200
+title = " "
+enable_flags = 4294967295
+
+[[menu.items]]
+text = "C#"
+
+[[menu.items]]
+text = "C"
+
+[[menu.items]]
+text = "B"
+
+[[menu.items]]
+text = "Bb"
+
+[[menu.items]]
+text = "A"
+
+[[menu.items]]
+text = "Ab"
+
+[[menu.items]]
+text = "G#"
+
+[[menu.items]]
+text = "G"
+
+[[menu.items]]
+text = "F#"
+
+[[menu.items]]
+text = "F"
+
+[[menu.items]]
+text = "E"
+
+[[menu.items]]
+text = "Eb"
+
+[[menu.items]]
+text = "D"
+
+[[menu.items]]
+text = "Db"
+
+[[menu]]
+id = 201
+title = " "
+enable_flags = 4294967295
+
+[[menu.items]]
+text = "Maj"
+
+[[menu.items]]
+text = "Ma"
+
+[[menu.items]]
+text = "min"
+
+[[menu.items]]
+text = "mi"
+
+[[menu.items]]
+text = "aug"
+
+[[menu.items]]
+text = "dim"
+
+[[menu.items]]
+text = "sus"
+
+[[menu.items]]
+text = "alt"
+
+[[menu]]
+id = 202
+title = " "
+enable_flags = 4294967295
+
+[[menu.items]]
+text = "13"
+
+[[menu.items]]
+text = "b13"
+
+[[menu.items]]
+text = "#11"
+
+[[menu.items]]
+text = "11"
+
+[[menu.items]]
+text = "9"
+
+[[menu.items]]
+text = "7"
+
+[[menu.items]]
+text = "Æ7"
+
+[[menu.items]]
+text = "+7"
+
+[[menu.items]]
+text = "–7"
+
+[[menu.items]]
+text = "7#9"
+
+[[menu.items]]
+text = "7b9"
+
+[[menu.items]]
+text = "7#5"
+
+[[menu.items]]
+text = "7b5"
+
+[[menu.items]]
+text = "+6"
+
+[[menu.items]]
+text = "4"
+
+[[menu.items]]
+text = "o"
+
+[[menu.items]]
+text = "¿"
+
+[[menu.items]]
+text = "Æ"
+
+[[menu.items]]
+text = "–"
+
+[[menu]]
+id = 203
+title = " "
+enable_flags = 4294967295
+
+[[menu.items]]
+text = "13"
+
+[[menu.items]]
+text = "b13"
+
+[[menu.items]]
+text = "#11"
+
+[[menu.items]]
+text = "11"
+
+[[menu.items]]
+text = "#9"
+
+[[menu.items]]
+text = "9"
+
+[[menu.items]]
+text = "n9"
+
+[[menu.items]]
+text = "b9"
+
+[[menu.items]]
+text = "#5"
+
+[[menu.items]]
+text = "b5"
+
+[[menu.items]]
+text = "b5 #5"
+
+[[menu]]
+id = 208
+title = "Play/Rec"
+mdef_id = 19999
+enable_flags = 4291229663
+
+[[menu.items]]
+text = "Play Entire"
+key = "1"
+
+[[menu.items]]
+text = "Continue Play"
+key = "2"
+
+[[menu.items]]
+text = "Play Selection"
+key = "4"
+
+[[menu.items]]
+text = "ALL NOTES OFF"
+key = "'"
+
+[[menu.items]]
+text = "-"
+
+[[menu.items]]
+text = "Record Insert…"
+key = "5"
+
+[[menu.items]]
+text = "Transcribe Recording…"
+
+[[menu.items]]
+text = "Record Merge…"
+
+[[menu.items]]
+text = "Step Record Insert"
+key = "6"
+
+[[menu.items]]
+text = "Step Record Merge"
+key = "7"
+
+[[menu.items]]
+text = "-"
+
+[[menu.items]]
+text = "MIDI Preferences…"
+
+[[menu.items]]
+text = "Metronome…"
+
+[[menu.items]]
+text = "MIDI Dynamics Prefs…"
+
+[[menu.items]]
+text = "MIDI System Setup..."
+
+[[menu.items]]
+text = "-"
+
+[[menu.items]]
+text = "Instrument MIDI Settings..."
+key = "M"
+style = 32
+
+[[menu.items]]
+text = "Transpose MIDI"
+
+[[menu.items]]
+text = "-"
+
+[[menu.items]]
+text = "OMS MIDI Setup ..."
+
+[[menu.items]]
+text = "Open Current OMS Studio Setup ..."
+
+[[menu]]
+id = 300
+title = " "
+enable_flags = 4294967295
+items = []
+
+[[menu]]
+id = 72
+title = ""
+mdef_id = 129
+enable_flags = 4294967295
+
+[[menu.items]]
+text = "Visibility"
+
+[[menu.items]]
+text = "Size"
+
+[[menu]]
+id = 142
+title = ""
+mdef_id = 129
+enable_flags = 4294967295
+items = []
+
+[[menu]]
+id = 72
+title = ""
+mdef_id = 129
+enable_flags = 4294967295
+
+[[menu.items]]
+text = "Normal"
+
+[[menu.items]]
+text = "Small"
+
+[[menu]]
+id = 49
+title = " "
+enable_flags = 4294967295
+
+[[menu.items]]
+text = "Note/Rest"
+
+[[menu.items]]
+text = "Slur/Tie"
+
+[[menu.items]]
+text = "Text"
+
+[[menu.items]]
+text = "Lyric"
+
+[[menu.items]]
+text = "Chord Sym"
+
+[[menu.items]]
+text = "Tempo Mark"
+
+[[menu.items]]
+text = "Barline"
+
+[[menu.items]]
+text = "Dynamic"
+
+[[menu.items]]
+text = "Clef"
+
+[[menu.items]]
+text = "Key Signature"
+
+[[menu.items]]
+text = "Time Signature"
+
+[[menu.items]]
+text = "Tuplet"
+
+[[menu.items]]
+text = "Beamset"
+
+[[menu.items]]
+text = "Line"
+
+[[menu.items]]
+text = "Patch Change"
+
+[[menu.items]]
+text = "Pan"
+
+[[menu]]
+id = 74
+title = ""
+mdef_id = 129
+enable_flags = 4294967295
+
+[[menu.items]]
+text = "Thickness"
+
+[[menu]]
+id = 75
+title = ""
+mdef_id = 129
+enable_flags = 4294967295
+
+[[menu.items]]
+text = "Normal"
+
+[[menu.items]]
+text = "Thin"
+
+[[menu]]
+id = 5
+title = "Score"
+mdef_id = 19999
+enable_flags = 4293897711
+
+[[menu.items]]
+text = "Master Page"
+key = ";"
+
+[[menu.items]]
+text = "Work on Page Format"
+key = "F"
+style = 32
+
+[[menu.items]]
+text = "Combine Parts..."
+
+[[menu.items]]
+text = "-"
+
+[[menu.items]]
+text = "Left End of Systems…"
+
+[[menu.items]]
+text = "Define Text Styles…"
+
+[[menu.items]]
+text = "Measure Numbers…"
+
+[[menu.items]]
+text = "Page Numbers/Headers/Footers…"
+key = "N"
+style = 32
+
+[[menu.items]]
+text = "-"
+
+[[menu.items]]
+text = "Add System"
+key = "9"
+
+[[menu.items]]
+text = "Add Page"
+key = "9"
+
+[[menu.items]]
+text = "-"
+
+[[menu.items]]
+text = "Flow In Text/Lyrics..."
+
+[[menu.items]]
+text = "-"
+
+[[menu.items]]
+text = "Respace Measures…"
+key = "R"
+
+[[menu.items]]
+text = "Reformat Systems…"
+key = "="
+
+[[menu.items]]
+text = "Justify Systems"
+key = "J"
+
+[[menu.items]]
+text = "Realign with Selection"
+key = "R"
+style = 32
+
+[[menu.items]]
+text = "Auto Respace Measures"
+
+[[menu.items]]
+text = "-"
+
+[[menu.items]]
+text = "Move Measures Up"
+key = "U"
+
+[[menu.items]]
+text = "Move Measures Down"
+key = "Y"
+
+[[menu.items]]
+text = "Move System Up"
+key = "U"
+style = 32
+
+[[menu.items]]
+text = "Move System Down"
+key = "Y"
+style = 32
+
+[[menu]]
+id = 2
+title = "File"
+enable_flags = 4286447551
+
+[[menu.items]]
+text = "New"
+key = "N"
+
+[[menu.items]]
+text = "Open…"
+key = "O"
+
+[[menu.items]]
+text = "Open Read-only…"
+key = "O"
+style = 32
+
+[[menu.items]]
+text = "Close"
+key = "W"
+
+[[menu.items]]
+text = "Close All"
+key = "W"
+style = 32
+
+[[menu.items]]
+text = "-"
+
+[[menu.items]]
+text = "Save"
+key = "S"
+
+[[menu.items]]
+text = "Save As…"
+key = "S"
+
+[[menu.items]]
+text = "Revert"
+
+[[menu.items]]
+text = "Extract Parts…"
+key = "E"
+style = 32
+
+[[menu.items]]
+text = "Import MIDI File…"
+
+[[menu.items]]
+text = "Export MIDI File…"
+
+[[menu.items]]
+text = "Open NoteScan File…"
+
+[[menu.items]]
+text = "Open Finale ETF File..."
+
+[[menu.items]]
+text = "Open Notelist File..."
+
+[[menu.items]]
+text = "MIDI Map..."
+
+[[menu.items]]
+text = "-"
+
+[[menu.items]]
+text = "Screen Page Layout…"
+
+[[menu.items]]
+text = "Page Setup…"
+key = "P"
+style = 32
+
+[[menu.items]]
+text = "Print…"
+key = "P"
+
+[[menu.items]]
+text = "Save PostScript…"
+key = "S"
+style = 32
+
+[[menu.items]]
+text = "Save Selection Notelist…"
+
+[[menu.items]]
+text = "-"
+
+[[menu.items]]
+text = "Score Info…"
+
+[[menu.items]]
+text = "Preferences…"
+
+[[menu.items]]
+text = "Search in Files"
+
+[[menu.items]]
+text = "Quit"
+key = "Q"
+
+[[menu]]
+id = 8
+title = "Play/Rec"
+enable_flags = 4294434687
+
+[[menu.items]]
+text = "Play Entire"
+key = "1"
+
+[[menu.items]]
+text = "Continue Play"
+key = "2"
+
+[[menu.items]]
+text = "Play Selection"
+key = "4"
+
+[[menu.items]]
+text = "Mute Part..."
+
+[[menu.items]]
+text = "Relative Playback Speed..."
+key = "0"
+
+[[menu.items]]
+text = "ALL NOTES OFF"
+key = "'"
+
+[[menu.items]]
+text = "-"
+
+[[menu.items]]
+text = "Record Insert…"
+key = "5"
+
+[[menu.items]]
+text = "Transcribe Recording…"
+
+[[menu.items]]
+text = "Record Merge…"
+
+[[menu.items]]
+text = "Step Record Insert"
+key = "6"
+
+[[menu.items]]
+text = "Step Record Merge"
+key = "7"
+
+[[menu.items]]
+text = "-"
+
+[[menu.items]]
+text = "MIDI Preferences…"
+
+[[menu.items]]
+text = "Metronome…"
+
+[[menu.items]]
+text = "MIDI Thru…"
+
+[[menu.items]]
+text = "MIDI Dynamics Prefs…"
+
+[[menu.items]]
+text = "MIDI Modifier Effects…"
+
+[[menu.items]]
+text = "-"
+
+[[menu.items]]
+text = "Instrument MIDI Settings..."
+key = "M"
+style = 32
+
+[[menu.items]]
+text = "Transposed Score"
+
+[[dialog]]
+id = 454
+items_id = 454
+bounds = [192, 254, 378, 574]
+proc_id = 1
+go_away = true
+title = ""
+
+[[dialog.items]]
+kind = 4
+rect = [152, 228, 172, 308]
+text = "OK"
+
+[[dialog.items]]
+kind = 4
+rect = [152, 132, 172, 212]
+text = "Cancel"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [16, 82, 32, 233]
+text = "Staff and Ledger Lines"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [52, 20, 68, 174]
+text = "How many staff lines?"
+
+[[dialog.items]]
+kind = 0
+rect = [52, 176, 68, 284]
+data = ""
+
+[[dialog.items]]
+kind = 5
+rect = [84, 20, 100, 168]
+text = "Show ledger lines"
+
+[[dialog.items]]
+kind = 6
+rect = [104, 168, 120, 319]
+text = "Selected parts only"
+
+[[dialog.items]]
+kind = 6
+rect = [124, 168, 140, 250]
+text = "All parts"
+
+[[dialog]]
+id = 455
+items_id = 455
+bounds = [120, 170, 330, 462]
+proc_id = 1
+title = "  (Set staff size dialog)"
+
+[[dialog.items]]
+kind = 4
+rect = [176, 183, 196, 277]
+text = "OK"
+
+[[dialog.items]]
+kind = 4
+rect = [176, 76, 196, 170]
+text = "Cancel"
+
+[[dialog.items]]
+kind = 16
+rect = [35, 145, 49, 170]
+text = " "
+
+[[dialog.items]]
+kind = 5
+rect = [82, 13, 98, 137]
+text = "Respace staves"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [34, 8, 48, 128]
+text = "Staff size number"
+
+[[dialog.items]]
+kind = 0
+disabled = true
+rect = [15, 205, 108, 273]
+data = ""
+
+[[dialog.items]]
+kind = 64
+disabled = true
+rect = [28, 173, 56, 190]
+data = "0320"
+
+[[dialog.items]]
+kind = 0
+rect = [33, 176, 41, 187]
+data = ""
+
+[[dialog.items]]
+kind = 0
+rect = [41, 176, 50, 187]
+data = ""
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [4, 94, 19, 188]
+text = "Set staff size"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [54, 7, 70, 194]
+text = "(points)"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [97, 31, 113, 137]
+text = "proportionally"
+
+[[dialog.items]]
+kind = 6
+rect = [124, 136, 140, 284]
+text = "Selected parts only"
+
+[[dialog.items]]
+kind = 6
+rect = [144, 136, 160, 284]
+text = "All parts"
+
+[[dialog]]
+id = 456
+items_id = 456
+bounds = [70, 160, 208, 412]
+proc_id = 1
+title = "  (Add part dialog)"
+
+[[dialog.items]]
+kind = 4
+rect = [106, 168, 126, 238]
+text = "OK"
+
+[[dialog.items]]
+kind = 4
+rect = [106, 86, 126, 156]
+text = "Cancel"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [43, 12, 59, 45]
+text = "Add"
+
+[[dialog.items]]
+kind = 16
+disabled = true
+rect = [44, 50, 60, 74]
+text = "1"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [44, 88, 59, 135]
+text = "parts"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [70, 15, 86, 40]
+text = "of"
+
+[[dialog.items]]
+kind = 16
+disabled = true
+rect = [69, 50, 85, 74]
+text = "1"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [69, 87, 86, 177]
+text = "staves each"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [12, 74, 28, 178]
+text = "Add Part/Staff"
+
+[[dialog]]
+id = 457
+items_id = 457
+bounds = [120, 170, 280, 462]
+proc_id = 1
+title = "  (Set staff size dialog)"
+
+[[dialog.items]]
+kind = 4
+rect = [129, 182, 149, 276]
+text = "OK"
+
+[[dialog.items]]
+kind = 4
+rect = [129, 75, 149, 169]
+text = "Cancel"
+
+[[dialog.items]]
+kind = 16
+rect = [39, 150, 53, 175]
+text = " "
+
+[[dialog.items]]
+kind = 5
+rect = [86, 18, 102, 142]
+text = "Respace staves"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [38, 13, 52, 133]
+text = "Staff size number"
+
+[[dialog.items]]
+kind = 0
+disabled = true
+rect = [19, 210, 112, 278]
+data = ""
+
+[[dialog.items]]
+kind = 64
+disabled = true
+rect = [34, 178, 59, 195]
+data = "0320"
+
+[[dialog.items]]
+kind = 0
+rect = [37, 181, 45, 192]
+data = ""
+
+[[dialog.items]]
+kind = 0
+rect = [45, 181, 54, 192]
+data = ""
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [8, 99, 23, 193]
+text = "Set staff size"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [58, 12, 74, 199]
+text = "(points)"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [101, 36, 117, 142]
+text = "proportionally"
+
+[[dialog]]
+id = 460
+items_id = 460
+bounds = [70, 171, 278, 459]
+proc_id = 1
+visible = true
+title = ""
+
+[[dialog.items]]
+kind = 4
+rect = [175, 161, 195, 269]
+text = "OK"
+
+[[dialog.items]]
+kind = 4
+rect = [175, 26, 195, 134]
+text = "Cancel"
+
+[[dialog.items]]
+kind = 16
+rect = [79, 52, 95, 100]
+text = ""
+
+[[dialog.items]]
+kind = 16
+rect = [44, 129, 60, 177]
+text = ""
+
+[[dialog.items]]
+kind = 16
+rect = [79, 226, 95, 274]
+text = ""
+
+[[dialog.items]]
+kind = 16
+rect = [114, 140, 130, 188]
+text = ""
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [79, 12, 95, 48]
+text = "Left"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [44, 93, 60, 125]
+text = "Top"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [79, 172, 95, 212]
+text = "Right"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [114, 84, 130, 136]
+text = "Bottom"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [12, 76, 28, 220]
+text = "Set Margins in Inches"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [143, 12, 159, 72]
+text = "Paper is"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [143, 72, 159, 110]
+text = "xxx"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [143, 110, 159, 172]
+text = "in. wide,"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [143, 171, 159, 209]
+text = "xxx"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [143, 214, 159, 274]
+text = "in. high."
+
+[[dialog]]
+id = 485
+items_id = 485
+bounds = [364, 155, 536, 463]
+proc_id = 1
+go_away = true
+title = ""
+
+[[dialog.items]]
+kind = 4
+rect = [140, 224, 160, 294]
+text = "OK"
+
+[[dialog.items]]
+kind = 6
+rect = [60, 44, 76, 280]
+text = "FreeMIDI System"
+
+[[dialog.items]]
+kind = 6
+rect = [80, 44, 96, 280]
+text = "Open Music System (OMS)"
+
+[[dialog.items]]
+kind = 6
+rect = [100, 44, 116, 280]
+text = "MIDI Manager"
+
+[[dialog.items]]
+kind = 6
+rect = [120, 44, 136, 152]
+text = "Disable MIDI"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [16, 21, 48, 296]
+text = "The following MIDI drivers are available.\rChoose the one you want, or disable MIDI."
+
+[[dialog]]
+id = 489
+items_id = 489
+bounds = [25, 88, 393, 488]
+proc_id = 1
+go_away = true
+title = "MIDI Setup"
+
+[[dialog.items]]
+kind = 4
+rect = [334, 303, 354, 388]
+text = "OK"
+
+[[dialog.items]]
+kind = 4
+rect = [302, 303, 322, 388]
+text = "Cancel"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [35, 17, 49, 157]
+text = "Record MIDI channel"
+
+[[dialog.items]]
+kind = 16
+disabled = true
+rect = [35, 163, 50, 185]
+text = "---"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [60, 17, 76, 195]
+text = "Ignore notes shorter than"
+
+[[dialog.items]]
+kind = 16
+rect = [59, 211, 75, 237]
+text = ""
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [60, 244, 76, 330]
+text = "milliseconds"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [79, 76, 95, 206]
+text = "and below velocity"
+
+[[dialog.items]]
+kind = 16
+rect = [80, 211, 96, 237]
+text = ""
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [103, 17, 119, 147]
+text = "Chord notes within"
+
+[[dialog.items]]
+kind = 16
+rect = [103, 150, 119, 181]
+text = ""
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [103, 189, 119, 275]
+text = "milliseconds"
+
+[[dialog.items]]
+kind = 8
+rect = [124, 18, 140, 256]
+text = "If no key signature, black keys use:"
+
+[[dialog.items]]
+kind = 6
+rect = [124, 258, 140, 325]
+text = "Sharps"
+
+[[dialog.items]]
+kind = 6
+rect = [124, 325, 140, 379]
+text = "Flats"
+
+[[dialog.items]]
+kind = 5
+rect = [146, 18, 162, 233]
+text = "Delete redundant accidentals"
+
+[[dialog.items]]
+kind = 6
+rect = [199, 17, 215, 308]
+text = 'Play from Parts" settings in Master Page'
+
+[[dialog.items]]
+kind = 5
+rect = [219, 39, 235, 300]
+text = "Send patch changes before playing"
+
+[[dialog.items]]
+kind = 6
+rect = [239, 18, 255, 394]
+text = "Ignore Parts' settings: play over Record MIDI channel"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [263, 17, 279, 124]
+text = "Master velocity"
+
+[[dialog.items]]
+kind = 16
+disabled = true
+rect = [262, 130, 277, 160]
+text = "---"
+
+[[dialog.items]]
+kind = 5
+rect = [262, 193, 278, 380]
+text = "Turn pages while playing"
+
+[[dialog.items]]
+kind = 5
+rect = [319, 18, 335, 263]
+text = "Feedback on note Insert and Drag"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [8, 111, 24, 300]
+text = "MIDI Recording Preferences"
+
+[[dialog.items]]
+kind = 0
+disabled = true
+rect = [169, 18, 172, 381]
+data = ""
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [178, 113, 194, 297]
+text = "MIDI Playback Preferences"
+
+[[dialog.items]]
+kind = 0
+disabled = true
+rect = [309, 16, 312, 260]
+data = ""
+
+[[dialog.items]]
+kind = 5
+rect = [284, 18, 300, 261]
+text = "Use modifier effects while playing"
+
+[[dialog]]
+id = 490
+items_id = 490
+bounds = [55, 106, 403, 510]
+proc_id = 1
+go_away = true
+title = "MIDI Setup"
+
+[[dialog.items]]
+kind = 4
+rect = [314, 295, 334, 380]
+text = "OK"
+
+[[dialog.items]]
+kind = 4
+rect = [282, 295, 302, 380]
+text = "Cancel"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [26, 10, 42, 150]
+text = "MIDI Record Device "
+
+[[dialog.items]]
+kind = 16
+disabled = true
+rect = [74, 350, 90, 372]
+text = "---"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [54, 10, 70, 176]
+text = "Ignore notes shorter than"
+
+[[dialog.items]]
+kind = 16
+rect = [53, 184, 69, 210]
+text = ""
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [54, 219, 70, 305]
+text = "milliseconds"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [73, 56, 90, 176]
+text = "and below velocity"
+
+[[dialog.items]]
+kind = 16
+rect = [74, 184, 90, 210]
+text = ""
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [97, 10, 113, 140]
+text = "Chord notes within"
+
+[[dialog.items]]
+kind = 16
+rect = [97, 143, 113, 174]
+text = ""
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [97, 182, 113, 268]
+text = "milliseconds"
+
+[[dialog.items]]
+kind = 8
+rect = [118, 11, 134, 249]
+text = "If no key signature, black keys use:"
+
+[[dialog.items]]
+kind = 6
+rect = [118, 251, 134, 318]
+text = "Sharps"
+
+[[dialog.items]]
+kind = 6
+rect = [118, 318, 134, 372]
+text = "Flats"
+
+[[dialog.items]]
+kind = 5
+rect = [136, 11, 152, 226]
+text = "Delete redundant accidentals"
+
+[[dialog.items]]
+kind = 6
+rect = [183, 10, 199, 301]
+text = 'Play from Parts" settings in Master Page'
+
+[[dialog.items]]
+kind = 5
+rect = [202, 32, 218, 293]
+text = "Send patch changes before playing"
+
+[[dialog.items]]
+kind = 6
+rect = [221, 11, 237, 387]
+text = "Ignore Parts' settings: play over Record MIDI channel"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [245, 10, 261, 117]
+text = "Master velocity"
+
+[[dialog.items]]
+kind = 16
+disabled = true
+rect = [244, 123, 260, 153]
+text = "---"
+
+[[dialog.items]]
+kind = 5
+rect = [244, 186, 260, 373]
+text = "Turn pages while playing"
+
+[[dialog.items]]
+kind = 5
+rect = [299, 11, 315, 254]
+text = "Feedback on note Insert and Drag"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [2, 104, 18, 293]
+text = "MIDI Recording Preferences"
+
+[[dialog.items]]
+kind = 0
+disabled = true
+rect = [159, 11, 162, 374]
+data = ""
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [164, 106, 180, 290]
+text = "MIDI Playback Preferences"
+
+[[dialog.items]]
+kind = 0
+disabled = true
+rect = [289, 9, 292, 253]
+data = ""
+
+[[dialog.items]]
+kind = 5
+rect = [266, 11, 282, 254]
+text = "Use modifier effects while playing"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [54, 332, 70, 388]
+text = "Channel"
+
+[[dialog.items]]
+kind = 0
+disabled = true
+rect = [25, 150, 43, 372]
+data = ""
+
+[[dialog]]
+id = 491
+items_id = 491
+bounds = [62, 76, 238, 428]
+proc_id = 1
+go_away = true
+title = "MIDI Setup"
+
+[[dialog.items]]
+kind = 4
+rect = [142, 254, 162, 334]
+text = "OK"
+
+[[dialog.items]]
+kind = 4
+rect = [142, 161, 162, 241]
+text = "Cancel"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [12, 104, 28, 269]
+text = "Metronome Preferences"
+
+[[dialog.items]]
+kind = 6
+rect = [35, 17, 51, 266]
+text = "Use MIDI note for metronome"
+
+[[dialog.items]]
+kind = 6
+rect = [112, 16, 128, 265]
+text = "Use internal click for metronome"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [56, 39, 72, 336]
+text = "Channel   Note number   Velocity   Duration"
+
+[[dialog.items]]
+kind = 16
+rect = [81, 49, 97, 79]
+text = ""
+
+[[dialog.items]]
+kind = 16
+rect = [81, 130, 97, 160]
+text = ""
+
+[[dialog.items]]
+kind = 16
+rect = [81, 210, 97, 240]
+text = ""
+
+[[dialog.items]]
+kind = 16
+rect = [81, 276, 97, 312]
+text = ""
+
+[[dialog]]
+id = 492
+items_id = 492
+bounds = [62, 76, 230, 500]
+proc_id = 1
+go_away = true
+title = "MIDI Setup"
+
+[[dialog.items]]
+kind = 4
+rect = [134, 330, 154, 410]
+text = "OK"
+
+[[dialog.items]]
+kind = 4
+rect = [104, 330, 124, 410]
+text = "Cancel"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [6, 134, 22, 299]
+text = "Metronome Preferences"
+
+[[dialog.items]]
+kind = 6
+rect = [30, 10, 46, 259]
+text = "Use MIDI note for metronome"
+
+[[dialog.items]]
+kind = 6
+rect = [134, 10, 154, 259]
+text = "Use internal click for metronome"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [50, 78, 66, 134]
+text = "Channel"
+
+[[dialog.items]]
+kind = 16
+rect = [71, 90, 87, 120]
+text = ""
+
+[[dialog.items]]
+kind = 16
+rect = [71, 180, 87, 210]
+text = ""
+
+[[dialog.items]]
+kind = 16
+rect = [71, 270, 87, 300]
+text = ""
+
+[[dialog.items]]
+kind = 16
+rect = [71, 360, 87, 394]
+text = ""
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [106, 26, 122, 80]
+text = "Device"
+
+[[dialog.items]]
+kind = 0
+disabled = true
+rect = [104, 80, 124, 312]
+data = ""
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [50, 154, 66, 244]
+text = "Note number"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [50, 258, 66, 316]
+text = "Velocity"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [50, 346, 66, 406]
+text = "Duration"
+
+[[dialog]]
+id = 493
+items_id = 493
+bounds = [62, 76, 214, 452]
+proc_id = 1
+go_away = true
+title = "MIDI Setup"
+
+[[dialog.items]]
+kind = 4
+rect = [120, 280, 140, 360]
+text = "OK"
+
+[[dialog.items]]
+kind = 4
+rect = [120, 190, 140, 270]
+text = "Cancel"
+
+[[dialog.items]]
+kind = 5
+rect = [36, 18, 52, 128]
+text = "Use MIDI thru"
+
+[[dialog.items]]
+kind = 0
+disabled = true
+rect = [80, 224, 98, 358]
+data = ""
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [58, 36, 74, 312]
+text = 'When recording, echo to the part"s device.'
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [80, 36, 96, 224]
+text = "When not recording, echo to "
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [8, 117, 24, 259]
+text = "MIDI Thru Preferences"
+
+[[dialog]]
+id = 500
+items_id = 500
+bounds = [80, 110, 200, 400]
+proc_id = 1
+title = ""
+
+[[dialog.items]]
+kind = 4
+rect = [92, 165, 112, 279]
+text = "OK"
+
+[[dialog.items]]
+kind = 4
+rect = [92, 18, 112, 132]
+text = "Cancel"
+
+[[dialog.items]]
+kind = 32
+disabled = true
+rect = [40, 108, 72, 140]
+data = "012c"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [7, 11, 24, 161]
+text = "Which key signature?"
+
+[[dialog.items]]
+kind = 0
+rect = [40, 108, 49, 120]
+data = ""
+
+[[dialog.items]]
+kind = 0
+rect = [50, 108, 59, 119]
+data = ""
+
+[[dialog.items]]
+kind = 0
+disabled = true
+rect = [27, 20, 75, 106]
+data = ""
+
+[[dialog.items]]
+kind = 8
+rect = [21, 182, 37, 254]
+text = "Insert it:"
+
+[[dialog.items]]
+kind = 6
+rect = [40, 182, 58, 283]
+text = "On this staff"
+
+[[dialog.items]]
+kind = 6
+rect = [62, 182, 81, 285]
+text = "On all staves"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [21, 182, 37, 268]
+text = "Replace it:"
+
+[[dialog]]
+id = 510
+items_id = 510
+bounds = [80, 115, 249, 395]
+proc_id = 1
+title = ""
+
+[[dialog.items]]
+kind = 4
+rect = [140, 155, 160, 265]
+text = "OK"
+
+[[dialog.items]]
+kind = 4
+rect = [140, 22, 160, 132]
+text = "Cancel"
+
+[[dialog.items]]
+kind = 64
+disabled = true
+rect = [26, 104, 52, 121]
+data = "0320"
+
+[[dialog.items]]
+kind = 64
+disabled = true
+rect = [48, 104, 74, 121]
+data = "0320"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [4, 8, 21, 161]
+text = "Which time signature?"
+
+[[dialog.items]]
+kind = 0
+rect = [30, 107, 39, 119]
+data = ""
+
+[[dialog.items]]
+kind = 0
+disabled = true
+rect = [27, 20, 75, 106]
+data = ""
+
+[[dialog.items]]
+kind = 0
+rect = [40, 107, 49, 119]
+data = ""
+
+[[dialog.items]]
+kind = 0
+rect = [52, 107, 61, 119]
+data = ""
+
+[[dialog.items]]
+kind = 0
+rect = [62, 107, 71, 119]
+data = ""
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [19, 167, 35, 234]
+text = "Insert it:"
+
+[[dialog.items]]
+kind = 6
+rect = [36, 167, 52, 271]
+text = "On this staff"
+
+[[dialog.items]]
+kind = 6
+rect = [58, 167, 74, 271]
+text = "On all staves"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [86, 22, 102, 85]
+text = "Show as:"
+
+[[dialog.items]]
+kind = 6
+rect = [86, 94, 102, 162]
+text = "Normal"
+
+[[dialog.items]]
+kind = 6
+rect = [86, 169, 102, 203]
+text = "C"
+
+[[dialog.items]]
+kind = 6
+rect = [86, 204, 102, 254]
+text = "Cut"
+
+[[dialog.items]]
+kind = 6
+rect = [108, 94, 124, 226]
+text = "Top number only"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [19, 167, 35, 245]
+text = "Replace it:"
+
+[[dialog]]
+id = 570
+items_id = 570
+bounds = [101, 117, 239, 441]
+proc_id = 1
+go_away = true
+title = ""
+
+[[dialog.items]]
+kind = 4
+rect = [109, 239, 129, 307]
+text = "OK"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [3, 124, 19, 206]
+text = "Group Parts"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [28, 7, 44, 273]
+text = "Show grouping with:"
+
+[[dialog.items]]
+kind = 6
+rect = [50, 7, 66, 129]
+text = "Square bracket"
+
+[[dialog.items]]
+kind = 6
+rect = [50, 140, 66, 300]
+text = "Curly brace"
+
+[[dialog.items]]
+kind = 5
+rect = [78, 7, 94, 341]
+text = "Extend barlines across staves in the group"
+
+[[dialog]]
+id = 580
+items_id = 580
+bounds = [88, 51, 213, 500]
+proc_id = 2
+go_away = true
+title = ""
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [224, 16409, 256, 16817]
+text = "This copy is pre-registered."
+
+[[dialog.items]]
+kind = 64
+rect = [0, 0, 125, 449]
+data = "0244"
+
+[[dialog.items]]
+kind = 64
+disabled = true
+rect = [256, 16388, 263, 16837]
+data = "0082"
+
+[[dialog.items]]
+kind = 64
+disabled = true
+rect = [221, 0, 256, 14]
+data = "0083"
+
+[[dialog.items]]
+kind = 64
+disabled = true
+rect = [221, 435, 256, 449]
+data = "0083"
+
+[[dialog]]
+id = 590
+items_id = 590
+bounds = [117, 143, 263, 495]
+proc_id = 1
+go_away = true
+title = ""
+
+[[dialog.items]]
+kind = 4
+rect = [117, 223, 137, 338]
+text = "Insert anyway"
+
+[[dialog.items]]
+kind = 4
+rect = [117, 143, 137, 207]
+text = "Cancel"
+
+[[dialog.items]]
+kind = 32
+disabled = true
+rect = [8, 8, 40, 40]
+data = "0001"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [6, 48, 70, 342]
+text = "This measure contains unknown duration notes. If you insert a barline here, then delete it, Transcribe Recording will not give correct results for the surrounding notes."
+
+[[dialog.items]]
+kind = 5
+rect = [82, 48, 102, 342]
+text = 'Don"t ask again until I restart Nightingale'
+
+[[dialog]]
+id = 599
+items_id = 599
+bounds = [190, 170, 316, 386]
+proc_id = 4
+title = " Note/Rest Modifier"
+
+[[dialog.items]]
+kind = 4
+rect = [98, 117, 118, 205]
+text = "OK"
+
+[[dialog.items]]
+kind = 4
+rect = [98, 9, 118, 97]
+text = "Cancel"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [13, 9, 31, 62]
+text = "Horiz."
+
+[[dialog.items]]
+kind = 16
+disabled = true
+rect = [14, 71, 30, 102]
+text = "---"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [35, 9, 53, 62]
+text = "Vertical"
+
+[[dialog.items]]
+kind = 16
+disabled = true
+rect = [36, 71, 52, 102]
+text = "---"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [57, 9, 75, 58]
+text = "Data"
+
+[[dialog.items]]
+kind = 16
+disabled = true
+rect = [58, 71, 74, 102]
+text = "---"
+
+[[dialog.items]]
+kind = 0
+rect = [6, 122, 66, 205]
+data = ""
+
+[[dialog.items]]
+kind = 4
+rect = [69, 110, 87, 156]
+text = "Prev"
+
+[[dialog.items]]
+kind = 4
+rect = [69, 166, 87, 212]
+text = "Next"
+
+[[dialog]]
+id = 601
+items_id = 601
+bounds = [66, 46, 324, 466]
+proc_id = 1
+title = ""
+
+[[dialog.items]]
+kind = 4
+rect = [228, 296, 248, 408]
+text = "OK"
+
+[[dialog.items]]
+kind = 4
+rect = [228, 170, 248, 282]
+text = "Cancel"
+
+[[dialog.items]]
+kind = 4
+rect = [225, 16542, 248, 16654]
+text = "Save & OK"
+
+[[dialog.items]]
+kind = 0
+rect = [16, 44, 32, 223]
+data = ""
+
+[[dialog.items]]
+kind = 0
+disabled = true
+rect = [24, 16, 216, 412]
+data = ""
+
+[[dialog.items]]
+kind = 8
+rect = [48, 16428, 64, 16636]
+text = "Extra top margin on first page"
+
+[[dialog.items]]
+kind = 16
+rect = [48, 16640, 64, 16680]
+text = "n.nn"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [48, 16697, 64, 16720]
+text = "in."
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [79, 16428, 97, 16621]
+text = "Mouse shake maximum time"
+
+[[dialog.items]]
+kind = 16
+rect = [79, 16626, 95, 16653]
+text = ""
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [79, 16662, 97, 16698]
+text = "ticks"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [117, 16428, 133, 16591]
+text = "Default time signature"
+
+[[dialog.items]]
+kind = 16
+rect = [107, 16601, 123, 16627]
+text = "nn"
+
+[[dialog.items]]
+kind = 16
+rect = [128, 16601, 144, 16627]
+text = "dd"
+
+[[dialog.items]]
+kind = 8
+rect = [154, 16428, 170, 16600]
+text = "Default staff size rastral"
+
+[[dialog.items]]
+kind = 16
+rect = [154, 16607, 170, 16627]
+text = ""
+
+[[dialog.items]]
+kind = 5
+rect = [184, 16427, 198, 16765]
+text = "On Save, make a backup copy"
+
+[[dialog.items]]
+kind = 5
+rect = [80, 16406, 97, 16747]
+text = "Create beams with contemporary-style rests"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [131, 16408, 147, 16533]
+text = "Use spacing table:"
+
+[[dialog.items]]
+kind = 0
+rect = [131, 16539, 147, 16661]
+data = ""
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [163, 16408, 179, 16531]
+text = "Use music font:"
+
+[[dialog.items]]
+kind = 0
+rect = [163, 16540, 179, 16662]
+data = ""
+
+[[dialog.items]]
+kind = 16
+rect = [57, 16493, 70, 16521]
+text = ""
+
+[[dialog.items]]
+kind = 16
+rect = [75, 16493, 88, 16521]
+text = ""
+
+[[dialog.items]]
+kind = 16
+rect = [57, 16605, 70, 16633]
+text = ""
+
+[[dialog.items]]
+kind = 16
+rect = [75, 16605, 88, 16633]
+text = ""
+
+[[dialog.items]]
+kind = 16
+rect = [57, 16708, 70, 16736]
+text = ""
+
+[[dialog.items]]
+kind = 16
+rect = [120, 16493, 133, 16521]
+text = ""
+
+[[dialog.items]]
+kind = 16
+rect = [138, 16493, 151, 16521]
+text = ""
+
+[[dialog.items]]
+kind = 16
+rect = [120, 16708, 133, 16736]
+text = ""
+
+[[dialog.items]]
+kind = 16
+rect = [138, 16708, 151, 16736]
+text = ""
+
+[[dialog.items]]
+kind = 16
+rect = [171, 16515, 184, 16542]
+text = ""
+
+[[dialog.items]]
+kind = 16
+rect = [171, 16751, 184, 16779]
+text = ""
+
+[[dialog.items]]
+kind = 16
+rect = [192, 16751, 205, 16779]
+text = ""
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [33, 16403, 49, 16784]
+text = "PostScript printing line widths (space % between staff lines):"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [54, 16408, 70, 16483]
+text = "Staff lines"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [74, 16408, 90, 16488]
+text = "Ledger lines"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [54, 16532, 70, 16592]
+text = "Barlines"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [74, 16532, 90, 16602]
+text = "Slurs/ties"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [54, 16660, 70, 16703]
+text = "Stems"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [96, 16403, 112, 16633]
+text = "Stem lengths (quarter-spaces [q-s]):"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [119, 16408, 133, 16467]
+text = "Normal"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [137, 16408, 151, 16483]
+text = "Grace note"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [119, 16546, 133, 16696]
+text = "2 voices on same staff"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [137, 16546, 151, 16698]
+text = "2 voices, outside staff"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [168, 16408, 184, 16511]
+text = "Rel. beam slope"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [168, 16548, 184, 16566]
+text = "%"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [168, 16570, 184, 16734]
+text = "Space after barline (q-s)"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [192, 16408, 208, 16734]
+text = "Hor. offset so accidentals avoid overlap (appr.q-s)"
+
+[[dialog]]
+id = 650
+items_id = 650
+bounds = [57, 112, 331, 436]
+proc_id = 1
+title = ""
+
+[[dialog.items]]
+kind = 4
+rect = [243, 224, 263, 304]
+text = "OK"
+
+[[dialog.items]]
+kind = 4
+rect = [243, 133, 263, 213]
+text = "Cancel"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [4, 9, 20, 269]
+text = "^0"
+
+[[dialog.items]]
+kind = 5
+rect = [30, 8, 46, 304]
+text = "Change system breaks"
+
+[[dialog.items]]
+kind = 6
+rect = [72, 32, 88, 104]
+text = "At most"
+
+[[dialog.items]]
+kind = 16
+rect = [82, 109, 98, 137]
+text = ""
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [82, 143, 98, 288]
+text = "measures per system"
+
+[[dialog.items]]
+kind = 5
+rect = [111, 32, 127, 192]
+text = "Justify afterwards"
+
+[[dialog.items]]
+kind = 8
+rect = [140, 9, 156, 305]
+text = "Change page breaks"
+
+[[dialog.items]]
+kind = 6
+rect = [182, 32, 198, 106]
+text = "At most"
+
+[[dialog.items]]
+kind = 16
+rect = [182, 111, 198, 139]
+text = ""
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [182, 145, 198, 290]
+text = "systems per page"
+
+[[dialog.items]]
+kind = 6
+rect = [50, 32, 66, 292]
+text = "As many measures per system as fit"
+
+[[dialog.items]]
+kind = 6
+rect = [90, 32, 106, 104]
+text = "Exactly"
+
+[[dialog.items]]
+kind = 0
+disabled = true
+rect = [46, 28, 132, 296]
+data = ""
+
+[[dialog.items]]
+kind = 6
+rect = [162, 33, 178, 293]
+text = "As many systems per page as fit"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [213, 9, 229, 214]
+text = "Extra top margin on first page"
+
+[[dialog.items]]
+kind = 16
+rect = [213, 220, 229, 258]
+text = "n.nn"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [213, 265, 229, 287]
+text = "in."
+
+[[dialog.items]]
+kind = 0
+rect = [209, 8, 233, 305]
+data = ""
+
+[[dialog]]
+id = 653
+items_id = 653
+bounds = [70, 135, 172, 429]
+proc_id = 1
+title = "  (Crowding dialog)"
+
+[[dialog.items]]
+kind = 4
+rect = [75, 156, 95, 282]
+text = "OK"
+
+[[dialog.items]]
+kind = 4
+rect = [75, 12, 95, 138]
+text = "Cancel"
+
+[[dialog.items]]
+kind = 16
+disabled = true
+rect = [30, 157, 45, 192]
+text = " "
+
+[[dialog.items]]
+kind = 64
+disabled = true
+rect = [25, 136, 51, 153]
+data = "0320"
+
+[[dialog.items]]
+kind = 0
+rect = [29, 139, 38, 150]
+data = ""
+
+[[dialog.items]]
+kind = 0
+rect = [38, 139, 47, 150]
+data = ""
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [30, 199, 45, 284]
+text = "% of normal"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [30, 9, 45, 93]
+text = "Respace to:"
+
+[[dialog.items]]
+kind = 64
+rect = [24, 111, 51, 138]
+data = "032a"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [5, 5, 23, 293]
+text = 'Selected measures" spacing is xxx to yyy%.'
+
+[[dialog]]
+id = 660
+items_id = 660
+bounds = [125, 137, 253, 465]
+proc_id = 1
+visible = true
+go_away = true
+title = ""
+
+[[dialog.items]]
+kind = 4
+rect = [97, 159, 117, 320]
+text = "Paste at lowest level"
+
+[[dialog.items]]
+kind = 4
+rect = [97, 75, 117, 147]
+text = "Cancel"
+
+[[dialog.items]]
+kind = 32
+disabled = true
+rect = [8, 8, 40, 40]
+data = "0000"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [6, 47, 92, 324]
+text = "There are ^0 staves in the clipboard but only ^1 stave(s) from the insertion point down in the score. Do you want to paste at the lowest level where all staves fit?"
+
+[[dialog]]
+id = 670
+items_id = 670
+bounds = [80, 45, 296, 469]
+proc_id = 1
+go_away = true
+title = ""
+
+[[dialog.items]]
+kind = 4
+rect = [190, 339, 210, 409]
+text = "OK"
+
+[[dialog.items]]
+kind = 0
+rect = [25, 221, 121, 417]
+data = ""
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [25, 4, 121, 214]
+text = 'Nightingale can"t merge here because the material you"ve copied and are now trying to merge has rhythm conflicts or barline conflicts with the voice(s) in this list.'
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [132, 5, 183, 416]
+text = "For each voice listed, Copy its material separately; use Look at One Voice to select a new or unused voice; and then Paste Merge again."
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [3, 93, 19, 331]
+text = 'Can"t Paste Merge: Rhythm Conflict'
+
+[[dialog]]
+id = 685
+items_id = 685
+bounds = [84, 128, 308, 444]
+proc_id = 1
+go_away = true
+title = ""
+
+[[dialog.items]]
+kind = 4
+rect = [193, 216, 213, 303]
+text = "OK"
+
+[[dialog.items]]
+kind = 4
+rect = [192, 119, 212, 206]
+text = "Cancel"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [2, 111, 17, 206]
+text = "Extract Parts"
+
+[[dialog.items]]
+kind = 6
+rect = [26, 8, 42, 138]
+text = "Extract all parts"
+
+[[dialog.items]]
+kind = 6
+rect = [46, 8, 62, 113]
+text = "Extract only"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [46, 111, 63, 286]
+text = "(part name)"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [69, 9, 103, 294]
+text = "Do you want to save the parts documents immediately or leave them open?"
+
+[[dialog.items]]
+kind = 6
+rect = [108, 21, 126, 158]
+text = "Save immediately"
+
+[[dialog.items]]
+kind = 6
+rect = [108, 168, 126, 268]
+text = "Leave open"
+
+[[dialog.items]]
+kind = 5
+rect = [133, 11, 149, 289]
+text = "Respace and reformat extracted parts"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [157, 42, 173, 120]
+text = "Respace at"
+
+[[dialog.items]]
+kind = 16
+rect = [158, 123, 174, 158]
+text = ""
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [159, 165, 174, 253]
+text = "% of normal"
+
+[[dialog.items]]
+kind = 0
+rect = [153, 31, 181, 307]
+data = ""
+
+[[dialog]]
+id = 690
+items_id = 690
+bounds = [70, 81, 152, 405]
+proc_id = 1
+title = "  (Multibar rest dialog)"
+
+[[dialog.items]]
+kind = 4
+rect = [54, 225, 74, 315]
+text = "OK"
+
+[[dialog.items]]
+kind = 4
+rect = [54, 117, 74, 207]
+text = "Cancel"
+
+[[dialog.items]]
+kind = 16
+disabled = true
+rect = [11, 199, 26, 228]
+text = " "
+
+[[dialog.items]]
+kind = 64
+disabled = true
+rect = [6, 234, 32, 247]
+data = "0320"
+
+[[dialog.items]]
+kind = 0
+rect = [10, 238, 19, 245]
+data = ""
+
+[[dialog.items]]
+kind = 0
+rect = [19, 238, 28, 245]
+data = ""
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [10, 6, 25, 193]
+text = "Set whole/multibar rests to"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [11, 252, 29, 322]
+text = "measures"
+
+[[dialog]]
+id = 699
+items_id = 699
+bounds = [45, 8, 311, 562]
+proc_id = 1
+go_away = true
+title = "   Title"
+
+[[dialog.items]]
+kind = 4
+rect = [233, 474, 254, 541]
+text = "OK"
+
+[[dialog.items]]
+kind = 4
+rect = [200, 474, 223, 541]
+text = "Cancel"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [4, 365, 20, 528]
+text = "Transposition and Range\r        "
+
+[[dialog.items]]
+kind = 6
+rect = [74, 386, 90, 458]
+text = "top:"
+
+[[dialog.items]]
+kind = 6
+rect = [99, 370, 114, 460]
+text = "transpose:"
+
+[[dialog.items]]
+kind = 6
+rect = [124, 386, 140, 458]
+text = "bottom:"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [170, 8, 185, 100]
+text = "Part name"
+
+[[dialog.items]]
+kind = 16
+rect = [189, 8, 205, 200]
+text = ""
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [214, 8, 230, 101]
+text = "Abbreviation"
+
+[[dialog.items]]
+kind = 16
+rect = [233, 8, 249, 162]
+text = "   "
+
+[[dialog.items]]
+kind = 0
+rect = [21, 8, 167, 200]
+data = ""
+
+[[dialog.items]]
+kind = 4
+rect = [80, 249, 100, 292]
+text = "Up"
+
+[[dialog.items]]
+kind = 4
+rect = [112, 249, 132, 292]
+text = "Down"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [3, 8, 18, 130]
+text = "Instruments"
+
+[[dialog.items]]
+kind = 5
+rect = [161, 16704, 181, 16802]
+text = "Nonpitched"
+
+[[dialog.items]]
+kind = 16
+rect = [164, 16600, 180, 16624]
+text = "UNUSED"
+
+[[dialog.items]]
+kind = 16
+rect = [164, 16641, 180, 16669]
+text = "UNUSED"
+
+[[dialog.items]]
+kind = 16
+rect = [234, 415, 250, 449]
+text = "-128"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [144, 16592, 159, 16633]
+text = "Chan.UNUSED"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [214, 290, 230, 333]
+text = "Sound"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [201, 406, 215, 460]
+text = "Balance"
+
+[[dialog.items]]
+kind = 0
+disabled = true
+rect = [6, 299, 198, 363]
+data = ""
+
+[[dialog.items]]
+kind = 0
+disabled = true
+rect = [74, 461, 149, 485]
+data = ""
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [213, 404, 229, 460]
+text = "Velocity"
+
+[[dialog.items]]
+kind = 0
+disabled = true
+rect = [232, 170, 251, 286]
+data = ""
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [214, 170, 230, 221]
+text = "Device"
+
+[[dialog.items]]
+kind = 0
+disabled = true
+rect = [232, 290, 251, 406]
+data = ""
+
+[[dialog]]
+id = 700
+items_id = 700
+bounds = [45, 8, 307, 518]
+proc_id = 1
+go_away = true
+title = "   Title"
+
+[[dialog.items]]
+kind = 4
+rect = [230, 434, 250, 501]
+text = "OK"
+
+[[dialog.items]]
+kind = 4
+rect = [196, 434, 218, 501]
+text = "Cancel"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [4, 365, 38, 488]
+text = "Transposition\r            and Range\r        "
+
+[[dialog.items]]
+kind = 6
+rect = [74, 386, 90, 458]
+text = "top:"
+
+[[dialog.items]]
+kind = 6
+rect = [99, 370, 114, 460]
+text = "transpose:"
+
+[[dialog.items]]
+kind = 6
+rect = [124, 386, 140, 458]
+text = "bottom:"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [170, 6, 185, 147]
+text = "Part name"
+
+[[dialog.items]]
+kind = 16
+rect = [189, 8, 205, 200]
+text = ""
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [212, 4, 227, 99]
+text = "Abbreviation"
+
+[[dialog.items]]
+kind = 16
+rect = [233, 5, 249, 159]
+text = "   "
+
+[[dialog.items]]
+kind = 0
+rect = [21, 6, 167, 200]
+data = ""
+
+[[dialog.items]]
+kind = 4
+rect = [80, 236, 100, 292]
+text = "Up"
+
+[[dialog.items]]
+kind = 4
+rect = [112, 236, 132, 292]
+text = "Down"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [3, 6, 18, 130]
+text = "Instruments"
+
+[[dialog.items]]
+kind = 5
+rect = [161, 16704, 181, 16802]
+text = "Nonpitched"
+
+[[dialog.items]]
+kind = 16
+rect = [234, 289, 250, 313]
+text = "-9"
+
+[[dialog.items]]
+kind = 16
+rect = [234, 330, 250, 358]
+text = "-99"
+
+[[dialog.items]]
+kind = 16
+rect = [234, 375, 250, 409]
+text = "-128"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [214, 285, 229, 322]
+text = "Chan."
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [214, 327, 229, 367]
+text = "Patch"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [199, 366, 213, 424]
+text = "Balance"
+
+[[dialog.items]]
+kind = 0
+disabled = true
+rect = [6, 299, 198, 363]
+data = ""
+
+[[dialog.items]]
+kind = 0
+disabled = true
+rect = [74, 461, 149, 485]
+data = ""
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [213, 366, 229, 424]
+text = "Velocity"
+
+[[dialog.items]]
+kind = 0
+disabled = true
+rect = [231, 166, 250, 282]
+data = ""
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [213, 166, 229, 217]
+text = "Device"
+
+[[dialog]]
+id = 702
+items_id = 702
+bounds = [85, 180, 175, 430]
+proc_id = 1
+title = "  (MIDI balance dialog)"
+
+[[dialog.items]]
+kind = 4
+rect = [62, 155, 82, 235]
+text = "OK"
+
+[[dialog.items]]
+kind = 4
+rect = [62, 58, 82, 138]
+text = "Cancel"
+
+[[dialog.items]]
+kind = 16
+disabled = true
+rect = [9, 180, 24, 210]
+text = " "
+
+[[dialog.items]]
+kind = 64
+disabled = true
+rect = [2, 214, 28, 231]
+data = "0320"
+
+[[dialog.items]]
+kind = 0
+rect = [7, 216, 16, 227]
+data = ""
+
+[[dialog.items]]
+kind = 0
+rect = [16, 216, 25, 227]
+data = ""
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [9, 16, 24, 165]
+text = "MIDI balance velocity"
+
+[[dialog]]
+id = 703
+items_id = 703
+bounds = [66, 61, 224, 387]
+proc_id = 1
+go_away = true
+title = "   Title"
+
+[[dialog.items]]
+kind = 4
+rect = [130, 240, 150, 312]
+text = "OK"
+
+[[dialog.items]]
+kind = 4
+rect = [98, 240, 118, 312]
+text = "Cancel"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [6, 76, 22, 250]
+text = "Instrument MIDI Settings"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [38, 12, 54, 104]
+text = "Part name:"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [38, 106, 54, 298]
+text = ""
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [57, 12, 73, 104]
+text = "Abbreviation:"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [57, 106, 73, 298]
+text = "   "
+
+[[dialog.items]]
+kind = 16
+rect = [120, 32, 136, 56]
+text = "-9"
+
+[[dialog.items]]
+kind = 16
+rect = [120, 89, 136, 117]
+text = "-99"
+
+[[dialog.items]]
+kind = 16
+rect = [120, 152, 136, 186]
+text = "-128"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [100, 14, 115, 71]
+text = "Channel"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [100, 84, 115, 127]
+text = "Patch"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [84, 140, 100, 200]
+text = "Balance"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [100, 140, 117, 196]
+text = "Velocity"
+
+[[dialog]]
+id = 705
+items_id = 705
+bounds = [86, 156, 174, 444]
+proc_id = 1
+title = "  (GoTo Page dialog)"
+
+[[dialog.items]]
+kind = 4
+rect = [60, 182, 80, 276]
+text = "OK"
+
+[[dialog.items]]
+kind = 4
+rect = [60, 74, 80, 168]
+text = "Cancel"
+
+[[dialog.items]]
+kind = 16
+rect = [11, 203, 25, 252]
+text = " "
+
+[[dialog.items]]
+kind = 64
+disabled = true
+rect = [5, 258, 31, 275]
+data = "0320"
+
+[[dialog.items]]
+kind = 0
+rect = [9, 261, 18, 271]
+data = ""
+
+[[dialog.items]]
+kind = 0
+rect = [18, 261, 27, 271]
+data = ""
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [9, 8, 25, 50]
+text = "Go to"
+
+[[dialog.items]]
+kind = 0
+rect = [9, 51, 25, 190]
+data = ""
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [31, 199, 47, 288]
+text = "(range)"
+
+[[dialog]]
+id = 706
+items_id = 706
+bounds = [66, 47, 266, 415]
+proc_id = 1
+go_away = true
+title = "   Title"
+
+[[dialog.items]]
+kind = 4
+rect = [168, 280, 188, 352]
+text = "OK"
+
+[[dialog.items]]
+kind = 4
+rect = [168, 196, 188, 268]
+text = "Cancel"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [6, 104, 22, 265]
+text = "Instrument MIDI Settings"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [38, 12, 54, 104]
+text = "Part name:"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [38, 106, 54, 298]
+text = ""
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [57, 12, 73, 104]
+text = "Abbreviation:"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [57, 106, 73, 298]
+text = "   "
+
+[[dialog.items]]
+kind = 0
+rect = [124, 160, 143, 292]
+data = ""
+
+[[dialog.items]]
+kind = 0
+disabled = true
+rect = [124, 12, 143, 144]
+data = ""
+
+[[dialog.items]]
+kind = 16
+rect = [126, 312, 142, 346]
+text = "-128"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [104, 160, 119, 217]
+text = "Sound"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [104, 12, 120, 87]
+text = "Device"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [86, 304, 102, 360]
+text = "Balance"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [104, 304, 120, 362]
+text = "Velocity"
+
+[[dialog]]
+id = 711
+items_id = 711
+bounds = [84, 30, 180, 522]
+proc_id = 1
+title = ""
+
+[[dialog.items]]
+kind = 4
+rect = [66, 380, 86, 476]
+text = "OK"
+
+[[dialog.items]]
+kind = 4
+rect = [66, 267, 86, 363]
+text = "Cancel"
+
+[[dialog.items]]
+kind = 0
+rect = [24, 59, 40, 160]
+data = ""
+
+[[dialog.items]]
+kind = 0
+rect = [24, 196, 40, 317]
+data = ""
+
+[[dialog.items]]
+kind = 0
+rect = [24, 352, 40, 400]
+data = ""
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [24, 6, 40, 56]
+text = "Change"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [24, 205, 40, 311]
+text = "(staticProperty)"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [22, 326, 38, 347]
+text = "to"
+
+[[dialog.items]]
+kind = 16
+rect = [25, 348, 39, 383]
+text = ""
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [24, 348, 40, 404]
+text = "(staticValue)"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [24, 408, 40, 480]
+text = "qtr-spaces"
+
+[[dialog.items]]
+kind = 6
+rect = [5, 326, 21, 435]
+text = "to default"
+
+[[dialog.items]]
+kind = 6
+rect = [43, 326, 59, 365]
+text = "to"
+
+[[dialog.items]]
+kind = 16
+rect = [43, 372, 59, 407]
+text = ""
+
+[[dialog]]
+id = 714
+items_id = 714
+bounds = [75, 96, 379, 506]
+proc_id = 1
+go_away = true
+title = ""
+
+[[dialog.items]]
+kind = 4
+rect = [275, 328, 295, 398]
+text = "OK"
+
+[[dialog.items]]
+kind = 4
+rect = [275, 246, 295, 316]
+text = "Cancel"
+
+[[dialog.items]]
+kind = 0
+rect = [10, 10, 265, 400]
+data = ""
+
+[[dialog]]
+id = 718
+items_id = 718
+bounds = [215, 101, 469, 483]
+proc_id = 1
+go_away = true
+title = ""
+
+[[dialog.items]]
+kind = 4
+rect = [222, 300, 242, 374]
+text = "Flow"
+
+[[dialog.items]]
+kind = 4
+rect = [222, 214, 242, 288]
+text = "Cancel"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [6, 6, 22, 151]
+text = "Flow-in Text in Style:"
+
+[[dialog.items]]
+kind = 0
+rect = [32, 7, 208, 375]
+data = ""
+
+[[dialog.items]]
+kind = 0
+rect = [6, 157, 22, 251]
+data = ""
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [6, 272, 23, 377]
+text = "Static text"
+
+[[dialog.items]]
+kind = 64
+disabled = true
+rect = [214, 5, 249, 203]
+data = "02ce"
+
+[[dialog]]
+id = 720
+items_id = 720
+bounds = [86, 137, 180, 441]
+proc_id = 1
+go_away = true
+title = "  (Look at dialog)"
+
+[[dialog.items]]
+kind = 4
+rect = [65, 168, 85, 294]
+text = "OK"
+
+[[dialog.items]]
+kind = 4
+rect = [65, 14, 85, 140]
+text = "Cancel"
+
+[[dialog.items]]
+kind = 16
+rect = [9, 107, 24, 134]
+text = " "
+
+[[dialog.items]]
+kind = 64
+disabled = true
+rect = [3, 137, 29, 154]
+data = "0320"
+
+[[dialog.items]]
+kind = 0
+rect = [7, 140, 16, 151]
+data = ""
+
+[[dialog.items]]
+kind = 0
+rect = [16, 140, 25, 151]
+data = ""
+
+[[dialog.items]]
+kind = 8
+rect = [9, 9, 24, 103]
+text = "Look at voice"
+
+[[dialog.items]]
+kind = 8
+rect = [9, 156, 25, 177]
+text = "of xxx"
+
+[[dialog.items]]
+kind = 8
+rect = [9, 177, 25, 297]
+text = "xxx"
+
+[[dialog.items]]
+kind = 4
+rect = [34, 104, 54, 182]
+text = "New  \u0011N"
+
+[[dialog]]
+id = 730
+items_id = 730
+bounds = [40, 60, 310, 348]
+proc_id = 1
+go_away = true
+title = "(measure numbers)"
+
+[[dialog.items]]
+kind = 4
+rect = [241, 154, 261, 278]
+text = "OK"
+
+[[dialog.items]]
+kind = 4
+rect = [241, 10, 261, 134]
+text = "Cancel"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [5, 86, 22, 211]
+text = "Measure Numbers"
+
+[[dialog.items]]
+kind = 6
+rect = [27, 8, 43, 69]
+text = "None"
+
+[[dialog.items]]
+kind = 6
+rect = [46, 8, 62, 70]
+text = "Every"
+
+[[dialog.items]]
+kind = 16
+disabled = true
+rect = [46, 74, 62, 98]
+text = "99"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [46, 106, 62, 177]
+text = "measures"
+
+[[dialog.items]]
+kind = 6
+rect = [66, 8, 82, 124]
+text = "Every system"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [88, 8, 105, 163]
+text = "First measure number:"
+
+[[dialog.items]]
+kind = 16
+disabled = true
+rect = [88, 170, 104, 204]
+text = "xx"
+
+[[dialog.items]]
+kind = 64
+disabled = true
+rect = [128, 9, 133, 282]
+data = "0096"
+
+[[dialog.items]]
+kind = 6
+rect = [140, 8, 156, 118]
+text = "Above system"
+
+[[dialog.items]]
+kind = 6
+rect = [158, 8, 174, 117]
+text = "Below system"
+
+[[dialog.items]]
+kind = 16
+rect = [150, 128, 166, 156]
+text = "xx"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [150, 162, 166, 243]
+text = "half-spaces"
+
+[[dialog.items]]
+kind = 8
+rect = [184, 8, 200, 129]
+text = "To right of barline"
+
+[[dialog.items]]
+kind = 16
+rect = [184, 135, 200, 163]
+text = "xx"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [184, 169, 200, 250]
+text = "half-spaces"
+
+[[dialog.items]]
+kind = 5
+rect = [205, 10, 221, 249]
+text = "If 1st measure of system, indent"
+
+[[dialog.items]]
+kind = 16
+rect = [205, 252, 221, 278]
+text = "xx"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [109, 9, 125, 194]
+text = "Start printing with number:"
+
+[[dialog.items]]
+kind = 6
+rect = [109, 197, 125, 232]
+text = "1"
+
+[[dialog.items]]
+kind = 6
+rect = [109, 231, 125, 266]
+text = "2"
+
+[[dialog]]
+id = 734
+items_id = 734
+bounds = [79, 80, 292, 491]
+proc_id = 1
+go_away = true
+title = ""
+
+[[dialog.items]]
+kind = 4
+rect = [126, 316, 146, 400]
+text = "Open"
+
+[[dialog.items]]
+kind = 0
+rect = [156, 16700, 178, 16780]
+data = ""
+
+[[dialog.items]]
+kind = 4
+rect = [183, 316, 203, 400]
+text = "Cancel  \u0011."
+
+[[dialog.items]]
+kind = 0
+rect = [25, 300, 48, 411]
+data = ""
+
+[[dialog.items]]
+kind = 4
+rect = [58, 316, 78, 400]
+text = "Eject"
+
+[[dialog.items]]
+kind = 4
+rect = [84, 316, 104, 400]
+text = "Drive"
+
+[[dialog.items]]
+kind = 0
+rect = [63, 7, 209, 295]
+data = ""
+
+[[dialog.items]]
+kind = 0
+rect = [4, 334, 16, 382]
+data = ""
+
+[[dialog.items]]
+kind = 0
+rect = [115, 307, 116, 404]
+data = ""
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [9, 7, 41, 295]
+text = "^0"
+
+[[dialog.items]]
+kind = 4
+rect = [156, 316, 176, 400]
+text = "New    \u0011N"
+
+[[dialog]]
+id = 735
+items_id = 735
+bounds = [70, 67, 322, 283]
+proc_id = 1
+go_away = true
+title = "(measure numbers)"
+
+[[dialog.items]]
+kind = 4
+rect = [222, 115, 242, 202]
+text = "OK"
+
+[[dialog.items]]
+kind = 4
+rect = [222, 13, 242, 100]
+text = "Cancel"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [6, 57, 23, 160]
+text = "Page Numbers"
+
+[[dialog.items]]
+kind = 6
+rect = [33, 9, 49, 68]
+text = "None"
+
+[[dialog.items]]
+kind = 6
+rect = [51, 9, 67, 189]
+text = "Every page but the first"
+
+[[dialog.items]]
+kind = 6
+rect = [69, 9, 85, 105]
+text = "Every page"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [94, 10, 111, 142]
+text = "First page number:"
+
+[[dialog.items]]
+kind = 16
+disabled = true
+rect = [93, 154, 109, 190]
+text = "xx"
+
+[[dialog.items]]
+kind = 64
+disabled = true
+rect = [118, 5, 123, 207]
+data = "0096"
+
+[[dialog.items]]
+kind = 6
+rect = [131, 13, 147, 144]
+text = "At top of page"
+
+[[dialog.items]]
+kind = 6
+rect = [150, 13, 166, 159]
+text = "At bottom of page"
+
+[[dialog.items]]
+kind = 6
+rect = [172, 14, 188, 65]
+text = "Left"
+
+[[dialog.items]]
+kind = 6
+rect = [172, 71, 188, 137]
+text = "Center"
+
+[[dialog.items]]
+kind = 6
+rect = [172, 144, 188, 204]
+text = "Right"
+
+[[dialog.items]]
+kind = 5
+rect = [192, 14, 208, 174]
+text = "Alternate left/right"
+
+[[dialog]]
+id = 736
+items_id = 736
+bounds = [29, 39, 487, 425]
+proc_id = 1
+go_away = true
+title = ""
+
+[[dialog.items]]
+kind = 4
+rect = [427, 296, 447, 374]
+text = "OK"
+
+[[dialog.items]]
+kind = 4
+rect = [427, 204, 447, 278]
+text = "Cancel"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [6, 91, 22, 304]
+text = "Page Numbers/Headers/Footers"
+
+[[dialog.items]]
+kind = 7
+rect = [52, 18, 70, 198]
+data = "00ca"
+
+[[dialog.items]]
+kind = 7
+rect = [70, 18, 88, 128]
+data = "00cb"
+
+[[dialog.items]]
+kind = 7
+rect = [34, 18, 52, 73]
+data = "00c9"
+
+[[dialog.items]]
+kind = 7
+rect = [34, 209, 52, 340]
+data = "00cd"
+
+[[dialog.items]]
+kind = 7
+rect = [52, 209, 70, 340]
+data = "00ce"
+
+[[dialog.items]]
+kind = 7
+rect = [76, 209, 94, 264]
+data = "00cf"
+
+[[dialog.items]]
+kind = 7
+rect = [76, 260, 93, 319]
+data = "00d0"
+
+[[dialog.items]]
+kind = 7
+rect = [76, 322, 94, 381]
+data = "00d1"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [99, 20, 115, 141]
+text = "First page number:"
+
+[[dialog.items]]
+kind = 16
+disabled = true
+rect = [100, 149, 113, 182]
+text = "1234"
+
+[[dialog.items]]
+kind = 7
+rect = [99, 209, 117, 361]
+data = "00c8"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [122, 20, 138, 270]
+text = "Offsets from edges of page (in points)"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [144, 85, 160, 146]
+text = "from top:"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [186, 59, 202, 146]
+text = "from bottom:"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [165, 8, 181, 69]
+text = "from left:"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [165, 162, 181, 233]
+text = "from right:"
+
+[[dialog.items]]
+kind = 16
+disabled = true
+rect = [145, 149, 158, 182]
+text = "1234"
+
+[[dialog.items]]
+kind = 16
+disabled = true
+rect = [187, 149, 200, 182]
+text = "1234"
+
+[[dialog.items]]
+kind = 16
+disabled = true
+rect = [166, 72, 179, 105]
+text = "1234"
+
+[[dialog.items]]
+kind = 16
+disabled = true
+rect = [166, 236, 179, 269]
+text = "1234"
+
+[[dialog.items]]
+kind = 7
+rect = [182, 280, 202, 376]
+data = "00cc"
+
+[[dialog.items]]
+kind = 64
+disabled = true
+rect = [205, 20, 210, 374]
+data = "0096"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [210, 19, 223, 70]
+text = "Header"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [228, 30, 244, 74]
+text = "Left"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [249, 30, 265, 74]
+text = "Center"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [270, 30, 286, 74]
+text = "Right"
+
+[[dialog.items]]
+kind = 16
+rect = [228, 80, 241, 359]
+text = ""
+
+[[dialog.items]]
+kind = 16
+rect = [249, 80, 262, 359]
+text = ""
+
+[[dialog.items]]
+kind = 16
+rect = [270, 80, 283, 359]
+text = ""
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [293, 19, 306, 68]
+text = "Footer"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [311, 30, 327, 74]
+text = "Left"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [332, 30, 348, 74]
+text = "Center"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [353, 30, 369, 74]
+text = "Right"
+
+[[dialog.items]]
+kind = 16
+rect = [311, 80, 324, 359]
+text = ""
+
+[[dialog.items]]
+kind = 16
+rect = [332, 80, 345, 359]
+text = ""
+
+[[dialog.items]]
+kind = 16
+rect = [353, 80, 366, 359]
+text = ""
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [380, 20, 416, 319]
+text = 'Type "%" in any text box to show the current page number.'
+
+[[dialog]]
+id = 741
+items_id = 741
+bounds = [115, 145, 296, 429]
+proc_id = 1
+title = ""
+
+[[dialog.items]]
+kind = 4
+rect = [152, 188, 172, 274]
+text = "OK"
+
+[[dialog.items]]
+kind = 4
+rect = [152, 85, 172, 171]
+text = "Cancel"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [3, 99, 19, 185]
+text = "Fancy Tuplet"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [28, 10, 44, 38]
+text = "99"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [29, 129, 45, 225]
+text = "in the time of"
+
+[[dialog.items]]
+kind = 16
+rect = [29, 233, 45, 261]
+text = "99"
+
+[[dialog.items]]
+kind = 6
+rect = [64, 8, 80, 131]
+text = "Show both"
+
+[[dialog.items]]
+kind = 6
+rect = [81, 8, 97, 129]
+text = "Show left only"
+
+[[dialog.items]]
+kind = 6
+rect = [98, 8, 114, 126]
+text = "Show neither"
+
+[[dialog.items]]
+kind = 0
+disabled = true
+rect = [64, 134, 136, 278]
+data = ""
+
+[[dialog.items]]
+kind = 5
+rect = [120, 8, 136, 129]
+text = "Show bracket"
+
+[[dialog.items]]
+kind = 0
+disabled = true
+rect = [25, 42, 52, 74]
+data = ""
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [29, 230, 45, 258]
+text = "xx"
+
+[[dialog.items]]
+kind = 16
+rect = [153, 16398, 169, 16451]
+text = "dummy"
+
+[[dialog]]
+id = 745
+items_id = 745
+bounds = [46, 145, 166, 470]
+proc_id = 1
+title = "Octava"
+
+[[dialog.items]]
+kind = 4
+rect = [91, 174, 111, 310]
+text = "OK"
+
+[[dialog.items]]
+kind = 4
+rect = [91, 12, 111, 148]
+text = "Cancel"
+
+[[dialog.items]]
+kind = 6
+rect = [30, 8, 50, 64]
+text = "8va"
+
+[[dialog.items]]
+kind = 6
+rect = [30, 104, 50, 184]
+text = "15ma"
+
+[[dialog.items]]
+kind = 6
+rect = [30, 212, 50, 296]
+text = "22ma"
+
+[[dialog.items]]
+kind = 6
+rect = [54, 8, 74, 100]
+text = "8va bassa"
+
+[[dialog.items]]
+kind = 6
+rect = [54, 104, 74, 212]
+text = "15ma bassa"
+
+[[dialog.items]]
+kind = 6
+rect = [54, 212, 74, 316]
+text = "22ma bassa"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [6, 123, 22, 204]
+text = "Octave Sign"
+
+[[dialog]]
+id = 750
+items_id = 750
+bounds = [80, 46, 355, 471]
+proc_id = 1
+title = ""
+
+[[dialog.items]]
+kind = 4
+rect = [244, 333, 264, 413]
+text = "OK"
+
+[[dialog.items]]
+kind = 4
+rect = [244, 236, 264, 316]
+text = "Cancel"
+
+[[dialog.items]]
+kind = 6
+rect = [43, 182, 62, 352]
+text = "Upper voice            \u0011U"
+
+[[dialog.items]]
+kind = 6
+rect = [62, 182, 78, 352]
+text = "Lower voice            \u0011L"
+
+[[dialog.items]]
+kind = 6
+rect = [79, 182, 98, 352]
+text = "Cross-staff voice    \u0011C"
+
+[[dialog.items]]
+kind = 6
+rect = [143, 182, 163, 421]
+text = "Remove Multivoice Notation \u00111"
+
+[[dialog.items]]
+kind = 5
+rect = [99, 83, 119, 367]
+text = "ONLY in measures with 2 or more voices"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [2, 144, 20, 280]
+text = "Multivoice Notation"
+
+[[dialog.items]]
+kind = 64
+disabled = true
+rect = [167, 4, 172, 419]
+data = "0096"
+
+[[dialog.items]]
+kind = 5
+rect = [197, 20, 215, 323]
+text = "Assume above choice from now on for the"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [215, 40, 233, 209]
+text = "^0"
+
+[[dialog.items]]
+kind = 0
+rect = [220, 40, 238, 216]
+data = ""
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [25, 12, 42, 364]
+text = "Divisi Style Notation for selected symbols only:"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [44, 52, 61, 182]
+text = "Show Selection as:"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [131, 12, 147, 183]
+text = "Standard Style Notation:"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [179, 12, 197, 270]
+text = "Notation Style for Future Entries only:"
+
+[[dialog]]
+id = 761
+items_id = 761
+bounds = [115, 198, 350, 479]
+proc_id = 1
+title = ""
+
+[[dialog.items]]
+kind = 4
+rect = [205, 196, 225, 266]
+text = "OK"
+
+[[dialog.items]]
+kind = 4
+rect = [205, 112, 225, 182]
+text = "Cancel"
+
+[[dialog.items]]
+kind = 5
+rect = [10, 7, 26, 238]
+text = "Set durations of selected notes"
+
+[[dialog.items]]
+kind = 0
+rect = [91, 69, 118, 99]
+data = ""
+
+[[dialog.items]]
+kind = 5
+rect = [96, 126, 112, 212]
+text = ""
+
+[[dialog.items]]
+kind = 5
+rect = [130, 24, 146, 273]
+text = "Remove gaps in voices afterwards"
+
+[[dialog.items]]
+kind = 5
+rect = [166, 7, 184, 168]
+text = "Set play durations to"
+
+[[dialog.items]]
+kind = 16
+rect = [167, 173, 183, 199]
+text = "199"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [167, 204, 182, 224]
+text = "%"
+
+[[dialog.items]]
+kind = 64
+rect = [100, 144, 109, 211]
+data = "01f4"
+
+[[dialog.items]]
+kind = 16
+rect = [140, 16399, 156, 16452]
+text = "dummy"
+
+[[dialog.items]]
+kind = 6
+rect = [31, 39, 47, 221]
+text = "Halve durations         \u0011H"
+
+[[dialog.items]]
+kind = 6
+rect = [50, 39, 66, 221]
+text = "Double durations       \u0011D"
+
+[[dialog.items]]
+kind = 6
+rect = [69, 39, 85, 221]
+text = "Set durations to:       \u0011S"
+
+[[dialog]]
+id = 763
+items_id = 763
+bounds = [102, 100, 202, 338]
+proc_id = 1
+title = ""
+
+[[dialog.items]]
+kind = 4
+rect = [70, 136, 90, 224]
+text = "OK"
+
+[[dialog.items]]
+kind = 4
+rect = [70, 34, 90, 122]
+text = "Cancel"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [26, 20, 42, 160]
+text = "Change modifier to:"
+
+[[dialog.items]]
+kind = 0
+disabled = true
+rect = [22, 168, 49, 198]
+data = ""
+
+[[dialog]]
+id = 765
+items_id = 765
+bounds = [102, 100, 246, 432]
+proc_id = 1
+title = ""
+
+[[dialog.items]]
+kind = 4
+rect = [115, 227, 135, 315]
+text = "OK"
+
+[[dialog.items]]
+kind = 4
+rect = [115, 125, 135, 213]
+text = "Cancel"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [3, 4, 19, 302]
+text = "Transcribe Recording in measures ^0 thru ^1:"
+
+[[dialog.items]]
+kind = 0
+disabled = true
+rect = [26, 69, 53, 99]
+data = ""
+
+[[dialog.items]]
+kind = 5
+rect = [59, 19, 75, 180]
+text = "Recognize triplets"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [31, 19, 46, 56]
+text = "Grid:"
+
+[[dialog.items]]
+kind = 5
+rect = [80, 19, 96, 180]
+text = "Guess beams by beat"
+
+[[dialog]]
+id = 766
+items_id = 766
+bounds = [114, 133, 314, 373]
+proc_id = 1
+visible = true
+title = ""
+
+[[dialog.items]]
+kind = 4
+rect = [170, 123, 190, 225]
+text = "OK"
+
+[[dialog.items]]
+kind = 4
+rect = [170, 9, 190, 109]
+text = "Cancel"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [5, 4, 22, 237]
+text = "Set biases for guessing durations:"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [58, 14, 75, 133]
+text = "3 in the time of 2"
+
+[[dialog.items]]
+kind = 16
+rect = [58, 173, 74, 215]
+text = ""
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [82, 14, 99, 133]
+text = "5 in the time of 4"
+
+[[dialog.items]]
+kind = 16
+rect = [82, 173, 98, 215]
+text = ""
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [106, 14, 123, 133]
+text = "7 in the time of 4"
+
+[[dialog.items]]
+kind = 16
+rect = [106, 173, 122, 215]
+text = ""
+
+[[dialog.items]]
+kind = 16
+rect = [130, 173, 146, 215]
+text = ""
+
+[[dialog.items]]
+kind = 16
+disabled = true
+rect = [130, 14, 146, 38]
+text = "9"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [31, 30, 48, 131]
+text = "Tuplet"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [130, 42, 146, 135]
+text = "in the time of"
+
+[[dialog.items]]
+kind = 16
+disabled = true
+rect = [130, 139, 146, 163]
+text = "9"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [30, 169, 47, 219]
+text = "% bias"
+
+[[dialog]]
+id = 770
+items_id = 770
+bounds = [135, 128, 304, 499]
+proc_id = 1
+title = ""
+
+[[dialog.items]]
+kind = 4
+rect = [136, 290, 156, 358]
+text = "Done"
+
+[[dialog.items]]
+kind = 4
+rect = [136, 212, 156, 280]
+text = "Cancel"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [8, 8, 26, 352]
+text = 'Record part "^0":'
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [25, 20, 43, 339]
+text = "On MIDI channel ^1.  Buffer size is ^2K."
+
+[[dialog.items]]
+kind = 6
+rect = [44, 21, 60, 183]
+text = "At concert pitch"
+
+[[dialog.items]]
+kind = 6
+rect = [61, 21, 77, 263]
+text = "Use instrument's transposition of"
+
+[[dialog.items]]
+kind = 8
+rect = [61, 264, 77, 288]
+text = "99"
+
+[[dialog.items]]
+kind = 8
+rect = [61, 289, 77, 359]
+text = "semitones"
+
+[[dialog.items]]
+kind = 5
+rect = [105, 21, 121, 119]
+text = "Metronome"
+
+[[dialog.items]]
+kind = 5
+rect = [105, 275, 121, 350]
+text = "Debug"
+
+[[dialog.items]]
+kind = 5
+rect = [83, 21, 99, 312]
+text = "Split between staves below note number"
+
+[[dialog.items]]
+kind = 16
+rect = [83, 317, 98, 347]
+text = ""
+
+[[dialog.items]]
+kind = 4
+rect = [136, 8, 156, 100]
+text = "Record \u0011R"
+
+[[dialog.items]]
+kind = 4
+rect = [136, 110, 156, 200]
+text = "Re-Record"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [105, 120, 121, 251]
+text = "(tempo=^3)"
+
+[[dialog]]
+id = 778
+items_id = 778
+bounds = [59, 120, 328, 412]
+proc_id = 1
+title = ""
+
+[[dialog.items]]
+kind = 4
+rect = [237, 211, 257, 277]
+text = "OK"
+
+[[dialog.items]]
+kind = 4
+rect = [237, 128, 257, 198]
+text = "Cancel"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [6, 7, 22, 77]
+text = 'MIDI file "'
+
+[[dialog.items]]
+kind = 0
+disabled = true
+rect = [87, 109, 114, 139]
+data = ""
+
+[[dialog.items]]
+kind = 5
+rect = [137, 22, 153, 183]
+text = "Guess beams by beat"
+
+[[dialog.items]]
+kind = 6
+rect = [92, 6, 110, 106]
+text = "Quantize to:"
+
+[[dialog.items]]
+kind = 6
+rect = [158, 6, 176, 134]
+text = "No quantization"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [22, 14, 38, 75]
+text = "contains"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [6, 76, 22, 277]
+text = "fnfnfn"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [22, 74, 37, 116]
+text = "nnn"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [22, 118, 37, 176]
+text = "notes in"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [22, 177, 37, 195]
+text = "tt"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [22, 197, 37, 249]
+text = "tracks."
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [41, 7, 73, 279]
+text = "(Note attack grid)"
+
+[[dialog.items]]
+kind = 64
+rect = [75, 7, 80, 283]
+data = "0096"
+
+[[dialog.items]]
+kind = 4
+rect = [237, 9, 257, 80]
+text = "Info…"
+
+[[dialog.items]]
+kind = 5
+rect = [120, 22, 136, 183]
+text = "Recognize triplets"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [204, 8, 220, 166]
+text = "Transcribe only the first"
+
+[[dialog.items]]
+kind = 16
+rect = [204, 169, 220, 207]
+text = ""
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [204, 214, 220, 258]
+text = "bars."
+
+[[dialog.items]]
+kind = 5
+rect = [183, 6, 199, 166]
+text = "Add clef changes"
+
+[[dialog.items]]
+kind = 16
+rect = [101, 16593, 117, 16646]
+text = "dummy"
+
+[[dialog]]
+id = 780
+items_id = 780
+bounds = [101, 75, 285, 504]
+proc_id = 1
+title = ""
+
+[[dialog.items]]
+kind = 4
+rect = [156, 311, 176, 419]
+text = "OK"
+
+[[dialog.items]]
+kind = 4
+rect = [156, 189, 176, 297]
+text = "Cancel"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [6, 149, 22, 286]
+text = "Left End of Systems"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [28, 16, 44, 168]
+text = " First system in score"
+
+[[dialog.items]]
+kind = 0
+rect = [35, 10, 142, 207]
+data = ""
+
+[[dialog.items]]
+kind = 6
+rect = [47, 25, 63, 197]
+text = "Full instrument names"
+
+[[dialog.items]]
+kind = 6
+rect = [63, 25, 79, 141]
+text = "Abbreviations"
+
+[[dialog.items]]
+kind = 6
+rect = [79, 25, 95, 197]
+text = "No instrument names"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [99, 27, 113, 73]
+text = "Needs"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [99, 99, 113, 146]
+text = "x.xxx"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [100, 150, 116, 200]
+text = "inches"
+
+[[dialog.items]]
+kind = 8
+rect = [119, 25, 135, 93]
+text = "Indent by"
+
+[[dialog.items]]
+kind = 16
+rect = [119, 101, 135, 143]
+text = ""
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [119, 150, 135, 200]
+text = "inches"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [27, 231, 43, 335]
+text = " Other systems"
+
+[[dialog.items]]
+kind = 0
+rect = [35, 223, 142, 420]
+data = ""
+
+[[dialog.items]]
+kind = 6
+rect = [46, 239, 62, 412]
+text = "Full instrument names"
+
+[[dialog.items]]
+kind = 6
+rect = [62, 239, 78, 351]
+text = "Abbreviations"
+
+[[dialog.items]]
+kind = 6
+rect = [78, 239, 94, 411]
+text = "No instrument names"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [100, 240, 114, 288]
+text = "Needs"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [100, 312, 114, 361]
+text = "x.xxx"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [101, 363, 117, 415]
+text = "inches"
+
+[[dialog.items]]
+kind = 8
+rect = [119, 239, 135, 308]
+text = "Indent by"
+
+[[dialog.items]]
+kind = 16
+rect = [119, 315, 135, 358]
+text = ""
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [119, 363, 135, 416]
+text = "inches"
+
+[[dialog]]
+id = 790
+items_id = 790
+bounds = [109, 93, 257, 383]
+proc_id = 1
+title = ""
+
+[[dialog.items]]
+kind = 4
+rect = [119, 197, 139, 277]
+text = "OK"
+
+[[dialog.items]]
+kind = 4
+rect = [119, 101, 139, 181]
+text = "Cancel"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [6, 75, 24, 216]
+text = "Transpose Chromatic"
+
+[[dialog.items]]
+kind = 0
+rect = [36, 12, 52, 136]
+data = ""
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [38, 146, 52, 160]
+text = "+ "
+
+[[dialog.items]]
+kind = 0
+rect = [36, 164, 52, 277]
+data = ""
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [62, 85, 77, 100]
+text = "="
+
+[[dialog.items]]
+kind = 8
+rect = [62, 101, 78, 129]
+text = "-99"
+
+[[dialog.items]]
+kind = 8
+rect = [62, 128, 78, 203]
+text = "semitones"
+
+[[dialog.items]]
+kind = 5
+rect = [87, 12, 103, 225]
+text = "Transpose chord-slash notes"
+
+[[dialog]]
+id = 792
+items_id = 792
+bounds = [110, 111, 246, 355]
+proc_id = 1
+title = ""
+
+[[dialog.items]]
+kind = 4
+rect = [108, 159, 128, 231]
+text = "OK"
+
+[[dialog.items]]
+kind = 4
+rect = [108, 74, 128, 146]
+text = "Cancel"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [6, 59, 24, 185]
+text = "Transpose Diatonic"
+
+[[dialog.items]]
+kind = 0
+rect = [39, 9, 55, 133]
+data = ""
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [39, 140, 55, 154]
+text = "+ "
+
+[[dialog.items]]
+kind = 0
+rect = [39, 157, 56, 235]
+data = ""
+
+[[dialog.items]]
+kind = 5
+rect = [75, 11, 91, 224]
+text = "Transpose chord-slash notes"
+
+[[dialog]]
+id = 794
+items_id = 794
+bounds = [83, 71, 299, 401]
+proc_id = 1
+title = ""
+
+[[dialog.items]]
+kind = 4
+rect = [186, 237, 206, 317]
+text = "OK"
+
+[[dialog.items]]
+kind = 4
+rect = [186, 143, 206, 223]
+text = "Cancel"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [4, 115, 20, 216]
+text = "Transpose Key"
+
+[[dialog.items]]
+kind = 0
+rect = [52, 15, 68, 139]
+data = ""
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [54, 149, 68, 163]
+text = "+ "
+
+[[dialog.items]]
+kind = 0
+rect = [52, 167, 68, 280]
+data = ""
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [78, 86, 93, 101]
+text = "="
+
+[[dialog.items]]
+kind = 8
+rect = [78, 102, 94, 130]
+text = "-99"
+
+[[dialog.items]]
+kind = 8
+rect = [78, 129, 94, 204]
+text = "semitones"
+
+[[dialog.items]]
+kind = 5
+rect = [139, 13, 155, 173]
+text = "Chord-slash notes"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [102, 12, 118, 219]
+text = "Transpose key signatures and:"
+
+[[dialog.items]]
+kind = 5
+rect = [123, 13, 139, 173]
+text = "Chord symbols"
+
+[[dialog.items]]
+kind = 5
+rect = [155, 13, 171, 173]
+text = "All other notes"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [25, 7, 41, 321]
+text = "In the specified ^0 staves for the ENTIRE score:"
+
+[[dialog]]
+id = 800
+items_id = 800
+bounds = [105, 120, 300, 477]
+proc_id = 1
+title = ""
+
+[[dialog.items]]
+kind = 4
+rect = [163, 210, 183, 340]
+text = "Add and reformat"
+
+[[dialog.items]]
+kind = 4
+rect = [163, 79, 183, 199]
+text = "Cancel"
+
+[[dialog.items]]
+kind = 32
+disabled = true
+rect = [8, 8, 40, 40]
+data = "0001"
+
+[[dialog.items]]
+kind = 6
+rect = [45, 58, 61, 330]
+text = "Reformat the rest of the current page"
+
+[[dialog.items]]
+kind = 6
+rect = [65, 58, 81, 288]
+text = "Reformat the rest of the score"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [8, 48, 40, 330]
+text = 'This page doesn"t have room for another system. You can add one anyway and:'
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [89, 48, 153, 338]
+text = "Note: If the page has hidden staves, you may get better results with Add Page After/Add Page Before, or with Move System Down/Move System Up."
+
+[[dialog]]
+id = 804
+items_id = 804
+bounds = [112, 100, 256, 454]
+proc_id = 1
+title = ""
+
+[[dialog.items]]
+kind = 4
+rect = [113, 249, 133, 341]
+text = "OK"
+
+[[dialog.items]]
+kind = 32
+disabled = true
+rect = [8, 8, 40, 40]
+data = "0001"
+
+[[dialog.items]]
+kind = 6
+rect = [62, 50, 78, 104]
+text = "Ties"
+
+[[dialog.items]]
+kind = 6
+rect = [62, 149, 78, 207]
+text = "Slur"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [8, 48, 59, 339]
+text = "Do you want a set of ties or a slur? (You can tell Nightingale to always choose one: use the Customizer utility.)"
+
+[[dialog.items]]
+kind = 5
+rect = [82, 50, 102, 344]
+text = 'Don"t ask again until I restart Nightingale'
+
+[[dialog]]
+id = 808
+items_id = 808
+bounds = [112, 100, 290, 460]
+proc_id = 1
+title = ""
+
+[[dialog.items]]
+kind = 4
+rect = [147, 254, 167, 346]
+text = "OK"
+
+[[dialog.items]]
+kind = 32
+disabled = true
+rect = [8, 8, 40, 40]
+data = "0001"
+
+[[dialog.items]]
+kind = 6
+rect = [96, 50, 112, 120]
+text = "Barline"
+
+[[dialog.items]]
+kind = 6
+rect = [96, 174, 112, 269]
+text = "Not barline"
+
+[[dialog.items]]
+kind = 8
+rect = [8, 48, 88, 352]
+text = 'Should this double bar or repeat bar be a barline? Among other differences, if it"s not, it won"t affect measure numbers. (You can tell Nightingale to always assume one choice: use the Customizer utility.)'
+
+[[dialog.items]]
+kind = 5
+rect = [117, 50, 137, 352]
+text = 'Don"t ask again until I restart Nightingale'
+
+[[dialog]]
+id = 810
+items_id = 810
+bounds = [118, 145, 246, 483]
+proc_id = 1
+title = ""
+
+[[dialog.items]]
+kind = 4
+rect = [96, 207, 116, 323]
+text = "OK"
+
+[[dialog.items]]
+kind = 4
+rect = [96, 69, 116, 185]
+text = "Cancel"
+
+[[dialog.items]]
+kind = 32
+disabled = true
+rect = [8, 8, 40, 40]
+data = "0001"
+
+[[dialog.items]]
+kind = 6
+rect = [40, 67, 56, 297]
+text = "[EPS File for page xxx only]"
+
+[[dialog.items]]
+kind = 6
+rect = [60, 67, 76, 297]
+text = "PostScript TEXT for entire score"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [16, 52, 32, 332]
+text = "What type of PostScript file do you want?"
+
+[[dialog]]
+id = 814
+items_id = 814
+bounds = [117, 143, 266, 495]
+proc_id = 1
+go_away = true
+title = ""
+
+[[dialog.items]]
+kind = 4
+rect = [117, 250, 137, 341]
+text = "Delete soft"
+
+[[dialog.items]]
+kind = 4
+rect = [117, 113, 137, 239]
+text = 'Don"t delete any'
+
+[[dialog.items]]
+kind = 32
+disabled = true
+rect = [8, 8, 40, 40]
+data = "0001"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [6, 48, 70, 342]
+text = "Paste added accidentals that may be redundant. Delete any redundant accidentals pasted, or only soft (program-generated) accidentals, or leave all accidentals?"
+
+[[dialog.items]]
+kind = 5
+rect = [82, 48, 102, 342]
+text = 'Don"t ask again until I restart Nightingale'
+
+[[dialog]]
+id = 820
+items_id = 820
+bounds = [90, 93, 172, 318]
+proc_id = 1
+title = "  (Tightness dialog)"
+
+[[dialog.items]]
+kind = 4
+rect = [50, 119, 70, 211]
+text = "OK"
+
+[[dialog.items]]
+kind = 4
+rect = [50, 12, 70, 104]
+text = "Cancel"
+
+[[dialog.items]]
+kind = 16
+disabled = true
+rect = [10, 146, 25, 181]
+text = " "
+
+[[dialog.items]]
+kind = 64
+disabled = true
+rect = [5, 186, 31, 203]
+data = "0320"
+
+[[dialog.items]]
+kind = 0
+rect = [9, 190, 18, 201]
+data = ""
+
+[[dialog.items]]
+kind = 0
+rect = [18, 190, 27, 201]
+data = ""
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [10, 9, 25, 138]
+text = "Number of slashes"
+
+[[dialog]]
+id = 825
+items_id = 825
+bounds = [97, 106, 207, 372]
+proc_id = 1
+title = "  (Tightness dialog)"
+
+[[dialog.items]]
+kind = 4
+rect = [84, 186, 104, 256]
+text = "OK"
+
+[[dialog.items]]
+kind = 4
+rect = [54, 185, 74, 255]
+text = "Cancel"
+
+[[dialog.items]]
+kind = 0
+rect = [8, 168, 24, 256]
+data = ""
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [7, 6, 22, 166]
+text = "Ending/bracket number"
+
+[[dialog.items]]
+kind = 6
+rect = [39, 8, 56, 26]
+text = ""
+
+[[dialog.items]]
+kind = 6
+rect = [62, 8, 79, 26]
+text = ""
+
+[[dialog.items]]
+kind = 6
+rect = [84, 8, 101, 26]
+text = ""
+
+[[dialog.items]]
+kind = 64
+rect = [42, 33, 96, 69]
+data = "0081"
+
+[[dialog]]
+id = 830
+items_id = 830
+bounds = [92, 131, 172, 335]
+proc_id = 1
+title = ""
+
+[[dialog.items]]
+kind = 4
+rect = [49, 110, 69, 188]
+text = "OK"
+
+[[dialog.items]]
+kind = 4
+rect = [49, 12, 69, 90]
+text = "Cancel"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [11, 6, 29, 118]
+text = "Rehearsal Mark"
+
+[[dialog.items]]
+kind = 16
+rect = [11, 126, 27, 186]
+text = "12345"
+
+[[dialog]]
+id = 834
+items_id = 834
+bounds = [51, 19, 216, 624]
+proc_id = 1
+go_away = true
+title = ""
+
+[[dialog.items]]
+kind = 4
+rect = [130, 519, 150, 587]
+text = "OK"
+
+[[dialog.items]]
+kind = 4
+rect = [130, 437, 150, 505]
+text = "Cancel"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [9, 135, 26, 227]
+text = "Chord Symbol"
+
+[[dialog.items]]
+kind = 16
+rect = [55, 17, 71, 136]
+text = "D#C#B#E#F#G#A#"
+
+[[dialog.items]]
+kind = 0
+rect = [55, 141, 71, 158]
+data = ""
+
+[[dialog.items]]
+kind = 16
+rect = [55, 171, 71, 231]
+text = "maj"
+
+[[dialog.items]]
+kind = 0
+rect = [55, 236, 71, 253]
+data = ""
+
+[[dialog.items]]
+kind = 16
+rect = [34, 266, 50, 328]
+text = "7b9b13"
+
+[[dialog.items]]
+kind = 0
+rect = [34, 333, 50, 350]
+data = ""
+
+[[dialog.items]]
+kind = 16
+rect = [34, 370, 50, 420]
+text = ""
+
+[[dialog.items]]
+kind = 0
+rect = [34, 425, 50, 442]
+data = ""
+
+[[dialog.items]]
+kind = 16
+rect = [55, 370, 71, 420]
+text = "b5 #9"
+
+[[dialog.items]]
+kind = 0
+rect = [55, 425, 71, 442]
+data = ""
+
+[[dialog.items]]
+kind = 16
+rect = [13, 370, 29, 420]
+text = ""
+
+[[dialog.items]]
+kind = 0
+rect = [13, 425, 29, 442]
+data = ""
+
+[[dialog.items]]
+kind = 16
+rect = [55, 492, 71, 568]
+text = "D#C#B#E#"
+
+[[dialog.items]]
+kind = 0
+rect = [55, 573, 71, 590]
+data = ""
+
+[[dialog.items]]
+kind = 0
+rect = [79, 14, 152, 255]
+data = ""
+
+[[dialog.items]]
+kind = 0
+rect = [112, 269, 152, 425]
+data = ""
+
+[[dialog.items]]
+kind = 5
+rect = [83, 365, 103, 573]
+text = "Show extension parentheses"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [55, 359, 72, 366]
+text = "("
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [34, 359, 51, 366]
+text = "("
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [13, 359, 30, 366]
+text = "("
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [55, 445, 72, 452]
+text = ")"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [34, 445, 51, 452]
+text = ")"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [13, 445, 30, 452]
+text = ")"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [55, 467, 72, 484]
+text = "/"
+
+[[dialog]]
+id = 836
+items_id = 836
+bounds = [92, 131, 172, 335]
+proc_id = 1
+title = ""
+
+[[dialog.items]]
+kind = 4
+rect = [49, 110, 69, 188]
+text = "OK"
+
+[[dialog.items]]
+kind = 4
+rect = [49, 12, 69, 90]
+text = "Cancel"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [11, 6, 29, 118]
+text = "Patch Change"
+
+[[dialog.items]]
+kind = 16
+rect = [11, 126, 27, 186]
+text = "127"
+
+[[dialog]]
+id = 837
+items_id = 837
+bounds = [92, 131, 172, 335]
+proc_id = 1
+title = ""
+
+[[dialog.items]]
+kind = 4
+rect = [49, 110, 69, 188]
+text = "OK"
+
+[[dialog.items]]
+kind = 4
+rect = [49, 12, 69, 90]
+text = "Cancel"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [11, 6, 29, 118]
+text = "Pan Setting"
+
+[[dialog.items]]
+kind = 16
+rect = [11, 126, 27, 186]
+text = "127"
+
+[[dialog]]
+id = 840
+items_id = 840
+bounds = [151, 124, 274, 456]
+proc_id = 1
+go_away = true
+title = ""
+
+[[dialog.items]]
+kind = 4
+rect = [93, 251, 113, 319]
+text = "OK"
+
+[[dialog.items]]
+kind = 4
+rect = [93, 163, 113, 231]
+text = "Cancel"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [4, 8, 20, 260]
+text = "Double Selection: duplicate material…"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [30, 15, 46, 54]
+text = "from"
+
+[[dialog.items]]
+kind = 8
+rect = [30, 70, 46, 223]
+text = "pppppppp"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [30, 231, 46, 271]
+text = "staff"
+
+[[dialog.items]]
+kind = 8
+rect = [30, 280, 46, 308]
+text = "ss"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [54, 15, 70, 54]
+text = "into"
+
+[[dialog.items]]
+kind = 0
+rect = [54, 59, 70, 223]
+data = ""
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [54, 231, 70, 271]
+text = "staff"
+
+[[dialog.items]]
+kind = 16
+rect = [54, 281, 70, 309]
+text = ""
+
+[[dialog]]
+id = 849
+items_id = 849
+bounds = [80, 110, 198, 400]
+proc_id = 1
+title = ""
+
+[[dialog.items]]
+kind = 4
+rect = [88, 187, 108, 277]
+text = "OK"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [7, 11, 23, 194]
+text = "Set key signature for staff"
+
+[[dialog.items]]
+kind = 32
+disabled = true
+rect = [40, 108, 72, 140]
+data = "012c"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [7, 195, 23, 221]
+text = "nn"
+
+[[dialog.items]]
+kind = 0
+rect = [40, 108, 49, 120]
+data = ""
+
+[[dialog.items]]
+kind = 0
+rect = [50, 108, 59, 119]
+data = ""
+
+[[dialog.items]]
+kind = 0
+disabled = true
+rect = [27, 20, 75, 106]
+data = ""
+
+[[dialog.items]]
+kind = 5
+rect = [41, 165, 57, 282]
+text = "Allow changes"
+
+[[dialog]]
+id = 850
+items_id = 850
+bounds = [154, 123, 316, 408]
+proc_id = 1
+go_away = true
+title = ""
+
+[[dialog.items]]
+kind = 4
+rect = [132, 198, 152, 268]
+text = "OK"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [9, 13, 25, 129]
+text = "Set clef for staff"
+
+[[dialog.items]]
+kind = 8
+rect = [9, 133, 25, 159]
+text = "nn"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [31, 24, 47, 100]
+text = "Initial clef:"
+
+[[dialog.items]]
+kind = 6
+rect = [51, 30, 67, 97]
+text = "Treble"
+
+[[dialog.items]]
+kind = 6
+rect = [68, 30, 84, 97]
+text = "Alto"
+
+[[dialog.items]]
+kind = 6
+rect = [85, 30, 101, 97]
+text = "Tenor"
+
+[[dialog.items]]
+kind = 6
+rect = [102, 30, 118, 97]
+text = "Bass"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [31, 136, 47, 256]
+text = "Allow changes to:"
+
+[[dialog.items]]
+kind = 5
+rect = [51, 142, 67, 209]
+text = "Treble"
+
+[[dialog.items]]
+kind = 5
+rect = [68, 142, 84, 209]
+text = "Alto"
+
+[[dialog.items]]
+kind = 5
+rect = [85, 142, 101, 209]
+text = "Tenor"
+
+[[dialog.items]]
+kind = 5
+rect = [102, 142, 118, 209]
+text = "Bass"
+
+[[dialog]]
+id = 851
+items_id = 851
+bounds = [124, 132, 282, 472]
+proc_id = 1
+go_away = true
+title = ""
+
+[[dialog.items]]
+kind = 4
+rect = [127, 259, 147, 327]
+text = "OK"
+
+[[dialog.items]]
+kind = 4
+rect = [127, 179, 147, 243]
+text = "Cancel"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [9, 11, 25, 137]
+text = "The score contains"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [9, 137, 25, 158]
+text = "nn"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [9, 158, 25, 294]
+text = "staves per system."
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [33, 11, 65, 322]
+text = "Do you want to override the scanned-in clefs and key signatures?"
+
+[[dialog.items]]
+kind = 6
+rect = [71, 14, 87, 148]
+text = "Override clefs"
+
+[[dialog.items]]
+kind = 6
+rect = [71, 155, 87, 328]
+text = 'Don"t override clefs'
+
+[[dialog.items]]
+kind = 6
+rect = [94, 14, 110, 148]
+text = "Override key sigs"
+
+[[dialog.items]]
+kind = 6
+rect = [94, 155, 110, 328]
+text = 'Don"t override key sigs'
+
+[[dialog]]
+id = 853
+items_id = 853
+bounds = [70, 135, 150, 397]
+proc_id = 1
+title = "  (Patch change dialog)"
+
+[[dialog.items]]
+kind = 4
+rect = [48, 144, 68, 252]
+text = "OK"
+
+[[dialog.items]]
+kind = 4
+rect = [48, 14, 68, 122]
+text = "Cancel"
+
+[[dialog.items]]
+kind = 16
+disabled = true
+rect = [10, 185, 25, 220]
+text = " "
+
+[[dialog.items]]
+kind = 64
+disabled = true
+rect = [4, 224, 30, 241]
+data = "0320"
+
+[[dialog.items]]
+kind = 0
+rect = [8, 227, 17, 238]
+data = ""
+
+[[dialog.items]]
+kind = 0
+rect = [17, 227, 26, 238]
+data = ""
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [10, 9, 25, 177]
+text = "Change to patch number"
+
+[[dialog]]
+id = 870
+items_id = 870
+bounds = [94, 105, 194, 437]
+proc_id = 1
+title = "  (Fill empty measures)"
+
+[[dialog.items]]
+kind = 4
+rect = [71, 233, 91, 321]
+text = "OK"
+
+[[dialog.items]]
+kind = 4
+rect = [71, 130, 91, 218]
+text = "Cancel"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [28, 7, 44, 90]
+text = "in measures"
+
+[[dialog.items]]
+kind = 16
+disabled = true
+rect = [28, 96, 44, 126]
+text = "99"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [28, 131, 43, 188]
+text = "through"
+
+[[dialog.items]]
+kind = 16
+disabled = true
+rect = [28, 193, 44, 223]
+text = "99"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [3, 5, 19, 326]
+text = "Fill Empty Measures with whole-measure rests"
+
+[[dialog]]
+id = 880
+items_id = 880
+bounds = [105, 80, 314, 420]
+proc_id = 1
+go_away = true
+title = ""
+
+[[dialog.items]]
+kind = 4
+rect = [179, 250, 199, 324]
+text = "OK"
+
+[[dialog.items]]
+kind = 32
+disabled = true
+rect = [8, 11, 40, 43]
+data = "0001"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [6, 53, 70, 336]
+text = "This file uses ^0 font(s) that aren't available in bitmap form now: Nightingale will temporarily substitute the application font for them. The missing fonts are:"
+
+[[dialog.items]]
+kind = 0
+rect = [73, 71, 170, 326]
+data = ""
+
+[[dialog]]
+id = 890
+items_id = 890
+bounds = [133, 85, 358, 498]
+proc_id = 1
+go_away = true
+title = ""
+
+[[dialog.items]]
+kind = 4
+rect = [194, 335, 214, 403]
+text = "OK"
+
+[[dialog.items]]
+kind = 0
+disabled = true
+rect = [2, 4, 186, 408]
+data = ""
+
+[[dialog.items]]
+kind = 4
+rect = [194, 6, 214, 78]
+text = "Previous"
+
+[[dialog.items]]
+kind = 4
+rect = [194, 86, 214, 158]
+text = "Next"
+
+[[dialog.items]]
+kind = 0
+disabled = true
+rect = [194, 168, 216, 319]
+data = ""
+
+[[dialog]]
+id = 903
+items_id = 903
+bounds = [64, 126, 292, 386]
+proc_id = 1
+title = "midisetup"
+
+[[dialog.items]]
+kind = 4
+rect = [201, 178, 219, 244]
+text = "OK"
+
+[[dialog.items]]
+kind = 4
+rect = [175, 178, 193, 244]
+text = "Cancel"
+
+[[dialog.items]]
+kind = 6
+rect = [129, 97, 145, 169]
+text = "Modem"
+
+[[dialog.items]]
+kind = 6
+rect = [145, 97, 161, 169]
+text = "Printer"
+
+[[dialog.items]]
+kind = 6
+rect = [40, 97, 56, 239]
+text = "0.5 MHz"
+
+[[dialog.items]]
+kind = 6
+rect = [56, 97, 72, 239]
+text = "1.0 MHz (standard)"
+
+[[dialog.items]]
+kind = 6
+rect = [72, 97, 88, 239]
+text = "2.0 MHz"
+
+[[dialog.items]]
+kind = 6
+rect = [88, 97, 104, 239]
+text = "Fast"
+
+[[dialog.items]]
+kind = 4
+rect = [187, 10, 207, 144]
+text = "Wake Serial Ports"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [9, 67, 25, 194]
+text = "MIDI System Setup"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [48, 13, 80, 85]
+text = "Interface \r   speed"
+
+[[dialog.items]]
+kind = 64
+rect = [116, 11, 119, 243]
+data = "0096"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [137, 30, 153, 62]
+text = "Port"
+
+[[dialog]]
+id = 910
+items_id = 910
+bounds = [112, 101, 174, 428]
+proc_id = 1
+go_away = true
+title = ""
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [36, 21, 53, 305]
+text = "Click the mouse button to stop recording."
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [7, 120, 23, 200]
+text = "RECORDING"
+
+[[dialog]]
+id = 914
+items_id = 914
+bounds = [87, 76, 304, 464]
+proc_id = 1
+go_away = true
+title = ""
+
+[[dialog.items]]
+kind = 4
+rect = [183, 301, 203, 371]
+text = "OK"
+
+[[dialog.items]]
+kind = 4
+rect = [183, 215, 203, 285]
+text = "Cancel"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [3, 11, 72, 371]
+text = 'Before you can use the Open NoteScan File command, you must enter the proper code to enable it. If you don"t know your code, contact AMNS tech support (fax 413-268-7317 or e-mail support@ngale.com).'
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [76, 11, 124, 371]
+text = 'DO NOT GUESS! If you get the code wrong three times, Open NoteScan File will be PERMANENTLY disabled and you"ll need to get help from AMNS.'
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [145, 108, 161, 205]
+text = "Enabling code"
+
+[[dialog.items]]
+kind = 16
+rect = [145, 211, 161, 276]
+text = ""
+
+[[dialog]]
+id = 920
+items_id = 920
+bounds = [47, 75, 318, 456]
+proc_id = 1
+go_away = true
+title = ""
+
+[[dialog.items]]
+kind = 4
+rect = [244, 298, 264, 366]
+text = "OK"
+
+[[dialog.items]]
+kind = 32
+disabled = true
+rect = [8, 13, 40, 45]
+data = "0001"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [8, 64, 40, 367]
+text = "Nightingale detected some problems when converting this NoteScan file to a score."
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [50, 13, 82, 367]
+text = "The score has ^0 inconsistencies in notes and rests^1: "
+
+[[dialog.items]]
+kind = 0
+rect = [85, 13, 197, 367]
+data = ""
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [203, 13, 235, 367]
+text = 'See Nightingale Help (under the Apple Menu) on "Open NoteScan File".'
+
+[[dialog]]
+id = 940
+items_id = 940
+bounds = [42, 185, 494, 621]
+proc_id = 1
+title = ""
+
+[[dialog.items]]
+kind = 4
+rect = [420, 336, 438, 416]
+text = "OK"
+
+[[dialog.items]]
+kind = 4
+rect = [393, 16628, 411, 16708]
+text = "Cancel"
+
+[[dialog.items]]
+kind = 0
+disabled = true
+rect = [4, 6, 408, 428]
+data = ""
+
+[[dialog.items]]
+kind = 4
+rect = [420, 16, 440, 96]
+text = "Install"
+
+[[dialog.items]]
+kind = 4
+rect = [420, 108, 440, 188]
+text = "Clear"
+
+[[dialog]]
+id = 950
+items_id = 950
+bounds = [61, 121, 233, 457]
+proc_id = 1
+title = ""
+
+[[dialog.items]]
+kind = 4
+rect = [147, 256, 165, 322]
+text = "OK"
+
+[[dialog.items]]
+kind = 4
+rect = [147, 173, 165, 243]
+text = "Cancel"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [3, 6, 19, 76]
+text = 'MIDI file "'
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [19, 13, 35, 74]
+text = "contains"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [3, 75, 19, 276]
+text = "fnfnfn"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [19, 73, 34, 115]
+text = "nnn"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [19, 117, 34, 175]
+text = "notes in"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [19, 176, 34, 194]
+text = "tt"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [19, 196, 34, 248]
+text = "tracks."
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [38, 6, 70, 278]
+text = "(Note attack grid)"
+
+[[dialog.items]]
+kind = 64
+rect = [72, 6, 77, 282]
+data = "0096"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [86, 6, 102, 151]
+text = "Note numbers (yuck!)"
+
+[[dialog.items]]
+kind = 16
+rect = [111, 12, 127, 40]
+text = "789"
+
+[[dialog.items]]
+kind = 16
+rect = [111, 51, 127, 79]
+text = "789"
+
+[[dialog.items]]
+kind = 16
+rect = [111, 90, 127, 118]
+text = "789"
+
+[[dialog.items]]
+kind = 16
+rect = [111, 129, 127, 157]
+text = "789"
+
+[[dialog.items]]
+kind = 16
+rect = [111, 176, 127, 204]
+text = "789"
+
+[[dialog.items]]
+kind = 16
+rect = [111, 215, 127, 243]
+text = "789"
+
+[[dialog.items]]
+kind = 16
+rect = [111, 254, 127, 282]
+text = "789"
+
+[[dialog.items]]
+kind = 16
+rect = [111, 293, 127, 321]
+text = "789"
+
+[[dialog]]
+id = 960
+items_id = 960
+bounds = [72, 92, 444, 496]
+proc_id = 1
+go_away = true
+title = ""
+
+[[dialog.items]]
+kind = 4
+rect = [344, 307, 362, 387]
+text = "Find Next"
+
+[[dialog.items]]
+kind = 4
+rect = [344, 230, 362, 294]
+text = "Cancel"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [4, 122, 20, 278]
+text = "Search for Notes/Rests"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [27, 15, 59, 380]
+text = "^0"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [64, 72, 96, 321]
+text = "Note: To view and/or change it, use the Show Search Pattern command."
+
+[[dialog.items]]
+kind = 5
+rect = [108, 20, 124, 347]
+text = "Match pitch (via MIDI note number)"
+
+[[dialog.items]]
+kind = 6
+rect = [126, 40, 142, 118]
+text = "relative"
+
+[[dialog.items]]
+kind = 6
+rect = [126, 122, 142, 206]
+text = "absolute"
+
+[[dialog.items]]
+kind = 6
+rect = [126, 210, 142, 368]
+text = "absolute, any octave"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [146, 40, 162, 108]
+text = "Tolerance"
+
+[[dialog.items]]
+kind = 16
+rect = [146, 113, 162, 143]
+text = ""
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [145, 150, 161, 222]
+text = "semitones"
+
+[[dialog.items]]
+kind = 5
+rect = [166, 60, 182, 360]
+text = "always preserve contour"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [186, 42, 202, 164]
+text = "Max. transposition"
+
+[[dialog.items]]
+kind = 16
+rect = [187, 170, 201, 200]
+text = ""
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [186, 207, 202, 370]
+text = "semitones"
+
+[[dialog.items]]
+kind = 5
+rect = [209, 20, 225, 354]
+text = "Match duration (notated, ignoring tuplets)"
+
+[[dialog.items]]
+kind = 6
+rect = [229, 40, 245, 172]
+text = "preserve contour"
+
+[[dialog.items]]
+kind = 6
+rect = [229, 183, 245, 263]
+text = "relative"
+
+[[dialog.items]]
+kind = 6
+rect = [230, 276, 246, 354]
+text = "absolute"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [254, 20, 270, 158]
+text = "In chords, consider:"
+
+[[dialog.items]]
+kind = 6
+rect = [271, 40, 287, 123]
+text = "all notes"
+
+[[dialog.items]]
+kind = 6
+rect = [271, 127, 287, 257]
+text = "outer notes only"
+
+[[dialog.items]]
+kind = 6
+rect = [271, 267, 287, 380]
+text = "top note only"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [294, 20, 310, 98]
+text = "Rests:"
+
+[[dialog.items]]
+kind = 6
+rect = [294, 120, 310, 248]
+text = "Ignore"
+
+[[dialog.items]]
+kind = 6
+rect = [294, 259, 310, 325]
+text = "Match"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [315, 20, 331, 98]
+text = "Tied notes:"
+
+[[dialog.items]]
+kind = 6
+rect = [315, 120, 331, 248]
+text = "Extend first note"
+
+[[dialog.items]]
+kind = 6
+rect = [315, 259, 331, 325]
+text = "Match"
+
+[[dialog.items]]
+kind = 0
+rect = [125, 34, 207, 374]
+data = ""
+
+[[dialog.items]]
+kind = 0
+rect = [226, 34, 252, 374]
+data = ""
+
+[[dialog.items]]
+kind = 0
+rect = [165, 42, 205, 370]
+data = ""
+
+[[dialog.items]]
+kind = 4
+rect = [344, 21, 362, 101]
+text = "Find All"
+
+[[dialog]]
+id = 962
+items_id = 962
+bounds = [72, 92, 444, 496]
+proc_id = 1
+go_away = true
+title = ""
+
+[[dialog.items]]
+kind = 4
+rect = [344, 21, 362, 101]
+text = "Find All"
+
+[[dialog.items]]
+kind = 4
+rect = [344, 230, 362, 294]
+text = "Cancel"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [4, 122, 20, 278]
+text = "Search for Notes/Rests"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [27, 15, 59, 380]
+text = "^0"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [64, 72, 96, 321]
+text = "Note: To view and/or change it, use the Show Search Pattern command."
+
+[[dialog.items]]
+kind = 5
+rect = [108, 20, 124, 347]
+text = "Match pitch (via MIDI note number)"
+
+[[dialog.items]]
+kind = 6
+rect = [126, 40, 142, 118]
+text = "relative"
+
+[[dialog.items]]
+kind = 6
+rect = [126, 122, 142, 206]
+text = "absolute"
+
+[[dialog.items]]
+kind = 6
+rect = [126, 210, 142, 368]
+text = "absolute, any octave"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [146, 40, 162, 108]
+text = "Tolerance"
+
+[[dialog.items]]
+kind = 16
+rect = [146, 113, 162, 143]
+text = ""
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [145, 150, 161, 222]
+text = "semitones"
+
+[[dialog.items]]
+kind = 5
+rect = [166, 60, 182, 360]
+text = "always preserve contour"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [186, 42, 202, 164]
+text = "Max. transposition"
+
+[[dialog.items]]
+kind = 16
+rect = [187, 170, 201, 200]
+text = ""
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [186, 207, 202, 370]
+text = "semitones"
+
+[[dialog.items]]
+kind = 5
+rect = [209, 20, 225, 354]
+text = "Match duration (notated, ignoring tuplets)"
+
+[[dialog.items]]
+kind = 6
+rect = [229, 40, 245, 172]
+text = "preserve contour"
+
+[[dialog.items]]
+kind = 6
+rect = [229, 183, 245, 263]
+text = "relative"
+
+[[dialog.items]]
+kind = 6
+rect = [230, 276, 246, 354]
+text = "absolute"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [254, 20, 270, 158]
+text = "In chords, consider:"
+
+[[dialog.items]]
+kind = 6
+rect = [271, 40, 287, 123]
+text = "all notes"
+
+[[dialog.items]]
+kind = 6
+rect = [271, 127, 287, 257]
+text = "outer notes only"
+
+[[dialog.items]]
+kind = 6
+rect = [271, 267, 287, 380]
+text = "top note only"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [294, 20, 310, 98]
+text = "Rests:"
+
+[[dialog.items]]
+kind = 6
+rect = [294, 120, 310, 248]
+text = "Ignore"
+
+[[dialog.items]]
+kind = 6
+rect = [294, 259, 310, 325]
+text = "Match"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [315, 20, 331, 98]
+text = "Tied notes:"
+
+[[dialog.items]]
+kind = 6
+rect = [315, 120, 331, 248]
+text = "Extend first note"
+
+[[dialog.items]]
+kind = 6
+rect = [315, 259, 331, 325]
+text = "Match"
+
+[[dialog.items]]
+kind = 0
+rect = [125, 34, 207, 374]
+data = ""
+
+[[dialog.items]]
+kind = 0
+rect = [226, 34, 252, 374]
+data = ""
+
+[[dialog.items]]
+kind = 0
+rect = [165, 42, 205, 370]
+data = ""
+
+[[dialog]]
+id = 966
+items_id = 966
+bounds = [172, 34, 476, 570]
+proc_id = 5
+go_away = true
+title = ""
+
+[[dialog.items]]
+kind = 4
+rect = [275, 452, 295, 524]
+text = "OK"
+
+[[dialog.items]]
+kind = 0
+rect = [25, 8, 265, 526]
+data = ""
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [6, 8, 22, 74]
+text = "Matches: "
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [6, 76, 22, 436]
+text = "(Static text)"
+
+[[dialog]]
+id = 985
+items_id = 985
+bounds = [109, 136, 304, 471]
+proc_id = 1
+go_away = true
+title = ""
+
+[[dialog.items]]
+kind = 4
+rect = [139, 231, 159, 318]
+text = "OK"
+
+[[dialog.items]]
+kind = 4
+rect = [139, 134, 159, 221]
+text = "Cancel"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [6, 50, 21, 283]
+text = "Combine Consecutive Parts Between:"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [40, 12, 61, 83]
+text = "First Part:"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [93, 12, 114, 85]
+text = "Last Part:"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [41, 84, 73, 319]
+text = "First part:"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [93, 84, 125, 319]
+text = "Last Part:"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [67, 12, 87, 55]
+text = "and"
+
+[[dialog]]
+id = 986
+items_id = 986
+bounds = [84, 128, 339, 461]
+proc_id = 1
+go_away = true
+title = ""
+
+[[dialog.items]]
+kind = 4
+rect = [216, 231, 236, 318]
+text = "OK"
+
+[[dialog.items]]
+kind = 4
+rect = [215, 134, 235, 221]
+text = "Cancel"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [2, 111, 17, 206]
+text = "Combine Parts"
+
+[[dialog.items]]
+kind = 6
+rect = [26, 8, 42, 138]
+text = "Combine in place"
+
+[[dialog.items]]
+kind = 6
+rect = [63, 7, 79, 173]
+text = "Extract to score"
+
+[[dialog.items]]
+kind = 0
+rect = [8, 16392, 104, 16488]
+data = ""
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [86, 8, 120, 293]
+text = "Do you want to save the parts documents immediately or leave them open?"
+
+[[dialog.items]]
+kind = 6
+rect = [125, 20, 143, 157]
+text = "Save immediately"
+
+[[dialog.items]]
+kind = 6
+rect = [125, 167, 143, 267]
+text = "Leave open"
+
+[[dialog.items]]
+kind = 5
+rect = [150, 10, 166, 288]
+text = "Respace and reformat extracted parts"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [174, 41, 190, 119]
+text = "Respace at"
+
+[[dialog.items]]
+kind = 16
+rect = [175, 122, 191, 157]
+text = ""
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [176, 164, 191, 252]
+text = "% of normal"
+
+[[dialog.items]]
+kind = 0
+rect = [170, 30, 198, 306]
+data = ""
+
+[[dialog]]
+id = 1024
+items_id = 1024
+bounds = [80, 80, 280, 455]
+proc_id = 1
+visible = true
+title = "  (Debug dialog)"
+
+[[dialog.items]]
+kind = 4
+rect = [169, 200, 189, 350]
+text = "OK"
+
+[[dialog.items]]
+kind = 4
+rect = [169, 26, 189, 176]
+text = "Cancel"
+
+[[dialog.items]]
+kind = 6
+rect = [23, 8, 39, 82]
+text = "Full  \u0011F"
+
+[[dialog.items]]
+kind = 6
+rect = [23, 89, 39, 173]
+text = "Selection"
+
+[[dialog.items]]
+kind = 6
+rect = [23, 182, 39, 266]
+text = "Clipboard"
+
+[[dialog.items]]
+kind = 6
+rect = [23, 276, 39, 377]
+text = "Undo Clip"
+
+[[dialog.items]]
+kind = 6
+rect = [111, 7, 127, 201]
+text = "Check all possible  \u00111"
+
+[[dialog.items]]
+kind = 6
+rect = [127, 7, 143, 201]
+text = "Check standard things  \u00112"
+
+[[dialog.items]]
+kind = 6
+rect = [143, 7, 159, 201]
+text = "Check minimum  \u00113"
+
+[[dialog.items]]
+kind = 6
+rect = [111, 206, 127, 344]
+text = "Display index"
+
+[[dialog.items]]
+kind = 6
+rect = [127, 206, 143, 360]
+text = "Display memory use"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [48, 43, 64, 87]
+text = "Items"
+
+[[dialog.items]]
+kind = 16
+disabled = true
+rect = [49, 94, 65, 136]
+text = "0"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [48, 143, 64, 199]
+text = "through"
+
+[[dialog.items]]
+kind = 16
+disabled = true
+rect = [48, 207, 64, 249]
+text = "99"
+
+[[dialog.items]]
+kind = 5
+rect = [73, 43, 89, 163]
+text = "Display"
+
+[[dialog.items]]
+kind = 5
+rect = [73, 182, 89, 344]
+text = "Check"
+
+[[dialog.items]]
+kind = 5
+rect = [89, 43, 105, 163]
+text = "Show links  \u0011L"
+
+[[dialog.items]]
+kind = 5
+rect = [89, 182, 105, 344]
+text = "Show subobjects  \u0011O"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [1, 8, 17, 132]
+text = "Nightingale Debug"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [1, 134, 17, 259]
+text = "mmmmmmmmm"
+
+[[dialog]]
+id = 1910
+items_id = 1910
+bounds = [32, 14, 324, 263]
+proc_id = 1
+visible = true
+go_away = true
+title = "New Dialog"
+
+[[dialog.items]]
+kind = 4
+rect = [9, 165, 29, 225]
+text = "Done"
+
+[[dialog.items]]
+kind = 0
+disabled = true
+rect = [47, 3, 288, 246]
+data = ""
+
+[[dialog.items]]
+kind = 0
+rect = [16, 42, 27, 48]
+data = ""
+
+[[dialog.items]]
+kind = 0
+rect = [16, 49, 27, 55]
+data = ""
+
+[[dialog.items]]
+kind = 0
+rect = [16, 68, 27, 74]
+data = ""
+
+[[dialog.items]]
+kind = 0
+rect = [16, 76, 27, 82]
+data = ""
+
+[[dialog.items]]
+kind = 0
+rect = [9, 56, 16, 67]
+data = ""
+
+[[dialog.items]]
+kind = 0
+rect = [28, 56, 35, 67]
+data = ""
+
+[[dialog.items]]
+kind = 64
+disabled = true
+rect = [4, 37, 39, 86]
+data = "0136"
+
+[[dialog]]
+id = 3000
+items_id = 3000
+bounds = [100, 110, 278, 358]
+proc_id = 1
+title = ""
+
+[[dialog.items]]
+kind = 4
+rect = [148, 155, 168, 235]
+text = "OK"
+
+[[dialog.items]]
+kind = 4
+rect = [148, 56, 168, 136]
+text = "Cancel"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [4, 57, 20, 191]
+text = "Screen Page Layout"
+
+[[dialog.items]]
+kind = 6
+rect = [32, 10, 48, 111]
+text = "Single page"
+
+[[dialog.items]]
+kind = 6
+rect = [51, 10, 67, 103]
+text = "Horizontal"
+
+[[dialog.items]]
+kind = 6
+rect = [70, 10, 86, 91]
+text = "Vertical"
+
+[[dialog.items]]
+kind = 6
+rect = [94, 10, 110, 88]
+text = "Custom"
+
+[[dialog.items]]
+kind = 16
+rect = [105, 121, 121, 149]
+text = ""
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [105, 156, 121, 216]
+text = "down"
+
+[[dialog.items]]
+kind = 16
+rect = [84, 121, 100, 149]
+text = ""
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [84, 156, 100, 243]
+text = "across, then"
+
+[[dialog]]
+id = 5300
+items_id = 5300
+bounds = [464, 104, 744, 645]
+ref_con = 1
+title = "Nightingale Help"
+
+[[dialog.items]]
+kind = 4
+rect = [248, 462, 268, 522]
+text = "Done"
+
+[[dialog.items]]
+kind = 0
+rect = [29, 320, 223, 530]
+data = ""
+
+[[dialog.items]]
+kind = 0
+rect = [4, 8, 276, 308]
+data = ""
+
+[[dialog.items]]
+kind = 4
+rect = [248, 395, 268, 457]
+text = "Next"
+
+[[dialog.items]]
+kind = 4
+rect = [248, 315, 268, 390]
+text = "Previous"
+
+[[dialog.items]]
+kind = 64
+disabled = true
+rect = [12, 341, 26, 475]
+data = "0bb9"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [227, 343, 243, 448]
+text = "Screen 1 of 1"
+
+[[dialog]]
+id = 762
+items_id = 762
+bounds = [103, 97, 201, 339]
+proc_id = 1
+title = ""
+
+[[dialog.items]]
+kind = 4
+rect = [64, 138, 84, 226]
+text = "OK"
+
+[[dialog.items]]
+kind = 4
+rect = [64, 36, 84, 124]
+text = "Cancel"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [20, 18, 35, 158]
+text = "Change dynamic to:"
+
+[[dialog.items]]
+kind = 0
+disabled = true
+rect = [14, 168, 41, 198]
+data = ""
+
+[[dialog]]
+id = 764
+items_id = 764
+bounds = [102, 100, 204, 464]
+proc_id = 1
+title = ""
+
+[[dialog.items]]
+kind = 4
+rect = [70, 258, 90, 346]
+text = "OK"
+
+[[dialog.items]]
+kind = 4
+rect = [70, 154, 90, 242]
+text = "Cancel"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [26, 16, 44, 300]
+text = "Attach this modifier to selected notes/rests:"
+
+[[dialog.items]]
+kind = 0
+disabled = true
+rect = [20, 306, 47, 336]
+data = ""
+
+[[dialog]]
+id = 1010
+items_id = 1010
+bounds = [70, 81, 150, 465]
+proc_id = 1
+title = "  (Change Playback Speed dialog)"
+
+[[dialog.items]]
+kind = 4
+rect = [50, 277, 70, 367]
+text = "OK"
+
+[[dialog.items]]
+kind = 4
+rect = [50, 169, 70, 259]
+text = "Cancel"
+
+[[dialog.items]]
+kind = 16
+disabled = true
+rect = [11, 191, 26, 222]
+text = " "
+
+[[dialog.items]]
+kind = 64
+disabled = true
+rect = [6, 226, 32, 239]
+data = "0320"
+
+[[dialog.items]]
+kind = 0
+rect = [10, 230, 19, 237]
+data = ""
+
+[[dialog.items]]
+kind = 0
+rect = [19, 230, 28, 237]
+data = ""
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [11, 10, 28, 188]
+text = "Change playback speed to"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [11, 244, 28, 376]
+text = "% of tempos marked"
+
+[[dialog]]
+id = 862
+items_id = 862
+bounds = [86, 125, 384, 463]
+proc_id = 1
+go_away = true
+title = ""
+
+[[dialog.items]]
+kind = 4
+rect = [262, 254, 282, 322]
+text = "OK"
+
+[[dialog.items]]
+kind = 4
+rect = [262, 174, 282, 238]
+text = "Cancel"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [14, 103, 30, 235]
+text = "MIDI Modifier Effects"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [40, 16, 56, 71]
+text = "Modifier"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [40, 86, 56, 178]
+text = "Velocity offset"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [40, 196, 72, 328]
+text = "Duration change\r(% of play duration)"
+
+[[dialog.items]]
+kind = 16
+rect = [82, 114, 98, 151]
+text = "-127"
+
+[[dialog.items]]
+kind = 16
+rect = [82, 228, 98, 265]
+text = "1000"
+
+[[dialog.items]]
+kind = 16
+rect = [110, 114, 126, 151]
+text = "-127"
+
+[[dialog.items]]
+kind = 16
+rect = [110, 228, 126, 265]
+text = "1000"
+
+[[dialog.items]]
+kind = 16
+rect = [138, 114, 154, 151]
+text = "-127"
+
+[[dialog.items]]
+kind = 16
+rect = [138, 228, 154, 265]
+text = "1000"
+
+[[dialog.items]]
+kind = 16
+rect = [166, 114, 182, 151]
+text = "-127"
+
+[[dialog.items]]
+kind = 16
+rect = [166, 228, 182, 265]
+text = "1000"
+
+[[dialog.items]]
+kind = 16
+rect = [194, 114, 210, 151]
+text = "-127"
+
+[[dialog.items]]
+kind = 16
+rect = [194, 228, 210, 265]
+text = "1000"
+
+[[dialog.items]]
+kind = 16
+rect = [222, 114, 238, 151]
+text = "-127"
+
+[[dialog.items]]
+kind = 16
+rect = [222, 228, 238, 265]
+text = "1000"
+
+[[dialog.items]]
+kind = 64
+rect = [78, 36, 101, 50]
+data = "0352"
+
+[[dialog.items]]
+kind = 64
+rect = [106, 36, 129, 50]
+data = "0353"
+
+[[dialog.items]]
+kind = 64
+rect = [134, 36, 157, 50]
+data = "0355"
+
+[[dialog.items]]
+kind = 64
+rect = [162, 36, 185, 50]
+data = "0354"
+
+[[dialog.items]]
+kind = 64
+rect = [190, 36, 213, 50]
+data = "0356"
+
+[[dialog.items]]
+kind = 64
+rect = [218, 36, 241, 50]
+data = "0357"
+
+[[dialog]]
+id = 715
+items_id = 715
+bounds = [38, 30, 320, 460]
+proc_id = 1
+title = ""
+
+[[dialog.items]]
+kind = 4
+rect = [256, 348, 276, 418]
+text = "OK"
+
+[[dialog.items]]
+kind = 4
+rect = [226, 348, 246, 418]
+text = "Cancel"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [8, 10, 24, 130]
+text = "Define Text Style:"
+
+[[dialog.items]]
+kind = 0
+rect = [6, 133, 24, 275]
+data = ""
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [28, 26, 44, 102]
+text = "  Text Font "
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [48, 34, 64, 82]
+text = "Name:"
+
+[[dialog.items]]
+kind = 0
+rect = [49, 85, 65, 281]
+data = ""
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [80, 26, 96, 102]
+text = "  Text Size  "
+
+[[dialog.items]]
+kind = 6
+rect = [104, 30, 120, 46]
+text = ""
+
+[[dialog.items]]
+kind = 8
+rect = [104, 50, 120, 133]
+text = "Absolute:"
+
+[[dialog.items]]
+kind = 0
+rect = [104, 134, 120, 180]
+data = ""
+
+[[dialog.items]]
+kind = 16
+rect = [104, 197, 120, 240]
+text = ""
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [104, 254, 120, 282]
+text = "pts"
+
+[[dialog.items]]
+kind = 6
+rect = [131, 30, 147, 46]
+text = ""
+
+[[dialog.items]]
+kind = 8
+rect = [131, 50, 147, 153]
+text = "Staff Relative:"
+
+[[dialog.items]]
+kind = 0
+rect = [131, 154, 147, 262]
+data = ""
+
+[[dialog.items]]
+kind = 5
+rect = [52, 314, 68, 378]
+text = "Plain"
+
+[[dialog.items]]
+kind = 5
+rect = [68, 314, 84, 377]
+text = "Bold"
+
+[[dialog.items]]
+kind = 5
+rect = [84, 314, 100, 377]
+text = "Italic"
+
+[[dialog.items]]
+kind = 5
+rect = [100, 315, 116, 402]
+text = "Expand"
+
+[[dialog.items]]
+kind = 5
+rect = [116, 314, 132, 401]
+text = "Outline"
+
+[[dialog.items]]
+kind = 5
+rect = [132, 314, 148, 401]
+text = "Shadow"
+
+[[dialog.items]]
+kind = 5
+rect = [166, 18, 182, 167]
+text = "Treat Style as Lyric"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [166, 202, 182, 278]
+text = "Enclosure:"
+
+[[dialog.items]]
+kind = 6
+rect = [166, 334, 182, 390]
+text = "None"
+
+[[dialog.items]]
+kind = 6
+rect = [166, 281, 182, 332]
+text = "Box"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [197, 12, 214, 101]
+text = "Sample Text:"
+
+[[dialog.items]]
+kind = 16
+rect = [195, 106, 211, 414]
+text = ""
+
+[[dialog.items]]
+kind = 0
+disabled = true
+rect = [218, 12, 278, 338]
+data = ""
+
+[[dialog.items]]
+kind = 0
+disabled = true
+rect = [37, 18, 77, 293]
+data = ""
+
+[[dialog.items]]
+kind = 0
+disabled = true
+rect = [89, 18, 160, 293]
+data = ""
+
+[[dialog.items]]
+kind = 0
+disabled = true
+rect = [37, 304, 159, 412]
+data = ""
+
+[[dialog]]
+id = 1012
+items_id = 1012
+bounds = [118, 145, 246, 435]
+proc_id = 1
+title = ""
+
+[[dialog.items]]
+kind = 4
+rect = [96, 171, 116, 271]
+text = "OK"
+
+[[dialog.items]]
+kind = 4
+rect = [96, 53, 116, 153]
+text = "Cancel"
+
+[[dialog.items]]
+kind = 6
+rect = [40, 27, 56, 83]
+text = "Mute"
+
+[[dialog.items]]
+kind = 6
+rect = [60, 27, 76, 258]
+text = "Turn off muting"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [12, 116, 28, 184]
+text = "Mute Part"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [40, 84, 56, 258]
+text = "[part name]"
+
+[[dialog]]
+id = 713
+items_id = 713
+bounds = [34, 32, 390, 480]
+proc_id = 1
+title = ""
+
+[[dialog.items]]
+kind = 4
+rect = [328, 344, 348, 440]
+text = "OK"
+
+[[dialog.items]]
+kind = 4
+rect = [298, 344, 318, 440]
+text = "Cancel"
+
+[[dialog.items]]
+kind = 8
+rect = [157, 18, 173, 96]
+text = "Text style:"
+
+[[dialog.items]]
+kind = 0
+rect = [157, 99, 174, 241]
+data = ""
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [21, 30, 37, 106]
+text = "  Text Font "
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [41, 38, 57, 86]
+text = "Name:"
+
+[[dialog.items]]
+kind = 0
+rect = [41, 87, 57, 283]
+data = ""
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [72, 30, 88, 106]
+text = "  Text Size  "
+
+[[dialog.items]]
+kind = 6
+rect = [95, 34, 111, 50]
+text = ""
+
+[[dialog.items]]
+kind = 8
+rect = [95, 54, 111, 137]
+text = "Absolute:"
+
+[[dialog.items]]
+kind = 0
+rect = [95, 142, 111, 188]
+data = ""
+
+[[dialog.items]]
+kind = 16
+rect = [95, 201, 111, 244]
+text = ""
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [96, 258, 112, 286]
+text = "pts"
+
+[[dialog.items]]
+kind = 6
+rect = [122, 34, 138, 50]
+text = ""
+
+[[dialog.items]]
+kind = 8
+rect = [122, 54, 138, 154]
+text = "Staff Relative:"
+
+[[dialog.items]]
+kind = 0
+rect = [122, 158, 138, 266]
+data = ""
+
+[[dialog.items]]
+kind = 5
+rect = [37, 322, 53, 386]
+text = "Plain"
+
+[[dialog.items]]
+kind = 5
+rect = [53, 322, 69, 385]
+text = "Bold"
+
+[[dialog.items]]
+kind = 5
+rect = [69, 322, 85, 385]
+text = "Italic"
+
+[[dialog.items]]
+kind = 5
+rect = [85, 322, 101, 409]
+text = "Outline"
+
+[[dialog.items]]
+kind = 5
+rect = [101, 322, 117, 409]
+text = "Shadow"
+
+[[dialog.items]]
+kind = 5
+rect = [132, 322, 148, 409]
+text = "Lyric"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [2, 15, 18, 67]
+text = "  Style "
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [190, 10, 206, 46]
+text = "Text:"
+
+[[dialog.items]]
+kind = 16
+rect = [190, 50, 254, 436]
+text = ""
+
+[[dialog.items]]
+kind = 0
+disabled = true
+rect = [258, 8, 311, 336]
+data = ""
+
+[[dialog.items]]
+kind = 0
+disabled = true
+rect = [29, 18, 69, 298]
+data = ""
+
+[[dialog.items]]
+kind = 0
+disabled = true
+rect = [80, 18, 149, 298]
+data = ""
+
+[[dialog.items]]
+kind = 0
+disabled = true
+rect = [28, 310, 126, 426]
+data = ""
+
+[[dialog.items]]
+kind = 0
+disabled = true
+rect = [10, 8, 182, 438]
+data = ""
+
+[[dialog.items]]
+kind = 5
+rect = [158, 276, 174, 396]
+text = "E x p a n d e d"
+
+[[dialog.items]]
+kind = 4
+rect = [268, 339, 288, 445]
+text = "Choose Char"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [315, 19, 349, 336]
+text = 'Press the return key to go to the next line of text. Use the enter key or click "OK" to close the dialog.'
+
+[[dialog]]
+id = 597
+items_id = 597
+bounds = [190, 170, 350, 486]
+proc_id = 4
+title = " Object Info"
+
+[[dialog.items]]
+kind = 4
+rect = [130, 237, 150, 303]
+text = "OK"
+
+[[dialog.items]]
+kind = 4
+rect = [104, 237, 124, 303]
+text = "Cancel"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [8, 10, 26, 44]
+text = "Type"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [8, 55, 24, 157]
+text = "--"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [8, 163, 24, 179]
+text = "--"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [32, 10, 48, 82]
+text = "LeftEnd H*"
+
+[[dialog.items]]
+kind = 16
+disabled = true
+rect = [33, 86, 47, 116]
+text = "---"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [53, 10, 69, 82]
+text = "LeftEnd V*"
+
+[[dialog.items]]
+kind = 16
+disabled = true
+rect = [54, 86, 68, 116]
+text = "---"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [74, 10, 90, 80]
+text = "(unused)"
+
+[[dialog.items]]
+kind = 16
+disabled = true
+rect = [75, 86, 89, 116]
+text = "---"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [94, 10, 110, 78]
+text = "Staff no."
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [95, 86, 109, 110]
+text = "----"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [114, 10, 130, 74]
+text = "Voice no."
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [115, 86, 129, 111]
+text = "----"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [32, 182, 48, 260]
+text = "RightEnd H*"
+
+[[dialog.items]]
+kind = 16
+disabled = true
+rect = [33, 267, 47, 297]
+text = "----"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [53, 182, 69, 260]
+text = "RightEnd V*"
+
+[[dialog.items]]
+kind = 16
+disabled = true
+rect = [54, 267, 68, 297]
+text = "----"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [74, 182, 90, 252]
+text = "(unused)"
+
+[[dialog.items]]
+kind = 16
+disabled = true
+rect = [75, 267, 89, 287]
+text = "---"
+
+[[dialog.items]]
+kind = 8
+rect = [134, 10, 150, 96]
+text = "*These are in"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [134, 101, 150, 228]
+text = "uuu"
+
+[[dialog]]
+id = 806
+items_id = 806
+bounds = [78, 86, 234, 444]
+proc_id = 1
+title = ""
+
+[[dialog.items]]
+kind = 4
+rect = [125, 269, 145, 337]
+text = "OK"
+
+[[dialog.items]]
+kind = 32
+disabled = true
+rect = [8, 11, 40, 43]
+data = "0001"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [8, 52, 56, 338]
+text = 'In its current Screen Page Layout at the new view magnification, the score won"t fit on the screen "desktop".'
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [65, 51, 113, 337]
+text = "^0"
+
+[[dialog.items]]
+kind = 5
+rect = [117, 16416, 137, 16634]
+text = 'Don"t give this warning again'
+
+[[dialog]]
+id = 900
+items_id = 900
+bounds = [108, 101, 170, 414]
+proc_id = 1
+go_away = true
+title = ""
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [11, 13, 49, 298]
+text = "^0"
+
+[[dialog]]
+id = 701
+items_id = 701
+bounds = [64, 22, 319, 490]
+proc_id = 1
+go_away = true
+title = "   Title"
+
+[[dialog.items]]
+kind = 4
+rect = [229, 379, 249, 459]
+text = "OK"
+
+[[dialog.items]]
+kind = 4
+rect = [198, 379, 218, 459]
+text = "Cancel"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [2, 341, 36, 464]
+text = "Transposition and\rWritten Range\r        "
+
+[[dialog.items]]
+kind = 6
+rect = [72, 362, 88, 434]
+text = "top:"
+
+[[dialog.items]]
+kind = 6
+rect = [97, 346, 112, 436]
+text = "transpose:"
+
+[[dialog.items]]
+kind = 6
+rect = [122, 362, 138, 434]
+text = "bottom:"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [170, 6, 185, 147]
+text = "Part name"
+
+[[dialog.items]]
+kind = 16
+rect = [189, 8, 205, 200]
+text = ""
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [212, 4, 227, 99]
+text = "Abbreviation"
+
+[[dialog.items]]
+kind = 16
+rect = [232, 8, 248, 160]
+text = "   "
+
+[[dialog.items]]
+kind = 0
+rect = [21, 6, 167, 200]
+data = ""
+
+[[dialog.items]]
+kind = 4
+rect = [78, 225, 98, 268]
+text = "Up"
+
+[[dialog.items]]
+kind = 4
+rect = [110, 225, 130, 268]
+text = "Down"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [3, 6, 18, 130]
+text = "Instruments"
+
+[[dialog.items]]
+kind = 5
+rect = [161, 16704, 181, 16802]
+text = "Nonpitched"
+
+[[dialog.items]]
+kind = 16
+rect = [232, 186, 248, 210]
+text = "-9"
+
+[[dialog.items]]
+kind = 16
+rect = [232, 243, 248, 271]
+text = "-99"
+
+[[dialog.items]]
+kind = 16
+rect = [232, 303, 248, 338]
+text = "-128"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [212, 168, 227, 225]
+text = "Channel"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [212, 238, 227, 281]
+text = "Patch"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [200, 295, 214, 351]
+text = "Balance"
+
+[[dialog.items]]
+kind = 0
+disabled = true
+rect = [4, 275, 196, 339]
+data = ""
+
+[[dialog.items]]
+kind = 0
+disabled = true
+rect = [72, 435, 147, 459]
+data = ""
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [212, 293, 228, 353]
+text = "Velocity"
+
+[[dialog]]
+id = 708
+items_id = 708
+bounds = [45, 8, 307, 518]
+proc_id = 1
+go_away = true
+title = "   Title"
+
+[[dialog.items]]
+kind = 4
+rect = [232, 434, 252, 501]
+text = "OK"
+
+[[dialog.items]]
+kind = 4
+rect = [200, 434, 220, 501]
+text = "Cancel"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [4, 369, 38, 492]
+text = "Transposition and\r   Written Range\r        "
+
+[[dialog.items]]
+kind = 6
+rect = [74, 386, 90, 458]
+text = "top:"
+
+[[dialog.items]]
+kind = 6
+rect = [99, 370, 114, 460]
+text = "transpose:"
+
+[[dialog.items]]
+kind = 6
+rect = [124, 386, 140, 458]
+text = "bottom:"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [170, 6, 185, 147]
+text = "Part name"
+
+[[dialog.items]]
+kind = 16
+rect = [189, 8, 205, 200]
+text = ""
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [213, 6, 229, 99]
+text = "Abbreviation"
+
+[[dialog.items]]
+kind = 16
+rect = [234, 8, 250, 99]
+text = "   "
+
+[[dialog.items]]
+kind = 0
+rect = [21, 6, 167, 200]
+data = ""
+
+[[dialog.items]]
+kind = 4
+rect = [80, 236, 100, 292]
+text = "Up"
+
+[[dialog.items]]
+kind = 4
+rect = [112, 236, 132, 292]
+text = "Down"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [3, 6, 18, 130]
+text = "Instruments"
+
+[[dialog.items]]
+kind = 5
+rect = [161, 16704, 181, 16802]
+text = "Nonpitched"
+
+[[dialog.items]]
+kind = 16
+rect = [234, 289, 250, 313]
+text = "-9"
+
+[[dialog.items]]
+kind = 16
+rect = [234, 330, 250, 358]
+text = "-99"
+
+[[dialog.items]]
+kind = 16
+rect = [234, 375, 250, 409]
+text = "-128"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [213, 285, 229, 322]
+text = "Chan."
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [213, 327, 229, 365]
+text = "Patch"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [196, 370, 212, 422]
+text = "Balance"
+
+[[dialog.items]]
+kind = 0
+disabled = true
+rect = [6, 299, 198, 363]
+data = ""
+
+[[dialog.items]]
+kind = 0
+disabled = true
+rect = [74, 461, 149, 485]
+data = ""
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [213, 370, 229, 426]
+text = "Velocity"
+
+[[dialog.items]]
+kind = 0
+disabled = true
+rect = [234, 107, 250, 282]
+data = ""
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [213, 107, 229, 217]
+text = "Device"
+
+[[dialog]]
+id = 598
+items_id = 598
+bounds = [190, 222, 368, 528]
+proc_id = 4
+title = " Object Info"
+
+[[dialog.items]]
+kind = 4
+rect = [149, 210, 169, 290]
+text = "OK"
+
+[[dialog.items]]
+kind = 4
+rect = [121, 210, 141, 290]
+text = "Cancel"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [8, 10, 26, 44]
+text = "Type"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [8, 52, 24, 162]
+text = "--"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [8, 168, 24, 180]
+text = "--"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [30, 10, 48, 96]
+text = "Group Horiz.*"
+
+[[dialog.items]]
+kind = 16
+disabled = true
+rect = [29, 98, 43, 131]
+text = "---"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [51, 10, 69, 96]
+text = "Symbol Horiz.*"
+
+[[dialog.items]]
+kind = 16
+disabled = true
+rect = [53, 98, 67, 128]
+text = "---"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [75, 10, 93, 96]
+text = "Vertical*"
+
+[[dialog.items]]
+kind = 16
+disabled = true
+rect = [76, 98, 90, 128]
+text = "---"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [97, 10, 115, 78]
+text = "Staff no."
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [97, 98, 110, 123]
+text = "----"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [117, 10, 135, 74]
+text = "Voice no."
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [117, 98, 130, 123]
+text = "----"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [28, 170, 46, 245]
+text = "(unused)"
+
+[[dialog.items]]
+kind = 16
+disabled = true
+rect = [29, 254, 43, 284]
+text = "----"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [51, 170, 69, 245]
+text = "(unused)"
+
+[[dialog.items]]
+kind = 16
+disabled = true
+rect = [53, 254, 67, 284]
+text = "----"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [141, 10, 159, 139]
+text = "*These are in"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [157, 18, 173, 172]
+text = "uuu"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [88, 199, 106, 238]
+text = "Time"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [88, 240, 104, 294]
+text = "-----"
+
+[[dialog]]
+id = 451
+items_id = 451
+bounds = [50, 65, 384, 456]
+proc_id = 1
+go_away = true
+title = "(About)"
+
+[[dialog.items]]
+kind = 4
+rect = [302, 296, 322, 374]
+text = "OK"
+
+[[dialog.items]]
+kind = 4
+rect = [270, 294, 290, 376]
+text = "Register…"
+
+[[dialog.items]]
+kind = 0
+disabled = true
+rect = [101, 80, 189, 292]
+data = ""
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [193, 41, 225, 367]
+text = "HINT: To drag symbols, use the hollow arrow tool or hold down the option key."
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [228, 41, 261, 346]
+text = "To add or change accidentals on notes, use the shift key."
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [23, 270, 42, 334]
+text = "v.xxxx"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [60, 220, 80, 383]
+text = "Copyright ©1993-2016"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [80, 22, 100, 376]
+text = "Avian Music Notation Foundation. All Rights Reserved."
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [264, 41, 298, 280]
+text = "^0"
+
+[[dialog.items]]
+kind = 64
+rect = [311, 20, 319, 283]
+data = "01c5"
+
+[[dialog.items]]
+kind = 64
+disabled = true
+rect = [5, 6, 65, 222]
+data = "01c3"
+
+[[dialog]]
+id = 832
+items_id = 832
+bounds = [136, 98, 296, 462]
+proc_id = 1
+title = ""
+
+[[dialog.items]]
+kind = 4
+rect = [130, 248, 150, 352]
+text = "OK"
+
+[[dialog.items]]
+kind = 4
+rect = [130, 126, 150, 230]
+text = "Cancel"
+
+[[dialog.items]]
+kind = 16
+rect = [33, 80, 49, 350]
+text = ""
+
+[[dialog.items]]
+kind = 0
+disabled = true
+rect = [63, 78, 90, 108]
+data = ""
+
+[[dialog.items]]
+kind = 16
+rect = [67, 152, 83, 350]
+text = ""
+
+[[dialog.items]]
+kind = 5
+rect = [98, 29, 114, 115]
+text = "Show M.M."
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [7, 95, 23, 286]
+text = "Tempo and Metronome Mark"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [34, 23, 51, 76]
+text = "Verbal:"
+
+[[dialog.items]]
+kind = 5
+rect = [70, 9, 87, 65]
+text = "M.M.:"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [67, 131, 85, 144]
+text = "="
+
+[[dialog.items]]
+kind = 16
+rect = [123, 16402, 138, 16455]
+text = "dummy"
+
+[[dialog.items]]
+kind = 5
+rect = [98, 210, 114, 350]
+text = "E x p a n d  Verbal"
+
+[[dialog]]
+id = 1901
+items_id = 1901
+bounds = [32, 14, 306, 270]
+proc_id = 1
+title = "New Dialog"
+
+[[dialog.items]]
+kind = 4
+rect = [8, 183, 28, 243]
+text = "Done"
+
+[[dialog.items]]
+kind = 0
+disabled = true
+rect = [37, 3, 243, 253]
+data = ""
+
+[[dialog]]
+id = 640
+items_id = 640
+bounds = [40, 185, 478, 463]
+proc_id = 1
+title = ""
+
+[[dialog.items]]
+kind = 4
+rect = [413, 183, 431, 263]
+text = "OK"
+
+[[dialog.items]]
+kind = 4
+rect = [413, 5, 431, 85]
+text = "Cancel"
+
+[[dialog.items]]
+kind = 0
+disabled = true
+rect = [4, 6, 312, 272]
+data = ""
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [316, 4, 332, 77]
+text = "Comment"
+
+[[dialog.items]]
+kind = 16
+rect = [335, 10, 407, 270]
+text = "1line\r2line\r3line\r4\r5line"
+
+[[dialog]]
+id = 1900
+items_id = 1900
+bounds = [109, 377, 575, 693]
+proc_id = 5
+visible = true
+title = "Browser"
+
+[[dialog.items]]
+kind = 4
+rect = [8, 212, 28, 304]
+text = "Done"
+
+[[dialog.items]]
+kind = 0
+disabled = true
+rect = [96, 5, 459, 310]
+data = ""
+
+[[dialog.items]]
+kind = 0
+rect = [37, 118, 48, 126]
+data = ""
+
+[[dialog.items]]
+kind = 0
+rect = [37, 126, 48, 134]
+data = ""
+
+[[dialog.items]]
+kind = 0
+rect = [37, 147, 48, 155]
+data = ""
+
+[[dialog.items]]
+kind = 0
+rect = [37, 155, 48, 163]
+data = ""
+
+[[dialog.items]]
+kind = 0
+rect = [27, 135, 37, 146]
+data = ""
+
+[[dialog.items]]
+kind = 0
+rect = [49, 135, 58, 146]
+data = ""
+
+[[dialog.items]]
+kind = 4
+rect = [53, 8, 72, 80]
+text = "Deselect"
+
+[[dialog.items]]
+kind = 4
+rect = [24, 8, 43, 80]
+text = "Select"
+
+[[dialog.items]]
+kind = 0
+rect = [59, 153, 71, 167]
+data = ""
+
+[[dialog.items]]
+kind = 0
+rect = [57, 116, 69, 129]
+data = ""
+
+[[dialog.items]]
+kind = 0
+rect = [49, 165, 61, 177]
+data = ""
+
+[[dialog.items]]
+kind = 0
+rect = [25, 164, 35, 177]
+data = ""
+
+[[dialog.items]]
+kind = 0
+rect = [37, 134, 48, 140]
+data = ""
+
+[[dialog.items]]
+kind = 0
+rect = [37, 140, 48, 147]
+data = ""
+
+[[dialog.items]]
+kind = 64
+disabled = true
+rect = [25, 116, 69, 174]
+data = "012c"
+
+[[dialog.items]]
+kind = 16
+disabled = true
+rect = [68, 216, 84, 300]
+text = ""
+
+[[dialog.items]]
+kind = 4
+rect = [36, 212, 56, 304]
+text = "Go \u0011G"
+
+[[dialog]]
+id = 596
+items_id = 596
+bounds = [175, 77, 373, 555]
+proc_id = 4
+title = "Sync Info"
+
+[[dialog.items]]
+kind = 4
+rect = [167, 399, 187, 465]
+text = "OK"
+
+[[dialog.items]]
+kind = 4
+rect = [167, 321, 187, 387]
+text = "Cancel"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [9, 8, 27, 42]
+text = "Type"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [9, 44, 25, 118]
+text = "------"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [9, 118, 25, 132]
+text = "--"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [33, 8, 51, 97]
+text = "Group Horiz.*"
+
+[[dialog.items]]
+kind = 16
+disabled = true
+rect = [30, 99, 45, 132]
+text = "---"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [54, 8, 72, 93]
+text = "Symbol Hor.*"
+
+[[dialog.items]]
+kind = 16
+disabled = true
+rect = [55, 99, 68, 128]
+text = "---"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [77, 8, 95, 76]
+text = "Vertical*"
+
+[[dialog.items]]
+kind = 16
+disabled = true
+rect = [77, 99, 90, 128]
+text = "---"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [100, 8, 118, 77]
+text = "Staff no."
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [101, 83, 117, 108]
+text = "----"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [122, 8, 140, 74]
+text = "Voice no."
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [122, 83, 138, 113]
+text = "---"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [12, 146, 30, 215]
+text = "Accidental"
+
+[[dialog.items]]
+kind = 16
+disabled = true
+rect = [13, 220, 26, 237]
+text = "---"
+
+[[dialog.items]]
+kind = 64
+rect = [8, 248, 33, 257]
+data = "02f8"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [6, 257, 18, 273]
+text = "H-"
+
+[[dialog.items]]
+kind = 16
+disabled = true
+rect = [6, 276, 18, 292]
+text = "---"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [21, 257, 35, 273]
+text = "(.)"
+
+[[dialog.items]]
+kind = 16
+disabled = true
+rect = [22, 276, 34, 292]
+text = "---"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [33, 146, 51, 215]
+text = "CMN dur."
+
+[[dialog.items]]
+kind = 16
+disabled = true
+rect = [34, 220, 47, 243]
+text = "---"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [54, 146, 72, 215]
+text = "Aug. dots"
+
+[[dialog.items]]
+kind = 16
+disabled = true
+rect = [56, 220, 69, 237]
+text = "---"
+
+[[dialog.items]]
+kind = 64
+rect = [50, 251, 75, 260]
+data = "02f8"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [47, 261, 60, 277]
+text = "H"
+
+[[dialog.items]]
+kind = 16
+disabled = true
+rect = [48, 277, 60, 291]
+text = "---"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [63, 261, 76, 277]
+text = "V"
+
+[[dialog.items]]
+kind = 16
+disabled = true
+rect = [64, 277, 76, 291]
+text = "---"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [77, 146, 95, 215]
+text = "Stem vert.*"
+
+[[dialog.items]]
+kind = 16
+disabled = true
+rect = [79, 220, 92, 245]
+text = "---"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [100, 118, 116, 215]
+text = "Head stem side"
+
+[[dialog.items]]
+kind = 16
+disabled = true
+rect = [101, 220, 114, 230]
+text = "---"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [100, 245, 119, 282]
+text = "Shape"
+
+[[dialog.items]]
+kind = 16
+disabled = true
+rect = [101, 289, 114, 301]
+text = "---"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [122, 148, 140, 210]
+text = "Small?"
+
+[[dialog.items]]
+kind = 16
+disabled = true
+rect = [123, 220, 136, 230]
+text = "---"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [122, 239, 136, 283]
+text = "Double"
+
+[[dialog.items]]
+kind = 16
+disabled = true
+rect = [123, 289, 136, 301]
+text = "---"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [12, 308, 30, 372]
+text = "Play delay"
+
+[[dialog.items]]
+kind = 16
+disabled = true
+rect = [14, 389, 27, 427]
+text = "---"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [34, 308, 52, 377]
+text = "Play dur."
+
+[[dialog.items]]
+kind = 16
+disabled = true
+rect = [35, 389, 48, 419]
+text = "---"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [56, 308, 74, 375]
+text = "MIDI note no."
+
+[[dialog.items]]
+kind = 16
+disabled = true
+rect = [57, 389, 70, 411]
+text = "---"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [77, 308, 95, 384]
+text = "Velocity: On"
+
+[[dialog.items]]
+kind = 16
+disabled = true
+rect = [78, 389, 91, 411]
+text = "---"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [77, 420, 95, 442]
+text = "Off"
+
+[[dialog.items]]
+kind = 16
+disabled = true
+rect = [78, 445, 91, 465]
+text = "---"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [170, 10, 188, 94]
+text = "*These are in"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [170, 96, 188, 289]
+text = "uuuuuu"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [113, 331, 131, 401]
+text = "Onset time"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [113, 407, 129, 461]
+text = "-----"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [135, 16530, 152, 16646]
+text = "Respace ignores?"
+
+[[dialog.items]]
+kind = 16
+disabled = true
+rect = [137, 16655, 149, 16667]
+text = "---"
+
+[[dialog]]
+id = 860
+items_id = 860
+bounds = [46, 107, 344, 300]
+proc_id = 1
+go_away = true
+title = ""
+
+[[dialog.items]]
+kind = 4
+rect = [265, 106, 285, 180]
+text = "OK"
+
+[[dialog.items]]
+kind = 4
+rect = [265, 12, 285, 86]
+text = "Cancel"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [50, 42, 68, 76]
+text = "ppp"
+
+[[dialog.items]]
+kind = 16
+rect = [49, 100, 65, 141]
+text = ""
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [73, 42, 91, 76]
+text = "pp"
+
+[[dialog.items]]
+kind = 16
+rect = [72, 100, 88, 141]
+text = ""
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [96, 42, 114, 76]
+text = "p"
+
+[[dialog.items]]
+kind = 16
+rect = [95, 100, 111, 141]
+text = ""
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [119, 42, 137, 76]
+text = "mp"
+
+[[dialog.items]]
+kind = 16
+rect = [118, 100, 134, 141]
+text = ""
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [142, 42, 156, 76]
+text = "mf"
+
+[[dialog.items]]
+kind = 16
+rect = [141, 100, 157, 141]
+text = ""
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [165, 42, 179, 76]
+text = "f"
+
+[[dialog.items]]
+kind = 16
+rect = [164, 100, 180, 141]
+text = ""
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [188, 42, 202, 76]
+text = "ff"
+
+[[dialog.items]]
+kind = 16
+rect = [187, 100, 203, 141]
+text = ""
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [211, 42, 225, 76]
+text = "fff"
+
+[[dialog.items]]
+kind = 16
+rect = [210, 100, 226, 141]
+text = ""
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [7, 8, 24, 184]
+text = "MIDI Dynamics Preferences"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [28, 29, 44, 88]
+text = "Dynamic"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [28, 95, 45, 154]
+text = "Velocity"
+
+[[dialog.items]]
+kind = 5
+rect = [237, 21, 253, 168]
+text = "Apply to this score"
+
+[[dialog]]
+id = 704
+items_id = 704
+bounds = [66, 47, 228, 473]
+proc_id = 1
+go_away = true
+title = "   Title"
+
+[[dialog.items]]
+kind = 4
+rect = [136, 210, 156, 340]
+text = "To This Part Only"
+
+[[dialog.items]]
+kind = 4
+rect = [136, 348, 156, 420]
+text = "Cancel"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [4, 125, 20, 290]
+text = "Instrument MIDI Settings"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [26, 12, 42, 104]
+text = "Part name:"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [26, 98, 42, 272]
+text = ""
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [45, 12, 61, 104]
+text = "Abbreviation:"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [45, 106, 61, 280]
+text = "   "
+
+[[dialog.items]]
+kind = 16
+rect = [46, 290, 62, 318]
+text = "16"
+
+[[dialog.items]]
+kind = 16
+rect = [92, 290, 108, 318]
+text = "128"
+
+[[dialog.items]]
+kind = 16
+rect = [78, 358, 94, 392]
+text = "-128"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [26, 286, 42, 343]
+text = "Channel"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [72, 286, 88, 324]
+text = "Patch"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [42, 354, 58, 408]
+text = "Balance"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [56, 354, 74, 408]
+text = "Velocity"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [138, 12, 158, 84]
+text = "Set Device"
+
+[[dialog.items]]
+kind = 0
+disabled = true
+rect = [108, 11, 128, 210]
+data = ""
+
+[[dialog.items]]
+kind = 4
+rect = [136, 86, 156, 180]
+text = "To All Parts"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [69, 12, 103, 244]
+text = "Select a device in the option box \rbelow, then press either button."
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [138, 188, 158, 208]
+text = "Or"

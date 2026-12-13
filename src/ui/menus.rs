@@ -1,57 +1,16 @@
-//! The original Nightingale menu bar, loaded from the resource-extractor
-//! output (`assets/og-ui/menus.json`, produced by `rsrc_extract` from the
-//! 5.6 app's `Nightingale.rsrc`).
+//! The original Nightingale menu bar, as recovered by `rsrc_extract`.
 //!
 //! Menu items are addressed the way the original code addresses them: the
 //! command code is the 1-based item position within the menu, separators
 //! included. The enums in `Headers/NResourceID.h` (for example `FM_Save` = 7)
 //! are exactly these positions, so a click can be routed by command code.
 
-use serde::Deserialize;
-
-/// Extractor output, embedded so the model works without a file system.
-const MENUS_JSON: &str = include_str!("../../assets/og-ui/menus.json");
-
-/// One entry in a menu. A separator is an item whose text is `-`.
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
-pub struct MenuItem {
-    pub text: String,
-    /// Command-key equivalent, if the item has one.
-    pub cmd_key: Option<char>,
-    pub icon: u8,
-    pub mark: u8,
-    /// Raw Menu Manager style byte. Its modifier bits are not interpreted yet.
-    pub style: u8,
-}
-
-impl MenuItem {
-    pub fn is_separator(&self) -> bool {
-        self.text == "-"
-    }
-}
-
-/// One menu resource (MENU), identified by its resource ID.
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
-pub struct Menu {
-    pub id: i16,
-    pub title: String,
-    /// Resource ID of the menu definition procedure (0 = standard MDEF).
-    pub mdef_id: i16,
-    pub enable_flags: u32,
-    pub items: Vec<MenuItem>,
-}
-
-impl Menu {
-    /// The item for an original command code (1-based position, separators
-    /// counted). Returns `None` when the code is outside the menu.
-    pub fn item_for_command(&self, command_code: usize) -> Option<&MenuItem> {
-        command_code.checked_sub(1).and_then(|i| self.items.get(i))
-    }
-}
+use super::og_ui::{self, ParseError};
+pub use super::og_ui::{Menu, MenuItem};
 
 /// All MENU resources in the extracted set, in file order.
-pub fn load_menus() -> Result<Vec<Menu>, serde_json::Error> {
-    serde_json::from_str(MENUS_JSON)
+pub fn load_menus() -> Result<Vec<Menu>, ParseError> {
+    Ok(og_ui::load()?.menu)
 }
 
 /// Look up a menu by its MENU resource ID (for example `FILE_MENU_ID` = 2).
@@ -70,7 +29,7 @@ mod tests {
     use super::*;
 
     fn menus() -> Vec<Menu> {
-        load_menus().expect("embedded menus.json parses")
+        load_menus().expect("embedded og-ui.txt parses")
     }
 
     #[test]
