@@ -10,7 +10,7 @@ pub use super::og_ui::{Menu, MenuItem};
 
 /// All MENU resources in the extracted set, in file order.
 pub fn load_menus() -> Result<Vec<Menu>, ParseError> {
-    Ok(og_ui::load()?.menus)
+    Ok(og_ui::load()?.menu)
 }
 
 /// Look up a menu by its MENU resource ID (for example `FILE_MENU_ID` = 2).

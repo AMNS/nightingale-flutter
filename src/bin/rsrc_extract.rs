@@ -11,7 +11,7 @@
 use std::fs;
 use std::path::Path;
 
-use nightingale_core::ui::og_ui::{self, Dialog, DialogItem, ItemPayload, Menu, MenuItem, OgUi};
+use nightingale_core::ui::og_ui::{self, Dialog, DialogItem, Menu, MenuItem, OgUi};
 
 #[derive(Debug)]
 enum ExtractError {
@@ -233,17 +233,18 @@ fn decode_ditl(bytes: &[u8]) -> Result<Vec<DialogItem>> {
         let data = r.slice(pos + 14, data_len, "item data")?;
 
         let kind = type_byte & 0x7F;
-        let payload = if carries_text(kind) {
-            ItemPayload::Text(mac_roman_to_string(data))
+        let (text, data) = if carries_text(kind) {
+            (Some(mac_roman_to_string(data)), None)
         } else {
-            ItemPayload::Raw(data.to_vec())
+            (None, Some(data.to_vec()))
         };
 
         items.push(DialogItem {
             kind,
             disabled: type_byte & 0x80 != 0,
             rect,
-            payload,
+            text,
+            data,
         });
 
         pos = (pos + 14 + data_len + 1) & !1;
@@ -257,7 +258,7 @@ fn run(input: &str, out: &Path) -> std::result::Result<(), Box<dyn std::error::E
 
     let mut ui = OgUi::default();
     for res in resources.iter().filter(|r| &r.kind == b"MENU") {
-        ui.menus.push(decode_menu(res)?);
+        ui.menu.push(decode_menu(res)?);
     }
     for dlog in resources.iter().filter(|r| &r.kind == b"DLOG") {
         // The DLOG names its item list (DITL) by resource ID at offset 18.
@@ -265,15 +266,15 @@ fn run(input: &str, out: &Path) -> std::result::Result<(), Box<dyn std::error::E
         let ditl = resources
             .iter()
             .find(|r| &r.kind == b"DITL" && r.id == items_id);
-        ui.dialogs.push(decode_dialog(dlog, ditl)?);
+        ui.dialog.push(decode_dialog(dlog, ditl)?);
     }
 
-    fs::write(out, og_ui::write(&ui))?;
+    fs::write(out, og_ui::write(&ui)?)?;
     println!(
         "{} resources: {} menus, {} dialogs -> {}",
         resources.len(),
-        ui.menus.len(),
-        ui.dialogs.len(),
+        ui.menu.len(),
+        ui.dialog.len(),
         out.display()
     );
     Ok(())
@@ -344,9 +345,9 @@ mod tests {
         d.extend_from_slice(b"Cancel");
         let items = decode_ditl(&d).expect("ditl decodes");
         assert_eq!(items.len(), 2);
-        assert_eq!(items[0].payload, ItemPayload::Text("OK".into()));
+        assert_eq!(items[0].text.as_deref(), Some("OK"));
         assert_eq!(items[0].rect, [0x98, 0xe4, 0xac, 0x134]);
-        assert_eq!(items[1].payload, ItemPayload::Text("Cancel".into()));
+        assert_eq!(items[1].text.as_deref(), Some("Cancel"));
         assert!(!items[1].disabled);
     }
 
@@ -358,7 +359,7 @@ mod tests {
         d.extend_from_slice(&[0x00, 0x00, 0x00, 0x10, 0x00, 0x10, 0x00, 0x20]); // rect
         d.extend_from_slice(&[0x00, 0x03, 0xaa, 0xbb, 0xcc]); // type, length, data
         let items = decode_ditl(&d).expect("ditl decodes");
-        assert_eq!(items[0].payload, ItemPayload::Raw(vec![0xaa, 0xbb, 0xcc]));
+        assert_eq!(items[0].data.as_deref(), Some(&[0xaa, 0xbb, 0xcc][..]));
     }
 
     #[test]

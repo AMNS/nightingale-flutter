@@ -1,37 +1,29 @@
-//! Compact text format for the original Nightingale UI resources.
+//! The original Nightingale UI resources, as extracted by `rsrc_extract`.
 //!
-//! `assets/og-ui/og-ui.txt` is written by `rsrc_extract` and embedded at build
-//! time. It replaces the earlier JSON output, which was about 560 KB, most of
-//! it repeated hex dumps. The format is line-oriented and diffable. Each record
-//! starts with a one-letter tag, the numeric fields are separated by single
-//! spaces, and free text is always the last field of its line (it may contain
-//! spaces, and is empty when nothing follows the last separator).
-//!
-//! Records:
-//! - `M <id> <mdef> <enable_flags hex> <title>`: starts a menu.
-//! - `I <key> <icon> <mark> <style> <text>`: a menu item of the current menu.
-//!   `key` is the command-key character as a decimal code (0 = none).
-//! - `D <id> <items_id> <top> <left> <bottom> <right> <proc> <flags> <refcon hex> <title>`:
-//!   starts a dialog. `flags` bit 0 = visible, bit 1 = go-away box.
-//! - `T <kind> <disabled> <top> <left> <bottom> <right> <text>`: a dialog item
-//!   whose kind carries text (buttons, check boxes, radio buttons, static and
-//!   edit text).
-//! - `H <kind> <disabled> <top> <left> <bottom> <right> <data hex>`: any other
-//!   dialog item, with its raw data.
-//!
-//! Blank lines and lines starting with `#` are ignored.
+//! The data is stored as TOML in `assets/og-ui/og-ui.toml`, which is embedded
+//! at build time. Menus are `[[menu]]` tables with their items, and dialogs
+//! are `[[dialog]]` tables with their item lists. Fields that hold default
+//! values are omitted to keep the file small. Raw dialog data is stored as a
+//! hex string.
 
 use std::fmt;
 
+use serde::{Deserialize, Serialize};
+
 /// One item in a menu. A separator is an item whose text is `-`.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct MenuItem {
+    #[serde(rename = "text")]
     pub text: String,
     /// Command-key equivalent, if the item has one.
+    #[serde(default, skip_serializing_if = "Option::is_none", rename = "key")]
     pub cmd_key: Option<char>,
+    #[serde(default, skip_serializing_if = "is_zero_u8")]
     pub icon: u8,
+    #[serde(default, skip_serializing_if = "is_zero_u8")]
     pub mark: u8,
     /// Raw Menu Manager style byte. Its modifier bits are not interpreted yet.
+    #[serde(default, skip_serializing_if = "is_zero_u8")]
     pub style: u8,
 }
 
@@ -42,13 +34,15 @@ impl MenuItem {
 }
 
 /// One menu resource (MENU).
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Menu {
     pub id: i16,
     pub title: String,
     /// Resource ID of the menu definition procedure (0 = standard MDEF).
+    #[serde(default, skip_serializing_if = "is_zero_i16")]
     pub mdef_id: i16,
     pub enable_flags: u32,
+    #[serde(default)]
     pub items: Vec<MenuItem>,
 }
 
@@ -61,46 +55,52 @@ impl Menu {
 }
 
 /// One item in a dialog's item list (DITL).
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DialogItem {
     /// Item type with the disable flag (bit 7) stripped.
     pub kind: u8,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub disabled: bool,
     /// top, left, bottom, right in dialog-local pixels.
     pub rect: [i16; 4],
-    pub payload: ItemPayload,
-}
-
-/// What a dialog item carries: decoded text, or raw bytes for other types.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum ItemPayload {
-    Text(String),
-    Raw(Vec<u8>),
+    /// Text for text-bearing item types.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub text: Option<String>,
+    /// Raw data for other item types, as a hex string.
+    #[serde(default, skip_serializing_if = "Option::is_none", with = "hex_opt")]
+    pub data: Option<Vec<u8>>,
 }
 
 /// One dialog (DLOG) with its item list.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Dialog {
     pub id: i16,
     pub items_id: i16,
     /// top, left, bottom, right in global pixels.
     pub bounds: [i16; 4],
+    #[serde(default, skip_serializing_if = "is_zero_i16")]
     pub proc_id: i16,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub visible: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub go_away: bool,
+    #[serde(default, skip_serializing_if = "is_zero_u32")]
     pub ref_con: u32,
     pub title: String,
+    #[serde(default)]
     pub items: Vec<DialogItem>,
 }
 
 /// Everything extracted from the original resource fork.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct OgUi {
-    pub menus: Vec<Menu>,
-    pub dialogs: Vec<Dialog>,
+    #[serde(default)]
+    pub menu: Vec<Menu>,
+    #[serde(default)]
+    pub dialog: Vec<Dialog>,
 }
 
-/// A malformed record, with its 1-based line number.
+/// Malformed data. `line` is 1-based when the parser can tell, otherwise 0.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ParseError {
     pub line: usize,
@@ -109,230 +109,76 @@ pub struct ParseError {
 
 impl fmt::Display for ParseError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "og-ui.txt line {}: {}", self.line, self.message)
+        if self.line > 0 {
+            write!(f, "og-ui.toml line {}: {}", self.line, self.message)
+        } else {
+            write!(f, "og-ui.toml: {}", self.message)
+        }
     }
 }
 
 impl std::error::Error for ParseError {}
 
 /// The extracted data, embedded at build time.
-const OG_UI_TXT: &str = include_str!("../../assets/og-ui/og-ui.txt");
+const OG_UI_TOML: &str = include_str!("../../assets/og-ui/og-ui.toml");
 
 /// Parse the embedded extractor output.
 pub fn load() -> Result<OgUi, ParseError> {
-    parse(OG_UI_TXT)
+    parse(OG_UI_TOML)
 }
 
-/// Serialize to the text format. Line breaks in free text become spaces, since
-/// the format is line-oriented.
-pub fn write(ui: &OgUi) -> String {
-    let mut out = String::from("# Nightingale 5.6 UI resources, generated by rsrc_extract.\n");
-    for m in &ui.menus {
-        out.push_str(&format!(
-            "M {} {} {:x} {}\n",
-            m.id,
-            m.mdef_id,
-            m.enable_flags,
-            one_line(&m.title)
-        ));
-        for it in &m.items {
-            out.push_str(&format!(
-                "I {} {} {} {} {}\n",
-                it.cmd_key.map_or(0, |c| c as u32),
-                it.icon,
-                it.mark,
-                it.style,
-                one_line(&it.text)
-            ));
-        }
-    }
-    for d in &ui.dialogs {
-        let flags = (d.visible as u8) | ((d.go_away as u8) << 1);
-        out.push_str(&format!(
-            "D {} {} {} {} {} {} {} {} {:x} {}\n",
-            d.id,
-            d.items_id,
-            d.bounds[0],
-            d.bounds[1],
-            d.bounds[2],
-            d.bounds[3],
-            d.proc_id,
-            flags,
-            d.ref_con,
-            one_line(&d.title)
-        ));
-        for it in &d.items {
-            let [t, l, b, r] = it.rect;
-            let dis = it.disabled as u8;
-            match &it.payload {
-                ItemPayload::Text(s) => out.push_str(&format!(
-                    "T {} {} {} {} {} {} {}\n",
-                    it.kind,
-                    dis,
-                    t,
-                    l,
-                    b,
-                    r,
-                    one_line(s)
-                )),
-                ItemPayload::Raw(bytes) => {
-                    let hex: String = bytes.iter().map(|b| format!("{b:02x}")).collect();
-                    out.push_str(&format!(
-                        "H {} {} {} {} {} {} {}\n",
-                        it.kind, dis, t, l, b, r, hex
-                    ));
-                }
-            }
-        }
-    }
-    out
-}
-
-fn one_line(s: &str) -> String {
-    s.chars()
-        .map(|c| if c == '\n' || c == '\r' { ' ' } else { c })
-        .collect()
-}
-
-/// Split a record into `n` fields plus the rest of the line.
-fn split_fields(line: &str, n: usize) -> Option<(Vec<&str>, &str)> {
-    let mut rest = line;
-    let mut fields = Vec::with_capacity(n);
-    for _ in 0..n {
-        let (field, tail) = rest.split_once(' ')?;
-        fields.push(field);
-        rest = tail;
-    }
-    Some((fields, rest))
-}
-
-fn num<T: std::str::FromStr>(field: &str, what: &str, line: usize) -> Result<T, ParseError> {
-    field.parse().map_err(|_| ParseError {
-        line,
-        message: format!("bad {what}: {field:?}"),
-    })
-}
-
-fn hex_u32(field: &str, line: usize) -> Result<u32, ParseError> {
-    u32::from_str_radix(field, 16).map_err(|_| ParseError {
-        line,
-        message: format!("bad hex value: {field:?}"),
-    })
-}
-
-fn hex_bytes(field: &str, line: usize) -> Result<Vec<u8>, ParseError> {
-    if !field.len().is_multiple_of(2) {
-        return Err(ParseError {
-            line,
-            message: "odd-length hex data".into(),
-        });
-    }
-    (0..field.len())
-        .step_by(2)
-        .map(|i| {
-            u8::from_str_radix(&field[i..i + 2], 16).map_err(|_| ParseError {
-                line,
-                message: format!("bad hex data: {field:?}"),
-            })
-        })
-        .collect()
-}
-
-fn short(line: usize, tag: char) -> ParseError {
-    ParseError {
-        line,
-        message: format!("{tag} record has too few fields"),
-    }
-}
-
-/// Parse the text format.
+/// Parse TOML text into the extracted data.
 pub fn parse(text: &str) -> Result<OgUi, ParseError> {
-    let mut ui = OgUi::default();
-    for (i, raw) in text.lines().enumerate() {
-        let ln = i + 1;
-        if raw.is_empty() || raw.starts_with('#') {
-            continue;
-        }
-        let tag = raw.as_bytes()[0] as char;
-        let body = raw.get(2..).unwrap_or("");
-        match tag {
-            'M' => {
-                let (f, title) = split_fields(body, 3).ok_or_else(|| short(ln, 'M'))?;
-                ui.menus.push(Menu {
-                    id: num(f[0], "menu id", ln)?,
-                    mdef_id: num(f[1], "mdef id", ln)?,
-                    enable_flags: hex_u32(f[2], ln)?,
-                    title: title.to_string(),
-                    items: Vec::new(),
-                });
-            }
-            'I' => {
-                let (f, text) = split_fields(body, 4).ok_or_else(|| short(ln, 'I'))?;
-                let key: u32 = num(f[0], "command key", ln)?;
-                let menu = ui.menus.last_mut().ok_or_else(|| ParseError {
-                    line: ln,
-                    message: "item before any menu".into(),
-                })?;
-                menu.items.push(MenuItem {
-                    text: text.to_string(),
-                    cmd_key: if key == 0 { None } else { char::from_u32(key) },
-                    icon: num(f[1], "icon", ln)?,
-                    mark: num(f[2], "mark", ln)?,
-                    style: num(f[3], "style", ln)?,
-                });
-            }
-            'D' => {
-                let (f, title) = split_fields(body, 9).ok_or_else(|| short(ln, 'D'))?;
-                let flags: u8 = num(f[7], "dialog flags", ln)?;
-                ui.dialogs.push(Dialog {
-                    id: num(f[0], "dialog id", ln)?,
-                    items_id: num(f[1], "item list id", ln)?,
-                    bounds: [
-                        num(f[2], "top", ln)?,
-                        num(f[3], "left", ln)?,
-                        num(f[4], "bottom", ln)?,
-                        num(f[5], "right", ln)?,
-                    ],
-                    proc_id: num(f[6], "proc id", ln)?,
-                    visible: flags & 1 != 0,
-                    go_away: flags & 2 != 0,
-                    ref_con: hex_u32(f[8], ln)?,
-                    title: title.to_string(),
-                    items: Vec::new(),
-                });
-            }
-            'T' | 'H' => {
-                let (f, payload) = split_fields(body, 6).ok_or_else(|| short(ln, tag))?;
-                let dialog = ui.dialogs.last_mut().ok_or_else(|| ParseError {
-                    line: ln,
-                    message: "item before any dialog".into(),
-                })?;
-                let payload = if tag == 'T' {
-                    ItemPayload::Text(payload.to_string())
-                } else {
-                    ItemPayload::Raw(hex_bytes(payload, ln)?)
-                };
-                dialog.items.push(DialogItem {
-                    kind: num(f[0], "item kind", ln)?,
-                    disabled: num::<u8>(f[1], "disabled flag", ln)? != 0,
-                    rect: [
-                        num(f[2], "top", ln)?,
-                        num(f[3], "left", ln)?,
-                        num(f[4], "bottom", ln)?,
-                        num(f[5], "right", ln)?,
-                    ],
-                    payload,
-                });
-            }
-            other => {
-                return Err(ParseError {
-                    line: ln,
-                    message: format!("unknown record tag {other:?}"),
-                })
-            }
-        }
+    toml::from_str(text).map_err(|e| ParseError {
+        line: e.span().map_or(0, |s| line_of(text, s.start)),
+        message: e.message().to_string(),
+    })
+}
+
+/// Serialize the extracted data to TOML.
+pub fn write(ui: &OgUi) -> Result<String, toml::ser::Error> {
+    toml::to_string(ui)
+}
+
+fn line_of(text: &str, offset: usize) -> usize {
+    text[..offset.min(text.len())].matches('\n').count() + 1
+}
+
+fn is_zero_u8(v: &u8) -> bool {
+    *v == 0
+}
+
+fn is_zero_i16(v: &i16) -> bool {
+    *v == 0
+}
+
+fn is_zero_u32(v: &u32) -> bool {
+    *v == 0
+}
+
+/// Hex-string serialization for optional raw bytes.
+mod hex_opt {
+    use serde::{de::Error as _, Deserialize, Deserializer, Serialize, Serializer};
+
+    pub fn serialize<S: Serializer>(v: &Option<Vec<u8>>, s: S) -> Result<S::Ok, S::Error> {
+        v.as_ref()
+            .map(|bytes| bytes.iter().map(|b| format!("{b:02x}")).collect::<String>())
+            .serialize(s)
     }
-    Ok(ui)
+
+    pub fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<Option<Vec<u8>>, D::Error> {
+        let Some(s) = Option::<String>::deserialize(d)? else {
+            return Ok(None);
+        };
+        if !s.len().is_multiple_of(2) {
+            return Err(D::Error::custom("odd-length hex data"));
+        }
+        (0..s.len())
+            .step_by(2)
+            .map(|i| u8::from_str_radix(&s[i..i + 2], 16).map_err(D::Error::custom))
+            .collect::<Result<Vec<u8>, _>>()
+            .map(Some)
+    }
 }
 
 #[cfg(test)]
@@ -341,11 +187,11 @@ mod tests {
 
     fn sample() -> OgUi {
         OgUi {
-            menus: vec![Menu {
+            menu: vec![Menu {
                 id: 3,
                 title: "Edit".into(),
-                mdef_id: 0,
-                enable_flags: 0xffff_fffb,
+                mdef_id: 19999,
+                enable_flags: 0xffbb_7afb,
                 items: vec![
                     MenuItem {
                         text: "Undo".into(),
@@ -363,7 +209,7 @@ mod tests {
                     },
                 ],
             }],
-            dialogs: vec![Dialog {
+            dialog: vec![Dialog {
                 id: 128,
                 items_id: 128,
                 bounds: [10, 20, 110, 220],
@@ -377,13 +223,15 @@ mod tests {
                         kind: 4,
                         disabled: false,
                         rect: [0x98, 0xe4, 0xac, 0x134],
-                        payload: ItemPayload::Text("OK".into()),
+                        text: Some("OK".into()),
+                        data: None,
                     },
                     DialogItem {
-                        kind: 7,
+                        kind: 0,
                         disabled: true,
                         rect: [1, 2, 3, 4],
-                        payload: ItemPayload::Raw(vec![0xde, 0xad]),
+                        text: None,
+                        data: Some(vec![0xde, 0xad]),
                     },
                 ],
             }],
@@ -391,43 +239,37 @@ mod tests {
     }
 
     #[test]
-    fn round_trips_every_record_kind() {
+    fn round_trips_menus_and_dialogs() {
         let ui = sample();
-        assert_eq!(parse(&write(&ui)).expect("parses"), ui);
+        let text = write(&ui).expect("serializes");
+        assert_eq!(parse(&text).expect("parses"), ui);
     }
 
     #[test]
-    fn empty_title_and_text_survive() {
+    fn empty_strings_survive() {
         let mut ui = sample();
-        ui.menus[0].title = String::new();
-        ui.menus[0].items[0].text = String::new();
-        assert_eq!(parse(&write(&ui)).expect("parses"), ui);
-    }
-
-    #[test]
-    fn line_breaks_in_text_are_flattened() {
-        let mut ui = sample();
-        ui.menus[0].title = "A\nB".into();
-        let back = parse(&write(&ui)).expect("parses");
-        assert_eq!(back.menus[0].title, "A B");
+        ui.menu[0].title = String::new();
+        ui.menu[0].items[0].text = String::new();
+        let text = write(&ui).expect("serializes");
+        assert_eq!(parse(&text).expect("parses"), ui);
     }
 
     #[test]
     fn embedded_data_parses() {
-        let ui = load().expect("embedded og-ui.txt parses");
-        assert_eq!(ui.menus.len(), 58);
-        assert_eq!(ui.dialogs.len(), 106);
+        let ui = load().expect("embedded og-ui.toml parses");
+        assert_eq!(ui.menu.len(), 58);
+        assert_eq!(ui.dialog.len(), 106);
     }
 
     #[test]
-    fn rejects_item_before_menu() {
-        let err = parse("I 0 0 0 0 Undo\n").unwrap_err();
-        assert_eq!(err.line, 1);
+    fn rejects_malformed_toml_with_a_line_number() {
+        let err = parse("[[menu]]\nid = \"not a number\"\n").unwrap_err();
+        assert!(err.line >= 1);
     }
 
     #[test]
-    fn rejects_unknown_tag_and_short_records() {
-        assert!(parse("Q 1 2\n").is_err());
-        assert!(parse("M 1 2\n").is_err());
+    fn rejects_odd_hex_data() {
+        let text = "[[dialog]]\nid = 1\nitems_id = 1\nbounds = [0, 0, 0, 0]\ntitle = \"x\"\n\n[[dialog.items]]\nkind = 0\nrect = [0, 0, 0, 0]\ndata = \"abc\"\n";
+        assert!(parse(text).is_err());
     }
 }
