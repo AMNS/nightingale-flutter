@@ -2,5 +2,6 @@
 //! from the original Nightingale resources. The Flutter shell consumes these
 //! through the bridge; nothing here draws anything.
 
+pub mod edit_menu;
 pub mod file_menu;
 pub mod menus;
