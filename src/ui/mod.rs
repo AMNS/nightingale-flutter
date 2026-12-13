@@ -8,3 +8,4 @@ pub mod menus;
 pub mod notes_menu;
 pub mod og_ui;
 pub mod score_menu;
+pub mod view_menu;
