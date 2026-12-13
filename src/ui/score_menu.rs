@@ -3,8 +3,8 @@
 //! Port of `FixScoreMenu` (OG `CFilesBoth/Menu.cp`, lines 2701-2723), with
 //! the rules that depend only on document flags. Not ported here:
 //! - Add System / Add Page label text, which depends on the insert point.
-//! - Move Measures and Move System, which are set by `FixMoveMeasSys` and
-//!   depend on system and measure layout. These return `None`.
+//! - Move Measures and Move System. Set them with `with_move_items`, using the
+//!   result of `move_meas_sys::move_meas_sys_state`.
 //! - Combine Parts. The original sets it with `XableItem(fileMenu, ...)`,
 //!   using the Score command code on the File menu. That looks like a bug,
 //!   so it is left for a decision rather than copied.
@@ -59,6 +59,22 @@ impl ScoreMenuState {
     pub fn is_checked(&self, command_code: usize) -> Option<bool> {
         self.checked.get(command_code).copied().flatten()
     }
+}
+
+/// Layer the Move Measures and Move System results from
+/// `move_meas_sys::move_meas_sys_state` onto a Score menu state. Those items
+/// are not set by `score_menu_state`, so they stay `None` until this is applied.
+pub fn with_move_items(
+    mut state: ScoreMenuState,
+    moves: crate::ui::move_meas_sys::MoveMeasSysState,
+) -> ScoreMenuState {
+    if state.menu_enabled {
+        state.enabled[cmd::MOVE_MEAS_UP] = Some(moves.move_meas_up);
+        state.enabled[cmd::MOVE_MEAS_DOWN] = Some(moves.move_meas_down);
+        state.enabled[cmd::MOVE_SYSTEM_UP] = Some(moves.move_system_up);
+        state.enabled[cmd::MOVE_SYSTEM_DOWN] = Some(moves.move_system_down);
+    }
+    state
 }
 
 /// Compute the Score menu state.
@@ -121,6 +137,23 @@ mod tests {
             auto_respace: false,
             n_sel: 0,
         }
+    }
+
+    #[test]
+    fn move_items_are_layered_on_when_the_score_is_real() {
+        use crate::ui::move_meas_sys::{move_meas_sys_state, MoveFacts};
+        let moves = move_meas_sys_state(&MoveFacts {
+            same_system: true,
+            sys_found: true,
+            end_bar_found: true,
+            meas_sys_end: true,
+            ..MoveFacts::default()
+        });
+        let s = with_move_items(score_menu_state(&ctx(Some(score()))), moves);
+        assert_eq!(s.is_enabled(cmd::MOVE_MEAS_DOWN), Some(true));
+        assert_eq!(s.is_enabled(cmd::MOVE_MEAS_UP), Some(false));
+        let none = with_move_items(score_menu_state(&ctx(None)), moves);
+        assert_eq!(none.is_enabled(cmd::MOVE_MEAS_DOWN), None);
     }
 
     #[test]
