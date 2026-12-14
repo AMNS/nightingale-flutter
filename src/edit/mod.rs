@@ -101,6 +101,14 @@ impl EditSession {
         // writer would write them back unchanged. Drop them so the writer
         // rebuilds the heaps from the objects.
         self.score.heaps_raw = None;
+        // Respace the measure the edit touched, as OG does after an edit.
+        if let Some(measure) = touched_measure(&self.score, op) {
+            crate::layout::respace_measure(
+                &mut self.score,
+                measure,
+                &crate::layout::LayoutConfig::default(),
+            );
+        }
         self.undo.push(before);
         self.redo.clear();
         Ok(())
@@ -656,6 +664,22 @@ mod append_tests {
             5
         );
 
+        // The respacing step puts the new sync to the right of the previous one.
+        let prev_xd = session
+            .score()
+            .get(objs[pos - 2].index)
+            .map(|o| o.header.xd)
+            .unwrap();
+        let new_xd = session
+            .score()
+            .get(new_sync.index)
+            .map(|o| o.header.xd)
+            .unwrap();
+        assert!(
+            new_xd > prev_xd,
+            "new sync at {new_xd} must be right of previous at {prev_xd}"
+        );
+
         assert!(session.undo());
         assert_eq!(session.score().walk().count(), before_count);
     }
@@ -767,5 +791,35 @@ mod roundtrip_tests {
             before + 1,
             "the appended sync must be in the written file"
         );
+    }
+}
+
+/// The Measure object whose measure contains `link`: the nearest Measure at or
+/// to the left. Measures in NGL start with their barline, so a sync belongs to
+/// the measure whose Measure object is to its left.
+fn measure_containing(score: &InterpretedScore, link: Link) -> Option<Link> {
+    let mut cur = link;
+    while let Some(o) = score.get(cur) {
+        if o.header.obj_type as u8 == crate::defs::MEASURE_TYPE {
+            return Some(cur);
+        }
+        cur = o.header.left;
+    }
+    None
+}
+
+/// The measure an edit changed, if any. Pitch-only edits do not change spacing,
+/// but respacing them is harmless and keeps the rule simple.
+fn touched_measure(score: &InterpretedScore, op: EditOp) -> Option<Link> {
+    match op {
+        EditOp::AppendSyncBeforeMeasure { measure, .. } => {
+            // The new sync sits just before `measure`, so it belongs to the measure to its left.
+            let left = score.get(measure)?.header.left;
+            measure_containing(score, left)
+        }
+        EditOp::SetNotePitch { note, .. }
+        | EditOp::SetNoteDuration { note, .. }
+        | EditOp::RemoveNote { note } => measure_containing(score, note.sync),
+        EditOp::AddNoteToSync { template, .. } => measure_containing(score, template.sync),
     }
 }
