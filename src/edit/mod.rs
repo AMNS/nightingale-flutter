@@ -30,6 +30,16 @@ pub enum EditOp {
     AddNoteToSync { template: NoteRef, yqpit: i8 },
     /// Remove one note from its sync. A sync always keeps at least one note.
     RemoveNote { note: NoteRef },
+    /// Append a one-note sync just before `measure`, after the measure's last sync.
+    /// The new note copies `template`, with pitch `yqpit` and logical duration `l_dur`.
+    /// Its time stamp is the previous sync's time stamp plus that sync's note
+    /// playback duration. The measure length is not checked yet.
+    AppendSyncBeforeMeasure {
+        measure: Link,
+        template: NoteRef,
+        yqpit: i8,
+        l_dur: i8,
+    },
 }
 
 /// Why an edit could not be applied. The score is left unchanged.
@@ -41,6 +51,12 @@ pub enum EditError {
     NoSuchNote(NoteRef),
     /// Removing this note would leave its sync empty.
     LastNoteInSync(NoteRef),
+    /// The link is not a Measure object.
+    NotAMeasure(Link),
+    /// No Sync precedes the measure in the object list.
+    NoPrecedingSync(Link),
+    /// A span (beam, tuplet, ottava, slur or hairpin) would cover the new sync.
+    SpanWouldCross(Link),
 }
 
 /// An editing session over one score, with undo and redo.
@@ -148,6 +164,12 @@ fn apply_to(score: &mut InterpretedScore, op: EditOp) -> Result<(), EditError> {
             let first_sub = sync_first_sub(score, template.sync)?;
             score.notes.entry(first_sub).or_default().push(copy);
         }
+        EditOp::AppendSyncBeforeMeasure {
+            measure,
+            template,
+            yqpit,
+            l_dur,
+        } => append_sync_before_measure(score, measure, template, yqpit, l_dur)?,
         EditOp::RemoveNote { note } => {
             let first_sub = sync_first_sub(score, note.sync)?;
             let notes = score
@@ -380,5 +402,243 @@ mod chord_tests {
             Err(EditError::LastNoteInSync(last))
         );
         assert_eq!(notes_of(session.score(), template.sync), 1);
+    }
+}
+
+/// The sync links a span object covers, in no particular order.
+fn span_sync_links(
+    score: &InterpretedScore,
+    obj: &crate::ngl::interpret::InterpretedObject,
+) -> Vec<Link> {
+    let first_sub = obj.header.first_sub_obj;
+    match &obj.data {
+        ObjData::BeamSet(_) => score
+            .notebeams
+            .get(&first_sub)
+            .map(|subs| subs.iter().map(|s| s.bp_sync).collect())
+            .unwrap_or_default(),
+        ObjData::Tuplet(_) => score
+            .tuplets
+            .get(&first_sub)
+            .map(|subs| subs.iter().map(|s| s.tp_sync).collect())
+            .unwrap_or_default(),
+        ObjData::Ottava(_) => score
+            .ottavas
+            .get(&first_sub)
+            .map(|subs| subs.iter().map(|s| s.op_sync).collect())
+            .unwrap_or_default(),
+        ObjData::Slur(s) => vec![s.first_sync_l, s.last_sync_l],
+        ObjData::Dynamic(d) => vec![d.first_sync_l, d.last_sync_l],
+        _ => Vec::new(),
+    }
+}
+
+fn append_sync_before_measure(
+    score: &mut InterpretedScore,
+    measure: Link,
+    template: NoteRef,
+    yqpit: i8,
+    l_dur: i8,
+) -> Result<(), EditError> {
+    use crate::defs::{MEASURE_TYPE, SYNC_TYPE};
+
+    let measure_obj = score.get(measure).ok_or(EditError::NotAMeasure(measure))?;
+    if measure_obj.header.obj_type as u8 != MEASURE_TYPE {
+        return Err(EditError::NotAMeasure(measure));
+    }
+    let measure_left = measure_obj.header.left;
+
+    // The previous sync: walk left from the measure until a Sync, stopping at
+    // the previous Measure (the new sync must belong to this measure).
+    let mut prev_link = measure_left;
+    let prev_sync = loop {
+        let obj = score
+            .get(prev_link)
+            .ok_or(EditError::NoPrecedingSync(measure))?;
+        match obj.data {
+            ObjData::Sync(_) => break prev_link,
+            _ if obj.header.obj_type as u8 == MEASURE_TYPE => {
+                return Err(EditError::NoPrecedingSync(measure))
+            }
+            _ => prev_link = obj.header.left,
+        }
+    };
+
+    // Span check. Position of each object in list order.
+    let order: Vec<(Link, usize)> = score
+        .walk()
+        .enumerate()
+        .map(|(pos, obj)| (obj.index, pos))
+        .collect();
+    let pos_of = |link: Link| order.iter().find(|(l, _)| *l == link).map(|(_, p)| *p);
+    let measure_pos = pos_of(measure).ok_or(EditError::NotAMeasure(measure))?;
+    for obj in score.walk() {
+        let syncs = span_sync_links(score, obj);
+        let positions: Vec<usize> = syncs.iter().filter_map(|l| pos_of(*l)).collect();
+        if positions.is_empty() {
+            continue;
+        }
+        let first = *positions.iter().min().unwrap();
+        let last = *positions.iter().max().unwrap();
+        if first < measure_pos && last >= measure_pos {
+            return Err(EditError::SpanWouldCross(obj.index));
+        }
+    }
+
+    // New time stamp and new note, copied from the template.
+    let prev_obj = score
+        .get(prev_sync)
+        .ok_or(EditError::NoPrecedingSync(measure))?;
+    let prev_time = match prev_obj.data {
+        ObjData::Sync(ref s) => s.time_stamp,
+        _ => return Err(EditError::NoPrecedingSync(measure)),
+    };
+    let prev_first_sub = prev_obj.header.first_sub_obj;
+    let prev_play = score
+        .notes
+        .get(&prev_first_sub)
+        .and_then(|notes| notes.iter().map(|n| n.play_dur).max())
+        .unwrap_or(0);
+    let time_stamp = prev_time.saturating_add(prev_play.max(0) as u16);
+
+    let mut note = note_mut(score, template)?.clone();
+    let template_l_dur = note.header.sub_type;
+    note.yqpit = yqpit;
+    note.header.sub_type = l_dur;
+    note.in_chord = false;
+    note.ndots = 0;
+    let old = crate::duration::simple_l_dur(template_l_dur, 0);
+    let new = crate::duration::simple_l_dur(l_dur, 0);
+    if old > 0 {
+        note.play_dur = (note.play_dur as i64 * new as i64 / old as i64) as i16;
+    }
+
+    // New object index and note key.
+    let new_index = score.objects.iter().map(|o| o.index).max().unwrap_or(0) + 1;
+    let new_key = score.notes.keys().copied().max().unwrap_or(0) + 1;
+    let prev_header = score.get(prev_sync).unwrap().header.clone();
+    let mut header = prev_header;
+    header.right = measure;
+    header.left = measure_left;
+    header.first_sub_obj = new_key;
+    header.n_entries = 1;
+    header.obj_type = SYNC_TYPE as i8;
+
+    // Link the new sync in between the measure's left neighbour and the measure.
+    let left = measure_left;
+    score.notes.insert(new_key, vec![note]);
+    score
+        .objects
+        .push(crate::ngl::interpret::InterpretedObject {
+            index: new_index,
+            header,
+            data: ObjData::Sync(crate::obj_types::Sync {
+                header: Default::default(),
+                time_stamp,
+            }),
+        });
+    if let Some(l) = score.objects.iter_mut().find(|o| o.index == left) {
+        l.header.right = new_index;
+    }
+    if let Some(m) = score.objects.iter_mut().find(|o| o.index == measure) {
+        m.header.left = new_index;
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod append_tests {
+    use super::*;
+    use crate::ngl::{interpret_heap, NglFile};
+
+    fn load() -> InterpretedScore {
+        let path = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("tests/fixtures/01_me_and_lucy.ngl");
+        let bytes = std::fs::read(path).expect("fixture present");
+        interpret_heap(&NglFile::read_from_bytes(&bytes).expect("parses")).expect("interprets")
+    }
+
+    /// A measure whose left neighbour chain reaches a sync, and a note to copy.
+    fn measure_and_template(score: &InterpretedScore) -> Option<(Link, NoteRef)> {
+        for obj in score.walk() {
+            if obj.header.obj_type as u8 != crate::defs::MEASURE_TYPE {
+                continue;
+            }
+            let mut cur = obj.header.left;
+            while let Some(o) = score.get(cur) {
+                match o.data {
+                    ObjData::Sync(_) => {
+                        let first = o.header.first_sub_obj;
+                        if score.notes.get(&first).is_some_and(|v| !v.is_empty()) {
+                            return Some((
+                                obj.index,
+                                NoteRef {
+                                    sync: o.index,
+                                    index: 0,
+                                },
+                            ));
+                        }
+                        break;
+                    }
+                    _ if o.header.obj_type as u8 == crate::defs::MEASURE_TYPE => break,
+                    _ => cur = o.header.left,
+                }
+            }
+        }
+        None
+    }
+
+    #[test]
+    fn append_places_the_new_sync_just_before_the_measure() {
+        let score = load();
+        let (measure, template) = measure_and_template(&score).expect("fixture has a measure");
+        let before_count = score.walk().count();
+        let mut session = EditSession::new(score);
+
+        session
+            .apply(EditOp::AppendSyncBeforeMeasure {
+                measure,
+                template,
+                yqpit: 2,
+                l_dur: 5,
+            })
+            .unwrap();
+
+        let objs: Vec<_> = session.score().walk().collect();
+        assert_eq!(objs.len(), before_count + 1);
+        let pos = objs.iter().position(|o| o.index == measure).unwrap();
+        let new_sync = objs[pos - 1];
+        assert!(matches!(new_sync.data, ObjData::Sync(_)));
+        assert_eq!(
+            session.score().get_notes(new_sync.header.first_sub_obj)[0].yqpit,
+            2
+        );
+        assert_eq!(
+            session.score().get_notes(new_sync.header.first_sub_obj)[0]
+                .header
+                .sub_type,
+            5
+        );
+
+        assert!(session.undo());
+        assert_eq!(session.score().walk().count(), before_count);
+    }
+
+    #[test]
+    fn a_non_measure_link_is_rejected() {
+        let score = load();
+        let (_, template) = measure_and_template(&score).expect("fixture has a measure");
+        let mut session = EditSession::new(score);
+        let not_a_measure = template.sync;
+        assert_eq!(
+            session.apply(EditOp::AppendSyncBeforeMeasure {
+                measure: not_a_measure,
+                template,
+                yqpit: 0,
+                l_dur: 5,
+            }),
+            Err(EditError::NotAMeasure(not_a_measure))
+        );
+        assert!(!session.can_undo());
     }
 }
