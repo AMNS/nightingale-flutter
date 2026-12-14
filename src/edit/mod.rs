@@ -53,6 +53,10 @@ pub enum EditError {
     LastNoteInSync(NoteRef),
     /// The link is not a Measure object.
     NotAMeasure(Link),
+    /// The measure has no time signature before it.
+    NoTimeSignature(Link),
+    /// The measure has no room for another sync.
+    MeasureFull(Link),
     /// No Sync precedes the measure in the object list.
     NoPrecedingSync(Link),
     /// A span (beam, tuplet, ottava, slur or hairpin) would cover the new sync.
@@ -485,21 +489,11 @@ fn append_sync_before_measure(
         }
     }
 
-    // New time stamp and new note, copied from the template.
-    let prev_obj = score
-        .get(prev_sync)
-        .ok_or(EditError::NoPrecedingSync(measure))?;
-    let prev_time = match prev_obj.data {
-        ObjData::Sync(ref s) => s.time_stamp,
-        _ => return Err(EditError::NoPrecedingSync(measure)),
-    };
-    let prev_first_sub = prev_obj.header.first_sub_obj;
-    let prev_play = score
-        .notes
-        .get(&prev_first_sub)
-        .and_then(|notes| notes.iter().map(|n| n.play_dur).max())
-        .unwrap_or(0);
-    let time_stamp = prev_time.saturating_add(prev_play.max(0) as u16);
+    // The new sync starts at the measure's current end, and the measure has a fixed length.
+    let time_stamp = measure_end_ticks(score, measure);
+    let length = measure_length_ticks(score, measure).ok_or(EditError::NoTimeSignature(measure))?;
+
+    // New note, copied from the template.
 
     let mut note = note_mut(score, template)?.clone();
     let template_l_dur = note.header.sub_type;
@@ -511,6 +505,10 @@ fn append_sync_before_measure(
     let new = crate::duration::simple_l_dur(l_dur, 0);
     if old > 0 {
         note.play_dur = (note.play_dur as i64 * new as i64 / old as i64) as i16;
+    }
+
+    if time_stamp as u64 + note.play_dur.max(0) as u64 > length as u64 {
+        return Err(EditError::MeasureFull(measure));
     }
 
     // New object index and note key.
@@ -588,9 +586,43 @@ mod append_tests {
         None
     }
 
+    /// Doubles the first time signature, so every later measure has room for one more sync.
+    fn with_room(mut score: InterpretedScore) -> InterpretedScore {
+        let first = score
+            .walk()
+            .find(|o| matches!(o.data, ObjData::TimeSig(_)))
+            .map(|o| o.header.first_sub_obj)
+            .expect("fixture has a time signature");
+        for sub in score
+            .timesigs
+            .get_mut(&first)
+            .expect("time signature subobjects")
+            .iter_mut()
+        {
+            sub.numerator *= 2;
+        }
+        score
+    }
+
+    #[test]
+    fn a_full_measure_refuses_an_append() {
+        let score = load();
+        let (measure, template) = measure_and_template(&score).expect("fixture has a measure");
+        let mut session = EditSession::new(score);
+        assert_eq!(
+            session.apply(EditOp::AppendSyncBeforeMeasure {
+                measure,
+                template,
+                yqpit: 0,
+                l_dur: 5,
+            }),
+            Err(EditError::MeasureFull(measure))
+        );
+    }
+
     #[test]
     fn append_places_the_new_sync_just_before_the_measure() {
-        let score = load();
+        let score = with_room(load());
         let (measure, template) = measure_and_template(&score).expect("fixture has a measure");
         let before_count = score.walk().count();
         let mut session = EditSession::new(score);
@@ -641,4 +673,46 @@ mod append_tests {
         );
         assert!(!session.can_undo());
     }
+}
+
+/// Ticks per whole note, from the fixture data: a 4/4 measure ends at 1920.
+const WHOLE_NOTE_TICKS: u32 = 1920;
+
+/// The latest end time (`time_stamp + play_dur`) of any sync in `measure`'s
+/// measure, measured from the start of the measure. Scans left until the
+/// previous Measure object.
+fn measure_end_ticks(score: &InterpretedScore, measure: Link) -> u16 {
+    let mut end: u32 = 0;
+    let mut cur = score.get(measure).map_or(NILINK, |m| m.header.left);
+    while let Some(obj) = score.get(cur) {
+        if obj.header.obj_type as u8 == crate::defs::MEASURE_TYPE {
+            break;
+        }
+        if let ObjData::Sync(s) = &obj.data {
+            let play = score
+                .notes
+                .get(&obj.header.first_sub_obj)
+                .and_then(|notes| notes.iter().map(|n| n.play_dur.max(0) as u32).max())
+                .unwrap_or(0);
+            end = end.max(s.time_stamp as u32 + play);
+        }
+        cur = obj.header.left;
+    }
+    end.min(u16::MAX as u32) as u16
+}
+
+/// The length of `measure` in ticks: 1920 × numerator / denominator, using the
+/// nearest time signature to its left. `None` if there is none.
+fn measure_length_ticks(score: &InterpretedScore, measure: Link) -> Option<u32> {
+    let mut cur = score.get(measure).map_or(NILINK, |m| m.header.left);
+    while let Some(obj) = score.get(cur) {
+        if let ObjData::TimeSig(_) = obj.data {
+            let sub = score.timesigs.get(&obj.header.first_sub_obj)?.first()?;
+            let num = sub.numerator.max(1) as u32;
+            let den = sub.denominator.max(1) as u32;
+            return Some(WHOLE_NOTE_TICKS * num / den);
+        }
+        cur = obj.header.left;
+    }
+    None
 }
