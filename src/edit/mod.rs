@@ -97,6 +97,10 @@ impl EditSession {
     pub fn apply(&mut self, op: EditOp) -> Result<(), EditError> {
         let before = self.score.clone();
         apply_to(&mut self.score, op)?;
+        // The raw heap bytes from the file no longer match the objects, and the
+        // writer would write them back unchanged. Drop them so the writer
+        // rebuilds the heaps from the objects.
+        self.score.heaps_raw = None;
         self.undo.push(before);
         self.redo.clear();
         Ok(())
@@ -557,7 +561,7 @@ mod append_tests {
     }
 
     /// A measure whose left neighbour chain reaches a sync, and a note to copy.
-    fn measure_and_template(score: &InterpretedScore) -> Option<(Link, NoteRef)> {
+    pub(super) fn measure_and_template(score: &InterpretedScore) -> Option<(Link, NoteRef)> {
         for obj in score.walk() {
             if obj.header.obj_type as u8 != crate::defs::MEASURE_TYPE {
                 continue;
@@ -715,4 +719,53 @@ fn measure_length_ticks(score: &InterpretedScore, measure: Link) -> Option<u32> 
         cur = obj.header.left;
     }
     None
+}
+
+#[cfg(test)]
+mod roundtrip_tests {
+    use super::*;
+    use crate::ngl::writer::NglWriter;
+    use crate::ngl::{interpret_heap, NglFile};
+
+    #[test]
+    fn an_appended_sync_survives_an_ngl_round_trip() {
+        let path = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("tests/fixtures/01_me_and_lucy.ngl");
+        let bytes = std::fs::read(path).expect("fixture present");
+        let score =
+            interpret_heap(&NglFile::read_from_bytes(&bytes).expect("parses")).expect("interprets");
+        let before = score.walk().count();
+        let (measure, template) =
+            super::append_tests::measure_and_template(&score).expect("fixture has a measure");
+        // Give the measure room, as in the append tests.
+        let mut score = score;
+        let first_ts = score
+            .walk()
+            .find(|o| matches!(o.data, ObjData::TimeSig(_)))
+            .map(|o| o.header.first_sub_obj)
+            .expect("time signature");
+        for sub in score.timesigs.get_mut(&first_ts).unwrap().iter_mut() {
+            sub.numerator *= 2;
+        }
+        let mut session = EditSession::new(score);
+        session
+            .apply(EditOp::AppendSyncBeforeMeasure {
+                measure,
+                template,
+                yqpit: 2,
+                l_dur: 5,
+            })
+            .expect("append succeeds");
+
+        let written = NglWriter::new()
+            .write_to_bytes(session.score())
+            .expect("writer succeeds");
+        let reread = interpret_heap(&NglFile::read_from_bytes(&written).expect("re-parses"))
+            .expect("re-interprets");
+        assert_eq!(
+            reread.walk().count(),
+            before + 1,
+            "the appended sync must be in the written file"
+        );
+    }
 }
