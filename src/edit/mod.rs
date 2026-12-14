@@ -25,6 +25,11 @@ pub enum EditOp {
     SetNotePitch { note: NoteRef, yqpit: i8 },
     /// Set the note's logical duration code (`ANote::header.sub_type`).
     SetNoteDuration { note: NoteRef, l_dur: i8 },
+    /// Add a note to the sync that holds `template`, copying the template and
+    /// setting its pitch. Chord entry. The sync keeps its existing notes.
+    AddNoteToSync { template: NoteRef, yqpit: i8 },
+    /// Remove one note from its sync. A sync always keeps at least one note.
+    RemoveNote { note: NoteRef },
 }
 
 /// Why an edit could not be applied. The score is left unchanged.
@@ -34,6 +39,8 @@ pub enum EditError {
     NotASync(Link),
     /// The sync has no note at that index.
     NoSuchNote(NoteRef),
+    /// Removing this note would leave its sync empty.
+    LastNoteInSync(NoteRef),
 }
 
 /// An editing session over one score, with undo and redo.
@@ -100,6 +107,14 @@ impl EditSession {
     }
 }
 
+fn sync_first_sub(score: &InterpretedScore, sync: Link) -> Result<Link, EditError> {
+    let obj = score.get(sync).ok_or(EditError::NotASync(sync))?;
+    if !matches!(obj.data, ObjData::Sync(_)) {
+        return Err(EditError::NotASync(sync));
+    }
+    Ok(obj.header.first_sub_obj)
+}
+
 fn note_mut(
     score: &mut InterpretedScore,
     note: NoteRef,
@@ -126,6 +141,26 @@ fn apply_to(score: &mut InterpretedScore, op: EditOp) -> Result<(), EditError> {
         }
         EditOp::SetNoteDuration { note, l_dur } => {
             note_mut(score, note)?.header.sub_type = l_dur;
+        }
+        EditOp::AddNoteToSync { template, yqpit } => {
+            let mut copy = note_mut(score, template)?.clone();
+            copy.yqpit = yqpit;
+            let first_sub = sync_first_sub(score, template.sync)?;
+            score.notes.entry(first_sub).or_default().push(copy);
+        }
+        EditOp::RemoveNote { note } => {
+            let first_sub = sync_first_sub(score, note.sync)?;
+            let notes = score
+                .notes
+                .get_mut(&first_sub)
+                .ok_or(EditError::NoSuchNote(note))?;
+            if notes.len() <= 1 {
+                return Err(EditError::LastNoteInSync(note));
+            }
+            if note.index >= notes.len() {
+                return Err(EditError::NoSuchNote(note));
+            }
+            notes.remove(note.index);
         }
     }
     Ok(())
@@ -257,5 +292,93 @@ mod tests {
             .apply(EditOp::SetNotePitch { note, yqpit: 1 })
             .unwrap();
         assert!(!session.can_redo());
+    }
+}
+
+#[cfg(test)]
+mod chord_tests {
+    use super::*;
+    use crate::ngl::{interpret_heap, NglFile};
+
+    fn sync_with_notes(score: &InterpretedScore) -> Option<NoteRef> {
+        score.walk().find_map(|obj| {
+            if matches!(obj.data, ObjData::Sync(_)) {
+                score
+                    .notes
+                    .get(&obj.header.first_sub_obj)
+                    .filter(|v| !v.is_empty())
+                    .map(|_| NoteRef {
+                        sync: obj.index,
+                        index: 0,
+                    })
+            } else {
+                None
+            }
+        })
+    }
+
+    fn notes_of(score: &InterpretedScore, sync: Link) -> usize {
+        score
+            .notes
+            .get(&score.get(sync).unwrap().header.first_sub_obj)
+            .map_or(0, |v| v.len())
+    }
+
+    fn load() -> Option<InterpretedScore> {
+        let path = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("tests/fixtures/01_me_and_lucy.ngl");
+        let bytes = std::fs::read(path).ok()?;
+        interpret_heap(&NglFile::read_from_bytes(&bytes).ok()?).ok()
+    }
+
+    #[test]
+    fn add_then_remove_a_chord_note() {
+        let Some(score) = load() else {
+            panic!("fixture must load");
+        };
+        let template = sync_with_notes(&score).expect("fixture has a sync with notes");
+        let before = notes_of(&score, template.sync);
+        let mut session = EditSession::new(score);
+
+        session
+            .apply(EditOp::AddNoteToSync { template, yqpit: 7 })
+            .unwrap();
+        assert_eq!(notes_of(session.score(), template.sync), before + 1);
+
+        let added = NoteRef {
+            sync: template.sync,
+            index: before,
+        };
+        session.apply(EditOp::RemoveNote { note: added }).unwrap();
+        assert_eq!(notes_of(session.score(), template.sync), before);
+    }
+
+    #[test]
+    fn a_sync_keeps_its_last_note() {
+        let Some(score) = load() else {
+            panic!("fixture must load");
+        };
+        let template = sync_with_notes(&score).expect("fixture has a sync with notes");
+        let mut session = EditSession::new(score);
+        // Remove notes until one is left; the next removal must be refused.
+        while notes_of(session.score(), template.sync) > 1 {
+            session
+                .apply(EditOp::RemoveNote {
+                    note: NoteRef {
+                        sync: template.sync,
+                        index: 0,
+                    },
+                })
+                .unwrap();
+        }
+        let last = NoteRef {
+            sync: template.sync,
+            index: 0,
+        };
+        assert_eq!(
+            session.apply(EditOp::RemoveNote { note: last }),
+            Err(EditError::LastNoteInSync(last))
+        );
+        assert_eq!(notes_of(session.score(), template.sync), 1);
     }
 }
