@@ -7,6 +7,7 @@
 //! model is still settling. Revisit if snapshots become too costly on large
 //! scores.
 
+pub mod pitch_entry;
 use crate::basic_types::{Link, NILINK};
 use crate::ngl::interpret::{InterpretedScore, ObjData};
 
