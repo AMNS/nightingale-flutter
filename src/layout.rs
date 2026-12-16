@@ -1438,7 +1438,7 @@ pub fn respace_measure(score: &mut InterpretedScore, measure: Link, config: &Lay
 /// The object with this link, looked up the same way `InterpretedScore::get`
 /// looks it up. Links are 1-based, so the fast path is `objects[link - 1]`.
 /// Direct `objects[link]` indexing is wrong for NGL-loaded scores.
-fn obj_mut_by_link(
+pub(crate) fn obj_mut_by_link(
     score: &mut InterpretedScore,
     link: Link,
 ) -> Option<&mut crate::ngl::interpret::InterpretedObject> {
