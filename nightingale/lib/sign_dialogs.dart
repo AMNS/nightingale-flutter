@@ -52,6 +52,14 @@ Future<BarChoice?> askBarline(BuildContext context, {required bool barline}) {
   );
 }
 
+/// How many tremolo slashes.
+Future<int?> askSlashes(BuildContext context, int slashes) {
+  return showDialog<int>(
+    context: context,
+    builder: (_) => _SlashesDialog(slashes: slashes),
+  );
+}
+
 /// OK and Cancel.
 List<Widget> _buttons(BuildContext context, VoidCallback onOk) {
   return [
@@ -337,6 +345,38 @@ class _BarDialogState extends State<_BarDialog> {
           context,
         ).pop<BarChoice>((barline: _barline, always: _always)),
       ),
+    );
+  }
+}
+
+// ── Tremolo ───────────────────────────────────────────────────
+
+class _SlashesDialog extends StatefulWidget {
+  final int slashes;
+
+  const _SlashesDialog({required this.slashes});
+
+  @override
+  State<_SlashesDialog> createState() => _SlashesDialogState();
+}
+
+class _SlashesDialogState extends State<_SlashesDialog> {
+  late int _slashes = widget.slashes;
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Text('Number of slashes'),
+      content: SegmentedButton<int>(
+        showSelectedIcon: false,
+        segments: [
+          for (var n = 1; n <= 6; n++)
+            ButtonSegment(value: n, label: Text('$n')),
+        ],
+        selected: {_slashes},
+        onSelectionChanged: (s) => setState(() => _slashes = s.first),
+      ),
+      actions: _buttons(context, () => Navigator.of(context).pop(_slashes)),
     );
   }
 }

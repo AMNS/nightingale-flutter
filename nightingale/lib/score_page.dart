@@ -70,6 +70,21 @@ class SlurMark {
   });
 }
 
+/// A hairpin being drawn. In points on the page.
+class HairpinMark {
+  final Offset from;
+  final double toX;
+
+  /// Whether the wide end is where the mouse is now.
+  final bool opensAtEnd;
+
+  const HairpinMark({
+    required this.from,
+    required this.toX,
+    required this.opensAtEnd,
+  });
+}
+
 /// One page of a score. Tells where on the page the mouse is, in points from the
 /// top left corner, whatever the zoom.
 class ScorePage extends StatefulWidget {
@@ -86,6 +101,7 @@ class ScorePage extends StatefulWidget {
   final List<Rect> selection;
   final EntryMark? mark;
   final SlurMark? slur;
+  final HairpinMark? hairpin;
 
   /// The cursor over the page, or null for the system's arrow.
   final DrawnCursor? cursor;
@@ -103,6 +119,7 @@ class ScorePage extends StatefulWidget {
     this.selection = const [],
     this.mark,
     this.slur,
+    this.hairpin,
     this.cursor,
     this.onDown,
     this.onMove,
@@ -160,6 +177,7 @@ class _ScorePageState extends State<ScorePage> {
               selection: widget.selection,
               mark: widget.mark,
               slur: widget.slur,
+              hairpin: widget.hairpin,
               cursor: widget.cursor,
               mouse: _mouse,
             ),
@@ -184,6 +202,7 @@ class _OverlayPainter extends CustomPainter {
   final List<Rect> selection;
   final EntryMark? mark;
   final SlurMark? slur;
+  final HairpinMark? hairpin;
   final DrawnCursor? cursor;
   final ValueListenable<Offset?> mouse;
 
@@ -192,6 +211,7 @@ class _OverlayPainter extends CustomPainter {
     required this.selection,
     required this.mark,
     required this.slur,
+    required this.hairpin,
     required this.cursor,
     required this.mouse,
   }) : super(repaint: mouse);
@@ -215,6 +235,8 @@ class _OverlayPainter extends CustomPainter {
     if (m != null) _paintMark(canvas, m);
     final curve = slur;
     if (curve != null) _paintSlur(canvas, curve);
+    final wedge = hairpin;
+    if (wedge != null) _paintHairpin(canvas, wedge);
     final at = mouse.value;
     if (at != null) cursor?.paint(canvas, at);
   }
@@ -233,6 +255,16 @@ class _OverlayPainter extends CustomPainter {
         ..style = PaintingStyle.stroke
         ..strokeWidth = 1.5,
     );
+  }
+
+  void _paintHairpin(Canvas canvas, HairpinMark h) {
+    final (from, to) = (h.from * zoom, Offset(h.toX, h.from.dy) * zoom);
+    final (point, mouth) = h.opensAtEnd ? (from, to) : (to, from);
+    // About the usual width on a staff of the usual size.
+    final half = Offset(0, 3.5 * zoom);
+    final line = Paint()..strokeWidth = 1;
+    canvas.drawLine(point, mouth - half, line);
+    canvas.drawLine(point, mouth + half, line);
   }
 
   void _paintMark(Canvas canvas, EntryMark m) {
@@ -287,5 +319,6 @@ class _OverlayPainter extends CustomPainter {
       !listEquals(selection, old.selection) ||
       mark != old.mark ||
       slur != old.slur ||
+      hairpin != old.hairpin ||
       cursor != old.cursor;
 }

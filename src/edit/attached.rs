@@ -184,7 +184,7 @@ pub fn remove_others(score: &mut InterpretedScore, sync: Link, voice: i8, staffn
 
 /// `FixDynamicContext`: if `link` is a dynamic mark about to go, the one before it
 /// applies to what follows, as far as the next.
-fn fix_dynamic_context(score: &mut InterpretedScore, link: Link) {
+pub(super) fn fix_dynamic_context(score: &mut InterpretedScore, link: Link) {
     let is_mark = |data: &ObjData| matches!(data, ObjData::Dynamic(d) if d.dynamic_type < FIRSTHAIRPIN_DYNAM as i8);
     let Some(obj) = score.get(link).filter(|o| is_mark(&o.data)) else {
         return;
@@ -193,7 +193,7 @@ fn fix_dynamic_context(score: &mut InterpretedScore, link: Link) {
     let Some(staffn) = subs.and_then(|v| v.first()).map(|s| s.header.staffn) else {
         return;
     };
-    let mut cur = obj.header.right;
+    let after = obj.header.right;
     let old = match &obj.data {
         ObjData::Dynamic(d) => d.dynamic_type,
         _ => return,
@@ -202,7 +202,14 @@ fn fix_dynamic_context(score: &mut InterpretedScore, link: Link) {
     if new == old || !(1..FIRSTHAIRPIN_DYNAM as i8).contains(&new) {
         return;
     }
-    // EFixContForDynamic
+    carry_dynamic(score, after, staffn, new);
+}
+
+/// `EFixContForDynamic`: a dynamic mark applies from `from` as far as the next one on
+/// the staff.
+pub(super) fn carry_dynamic(score: &mut InterpretedScore, from: Link, staffn: i8, new: i8) {
+    let is_mark = |data: &ObjData| matches!(data, ObjData::Dynamic(d) if d.dynamic_type < FIRSTHAIRPIN_DYNAM as i8);
+    let mut cur = from;
     while let Some(obj) = score.get(cur) {
         let key = obj.header.first_sub_obj;
         let next = obj.header.right;

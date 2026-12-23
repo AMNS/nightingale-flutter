@@ -3,19 +3,24 @@
 //! The front end passes mouse positions here and shows what comes back. As in OG,
 //! an edit that cannot be done shows an alert and changes nothing.
 
-use super::place::{self, NoteClick, PagePoint, PageRect, SignRef};
+use super::marks::{MOD_FERMATA, MOD_TREMOLO1};
+use super::place::{self, MarkRef, NoteClick, PagePoint, PageRect, SignRef};
 use super::signs::SignPlace;
 use super::{EditError, EditOp, EditSession, NoteRef};
 use crate::ngl::interpret::{InterpretedScore, ObjData};
 use crate::ngl::writer::NglWriter;
 use crate::ngl::{interpret_heap, NglFile};
-use crate::obj_types::{BarlineType, PsMeasType};
+use crate::obj_types::{BarlineType, DynamicType, PsMeasType};
 use crate::time_stamps::{time_sig_dur, MAX_SAFE_MEASDUR};
 use crate::ui::tools::{Tool, ToolKind};
 
 /// `MAX_L_DUR`: code of the shortest duration, a 128th.
 const MAX_L_DUR: i8 = 9;
 
+/// `FIRSTHAIRPIN_DYNAM`: the diminuendo; the crescendo is next.
+const HAIRPINS: i8 = DynamicType::DimDynam as i8;
+/// `HAIRPIN_MINLEN`.
+const HAIRPIN_MIN_LENGTH: f32 = 5.0;
 const DOTTED: i8 = PsMeasType::PsmDotted as i8;
 
 /// `SLOP` (NewSlur.cp): a slur shorter than this goes to the next note.
@@ -40,6 +45,7 @@ pub struct MouseDrag {
 enum Selected {
     Note(NoteRef),
     Sign(SignRef),
+    Mark(MarkRef),
 }
 
 pub struct Editor {
@@ -100,6 +106,7 @@ impl Editor {
         match self.selected {
             Some(Selected::Note(n)) => place::note_rect(self.score(), n).into_iter().collect(),
             Some(Selected::Sign(s)) => place::sign_rects_of(self.score(), s),
+            Some(Selected::Mark(m)) => place::mark_rect(self.score(), m).into_iter().collect(),
             None => Vec::new(),
         }
     }
@@ -109,7 +116,8 @@ impl Editor {
     fn select(&mut self, at: PagePoint, extend: bool) {
         let note = place::note_at_point(self.score(), at).map(Selected::Note);
         let sign = || place::sign_at_point(self.score(), at).map(Selected::Sign);
-        let mut found = note.or_else(sign);
+        let mark = || place::mark_at_point(self.score(), at).map(Selected::Mark);
+        let mut found = note.or_else(mark).or_else(sign);
         if let (true, Some(Selected::Sign(old))) = (extend, self.selected) {
             match &mut found {
                 Some(Selected::Sign(new)) if new.link == old.link => {
@@ -135,6 +143,12 @@ impl Editor {
             ToolKind::DottedBar => return self.add_barline(mouse.down, DOTTED, false),
             // The front end asks first, then calls the functions below.
             ToolKind::KeySignature | ToolKind::TimeSignature => return Ok(None),
+            ToolKind::Dynamic(kind) if kind >= HAIRPINS => return self.add_hairpin(mouse, kind),
+            ToolKind::Dynamic(kind) => return self.add_dynamic(mouse, kind),
+            ToolKind::Modifier(code) => return self.add_modifier(mouse, code),
+            // The front end asks how many slashes, then calls `add_tremolo`. This is OG's
+            // first suggestion.
+            ToolKind::Tremolo => return self.add_modifier(mouse, MOD_TREMOLO1 + 1),
             ToolKind::NotYet => return Err(format!("The {} tool isn't ready yet.", tool.name)),
             ToolKind::AugmentationDot => return self.add_dot(mouse.down),
             ToolKind::Slur => return self.add_slur(mouse),
@@ -171,6 +185,80 @@ impl Editor {
         };
         self.apply(EditOp::AddSlur { note, to }, mouse.down.page)?;
         Ok(Some(mouse.down.page))
+    }
+
+    fn add_dynamic(&mut self, mouse: MouseDrag, kind: i8) -> Result<Option<usize>, String> {
+        let place = place::dynamic_place(self.score(), mouse.down, mouse.pitch_y);
+        let op = place.map(|p| EditOp::InsertDynamic {
+            sync: p.sync,
+            staffn: p.staffn,
+            kind,
+            x: p.x,
+            half_ln: p.half_ln,
+            end: None,
+        });
+        self.apply_if(op, mouse.down.page)
+    }
+
+    /// A drag that is too short does nothing. One to the left turns the hairpin around.
+    fn add_hairpin(&mut self, mouse: MouseDrag, kind: i8) -> Result<Option<usize>, String> {
+        if (mouse.up.x - mouse.down.x).abs() < HAIRPIN_MIN_LENGTH {
+            return Ok(None);
+        }
+        let place = place::hairpin_place(self.score(), mouse.down, mouse.up);
+        let op = place.map(|p| EditOp::InsertDynamic {
+            sync: p.sync,
+            staffn: p.staffn,
+            kind: if p.backwards {
+                2 * HAIRPINS + 1 - kind
+            } else {
+                kind
+            },
+            x: p.x,
+            half_ln: p.half_ln,
+            end: p.end,
+        });
+        self.apply_if(op, mouse.down.page)
+    }
+
+    /// `InsertMODNR`. `code` is from `ModCode`.
+    fn add_modifier(&mut self, mouse: MouseDrag, code: u8) -> Result<Option<usize>, String> {
+        let Some((note, staffn)) = place::modifiable(self.score(), mouse.down) else {
+            let sign = place::sign_at_point(self.score(), mouse.down);
+            let sign = sign.and_then(|s| self.score().get(s.link)).map(|o| &o.data);
+            return match sign {
+                Some(ObjData::Measure(_)) if code == MOD_FERMATA => Err(
+                    "To attach a fermata to a barline, use the text tool, size Staff \
+                     Height, font Sonata, and 'u' or 'U'."
+                        .into(),
+                ),
+                Some(_) => Err(
+                    "To attach a modifier to anything other than a note or rest, \
+                                use the text tool, size Staff Height."
+                        .into(),
+                ),
+                None => Ok(None),
+            };
+        };
+        let moved = place::moved_to(self.score(), mouse.down, staffn, mouse.pitch_y);
+        let op = EditOp::AddModifier {
+            note,
+            code,
+            q_level: moved.map(|half_ln| 2 * half_ln),
+        };
+        self.apply(op, mouse.down.page).map(Some)
+    }
+
+    /// Put 1 to 6 slashes on the stem of the note at a point.
+    pub fn add_tremolo(&mut self, at: PagePoint, slashes: u8) -> Result<Option<usize>, String> {
+        let mouse = MouseDrag {
+            down: at,
+            pitch_y: at.y,
+            accident: 0,
+            up: at,
+            extend: false,
+        };
+        self.add_modifier(mouse, MOD_TREMOLO1 - 1 + slashes.clamp(1, 6))
     }
 
     fn add_clef(&mut self, at: PagePoint, clef: i8) -> Result<Option<usize>, String> {
@@ -324,6 +412,10 @@ impl Editor {
         let op = match self.selected {
             Some(Selected::Note(note)) => EditOp::RemoveNote { note },
             Some(Selected::Sign(SignRef { link, staves })) => EditOp::RemoveSign { link, staves },
+            Some(Selected::Mark(MarkRef::Dynamic(link))) => EditOp::RemoveDynamic { link },
+            Some(Selected::Mark(MarkRef::Modifier(note, index))) => {
+                EditOp::RemoveModifier { note, index }
+            }
             None => return Ok(None),
         };
         let page = self.selection().first().map_or(0, |r| r.page);
@@ -405,6 +497,9 @@ impl Editor {
                 .into(),
             EditError::NoSlurHere => "You cannot insert a slur here.".into(),
             EditError::CrossStaff => "Slurs from one staff to another aren't ready yet.".into(),
+            EditError::HairpinStart => {
+                "Hairpin cannot start in a different measure from its first note.".into()
+            }
             EditError::TupletAcross(staffn) => {
                 format!("Can't insert a barline in the middle of a tuplet (staff {staffn}).")
             }

@@ -643,9 +643,10 @@ mod mouse {
     use super::*;
     use crate::edit::editor::{Editor, MouseDrag};
     use crate::edit::place::{
-        entry_feedback, note_at_point, note_entry, note_rect, sign_place, NoteClick, PagePoint,
+        self, entry_feedback, note_at_point, note_entry, note_rect, sign_place, MarkRef, NoteClick,
+        PagePoint,
     };
-    use crate::ui::tools::tool_for_code;
+    use crate::ui::tools::{tool_for_code, ToolKind, TOOLS};
 
     fn center(score: &InterpretedScore, note: NoteRef) -> PagePoint {
         let r = note_rect(score, note).expect("on a page");
@@ -1093,6 +1094,103 @@ mod mouse {
     }
 
     #[test]
+    fn dynamics_hairpins_and_modifiers_are_entered_selected_and_deleted() {
+        let middle = |r: &place::PageRect| PagePoint {
+            page: r.page,
+            x: (r.left + r.right) / 2.0,
+            y: (r.top + r.bottom) / 2.0,
+        };
+        let use_tool = |kind| TOOLS.iter().find(|t| t.kind == kind).unwrap();
+        let arrow = use_tool(ToolKind::Arrow);
+        let mut editor = editor();
+        let on_first = |editor: &Editor| {
+            let notes = all_notes(editor.score());
+            let staffn = notes[0].1.header.staffn;
+            let on = notes.into_iter().filter(|(_, n)| n.header.staffn == staffn);
+            on.map(|(at, _)| at).take(6).collect::<Vec<_>>()
+        };
+        let notes = on_first(&editor);
+        let head = center(editor.score(), notes[0]);
+        let marks = |e: &Editor| {
+            let all = e.score().walk().filter_map(|o| match &o.data {
+                ObjData::Dynamic(d) => Some((o.index, d.clone())),
+                _ => None,
+            });
+            all.collect::<Vec<_>>()
+        };
+        let before = marks(&editor);
+        let new = |e: &Editor| {
+            let now = marks(e).into_iter();
+            now.filter(|(l, _)| before.iter().all(|(b, _)| b != l))
+                .collect::<Vec<_>>()
+        };
+
+        // A mark goes at the height where the button comes up.
+        let below = PagePoint {
+            y: head.y + 30.0,
+            ..head
+        };
+        let at = |x: f32| PagePoint { x, ..below };
+        let forte = use_tool(ToolKind::Dynamic(7));
+        assert_eq!(editor.click(forte, click(at(head.x - 4.0))), Ok(Some(0)));
+        let found = new(&editor);
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].1.dynamic_type, 7);
+        assert_eq!(found[0].1.first_sync_l, notes[0].sync);
+
+        // It can be selected where it is drawn, and deleted.
+        let rect = place::mark_rect(editor.score(), MarkRef::Dynamic(found[0].0)).unwrap();
+        assert!((rect.bottom - below.y).abs() < 10.0, "{rect:?} {below:?}");
+        editor.click(arrow, click(middle(&rect))).unwrap();
+        assert_eq!(editor.selection(), [rect]);
+        assert_eq!(editor.delete_selection(), Ok(Some(0)));
+        assert_eq!(new(&editor).len(), 0);
+
+        // Hairpins: too short, to the right, and to the left, which turns it around.
+        let far = center(editor.score(), notes[3]).x + 2.0;
+        let near = head.x + 2.0;
+        let cresc = use_tool(ToolKind::Dynamic(23));
+        assert_eq!(
+            editor.click(cresc, drag(at(near), at(near + 3.0))),
+            Ok(None)
+        );
+        for (from, to, kind) in [(near, far, 23), (far, near, 22)] {
+            assert_eq!(editor.click(cresc, drag(at(from), at(to))), Ok(Some(0)));
+            let found = new(&editor);
+            assert_eq!(found.len(), 1);
+            let (link, d) = &found[0];
+            assert_eq!(d.dynamic_type, kind);
+            assert_eq!(d.first_sync_l, notes[0].sync);
+            assert_eq!(d.last_sync_l, notes[3].sync);
+            let r = place::mark_rect(editor.score(), MarkRef::Dynamic(*link)).unwrap();
+            assert!((r.left - near).abs() < 0.2, "{r:?} {near}");
+            // It stops short of a barline.
+            assert!(r.right <= far + 0.2 && r.right > near, "{r:?} {far}");
+            editor.undo();
+        }
+
+        // A staccato dot goes on with a click, and off again.
+        let mods = |e: &Editor| e.score().modnrs.values().map(Vec::len).sum::<usize>();
+        let had = mods(&editor);
+        let dot = use_tool(ToolKind::Modifier(14));
+        assert_eq!(editor.click(dot, click(head)), Ok(Some(0)));
+        assert_eq!(mods(&editor), had + 1);
+        let on_note = MarkRef::Modifier(notes[0], 0);
+        let rect = place::mark_rect(editor.score(), on_note).unwrap();
+        editor.click(arrow, click(middle(&rect))).unwrap();
+        assert_eq!(editor.selection(), [rect]);
+        editor.delete_selection().unwrap();
+        assert_eq!(mods(&editor), had);
+
+        // Nothing there, and slashes.
+        let nowhere = PagePoint { y: 5000.0, ..head };
+        assert_eq!(editor.click(dot, click(nowhere)), Ok(None));
+        assert_eq!(editor.add_tremolo(head, 3), Ok(Some(0)));
+        let first = note_at(editor.score(), notes[0]).unwrap().first_mod;
+        assert_eq!(editor.score().modnrs[&first][0].mod_code, 26);
+    }
+
+    #[test]
     fn dragging_moves_a_note_and_unties_it() {
         let mut editor = editor();
         let tool = tool_for_code(b'j').unwrap();
@@ -1137,8 +1235,8 @@ mod mouse {
         let quarter = tool_for_code(b'q').unwrap();
         let alert = editor.click(quarter, on_rest).unwrap_err();
         assert!(alert.ends_with("that voice already has a rest."), "{alert}");
-        let piano = tool_for_code(b'p').unwrap();
-        assert!(editor.click(piano, on_rest).is_err());
+        let slash = tool_for_code(b'6').unwrap();
+        assert!(editor.click(slash, on_rest).is_err());
         assert!(!editor.can_undo());
     }
 }

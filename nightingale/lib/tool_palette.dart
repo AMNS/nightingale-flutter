@@ -9,6 +9,11 @@ const int arrowTool = 3;
 const int slurTool = 0x60;
 const int dragTool = 0x6a;
 
+/// Codes of the hairpin tools, and of the one that asks how many slashes.
+const int crescendoTool = 0x3C;
+const Set<int> hairpinTools = {crescendoTool, 0x3E};
+const int tremoloTool = 0x2F;
+
 /// The tool palette, drawn with the original's bitmap.
 class ToolPalette extends StatelessWidget {
   final List<ToolDto> tools;

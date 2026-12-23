@@ -13,6 +13,7 @@ pub mod attached;
 pub mod barlines;
 pub mod editor;
 pub mod grace;
+pub mod marks;
 pub mod notes;
 pub mod place;
 pub mod signs;
@@ -20,13 +21,14 @@ pub mod slurs;
 pub mod spans;
 
 use crate::accidentals::del_note_fix_accs;
-use crate::basic_types::{Link, NILINK};
+use crate::basic_types::{Ddist, Link, NILINK};
 use crate::defs::SYNC_TYPE;
 use crate::ngl::interpret::{InterpretedObject, InterpretedScore, ObjData};
 use crate::obj_types::{ANote, ObjectHeader, Sync};
 use crate::pitch_utils::qd2half_ln;
 use crate::respace::respace_measure;
 use crate::time_stamps::{end_meas_search, fix_time_stamps, measure_of};
+use marks::HairpinEnd;
 use signs::SignPlace;
 
 /// Address of one note or grace note: its Sync's or grace Sync's link, and its index among the sync's notes.
@@ -104,6 +106,27 @@ pub enum EditOp {
     /// Put a repeat bar that is not a barline before an object. `kind` is from
     /// `RptEndType`.
     InsertRepeat { before: Link, kind: i8 },
+    /// Enter a dynamic mark at a sync, or a hairpin that starts there. `kind` is from
+    /// `DynamicType`. `x` is from the left edge of the staff, `half_ln` from its top.
+    InsertDynamic {
+        sync: Link,
+        staffn: i8,
+        kind: i8,
+        x: Ddist,
+        half_ln: i16,
+        end: Option<HairpinEnd>,
+    },
+    /// Attach a modifier to a note or rest. `code` is from `ModCode`, and `q_level` is
+    /// in quarter-lines from the top of the staff, or `None` for the usual place.
+    AddModifier {
+        note: NoteRef,
+        code: u8,
+        q_level: Option<i16>,
+    },
+    /// Delete a dynamic mark or hairpin.
+    RemoveDynamic { link: Link },
+    /// Delete one of a note's modifiers.
+    RemoveModifier { note: NoteRef, index: usize },
     /// Delete a clef, signature or bar. A clef or signature goes from the staves
     /// given, the first and last of a range; a bar goes from all.
     RemoveSign { link: Link, staves: (i8, i8) },
@@ -146,6 +169,8 @@ pub enum EditError {
     CrossStaff,
     /// A barline would divide a tuplet on this staff.
     TupletAcross(i8),
+    /// A hairpin would start in another measure than the note it is attached to.
+    HairpinStart,
     /// There is no key signature on this staff to cancel.
     NoKeyToCancel(i8),
 }
@@ -242,6 +267,26 @@ fn apply_to(score: &mut InterpretedScore, op: EditOp) -> Result<Option<NoteRef>,
             slurs::add_slur(score, note, to.ok_or(EditError::NoSlurEnd)?).map(|_| Some(note))
         }
         EditOp::RemoveNote { note } => remove_note(score, note).map(|_| None),
+        EditOp::InsertDynamic {
+            sync,
+            staffn,
+            kind,
+            x,
+            half_ln,
+            end,
+        } => marks::insert_dynamic(score, sync, staffn, kind, x, half_ln, end).map(|_| None),
+        EditOp::AddModifier {
+            note,
+            code,
+            q_level,
+        } => marks::add_modifier(score, note, code, q_level).map(|_| Some(note)),
+        EditOp::RemoveDynamic { link } => {
+            marks::remove_dynamic(score, link);
+            Ok(None)
+        }
+        EditOp::RemoveModifier { note, index } => {
+            marks::remove_modifier(score, note, index).map(|_| None)
+        }
         EditOp::RemoveSign { link, staves } => match score.get(link).map(|o| &o.data) {
             Some(ObjData::Measure(_)) => barlines::remove_barline(score, link).map(|_| None),
             Some(ObjData::PsMeas(_) | ObjData::RptEnd(_)) => {
@@ -699,5 +744,7 @@ fn repeat_at(score: &InterpretedScore, link: Link) -> Option<Link> {
 #[cfg(test)]
 mod tests;
 
+#[cfg(test)]
+mod mark_tests;
 #[cfg(test)]
 mod sign_tests;

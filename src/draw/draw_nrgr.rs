@@ -964,6 +964,8 @@ fn chord_note_to_left(
 ///
 /// Mapped from OG Sonata MCH_* constants (defs.h:171-190) to SMuFL equivalents.
 mod mod_glyphs {
+    /// timeSig0; the other digits follow it. Centered on its origin, as Sonata's are.
+    pub const DIGIT_0: u32 = 0xE080;
     // Fermatas
     pub const FERMATA_ABOVE: u32 = 0xE4C0; // fermataAbove
     pub const FERMATA_BELOW: u32 = 0xE4C1; // fermataBelow
@@ -1021,7 +1023,7 @@ const MOD_LONG_INVMORDENT: u8 = 31;
 
 /// Size percentages from GetModNRInfo (DrawUtils.cp:1338-1448).
 const CIRCLE_SIZEPCT: f32 = 150.0;
-const _FINGERING_SIZEPCT: f32 = 65.0; // Will be used when fingering rendering is added
+const FINGERING_SIZEPCT: f32 = 65.0;
 
 /// Get glyph and positioning info for a modifier code.
 ///
@@ -1035,10 +1037,10 @@ fn get_modnr_info(code: u8, above: bool, small: bool) -> Option<(u32, i16, i16, 
     match code {
         // Fingering digits 0-5
         0..=5 => {
-            // Fingerings: '0' + code, positioned above note, scaled down
-            // We use regular digit characters (not SMuFL music glyphs)
-            // For now, skip fingerings (they need text rendering, not music_char)
-            None
+            // "1" is narrower than the other digits
+            let x = if code == 1 { 2 } else { 1 };
+            let size = FINGERING_SIZEPCT * size_pct / 100.0;
+            Some((mod_glyphs::DIGIT_0 + code as u32, x, 0, size))
         }
 
         MOD_FERMATA => {

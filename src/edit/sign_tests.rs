@@ -9,11 +9,11 @@ use crate::ngl::writer::NglWriter;
 use crate::ngl::{interpret_heap, NglFile};
 use crate::pitch_utils::clef_middle_c_half_ln;
 
-fn read(bytes: &[u8]) -> InterpretedScore {
+pub(super) fn read(bytes: &[u8]) -> InterpretedScore {
     interpret_heap(&NglFile::read_from_bytes(bytes).expect("parses")).expect("interprets")
 }
 
-fn samples() -> Vec<(String, InterpretedScore)> {
+pub(super) fn samples() -> Vec<(String, InterpretedScore)> {
     let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures");
     let mut paths: Vec<_> = std::fs::read_dir(dir)
         .unwrap()
