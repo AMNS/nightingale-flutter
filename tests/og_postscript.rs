@@ -349,7 +349,9 @@ fn saving_keeps_every_symbol_in_its_place() {
         assert_eq!(moved, None, "{name}");
         assert!(export_to_midi(&score) == export_to_midi(&saved), "{name}");
         let again = NglWriter::new().write_to_bytes(&saved).unwrap();
-        assert!(bytes == again, "{name} changes when saved twice");
+        // After the version comes the time it was saved.
+        let same = bytes[..4] == again[..4] && bytes[8..] == again[8..];
+        assert!(same, "{name} changes when saved twice");
     }
 }
 
