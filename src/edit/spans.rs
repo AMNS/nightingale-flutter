@@ -1,0 +1,473 @@
+//! Beams, tuplets and octave signs around an edited note.
+//!
+//! Port of `AddNoteFixBeams`, `AddNoteFixTuplets` and `AddNoteFixOttavas` (OG
+//! Utilities/InsUtils.cp), and the parts of CFilesBoth/Beam.cp and
+//! CFilesEditor/Delete.cp they rely on. As in OG, a beam that changes is removed
+//! and made again. OG sets stems before respacing; here `slant_beam` comes after,
+//! so that they end on the beam.
+//!
+//! Beams across staves or systems are not handled yet.
+
+use super::notes::{fix_sync_voice, set_beamed_ystem, voice_role, STEMLEN_2V, STEMLEN_NORMAL};
+use super::{insert_object, unlink, EditError};
+use crate::basic_types::{Ddist, Link, NILINK};
+use crate::context::get_context_at;
+use crate::defs::BEAMSET_TYPE;
+use crate::ngl::interpret::{InterpretedScore, ObjData};
+use crate::obj_types::{ANote, ANoteBeam, ANoteOttava, BeamSet, Context, ExtObjHeader};
+use crate::objects::VoiceRole;
+use crate::time_stamps::measure_of;
+use crate::utility::{calc_ystem, nflags};
+use std::collections::HashSet;
+
+/// `config.relBeamSlope` in the 5.6 application's CNFG resource, in percent.
+const REL_BEAM_SLOPE: f64 = 25.0;
+
+/// The beam, tuplet and octave sign that cover a place, if any.
+#[derive(Debug, Default, Clone, Copy, PartialEq)]
+pub struct Spans {
+    pub beam: Option<Link>,
+    pub tuplet: Option<Link>,
+    pub ottava: Option<Link>,
+}
+
+/// The syncs a beam, tuplet or octave sign includes.
+fn members(score: &InterpretedScore, link: Link) -> Vec<Link> {
+    let Some(obj) = score.get(link) else {
+        return Vec::new();
+    };
+    let key = &obj.header.first_sub_obj;
+    match &obj.data {
+        ObjData::BeamSet(b) if b.grace == 0 => {
+            let subs = score.notebeams.get(key).into_iter().flatten();
+            subs.map(|s| s.bp_sync).collect()
+        }
+        ObjData::Tuplet(_) => {
+            let subs = score.tuplets.get(key).into_iter().flatten();
+            subs.map(|s| s.tp_sync).collect()
+        }
+        ObjData::Ottava(_) => {
+            let subs = score.ottavas.get(key).into_iter().flatten();
+            subs.map(|s| s.op_sync).collect()
+        }
+        _ => Vec::new(),
+    }
+}
+
+/// What covers the place just before `at`, for a note in this voice and staff.
+/// With `inclusive`, also what starts at `at`.
+pub fn spans_at(
+    score: &InterpretedScore,
+    at: Link,
+    voice: i8,
+    staffn: i8,
+    inclusive: bool,
+) -> Spans {
+    let mut found = Spans::default();
+    // These objects come before their first sync, so none starts to the right.
+    let mut before = HashSet::new();
+    let mut cur = score.get(at).map_or(NILINK, |o| o.header.left);
+    while let Some(obj) = score.get(cur) {
+        let slot = match &obj.data {
+            ObjData::BeamSet(b) if b.voice == voice => Some(&mut found.beam),
+            ObjData::Tuplet(t) if t.voice == voice => Some(&mut found.tuplet),
+            ObjData::Ottava(o) if o.ext_header.staffn == staffn => Some(&mut found.ottava),
+            _ => None,
+        };
+        if let Some(slot) = slot.filter(|s| s.is_none()) {
+            let syncs = members(score, cur);
+            let started = syncs.iter().any(|s| before.contains(s));
+            let continues = syncs.iter().any(|s| !before.contains(s));
+            if continues && (started || (inclusive && syncs.contains(&at))) {
+                *slot = Some(cur);
+            }
+        }
+        before.insert(cur);
+        cur = obj.header.left;
+    }
+    found
+}
+
+fn voice_notes(score: &InterpretedScore, sync: Link, voice: i8) -> Vec<&ANote> {
+    let Some(obj) = score.get(sync) else {
+        return Vec::new();
+    };
+    match obj.data {
+        ObjData::Sync(_) => {
+            let notes = score.notes.get(&obj.header.first_sub_obj);
+            let notes = notes.into_iter().flatten();
+            notes.filter(|n| n.voice == voice).collect()
+        }
+        _ => Vec::new(),
+    }
+}
+
+/// `FindMainNote`: the note with the stem, or the only one.
+fn main_note(score: &InterpretedScore, sync: Link, voice: i8) -> Option<&ANote> {
+    let notes = voice_notes(score, sync, voice);
+    let stemmed = notes.iter().find(|n| n.ystem != n.yd);
+    stemmed.or(notes.first()).copied()
+}
+
+fn for_voice(score: &mut InterpretedScore, sync: Link, voice: i8, f: impl Fn(&mut ANote)) {
+    let key = score.get(sync).map_or(NILINK, |o| o.header.first_sub_obj);
+    let notes = score.notes.get_mut(&key).into_iter().flatten();
+    notes.filter(|n| n.voice == voice).for_each(f);
+}
+
+/// A beam that has been taken away, and what is needed to make it again.
+#[derive(Debug, Clone)]
+pub struct RemovedBeam {
+    syncs: Vec<Link>,
+    voice: i8,
+    beam_rests: u8,
+    thin: u8,
+}
+
+/// Refuse beams that can't be made again: cross-staff and cross-system ones.
+pub fn check_beam(score: &InterpretedScore, beam: Link) -> Result<(), EditError> {
+    match score.get(beam).map(|o| &o.data) {
+        Some(ObjData::BeamSet(b)) if b.cross_staff == 0 && b.cross_system == 0 => Ok(()),
+        _ => Err(EditError::InSpan(beam)),
+    }
+}
+
+/// `RemoveBeam`, with stems as for notes that are not beamed.
+pub fn remove_beam(score: &mut InterpretedScore, beam: Link) -> Option<RemovedBeam> {
+    let syncs = members(score, beam);
+    let obj = score.get(beam)?;
+    let ObjData::BeamSet(b) = &obj.data else {
+        return None;
+    };
+    let removed = RemovedBeam {
+        voice: b.voice,
+        beam_rests: b.beam_rests,
+        thin: b.thin,
+        syncs,
+    };
+    let key = obj.header.first_sub_obj;
+    unlink(score, beam);
+    score.notebeams.remove(&key);
+    for &sync in &removed.syncs {
+        for_voice(score, sync, removed.voice, |n| n.beamed = false);
+        fix_sync_voice(score, sync, removed.voice);
+    }
+    Some(removed)
+}
+
+/// `CountBeamable`, except that it gives the syncs a beam over these would include:
+/// none if any has a note without flags or in another beam. Rests are left out
+/// unless `beam_rests`, but a rest at either end counts.
+fn beamable(score: &InterpretedScore, syncs: &[Link], voice: i8, beam_rests: bool) -> Vec<Link> {
+    let mut included = Vec::new();
+    let mut any_note = false;
+    for (i, &sync) in syncs.iter().enumerate() {
+        let Some(note) = main_note(score, sync, voice) else {
+            continue;
+        };
+        if note.rest && !beam_rests {
+            if i == 0 || i == syncs.len() - 1 {
+                included.push(sync);
+            }
+            continue;
+        }
+        if nflags(note.header.sub_type) < 1 || note.beamed {
+            return Vec::new();
+        }
+        any_note = true;
+        included.push(sync);
+    }
+    if !any_note || included.len() < 2 {
+        included.clear();
+    }
+    included
+}
+
+/// Make a removed beam again now that `changed`, one of its syncs or one added
+/// among them, is different: over everything if that can be beamed, else over what
+/// is on each side. Returns the new beams, whose stems `slant_beam` must set.
+pub fn beam_again(
+    score: &mut InterpretedScore,
+    old: &RemovedBeam,
+    changed: Link,
+) -> Result<Vec<Link>, EditError> {
+    // The voice's syncs there are now, from the first of the beam's to the last.
+    let still: HashSet<Link> = old.syncs.iter().copied().collect();
+    let all = score.walk().map(|o| o.index);
+    let mut syncs: Vec<Link> = all
+        .filter(|&s| !voice_notes(score, s, old.voice).is_empty())
+        .collect();
+    let first = syncs.iter().position(|s| still.contains(s));
+    let last = syncs.iter().rposition(|s| still.contains(s));
+    let (Some(first), Some(last)) = (first, last) else {
+        return Ok(Vec::new());
+    };
+    syncs.truncate(last + 1);
+    syncs.drain(..first);
+
+    let rests = old.beam_rests != 0;
+    let whole = beamable(score, &syncs, old.voice, rests);
+    let parts = if whole.is_empty() {
+        let at = syncs.iter().position(|&s| s == changed);
+        let (left, right) = at.map_or((&syncs[..], &[][..]), |i| (&syncs[..i], &syncs[i + 1..]));
+        vec![
+            beamable(score, left, old.voice, rests),
+            beamable(score, right, old.voice, rests),
+        ]
+    } else {
+        vec![whole]
+    };
+    let mut beams = Vec::new();
+    for part in parts.iter().filter(|p| !p.is_empty()) {
+        beams.push(create_beam(score, part, old)?);
+    }
+    Ok(beams)
+}
+
+/// `AddNewBeam`, and the part of `FillSlantBeam` that says where secondary and
+/// fractional beams start and end.
+fn create_beam(
+    score: &mut InterpretedScore,
+    syncs: &[Link],
+    like: &RemovedBeam,
+) -> Result<Link, EditError> {
+    let voice = like.voice;
+    let notes: Vec<&ANote> = syncs
+        .iter()
+        .filter_map(|&s| main_note(score, s, voice))
+        .collect();
+    let staffn = notes[0].header.staffn;
+    if notes.iter().any(|n| n.header.staffn != staffn) {
+        return Err(EditError::InSpan(syncs[0]));
+    }
+    let flags: Vec<i8> = notes
+        .iter()
+        .map(|n| nflags(n.header.sub_type) as i8)
+        .collect();
+    let subs = syncs.iter().enumerate().map(|(i, &bp_sync)| {
+        let mut left = flags[i] - i.checked_sub(1).map_or(0, |j| flags[j]);
+        let mut right = flags[i] - flags.get(i + 1).copied().unwrap_or(0);
+        let fracs = if left > 0 && right > 0 {
+            left.min(right)
+        } else {
+            0
+        };
+        left -= fracs;
+        right -= fracs;
+        let (startend, frac_go_left) = if left > 0 {
+            (left, false)
+        } else if right > 0 {
+            (-right, true)
+        } else {
+            (0, i > 0)
+        };
+        ANoteBeam {
+            next: NILINK,
+            bp_sync,
+            startend,
+            fracs: fracs as u8,
+            frac_go_left: frac_go_left as u8,
+            filler: 0,
+        }
+    });
+    let subs: Vec<ANoteBeam> = subs.collect();
+
+    let key = score.notebeams.keys().max().map_or(1, |k| k + 1);
+    let (beam_rests, thin) = (like.beam_rests, like.thin);
+    let beam = insert_object(score, syncs[0], BEAMSET_TYPE, key, subs.len(), |header| {
+        ObjData::BeamSet(BeamSet {
+            header,
+            ext_header: ExtObjHeader { staffn },
+            voice,
+            thin,
+            beam_rests,
+            feather: 0,
+            grace: 0,
+            first_system: 0,
+            cross_staff: 0,
+            cross_system: 0,
+        })
+    });
+    score.notebeams.insert(key, subs);
+    for &sync in syncs {
+        for_voice(score, sync, voice, |n| n.beamed = true);
+    }
+    Ok(beam)
+}
+
+/// The role to use when notes of a beam have only moved (`Rebeam`): if other
+/// voices share its staff, stems keep their direction.
+pub fn role_for_moved(score: &InterpretedScore, beam: Link) -> Option<VoiceRole> {
+    let Some(ObjData::BeamSet(b)) = score.get(beam).map(|o| &o.data) else {
+        return None;
+    };
+    let (voice, staffn) = (b.voice, b.ext_header.staffn);
+    let syncs = members(score, beam);
+    let shared = syncs.iter().any(|&s| {
+        let key = score.get(s).map_or(NILINK, |o| o.header.first_sub_obj);
+        let mut notes = score.notes.get(&key).into_iter().flatten();
+        notes.any(|n| n.header.staffn == staffn && n.voice != voice)
+    });
+    let first = main_note(score, *syncs.first()?, voice)?;
+    shared.then_some(if first.ystem < first.yd {
+        VoiceRole::Upper
+    } else {
+        VoiceRole::Lower
+    })
+}
+
+/// Set the stems of a beam's notes: `CalcBeamYLevel`, `GetBeamEndYStems` and
+/// `SlantBeamNoteStems`. The voice's own role is used unless one is given.
+pub fn slant_beam(score: &mut InterpretedScore, beam: Link, role: Option<VoiceRole>) {
+    let syncs = members(score, beam);
+    let Some(ObjData::BeamSet(b)) = score.get(beam).map(|o| &o.data) else {
+        return;
+    };
+    let (voice, staffn) = (b.voice, b.ext_header.staffn);
+    let role = role.unwrap_or_else(|| voice_role(score, voice, staffn));
+    let (Some(&first), Some(&last)) = (syncs.first(), syncs.last()) else {
+        return;
+    };
+    let ctx = get_context_at(score, first, staffn);
+    let stem_len = match role {
+        VoiceRole::Single => STEMLEN_NORMAL,
+        _ => STEMLEN_2V,
+    };
+
+    let heads: Vec<(Link, Ddist, i8)> = syncs
+        .iter()
+        .flat_map(|&s| {
+            let notes = voice_notes(score, s, voice);
+            notes.into_iter().map(move |n| (s, n.yd, n.header.sub_type))
+        })
+        .collect();
+    let high = heads.iter().map(|h| h.1).min().unwrap_or(0);
+    let low = heads.iter().map(|h| h.1).max().unwrap_or(0);
+    let mid = ctx.staff_height / 2;
+    let stem_up = match role {
+        VoiceRole::Single if high > mid && low > mid => true,
+        VoiceRole::Single if high < mid && low < mid => false,
+        VoiceRole::Single => (low - mid).abs() > (high - mid).abs(),
+        VoiceRole::Upper => true,
+        VoiceRole::Lower => false,
+    };
+    let stem_end = |yd: Ddist, flags| stem_end(yd, flags, !stem_up, stem_len, &ctx);
+
+    // The sync whose stem would end furthest out sets the beam's level.
+    let mut level = stem_end(if stem_up { low } else { high }, 0);
+    let mut base = first;
+    let mut furthest: Option<Ddist> = None;
+    for &(sync, yd, l_dur) in &heads {
+        let end = stem_end(yd, nflags(l_dur));
+        let further = |a: Ddist, b: Ddist| if stem_up { a <= b } else { a >= b };
+        if furthest.is_none_or(|f| further(end, f)) {
+            furthest = Some(end);
+            base = sync;
+        }
+        if further(end, level) {
+            level = end;
+        }
+    }
+
+    let end_of = |sync: Link| {
+        main_note(score, sync, voice).map_or(level, |n| stem_end(n.yd, nflags(n.header.sub_type)))
+    };
+    let slope = (end_of(first) - end_of(last)) as f64 * REL_BEAM_SLOPE / 100.0;
+    let xd = |link: Link| score.get(link).map_or(0, |o| o.header.xd as i32);
+    let sys_xd = |link: Link| xd(link) + measure_of(score, link).map_or(0, xd);
+    let start = sys_xd(first);
+    let length = (sys_xd(last) - start) as f64;
+    if length == 0.0 {
+        return;
+    }
+    let along = |sync: Link| (sys_xd(sync) - start) as f64 / length;
+    let first_ystem = level + (slope * along(base)) as Ddist;
+    let last_ystem = first_ystem - slope as Ddist;
+    let rise = (last_ystem - first_ystem) as f64;
+    let ystems: Vec<(Link, Ddist)> = syncs
+        .iter()
+        .map(|&s| (s, first_ystem + (rise * along(s)) as Ddist))
+        .collect();
+    for (sync, ystem) in ystems {
+        set_beamed_ystem(score, sync, voice, ystem);
+    }
+}
+
+fn stem_end(yd: Ddist, flags: i16, stem_down: bool, stem_len: i16, ctx: &Context) -> Ddist {
+    let lines = ctx.staff_lines as i16;
+    calc_ystem(
+        yd,
+        flags,
+        stem_down,
+        ctx.staff_height,
+        lines,
+        stem_len,
+        false,
+    )
+}
+
+/// `UntupleObj`: take a tuplet away, leaving its notes with their full durations.
+/// Without `rescale`, play durations stay as they are (`DelTupletForSync`).
+pub fn remove_tuplet(score: &mut InterpretedScore, tuplet: Link, rescale: bool) {
+    let syncs = members(score, tuplet);
+    let Some(obj) = score.get(tuplet) else { return };
+    let ObjData::Tuplet(t) = &obj.data else {
+        return;
+    };
+    let (voice, key) = (t.voice, obj.header.first_sub_obj);
+    let (num, denom) = (t.acc_num as i32, (t.acc_denom as i32).max(1));
+    unlink(score, tuplet);
+    score.tuplets.remove(&key);
+    for sync in syncs {
+        for_voice(score, sync, voice, |n| {
+            n.in_tuplet = false;
+            if rescale {
+                n.play_dur = (n.play_dur as i32 * num / denom) as i16;
+            }
+        });
+    }
+}
+
+/// Take a new sync into an octave sign that is across it, before its note is set
+/// up, so the note gets the right pitch.
+pub fn add_to_ottava(score: &mut InterpretedScore, ottava: Link, sync: Link) {
+    if members(score, ottava).contains(&sync) {
+        return;
+    }
+    // Subobjects are in order. Its place is before the first that comes later.
+    let mut later = HashSet::new();
+    let mut cur = sync;
+    while let Some(obj) = score.get(cur) {
+        later.insert(cur);
+        cur = obj.header.right;
+    }
+    let key = score.get(ottava).map_or(NILINK, |o| o.header.first_sub_obj);
+    let Some(subs) = score.ottavas.get_mut(&key) else {
+        return;
+    };
+    let at = subs.iter().position(|s| later.contains(&s.op_sync));
+    let new = ANoteOttava {
+        next: NILINK,
+        op_sync: sync,
+    };
+    subs.insert(at.unwrap_or(subs.len()), new);
+    let n = subs.len();
+    super::set_n_entries(score, ottava, n);
+}
+
+/// `DelOttavaForSync`: take a sync out of an octave sign, and the sign away if it
+/// was the only one.
+pub fn remove_from_ottava(score: &mut InterpretedScore, ottava: Link, sync: Link) {
+    let key = score.get(ottava).map_or(NILINK, |o| o.header.first_sub_obj);
+    let Some(subs) = score.ottavas.get_mut(&key) else {
+        return;
+    };
+    subs.retain(|s| s.op_sync != sync);
+    let n = subs.len();
+    if n == 0 {
+        unlink(score, ottava);
+        score.ottavas.remove(&key);
+    } else {
+        super::set_n_entries(score, ottava, n);
+    }
+}

@@ -13,7 +13,8 @@
 - [x] Note operations with OG's fixes afterwards (`src/edit/mod.rs`, `src/respace.rs`)
 - [x] Clicks to notes, selection, undo (`src/edit/place.rs`, `src/edit/editor.rs`)
 - [x] Tool palette and its keys (`src/ui/tools.rs`, `nightingale/lib/score_editor.dart`)
-- [ ] Edits inside beams, tuplets and octave signs
+- [x] Edits inside beams, tuplets and octave signs (`src/edit/spans.rs`)
+- [ ] Beams across staves or systems; new durations inside tuplets
 - [ ] Deleting notes with ties, slurs or other symbols attached
 - [ ] The other tools: grace notes, clefs, signatures, barlines, slurs, dynamics
 - [ ] Dragging notes, selecting ranges, cut and paste
