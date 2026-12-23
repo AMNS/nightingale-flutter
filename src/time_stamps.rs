@@ -90,15 +90,24 @@ pub fn end_meas_search(score: &InterpretedScore, start: Link) -> Link {
     cur
 }
 
-/// `GetSpTimeInfo` without the spacing information: start times of the syncs in
-/// the measure starting at `measure`, and the time at which it ends.
+/// Start times of the syncs in the measure starting at `measure`, and the time at
+/// which it ends.
 fn measure_times(score: &InterpretedScore, measure: Link) -> (Vec<(Link, i32)>, i32) {
+    let (mut objects, end_time) = object_times(score, measure);
+    objects.retain(|(l, _)| matches!(score.get(*l).map(|o| &o.data), Some(ObjData::Sync(_))));
+    (objects, end_time)
+}
+
+/// `GetSpTimeInfo` without the spacing information: start times (`GetLTime`) of
+/// the objects in a measure, and the time at which it ends. Objects attached to
+/// others, such as beams and slurs, are left out.
+pub fn object_times(score: &InterpretedScore, measure: Link) -> (Vec<(Link, i32)>, i32) {
     let mut staff_times: HashMap<i8, i32> = HashMap::new();
     // Voices not in the map are at `rest_time`, as OG's non-participating voices.
     let mut voice_times: HashMap<i8, i32> = HashMap::new();
     let mut other_voices = 0;
     let mut voice_staves: HashMap<i8, i8> = HashMap::new();
-    let mut syncs = Vec::new();
+    let mut times = Vec::new();
 
     // Clefs, key and time signatures wait for the voices on their staves.
     fn sync_staves(
@@ -106,7 +115,7 @@ fn measure_times(score: &InterpretedScore, measure: Link) -> (Vec<(Link, i32)>, 
         staff_times: &mut HashMap<i8, i32>,
         voice_times: &mut HashMap<i8, i32>,
         voice_staves: &HashMap<i8, i8>,
-    ) {
+    ) -> i32 {
         let mut here = 0;
         for s in &staves {
             here = here.max(staff_times.get(s).copied().unwrap_or(0));
@@ -121,6 +130,7 @@ fn measure_times(score: &InterpretedScore, measure: Link) -> (Vec<(Link, i32)>, 
                 *t = (*t).max(here);
             }
         }
+        here
     }
 
     let end = end_meas_search(score, measure);
@@ -154,7 +164,7 @@ fn measure_times(score: &InterpretedScore, measure: Link) -> (Vec<(Link, i32)>, 
                 if other_voices <= here {
                     other_voices = here + min_dur;
                 }
-                syncs.push((cur, here));
+                times.push((cur, here));
             }
             ObjData::GrSync(_) => {
                 let notes = score.grnotes.get(key).map_or(&[][..], |v| &v[..]);
@@ -163,6 +173,7 @@ fn measure_times(score: &InterpretedScore, measure: Link) -> (Vec<(Link, i32)>, 
                     voice_times.insert(n.voice, here);
                     voice_staves.insert(n.voice, n.header.staffn);
                 }
+                times.push((cur, here));
             }
             ObjData::Clef(_) | ObjData::KeySig(_) | ObjData::TimeSig(_) => {
                 let staves: Vec<i8> = match obj.data {
@@ -180,7 +191,12 @@ fn measure_times(score: &InterpretedScore, measure: Link) -> (Vec<(Link, i32)>, 
                         .map(|v| v.iter().map(|s| s.header.staffn).collect()),
                 }
                 .unwrap_or_default();
-                sync_staves(staves, &mut staff_times, &mut voice_times, &voice_staves);
+                let here = sync_staves(staves, &mut staff_times, &mut voice_times, &voice_staves);
+                times.push((cur, here));
+            }
+            ObjData::PsMeas(_) | ObjData::RptEnd(_) | ObjData::Spacer(_) => {
+                let ends = voice_times.values().chain(staff_times.values());
+                times.push((cur, ends.fold(other_voices, |a, b| a.max(*b))));
             }
             _ => {}
         }
@@ -191,7 +207,7 @@ fn measure_times(score: &InterpretedScore, measure: Link) -> (Vec<(Link, i32)>, 
         .values()
         .chain(staff_times.values())
         .fold(other_voices, |a, b| a.max(*b));
-    (syncs, end_time)
+    (times, end_time)
 }
 
 /// `RhythmUnderstood` (not strict): no unknown durations, or some known ones.

@@ -151,7 +151,10 @@ pub fn draw_sync(
 /// For chords, we need to find the "main note" (the one determining stem
 /// direction) and check its ystem vs yd.
 /// Reference: DrawUtils.cp NoteXLoc() line 1474 — FindMainNote + check ystem>yd
-fn find_stem_down(anote: &crate::obj_types::ANote, anote_list: &[crate::obj_types::ANote]) -> bool {
+pub(crate) fn find_stem_down(
+    anote: &crate::obj_types::ANote,
+    anote_list: &[crate::obj_types::ANote],
+) -> bool {
     // Look for a note in the same voice/staff that has ystem != yd (i.e., has a stem)
     for sibling in anote_list {
         if sibling.header.staffn == anote.header.staffn

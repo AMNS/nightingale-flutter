@@ -1,21 +1,22 @@
 # Nightingale Modernization — Progress & Roadmap
 
-**Last Updated**: March 26, 2026
+**Last Updated**: December 23, 2026
 
 ---
 
 ## Current Focus
 
-### Priority 1: Flutter Renderer Overhaul
-**Status**: NOT STARTED
-**Goal**: Replace the CommandRenderer→ScorePainter pipeline with BitmapRenderer-based
-rendering for the main score view, matching the quality of the PDF output.
+### Priority 1: Editing
+**Status**: IN PROGRESS
+**Goal**: Enter and edit notes as in OG Nightingale.
 
-The current main score view uses CommandRenderer (records draw commands) → FFI bridge →
-ScorePainter (replays on Flutter Canvas). This produces noticeably lower quality than
-the PDF renderer or the BitmapRenderer used by the comparison screens. The comparison
-screens already demonstrate that BitmapRenderer produces excellent output — the task is
-to use that same approach for the primary score view.
+- [x] Note operations with OG's fixes afterwards (`src/edit/mod.rs`, `src/respace.rs`)
+- [x] Clicks to notes, selection, undo (`src/edit/place.rs`, `src/edit/editor.rs`)
+- [x] Tool palette and its keys (`src/ui/tools.rs`, `nightingale/lib/score_editor.dart`)
+- [ ] Edits inside beams, tuplets and octave signs
+- [ ] Deleting notes with ties, slurs or other symbols attached
+- [ ] The other tools: grace notes, clefs, signatures, barlines, slurs, dynamics
+- [ ] Dragging notes, selecting ranges, cut and paste
 
 ### Priority 2: MusicXML Import Polish
 **Status**: IN PROGRESS (parsing complete, rendering issues remain)
@@ -32,7 +33,6 @@ to use that same approach for the primary score view.
 ### Deferred
 - **MIDI Export** — Basic infrastructure works (`src/midi/export.rs`). Tempo map,
   velocity dynamics, articulation mapping remain. Good enough for now.
-- **Editing Operations** — Tool palette, basic note entry (Phase B)
 - **Cross-Platform** — Linux/Windows builds (Phase C)
 
 ---
@@ -88,7 +88,7 @@ to use that same approach for the primary score view.
 - Score view widget with multi-page rendering, zoom, file browser
 - QA Compare screen (before/after visual diffs)
 - OG Comparison screen (modern vs OG reference PDFs)
-- **TODO**: Renderer overhaul (Priority 1 above)
+- Main score view uses BitmapRenderer
 
 ### Phase 5: MusicXML — MOSTLY COMPLETE
 

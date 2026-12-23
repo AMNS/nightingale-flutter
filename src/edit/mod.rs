@@ -9,7 +9,9 @@
 //! other symbols are attached to. Those edits are refused, leaving the score as
 //! it was. Undo keeps a snapshot of the whole score before each change.
 
+pub mod editor;
 pub mod notes;
+pub mod place;
 
 use crate::accidentals::del_note_fix_accs;
 use crate::basic_types::{Link, NILINK};
@@ -75,8 +77,14 @@ pub enum EditError {
     NotInMeasure(Link),
     /// The chord already has a note on that line or space.
     Unison(NoteRef),
-    /// A rest cannot join a chord, or have a pitch.
+    /// A rest has no pitch.
     IsRest,
+    /// The voice has a note or rest in this sync already, so a rest cannot go there.
+    VoiceHasNote(i8),
+    /// The voice has a rest in this sync, so nothing else can go there.
+    VoiceHasRest(i8),
+    /// The voice has something in this sync on another staff.
+    VoiceOnStaff { voice: i8, staffn: i8 },
     /// The place or note is in this beam, tuplet or octave sign.
     InSpan(Link),
     /// This object is attached to the note's sync, or the note is tied or slurred.
@@ -331,13 +339,22 @@ fn add_note_to_sync(
     let existing = score.notes.get(&key).map_or(&[][..], |v| &v[..]);
     let chord = existing.iter().find(|n| n.voice == new.voice).cloned();
     if let Some(n) = &chord {
-        if n.rest || new.rest {
-            return Err(EditError::IsRest);
+        // AddNoteCheck
+        if n.header.staffn != new.staffn {
+            return Err(EditError::VoiceOnStaff {
+                voice: n.voice,
+                staffn: n.header.staffn,
+            });
         }
-        // Use the chord's values for duration and staff.
+        if new.rest {
+            return Err(EditError::VoiceHasNote(n.voice));
+        }
+        if n.rest {
+            return Err(EditError::VoiceHasRest(n.voice));
+        }
+        // Use the chord's values for duration.
         new.l_dur = n.header.sub_type;
         new.ndots = n.ndots;
-        new.staffn = n.header.staffn;
     }
 
     let mut note = notes::setup_note(score, sync, &new);

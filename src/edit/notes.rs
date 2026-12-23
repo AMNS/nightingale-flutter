@@ -46,6 +46,16 @@ pub fn voice_role(score: &InterpretedScore, voice: i8, staffn: i8) -> VoiceRole 
     }
 }
 
+/// `Int2UserVoice`: the number users know a voice by, counting from 1 in its part.
+pub fn user_voice(score: &InterpretedScore, voice: i8) -> i8 {
+    let header = score.score_header_raw.as_ref();
+    let entry = header.and_then(|h| h.get(VOICE_TAB_OFFSET + 2 * voice.max(0) as usize + 1));
+    match entry.map(|b| (b & 0x1f) as i8) {
+        Some(n) if n > 0 => n,
+        _ => voice,
+    }
+}
+
 /// `qd2d`: quarter-lines to DDIST.
 fn qd2d(qd: i16, ctx: &Context) -> Ddist {
     (qd as i32 * ctx.staff_height as i32 / (4 * (ctx.staff_lines as i32 - 1))) as Ddist
