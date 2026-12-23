@@ -1,4 +1,4 @@
-import 'dart:async' show Timer;
+import 'dart:async' show Timer, unawaited;
 import 'dart:io' show File, Platform;
 import 'dart:math' as math;
 import 'dart:ui' as ui;
@@ -54,6 +54,9 @@ class _Drag {
   /// Height when last moved without a modifier key, which decides the pitch.
   double pitchY;
   int accidental = 0;
+
+  /// For a slur: whether it curves up, or null if it does not start at a note.
+  bool? curvesUp;
 
   /// Highest and lowest place so far. As in the original, ledger lines stay once
   /// they have been shown.
@@ -254,7 +257,13 @@ class _ScoreEditorState extends State<ScoreEditor> {
     if (!mounted) return;
     try {
       final state = await action();
-      if (state.changedPage >= 0) await _drawPage(state.changedPage);
+      if (state.changedPage >= 0) {
+        await _drawPage(state.changedPage);
+        // A tie or slur can go on to the next page.
+        for (final page in _images.keys.toList()) {
+          if (page != state.changedPage) unawaited(_drawPage(page));
+        }
+      }
       if (!mounted) return;
       setState(() => _state = state);
       widget.onUnsavedChanged(state.unsaved);
@@ -335,7 +344,12 @@ class _ScoreEditorState extends State<ScoreEditor> {
 
   void _onDown(int page, Offset at) {
     _focus.requestFocus();
-    final drag = _Drag(page, at, _tool);
+    // As in the original, dragging a note with the Option key moves it.
+    final option = HardwareKeyboard.instance.isAltPressed;
+    final drag = _Drag(page, at, option && _tool == arrowTool ? dragTool : _tool);
+    if (drag.tool == slurTool) {
+      drag.curvesUp = editorSlurCurvesUp(page: page, x: at.dx, y: at.dy);
+    }
     setState(() {
       _drag = drag;
       _mark = _feedback(drag)?.mark;
@@ -348,9 +362,12 @@ class _ScoreEditorState extends State<ScoreEditor> {
     drag.at = at;
     final keyboard = HardwareKeyboard.instance;
     // Drags with a modifier key are measured in screen pixels.
-    if (keyboard.isShiftPressed) {
+    if (drag.tool == slurTool || drag.tool == arrowTool) {
+      drag.pitchY = at.dy;
+    } else if (keyboard.isShiftPressed) {
       drag.accidental = dragAccidental(dy: (at.dy - drag.pitchY) * widget.zoom);
-    } else if (keyboard.isMetaPressed || keyboard.isControlPressed) {
+    } else if (drag.tool != dragTool &&
+        (keyboard.isMetaPressed || keyboard.isControlPressed)) {
       drag.tool = dragDuration(
         tool: _tool,
         dx: (at.dx - drag.down.dx) * widget.zoom,
@@ -358,7 +375,7 @@ class _ScoreEditorState extends State<ScoreEditor> {
     } else {
       drag.pitchY = at.dy;
       drag.accidental = 0;
-      drag.tool = _tool;
+      if (drag.tool != dragTool) drag.tool = _tool;
     }
     final mark = _feedback(drag)?.mark;
     setState(() => _mark = mark);
@@ -372,7 +389,7 @@ class _ScoreEditorState extends State<ScoreEditor> {
     _cancelDrag();
     // Letting go of a note away from the system cancels it.
     if (feedback != null && !feedback.inside) return;
-    if (drag.tool != _tool) _pickTool(drag.tool);
+    if (drag.tool != _tool && drag.tool != dragTool) _pickTool(drag.tool);
     _act(
       () => editorClick(
         tool: drag.tool,
@@ -381,6 +398,8 @@ class _ScoreEditorState extends State<ScoreEditor> {
         y: drag.down.dy,
         pitchY: drag.pitchY,
         accidental: drag.accidental,
+        upX: at.dx,
+        upY: at.dy,
       ),
     );
   }
@@ -540,12 +559,20 @@ class _ScoreEditorState extends State<ScoreEditor> {
               selection.bottom,
             ),
       mark: _drag?.page == index ? _mark : null,
+      slur: _drag?.page == index ? _slur(_drag!) : null,
       cursor: _cursor(_drag?.tool ?? _tool),
       onDown: (at) => _onDown(index, at),
       onMove: _onMove,
       onUp: _onUp,
       onCancel: _cancelDrag,
     );
+  }
+
+  /// The slur being drawn, once it is long enough not to mean the next note.
+  SlurMark? _slur(_Drag drag) {
+    final up = drag.curvesUp;
+    if (up == null || (drag.at.dx - drag.down.dx).abs() < 2) return null;
+    return SlurMark(from: drag.down, to: drag.at, curvesUp: up);
   }
 
   DrawnCursor? _cursor(int code) {

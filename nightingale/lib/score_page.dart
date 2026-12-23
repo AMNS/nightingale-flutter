@@ -57,6 +57,19 @@ class EntryMark {
   });
 }
 
+/// A tie or slur being drawn. In points on the page.
+class SlurMark {
+  final Offset from;
+  final Offset to;
+  final bool curvesUp;
+
+  const SlurMark({
+    required this.from,
+    required this.to,
+    required this.curvesUp,
+  });
+}
+
 /// One page of a score. Tells where on the page the mouse is, in points from the
 /// top left corner, whatever the zoom.
 class ScorePage extends StatefulWidget {
@@ -72,6 +85,7 @@ class ScorePage extends StatefulWidget {
   /// The selected note.
   final Rect? selection;
   final EntryMark? mark;
+  final SlurMark? slur;
 
   /// The cursor over the page, or null for the system's arrow.
   final DrawnCursor? cursor;
@@ -88,6 +102,7 @@ class ScorePage extends StatefulWidget {
     required this.zoom,
     this.selection,
     this.mark,
+    this.slur,
     this.cursor,
     this.onDown,
     this.onMove,
@@ -144,6 +159,7 @@ class _ScorePageState extends State<ScorePage> {
               zoom: widget.zoom,
               selection: widget.selection,
               mark: widget.mark,
+              slur: widget.slur,
               cursor: widget.cursor,
               mouse: _mouse,
             ),
@@ -167,6 +183,7 @@ class _OverlayPainter extends CustomPainter {
   final double zoom;
   final Rect? selection;
   final EntryMark? mark;
+  final SlurMark? slur;
   final DrawnCursor? cursor;
   final ValueListenable<Offset?> mouse;
 
@@ -174,6 +191,7 @@ class _OverlayPainter extends CustomPainter {
     required this.zoom,
     required this.selection,
     required this.mark,
+    required this.slur,
     required this.cursor,
     required this.mouse,
   }) : super(repaint: mouse);
@@ -194,8 +212,26 @@ class _OverlayPainter extends CustomPainter {
     if (s != null) canvas.drawRect(_onScreen(s).inflate(1), _invert);
     final m = mark;
     if (m != null) _paintMark(canvas, m);
+    final curve = slur;
+    if (curve != null) _paintSlur(canvas, curve);
     final at = mouse.value;
     if (at != null) cursor?.paint(canvas, at);
+  }
+
+  void _paintSlur(Canvas canvas, SlurMark s) {
+    final (from, to) = (s.from * zoom, s.to * zoom);
+    final along = to - from;
+    final height = (along.distance / 6).clamp(6.0, 40.0);
+    final out = Offset(0, s.curvesUp ? -height : height);
+    final (c0, c1) = (from + along / 4 + out, to - along / 4 + out);
+    canvas.drawPath(
+      Path()
+        ..moveTo(from.dx, from.dy)
+        ..cubicTo(c0.dx, c0.dy, c1.dx, c1.dy, to.dx, to.dy),
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.5,
+    );
   }
 
   void _paintMark(Canvas canvas, EntryMark m) {
@@ -249,5 +285,6 @@ class _OverlayPainter extends CustomPainter {
       zoom != old.zoom ||
       selection != old.selection ||
       mark != old.mark ||
+      slur != old.slur ||
       cursor != old.cursor;
 }
