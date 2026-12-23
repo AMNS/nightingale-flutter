@@ -124,34 +124,16 @@ fn ks_info_to_midi_sf(ks_info: &crate::basic_types::KsInfo) -> i8 {
 /// - 1-21: Text dynamics (pppp, ppp, pp, p, mp, mf, f, ff, fff, ffff, sf, etc.)
 /// - 22-23: Hairpins (dim, cresc) - not used for velocity lookup
 ///
-/// Values based on standard MIDI velocity conventions for musical dynamics.
-/// Reference: OG InitNightingale.cp:241 (dynam2velo table initialization)
+/// From resource 'MIDI' 128 of the Nightingale 5.6 application, which
+/// InitNightingale.cp:241 reads. Its files have these velocities.
+#[rustfmt::skip]
 fn get_dynam2velo() -> [u8; 24] {
     [
-        64,  // Index 0: unused
-        20,  // 1:  pppp
-        32,  // 2:  ppp
-        45,  // 3:  pp
-        64,  // 4:  p
-        80,  // 5:  mp
-        96,  // 6:  mf (mezzoforte - default moderate level)
-        112, // 7:  f
-        120, // 8:  ff
-        126, // 9:  fff
-        127, // 10: ffff
-        90,  // 11: più (somewhat louder - FIRSTREL_DYNAM)
-        70,  // 12: meno (somewhat softer)
-        72,  // 13: meno (softer variant)
-        92,  // 14: più (louder variant)
-        115, // 15: sf (sforzando - FIRSTSF_DYNAM)
-        116, // 16: fz (forzando)
-        118, // 17: sfz (sforzando)
-        117, // 18: rf (rinforzando)
-        119, // 19: rfz (rinforzando)
-        100, // 20: fp (forte-piano)
-        110, // 21: sfp (sforzando-piano)
-        64,  // 22: dim hairpin (not used for velocity)
-        64,  // 23: cresc hairpin (not used for velocity)
+        75, // 0: unused
+        5, 15, 25, 35, 55, 75, 90, 105, 120, 126, // 1-10: pppp to ffff
+        75, 75, 75, 75, // 11-14: relative; 0 in the resource
+        127, 127, 127, 127, 127, 127, 127, // 15-21: sf and the like
+        75, 75, // 22-23: hairpins
     ]
 }
 
@@ -161,7 +143,7 @@ fn get_dynam2velo() -> [u8; 24] {
 /// * `dynamic_type` - Dynamic type code (1-23 from DynamicType enum)
 ///
 /// # Returns
-/// MIDI velocity (1-127), or default (mf = 96) for hairpins or invalid types
+/// MIDI velocity (1-127), or default (mf = 75) for hairpins or invalid types
 ///
 /// # Reference
 /// - OG InitNightingale.cp:241-242 (dynam2velo table)
@@ -170,9 +152,9 @@ fn get_dynam2velo() -> [u8; 24] {
 pub fn dynamic_to_velocity(dynamic_type: i8) -> u8 {
     let dynam2velo = get_dynam2velo();
 
-    // Hairpins (22-23) and invalid types default to mf (96)
+    // Hairpins (22-23) and invalid types default to mf
     if !(1..22).contains(&dynamic_type) {
-        return 96; // mf default
+        return 75; // mf default
     }
 
     dynam2velo[dynamic_type as usize]
@@ -1083,42 +1065,14 @@ mod tests {
     }
 
     #[test]
-    fn test_dynamic_to_velocity_common_dynamics() {
-        // Test common dynamic markings
-        assert_eq!(dynamic_to_velocity(1), 20); // pppp
-        assert_eq!(dynamic_to_velocity(2), 32); // ppp
-        assert_eq!(dynamic_to_velocity(3), 45); // pp
-        assert_eq!(dynamic_to_velocity(4), 64); // p
-        assert_eq!(dynamic_to_velocity(5), 80); // mp
-        assert_eq!(dynamic_to_velocity(6), 96); // mf (default moderate)
-        assert_eq!(dynamic_to_velocity(7), 112); // f
-        assert_eq!(dynamic_to_velocity(8), 120); // ff
-        assert_eq!(dynamic_to_velocity(9), 126); // fff
-        assert_eq!(dynamic_to_velocity(10), 127); // ffff (max)
-    }
-
-    #[test]
-    fn test_dynamic_to_velocity_special_marks() {
-        // Sforzando and related marks
-        assert_eq!(dynamic_to_velocity(15), 115); // sf
-        assert_eq!(dynamic_to_velocity(16), 116); // fz
-        assert_eq!(dynamic_to_velocity(17), 118); // sfz
-        assert_eq!(dynamic_to_velocity(20), 100); // fp (forte-piano)
-    }
-
-    #[test]
-    fn test_dynamic_to_velocity_hairpins() {
-        // Hairpins should default to mf (96)
-        assert_eq!(dynamic_to_velocity(22), 96); // dim hairpin
-        assert_eq!(dynamic_to_velocity(23), 96); // cresc hairpin
-    }
-
-    #[test]
-    fn test_dynamic_to_velocity_invalid() {
-        // Invalid dynamic types should default to mf (96)
-        assert_eq!(dynamic_to_velocity(0), 96); // Index 0 (unused)
-        assert_eq!(dynamic_to_velocity(-1), 96); // Negative
-        assert_eq!(dynamic_to_velocity(24), 96); // Beyond range
-        assert_eq!(dynamic_to_velocity(127), 96); // Way out of range
+    fn velocities_are_those_of_the_original() {
+        // p, mp, mf, f and ff, as in files made with Nightingale 5.6.
+        assert_eq!(
+            [4, 5, 6, 7, 8].map(dynamic_to_velocity),
+            [35, 55, 75, 90, 105]
+        );
+        assert_eq!(dynamic_to_velocity(15), 127, "sf");
+        // Hairpins and unknown types.
+        assert_eq!([22, 23, 0, 99, -1].map(dynamic_to_velocity), [75; 5]);
     }
 }

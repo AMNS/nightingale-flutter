@@ -202,7 +202,7 @@ impl Editor {
                     .into()
             }
             EditError::Attached(_) => {
-                "Changing a note with ties, slurs or other symbols attached isn't ready yet.".into()
+                "Moving a tied note isn't ready yet.".into()
             }
             EditError::NotInMeasure(_) => "Notes and rests must be inside a measure.".into(),
             EditError::IsRest => "A rest has no pitch to change.".into(),

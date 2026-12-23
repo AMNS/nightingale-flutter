@@ -6,9 +6,10 @@
 //! measure holds, and neither does this.
 //!
 //! Not handled yet: beams across staves or systems, new durations for notes in
-//! tuplets, and removing notes other symbols are attached to. Those edits are
-//! refused, leaving the score as it was. Undo keeps a snapshot of the whole score before each change.
+//! tuplets, and moving tied notes. Those edits are refused, leaving the score as it
+//! was. Undo keeps a snapshot of the whole score before each change.
 
+pub mod attached;
 pub mod editor;
 pub mod notes;
 pub mod place;
@@ -88,7 +89,7 @@ pub enum EditError {
     VoiceOnStaff { voice: i8, staffn: i8 },
     /// The place or note is in this beam or tuplet, which can't be changed yet.
     InSpan(Link),
-    /// This object is attached to the note's sync, or the note is tied or slurred.
+    /// The note is tied, or this object, attached to it, stands in the way.
     Attached(Link),
 }
 
@@ -523,14 +524,9 @@ fn remove_note(score: &mut InterpretedScore, at: NoteRef) -> Result<(), EditErro
     let key = sync_key(score, at.sync)?;
     let (voice, staffn) = (note.voice, note.header.staffn);
     let beam = beam_of(score, at, &note)?;
-    if note.tied_l || note.tied_r || note.slurred_l || note.slurred_r {
-        return Err(EditError::Attached(at.sync));
-    }
     let is_last = score.notes.get(&key).map_or(0, |v| v.len()) == 1;
-    if is_last {
-        if let Some(symbol) = attached_to(score, at.sync) {
-            return Err(EditError::Attached(symbol));
-        }
+    if let Some(repeat) = is_last.then(|| repeat_at(score, at.sync)).flatten() {
+        return Err(EditError::Attached(repeat));
     }
 
     let around = spans::spans_at(score, at.sync, voice, staffn, true);
@@ -550,6 +546,15 @@ fn remove_note(score: &mut InterpretedScore, at: NoteRef) -> Result<(), EditErro
     if let Some(ottava) = around.ottava.filter(|_| !staff_stays) {
         spans::remove_from_ottava(score, ottava, at.sync);
     }
+    let ties = note.tied_l || note.tied_r;
+    let slurs = note.slurred_l || note.slurred_r || !voice_stays;
+    attached::remove_slurs(score, at.sync, voice, ties, slurs);
+    let left_here = attached::Left {
+        voice: voice_stays,
+        staff: staff_stays,
+        sync: !is_last,
+    };
+    attached::remove_others(score, at.sync, voice, staffn, left_here);
     let removed = beam.and_then(|b| spans::remove_beam(score, b));
     if is_last {
         let left = score.get(at.sync).map_or(NILINK, |o| o.header.left);
@@ -568,18 +573,10 @@ fn remove_note(score: &mut InterpretedScore, at: NoteRef) -> Result<(), EditErro
     Ok(())
 }
 
-/// A symbol whose position is relative to `link`.
-fn attached_to(score: &InterpretedScore, link: Link) -> Option<Link> {
+/// A repeat ending attached to `link`. OG has no rule for these.
+fn repeat_at(score: &InterpretedScore, link: Link) -> Option<Link> {
     let mut objects = score.walk();
-    let found = objects.find(|o| match &o.data {
-        ObjData::Slur(s) => s.first_sync_l == link || s.last_sync_l == link,
-        ObjData::Dynamic(d) => d.first_sync_l == link || d.last_sync_l == link,
-        ObjData::Graphic(g) => g.first_obj == link,
-        ObjData::Tempo(t) => t.first_obj_l == link,
-        ObjData::Ending(e) => e.first_obj_l == link || e.last_obj_l == link,
-        ObjData::RptEnd(r) => r.first_obj == link,
-        _ => false,
-    });
+    let found = objects.find(|o| matches!(&o.data, ObjData::RptEnd(r) if r.first_obj == link));
     found.map(|o| o.index)
 }
 

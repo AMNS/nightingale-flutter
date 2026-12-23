@@ -1,0 +1,203 @@
+//! Taking away what is attached to a note that is deleted.
+//!
+//! Port of `FixDelSlurs`, `DeleteSlur`, `DSRemoveDynamic`, `DSRemoveGraphic` and
+//! their like (OG CFilesEditor/Delete.cp). Ties and slurs go with either of their
+//! notes. Lyrics, chord symbols and other graphics go with the last note of their
+//! voice; dynamics, tempo marks and endings with the last note on their staff.
+
+use super::unlink;
+use crate::basic_types::{Link, NILINK};
+use crate::context::get_context_at;
+use crate::defs::FIRSTHAIRPIN_DYNAM;
+use crate::midi::export::dynamic_to_velocity;
+use crate::ngl::interpret::{InterpretedScore, ObjData};
+
+/// `GRDraw`: a line, the only graphic attached at both ends.
+const GR_DRAW: i8 = 5;
+
+/// What is left at a sync after a note is deleted.
+#[derive(Debug, Clone, Copy)]
+pub struct Left {
+    /// Anything in the note's voice.
+    pub voice: bool,
+    /// Anything on the note's staff.
+    pub staff: bool,
+    /// Anything at all.
+    pub sync: bool,
+}
+
+/// `DeleteSlur`, for all ties and slurs of a voice that start or end at `sync`.
+pub fn remove_slurs(score: &mut InterpretedScore, sync: Link, voice: i8, ties: bool, slurs: bool) {
+    let at_sync = |s: &crate::obj_types::Slur| {
+        let wanted = if s.tie { ties } else { slurs };
+        s.voice == voice && wanted && (s.first_sync_l == sync || s.last_sync_l == sync)
+    };
+    let found: Vec<Link> = score
+        .walk()
+        .filter(|o| matches!(&o.data, ObjData::Slur(s) if at_sync(s)))
+        .map(|o| o.index)
+        .collect();
+    for slur in found {
+        if let Some(other) = other_half(score, slur) {
+            remove_slur(score, other);
+        }
+        remove_slur(score, slur);
+    }
+}
+
+/// `XSysSlurMatch`: the rest of a slur that goes on to the next system. The first
+/// part ends at a System object, and the second starts at a Measure.
+fn other_half(score: &InterpretedScore, slur: Link) -> Option<Link> {
+    let part = |link: Link| match &score.get(link)?.data {
+        ObjData::Slur(s) => {
+            let is_system = |l| matches!(score.get(l).map(|o| &o.data), Some(ObjData::System(_)));
+            let is_measure = |l| matches!(score.get(l).map(|o| &o.data), Some(ObjData::Measure(_)));
+            let ends = (is_measure(s.first_sync_l), is_system(s.last_sync_l));
+            Some((s.voice, s.tie, ends))
+        }
+        _ => None,
+    };
+    let (voice, tie, (from_before, goes_on)) = part(slur)?;
+    if !from_before && !goes_on {
+        return None;
+    }
+    let mut cur = slur;
+    loop {
+        let header = &score.get(cur)?.header;
+        cur = if goes_on { header.right } else { header.left };
+        score.get(cur)?;
+        if let Some((v, t, (from_before, on))) = part(cur) {
+            if v == voice && t == tie && (if goes_on { from_before } else { on }) {
+                return Some(cur);
+            }
+        }
+    }
+}
+
+/// Take away one slur object, and the flags of the notes at its ends.
+fn remove_slur(score: &mut InterpretedScore, slur: Link) {
+    let Some(obj) = score.get(slur) else { return };
+    let key = obj.header.first_sub_obj;
+    let ObjData::Slur(s) = &obj.data else { return };
+    let (voice, tie) = (s.voice, s.tie);
+    for (sync, starts) in [(s.first_sync_l, true), (s.last_sync_l, false)] {
+        // FixSyncForSlur
+        let is_sync = matches!(score.get(sync).map(|o| &o.data), Some(ObjData::Sync(_)));
+        if !is_sync {
+            continue;
+        }
+        let notes = score.get(sync).map_or(NILINK, |o| o.header.first_sub_obj);
+        for n in score.notes.get_mut(&notes).into_iter().flatten() {
+            if n.voice == voice {
+                match (tie, starts) {
+                    (true, true) => n.tied_r = false,
+                    (true, false) => n.tied_l = false,
+                    (false, true) => n.slurred_r = false,
+                    (false, false) => n.slurred_l = false,
+                }
+            }
+        }
+    }
+    unlink(score, slur);
+    score.slurs.remove(&key);
+}
+
+/// Take away what was attached to a note at `sync` and no longer has anything to be
+/// attached to. Ties and slurs are left to `remove_slurs`.
+pub fn remove_others(score: &mut InterpretedScore, sync: Link, voice: i8, staffn: i8, left: Left) {
+    let found: Vec<Link> = score
+        .walk()
+        .filter(|o| match &o.data {
+            ObjData::Graphic(g) => {
+                let here = g.first_obj == sync || g.graphic_type == GR_DRAW && g.last_obj == sync;
+                here && (!left.sync || g.voice == voice && !left.voice)
+            }
+            ObjData::Tempo(t) => {
+                let on_staff = t.ext_header.staffn == staffn;
+                t.first_obj_l == sync && (!left.sync || on_staff && !left.staff)
+            }
+            ObjData::Ending(e) => {
+                let here = e.first_obj_l == sync || e.last_obj_l == sync;
+                here && (!left.sync || e.ext_header.staffn == staffn && !left.staff)
+            }
+            ObjData::Dynamic(d) => {
+                let hairpin = d.dynamic_type >= FIRSTHAIRPIN_DYNAM as i8;
+                let here = d.first_sync_l == sync || hairpin && d.last_sync_l == sync;
+                let subs = score.dynamics.get(&o.header.first_sub_obj);
+                let first = subs.and_then(|v| v.first());
+                let on_staff = first.is_some_and(|s| s.header.staffn == staffn);
+                here && (!left.sync || on_staff && !left.staff)
+            }
+            _ => false,
+        })
+        .map(|o| o.index)
+        .collect();
+    for link in found {
+        fix_dynamic_context(score, link);
+        let key = score.get(link).map_or(NILINK, |o| o.header.first_sub_obj);
+        match score.get(link).map(|o| &o.data) {
+            Some(ObjData::Graphic(_)) => drop(score.graphics.remove(&key)),
+            Some(ObjData::Dynamic(_)) => drop(score.dynamics.remove(&key)),
+            _ => {}
+        }
+        unlink(score, link);
+    }
+}
+
+/// `FixDynamicContext`: if `link` is a dynamic mark about to go, the one before it
+/// applies to what follows, as far as the next.
+fn fix_dynamic_context(score: &mut InterpretedScore, link: Link) {
+    let is_mark = |data: &ObjData| matches!(data, ObjData::Dynamic(d) if d.dynamic_type < FIRSTHAIRPIN_DYNAM as i8);
+    let Some(obj) = score.get(link).filter(|o| is_mark(&o.data)) else {
+        return;
+    };
+    let subs = score.dynamics.get(&obj.header.first_sub_obj);
+    let Some(staffn) = subs.and_then(|v| v.first()).map(|s| s.header.staffn) else {
+        return;
+    };
+    let mut cur = obj.header.right;
+    let old = match &obj.data {
+        ObjData::Dynamic(d) => d.dynamic_type,
+        _ => return,
+    };
+    let new = get_context_at(score, link, staffn).dynamic_type;
+    if new == old || !(1..FIRSTHAIRPIN_DYNAM as i8).contains(&new) {
+        return;
+    }
+    // EFixContForDynamic
+    while let Some(obj) = score.get(cur) {
+        let key = obj.header.first_sub_obj;
+        let next = obj.header.right;
+        match &obj.data {
+            ObjData::Sync(_) => {
+                for n in score.notes.get_mut(&key).into_iter().flatten() {
+                    if !n.rest && n.header.staffn == staffn {
+                        n.on_velocity = dynamic_to_velocity(new);
+                    }
+                }
+            }
+            ObjData::Staff(_) => {
+                for s in score.staffs.get_mut(&key).into_iter().flatten() {
+                    if s.staffn == staffn {
+                        s.dynamic_type = new;
+                    }
+                }
+            }
+            ObjData::Measure(_) => {
+                for m in score.measures.get_mut(&key).into_iter().flatten() {
+                    if m.header.staffn == staffn {
+                        m.dynamic_type = new;
+                    }
+                }
+            }
+            data if is_mark(data) => {
+                let subs = score.dynamics.get(&key);
+                if subs.is_some_and(|v| v.iter().any(|s| s.header.staffn == staffn)) {
+                    return;
+                }
+            }
+            _ => {}
+        }
+        cur = next;
+    }
+}

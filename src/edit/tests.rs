@@ -77,7 +77,15 @@ fn contents(score: &InterpretedScore) -> Vec<String> {
             notes.into_iter().map(move |mut n| {
                 n.header.next = 0;
                 n.xd = 0; // whole-measure rests are centered, so they move
-                format!("{time} {n:?}")
+                          // Modifiers may be numbered differently once saved.
+                let mods = score.modnrs.get(&n.first_mod).filter(|_| n.first_mod != 0);
+                let mods: Vec<_> = mods.into_iter().flatten().collect();
+                let mods: Vec<_> = mods
+                    .iter()
+                    .map(|m| (m.mod_code, m.data, m.ystdpit))
+                    .collect();
+                n.first_mod = 0;
+                format!("{time} {n:?} {mods:?}")
             })
         })
         .collect()
@@ -817,5 +825,160 @@ mod mouse {
         let clef = tool_for_code(b'&').unwrap();
         assert!(editor.click(clef, on_rest).is_err());
         assert!(!editor.can_undo());
+    }
+}
+
+mod attached {
+    use super::*;
+    use std::collections::HashSet;
+
+    fn fixture(name: &str) -> InterpretedScore {
+        let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/");
+        read(&std::fs::read(format!("{dir}{name}")).expect("fixture"))
+    }
+
+    /// The objects something is attached to: both ends of ties, slurs and lines,
+    /// and the notes of lyrics, dynamics and so on.
+    fn attachments(o: &InterpretedObject) -> Vec<Link> {
+        match &o.data {
+            ObjData::Slur(s) => vec![s.first_sync_l, s.last_sync_l],
+            ObjData::Dynamic(d) => vec![d.first_sync_l, d.last_sync_l],
+            ObjData::Graphic(g) => vec![g.first_obj, g.last_obj],
+            ObjData::Tempo(t) => vec![t.first_obj_l],
+            ObjData::Ending(e) => vec![e.first_obj_l, e.last_obj_l],
+            _ => Vec::new(),
+        }
+    }
+
+    /// Everything that is wrong with the links and flags of a score.
+    fn faults(score: &InterpretedScore) -> HashSet<String> {
+        let listed: HashSet<Link> = score.walk().map(|o| o.index).collect();
+        let mut found = HashSet::new();
+        // Which notes have a tie or slur, by the objects and by the flags.
+        let (mut by_object, mut by_flag) = (HashSet::new(), HashSet::new());
+        for o in score.walk() {
+            for link in attachments(o) {
+                if link != 0 && score.get(link).is_some() && !listed.contains(&link) {
+                    found.insert(format!("{} is attached to {link}, which is gone", o.index));
+                }
+            }
+            match &o.data {
+                ObjData::Slur(s) => {
+                    by_object.insert((s.first_sync_l, s.voice, s.tie, true));
+                    by_object.insert((s.last_sync_l, s.voice, s.tie, false));
+                }
+                ObjData::Sync(_) => {
+                    for n in score.get_notes(o.header.first_sub_obj) {
+                        let flags = [
+                            (n.tied_r, true, true),
+                            (n.tied_l, true, false),
+                            (n.slurred_r, false, true),
+                            (n.slurred_l, false, false),
+                        ];
+                        for (_, tie, starts) in flags.iter().filter(|f| f.0) {
+                            by_flag.insert((o.index, n.voice, *tie, *starts));
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+        by_object.retain(|(link, ..)| sync_key(score, *link).is_ok());
+        for f in by_object.symmetric_difference(&by_flag) {
+            found.insert(format!("slur flags: {f:?}"));
+        }
+        found
+    }
+
+    #[test]
+    fn deleting_any_note_leaves_nothing_attached_to_it() {
+        let (mut deleted, mut kinds) = (0, HashSet::new());
+        for name in ["01_me_and_lucy.ngl", "17_capital_regiment_march.ngl"] {
+            let score = fixture(name);
+            let before = faults(&score);
+            let mut attached: Vec<(u8, Link)> = Vec::new();
+            for o in score.walk() {
+                let kind = o.header.obj_type as u8;
+                attached.extend(attachments(o).into_iter().map(|l| (kind, l)));
+            }
+            attached.retain(|(_, l)| sync_key(&score, *l).is_ok());
+            attached.dedup();
+            let mut session = EditSession::new(score);
+            for (i, &(kind, sync)) in attached.iter().enumerate() {
+                // Every twelfth, and the first of each kind.
+                if !kinds.insert(kind) && i % 12 != 0 {
+                    continue;
+                }
+                let key = sync_key(session.score(), sync).unwrap();
+                let mut steps = 0;
+                // Every note in it, one after another.
+                while session.score().notes.contains_key(&key) {
+                    let note = NoteRef { sync, index: 0 };
+                    match session.apply(EditOp::RemoveNote { note }) {
+                        Ok(_) => steps += 1,
+                        Err(EditError::InSpan(_) | EditError::Attached(_)) => break,
+                        Err(e) => panic!("{name} {note:?}: {e:?}"),
+                    }
+                    let now = faults(session.score());
+                    let new: Vec<_> = now.difference(&before).collect();
+                    assert!(new.is_empty(), "{name} {note:?}: {new:?}");
+                }
+                if i % 60 == 0 {
+                    let saved = NglWriter::new().write_to_bytes(session.score()).unwrap();
+                    let again = read(&saved);
+                    assert!(
+                        contents(&again) == contents(session.score()),
+                        "{name} {sync}"
+                    );
+                    assert_eq!(again.walk().count(), session.score().walk().count());
+                }
+                deleted += steps;
+                for _ in 0..steps {
+                    session.undo();
+                }
+            }
+        }
+        eprintln!(
+            "{deleted} notes deleted, with {} kinds of symbol",
+            kinds.len()
+        );
+        assert!(deleted > 100, "{deleted}");
+    }
+
+    #[test]
+    fn a_syllable_goes_with_its_note_and_a_tie_with_either_end() {
+        let score = lucy();
+        // "I", under the lead vocal's first note.
+        let sung = first(&score, |n| !n.rest && n.voice == 3);
+        let graphics = |s: &InterpretedScore, at: Option<Link>| {
+            let all = s.walk().filter(|o| match &o.data {
+                ObjData::Graphic(g) => at.is_none_or(|at| g.first_obj == at),
+                _ => false,
+            });
+            all.count()
+        };
+        assert_eq!(graphics(&score, Some(sung.sync)), 1);
+        let before = graphics(&score, None);
+        let tied = first(&score, |n| n.tied_r);
+        let tie = |s: &InterpretedScore| {
+            let mut slurs = s.walk().filter_map(|o| match &o.data {
+                ObjData::Slur(s) if s.tie => Some(s.clone()),
+                _ => None,
+            });
+            slurs.find(|s| s.first_sync_l == tied.sync)
+        };
+        let end = tie(&score).expect("a tie object").last_sync_l;
+        let voice = note_at(&score, tied).unwrap().voice;
+
+        let mut session = EditSession::new(score);
+        session.apply(EditOp::RemoveNote { note: sung }).unwrap();
+        assert_eq!(graphics(session.score(), None), before - 1);
+        session.undo();
+
+        session.apply(EditOp::RemoveNote { note: tied }).unwrap();
+        let score = session.score();
+        assert!(tie(score).is_none());
+        let notes = score.get_notes(sync_key(score, end).unwrap());
+        assert!(notes.iter().all(|n| n.voice != voice || !n.tied_l));
     }
 }
