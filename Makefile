@@ -25,6 +25,7 @@ bindings: $(BINDINGS)  ## Generate the Dart side of the Rust API, if it is out o
 
 # Also after a checkout that changes the API, since that makes its files newer.
 $(BINDINGS): $(API) $(PACKAGES) | codegen-tool
+	@rm -f $(APP)/rust/src/frb_generated.rs  # one that is out of date gives errors
 	cd $(APP) && flutter_rust_bridge_codegen generate
 	@touch $@
 
@@ -51,4 +52,4 @@ clean:  ## Remove build output
 	rm -f $(BINDINGS)
 
 help:  ## List these commands
-	@sed -n 's/^\([a-z-]*\):.*## \(.*\)/make \1|\2/p' $(MAKEFILE_LIST) | column -t -s '|'
+	@awk -F":.*## " '/^[a-z-]+:.*## / {printf "make %-10s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
