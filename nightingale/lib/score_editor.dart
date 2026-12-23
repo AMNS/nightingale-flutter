@@ -61,6 +61,11 @@ class _Drag {
   /// Whether the Shift key was down at first.
   final bool extend = HardwareKeyboard.instance.isShiftPressed;
 
+  /// Whether the Command key was.
+  final bool add =
+      HardwareKeyboard.instance.isMetaPressed ||
+      HardwareKeyboard.instance.isControlPressed;
+
   /// For a slur: whether it curves up, or null if it does not start at a note.
   bool? curvesUp;
 
@@ -363,6 +368,10 @@ class _ScoreEditorState extends State<ScoreEditor> {
     if (keyboard.isMetaPressed || keyboard.isControlPressed) {
       if (key == LogicalKeyboardKey.keyZ) {
         _act(keyboard.isShiftPressed ? editorRedo : editorUndo);
+      } else if (key == LogicalKeyboardKey.keyA) {
+        _act(editorSelectAll);
+      } else if (key == LogicalKeyboardKey.keyB) {
+        _act(editorBeam);
       } else if (key == LogicalKeyboardKey.keyS) {
         _save();
       } else {
@@ -466,6 +475,7 @@ class _ScoreEditorState extends State<ScoreEditor> {
         upX: at.dx,
         upY: at.dy,
         extend: drag.extend,
+        add: drag.add,
       ),
     );
   }
@@ -691,6 +701,13 @@ class _ScoreEditorState extends State<ScoreEditor> {
                 onPressed: _state.canRedo ? () => _act(editorRedo) : null,
               ),
               IconButton(
+                tooltip: 'Beam or unbeam (⌘B)',
+                icon: const Icon(Icons.music_note),
+                onPressed: _state.selection.isEmpty
+                    ? null
+                    : () => _act(editorBeam),
+              ),
+              IconButton(
                 tooltip: 'Save As',
                 icon: const Icon(Icons.save_outlined),
                 onPressed: _save,
@@ -766,6 +783,7 @@ class _ScoreEditorState extends State<ScoreEditor> {
         for (final r in _state.selection)
           if (r.page == index) Rect.fromLTRB(r.left, r.top, r.right, r.bottom),
       ],
+      wipe: _drag?.page == index ? _wipe(_drag!) : null,
       mark: _drag?.page == index ? _mark : null,
       slur: _drag?.page == index ? _slur(_drag!) : null,
       hairpin: _drag?.page == index ? _hairpin(_drag!) : null,
@@ -783,6 +801,20 @@ class _ScoreEditorState extends State<ScoreEditor> {
     final up = drag.curvesUp;
     if (up == null || (drag.at.dx - drag.down.dx).abs() < 2) return null;
     return SlurMark(from: drag.down, to: drag.at, curvesUp: up);
+  }
+
+  /// What the arrow has passed over, once it has moved sideways.
+  Rect? _wipe(_Drag drag) {
+    if (drag.tool != arrowTool) return null;
+    if ((drag.at.dx - drag.down.dx).abs() < 2) return null;
+    final r = editorWipe(
+      page: drag.page,
+      x: drag.down.dx,
+      y: drag.down.dy,
+      toX: drag.at.dx,
+      toY: drag.at.dy,
+    );
+    return r == null ? null : Rect.fromLTRB(r.left, r.top, r.right, r.bottom);
   }
 
   /// The line or ending being drawn, once it is long enough to be entered.

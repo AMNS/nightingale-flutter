@@ -7,6 +7,7 @@ use nightingale_core::draw::draw_high_level::render_score;
 use nightingale_core::draw::draw_object::ENDING_LABELS;
 use nightingale_core::edit::editor::{Editor, MouseDrag};
 use nightingale_core::edit::place::{self, PagePoint, PageRect};
+use nightingale_core::edit::select;
 use nightingale_core::edit::texts::{self, NewTempo, NewText, TextPlace};
 use nightingale_core::ngl::interpret::{InterpretedScore, TextStyle};
 use nightingale_core::obj_types::GraphicType;
@@ -46,7 +47,7 @@ pub struct EditorStateDto {
     pub changed_page: i32,
     /// Text of an alert to show, or empty.
     pub alert: String,
-    /// What is selected: one note, or a clef, signature or bar on each of its staves.
+    /// Where each thing that is selected is.
     pub selection: Vec<PageRectDto>,
     pub can_undo: bool,
     pub can_redo: bool,
@@ -156,7 +157,8 @@ pub fn editor_pages() -> EditorPagesDto {
 /// Use a tool: `x` and `y` are where the mouse went down, `pitch_y` its height when
 /// last moved without the Shift key, and `accidental` from `drag_accidental`, or 0.
 /// `up_x` and `up_y` are where it came up.
-/// `extend` is whether the Shift key was down at first, to select on more staves.
+/// For selecting, `extend` is whether the Shift key was down at first, and `add` the
+/// Command key.
 pub fn editor_click(
     tool: i32,
     page: i32,
@@ -167,6 +169,7 @@ pub fn editor_click(
     up_x: f64,
     up_y: f64,
     extend: bool,
+    add: bool,
 ) -> EditorStateDto {
     act(|e| {
         let tool = tool_for(tool).ok_or("There is no such tool.")?;
@@ -176,9 +179,32 @@ pub fn editor_click(
             accident: accidental as u8,
             up: point(page, up_x, up_y),
             extend,
+            add,
         };
         e.click(tool, mouse)
     })
+}
+
+/// Select everything in the score.
+pub fn editor_select_all() -> EditorStateDto {
+    act(|e| {
+        e.select_all();
+        Ok(None)
+    })
+}
+
+/// Beam the selected notes, or unbeam them if any is beamed.
+pub fn editor_beam() -> EditorStateDto {
+    act(|e| e.beam_selection())
+}
+
+/// What to show inverted while the arrow is dragged from one point to another, to
+/// select what is between them. `None` if it did not start in a system.
+#[flutter_rust_bridge::frb(sync)]
+pub fn editor_wipe(page: i32, x: f64, y: f64, to_x: f64, to_y: f64) -> Option<PageRectDto> {
+    let guard = editor();
+    let (from, to) = (point(page, x, y), point(page, to_x, to_y));
+    select::wipe_rect(guard.as_ref()?.score(), from, to).map(rect_dto)
 }
 
 /// Delete what is selected.
@@ -437,6 +463,7 @@ impl MouseDto {
             accident: 0,
             up: point(self.page, self.up_x, self.up_y),
             extend: false,
+            add: false,
         }
     }
 }

@@ -47,7 +47,7 @@ pub struct PageRect {
 }
 
 impl PageRect {
-    fn contains(&self, p: PagePoint) -> bool {
+    pub(super) fn contains(&self, p: PagePoint) -> bool {
         self.page == p.page
             && (self.left..self.right).contains(&p.x)
             && (self.top..self.bottom).contains(&p.y)
@@ -63,10 +63,10 @@ fn ln_space(ctx: &Context) -> f32 {
 }
 
 /// The system under a point, and what is needed to work in it.
-struct SystemHere {
-    link: Link,
+pub(super) struct SystemHere {
+    pub(super) link: Link,
     /// Each staff's place on the page.
-    context: ContextState,
+    pub(super) context: ContextState,
     /// Absolute left edges of the objects from the first barline on, in order.
     /// Those attached to others are left out (`J_D` objects in OG).
     lefts: Vec<(Link, f32)>,
@@ -88,7 +88,7 @@ impl SystemHere {
     }
 }
 
-fn is_system_end(data: &ObjData) -> bool {
+pub(super) fn is_system_end(data: &ObjData) -> bool {
     matches!(
         data,
         ObjData::System(_) | ObjData::Page(_) | ObjData::Tail(_)
@@ -96,7 +96,7 @@ fn is_system_end(data: &ObjData) -> bool {
 }
 
 /// `SetCurrentSystem`.
-fn system_at(score: &InterpretedScore, p: PagePoint) -> Option<SystemHere> {
+pub(super) fn system_at(score: &InterpretedScore, p: PagePoint) -> Option<SystemHere> {
     let mut context = ContextState::new(crate::draw::helpers::count_staves(score));
     let mut page = None;
     let mut objects = score.walk();
@@ -167,7 +167,7 @@ fn object_left(
 }
 
 /// Where a notehead or rest is drawn; see `draw_sync`.
-fn head_rect(
+pub(super) fn head_rect(
     sync: &InterpretedObject,
     note: &ANote,
     notes: &[ANote],
@@ -197,7 +197,7 @@ fn head_rect(
 }
 
 /// `FindStaffSetSys`: the staff whose half of the space between staves this is.
-fn staff_at(system: &SystemHere, score: &InterpretedScore, y: f32) -> Option<i8> {
+pub(super) fn staff_at(system: &SystemHere, score: &InterpretedScore, y: f32) -> Option<i8> {
     let ObjData::System(s) = &score.get(system.link)?.data else {
         return None;
     };
@@ -266,7 +266,7 @@ fn is_sync(score: &InterpretedScore, link: Link) -> bool {
 }
 
 /// The notes of a sync, or the grace notes of a grace sync.
-fn notes_of(score: &InterpretedScore, sync: Link) -> &[ANote] {
+pub(super) fn notes_of(score: &InterpretedScore, sync: Link) -> &[ANote] {
     let Some(obj) = score.get(sync) else {
         return &[];
     };
@@ -772,27 +772,8 @@ pub fn slur_end(score: &InterpretedScore, p: PagePoint) -> Option<Link> {
     found.map(|(l, _)| *l)
 }
 
-/// Where a note or rest is on its page, to show it as selected.
-pub fn note_rect(score: &InterpretedScore, note: NoteRef) -> Option<PageRect> {
-    let mut context = ContextState::new(crate::draw::helpers::count_staves(score));
-    let mut page = None;
-    for obj in score.walk() {
-        context.update_from_object(obj, score);
-        if matches!(obj.data, ObjData::Page(_)) {
-            page = Some(page.map_or(0, |n: usize| n + 1));
-        }
-        if obj.index == note.sync {
-            let notes = notes_of(score, note.sync);
-            let n = notes.get(note.index)?;
-            let ctx = context.get(n.header.staffn)?;
-            return Some(head_rect(obj, n, notes, ctx, page.unwrap_or(0)));
-        }
-    }
-    None
-}
-
 /// A clef, signature or bar, on some of its staves.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct SignRef {
     pub link: Link,
     /// The first and last staves.
@@ -801,7 +782,7 @@ pub struct SignRef {
 
 /// Where a clef, signature or bar can be clicked, as staves and rectangles.
 /// `context` must be up to date with `obj`.
-fn sign_rects(
+pub(super) fn sign_rects(
     score: &InterpretedScore,
     obj: &InterpretedObject,
     context: &ContextState,
@@ -889,7 +870,7 @@ fn sign_rects(
 }
 
 /// Whether an object is a bar, which goes for all staves at once.
-fn is_bar(data: &ObjData) -> bool {
+pub(super) fn is_bar(data: &ObjData) -> bool {
     matches!(
         data,
         ObjData::Measure(_) | ObjData::PsMeas(_) | ObjData::RptEnd(_)
@@ -940,25 +921,6 @@ pub fn sign_at_point(score: &InterpretedScore, p: PagePoint) -> Option<SignRef> 
         }
     }
     None
-}
-
-/// Where a clef, signature or bar is on its page, to show it as selected.
-pub fn sign_rects_of(score: &InterpretedScore, sign: SignRef) -> Vec<PageRect> {
-    let mut context = ContextState::new(crate::draw::helpers::count_staves(score));
-    let mut page = None;
-    for obj in score.walk() {
-        context.update_from_object(obj, score);
-        if matches!(obj.data, ObjData::Page(_)) {
-            page = Some(page.map_or(0, |n: usize| n + 1));
-        }
-        if obj.index == sign.link {
-            let (first, last) = sign.staves;
-            let rects = sign_rects(score, obj, &context, page.unwrap_or(0)).into_iter();
-            let rects = rects.filter(|(s, _)| (first..=last).contains(s));
-            return rects.map(|(_, r)| r).collect();
-        }
-    }
-    Vec::new()
 }
 
 /// Points to DDIST.
@@ -1106,7 +1068,7 @@ pub fn modifiable(score: &InterpretedScore, p: PagePoint) -> Option<(NoteRef, i8
 }
 
 /// Something attached to notes.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum MarkRef {
     Dynamic(Link),
     /// A note, and which of its modifiers.
@@ -1116,12 +1078,12 @@ pub enum MarkRef {
 }
 
 /// About where the marks of an object are.
-fn mark_rects(
+pub(super) fn mark_rects(
     score: &InterpretedScore,
     obj: &InterpretedObject,
     context: &ContextState,
     page: usize,
-) -> Vec<(MarkRef, PageRect)> {
+) -> Vec<(MarkRef, i8, PageRect)> {
     let key = &obj.header.first_sub_obj;
     match &obj.data {
         ObjData::Dynamic(d) => {
@@ -1157,7 +1119,7 @@ fn mark_rects(
                 right: left.max(right),
                 bottom: y + below * space,
             };
-            vec![(MarkRef::Dynamic(obj.index), rect)]
+            vec![(MarkRef::Dynamic(obj.index), sub.header.staffn, rect)]
         }
         ObjData::Sync(_) => {
             let notes = notes_of(score, obj.index);
@@ -1203,53 +1165,18 @@ fn mark_rects(
                         right: head.right + 0.2 * space,
                         bottom: y + half * space,
                     };
-                    found.push((MarkRef::Modifier(note, index), rect));
+                    found.push((MarkRef::Modifier(note, index), n.header.staffn, rect));
                 }
             }
             found
         }
         _ => {
             let rect = text_rect(score, obj, context, page);
-            rect.map(|r| (MarkRef::Text(obj.index), r))
+            rect.map(|r| (MarkRef::Text(obj.index), text_staff(&obj.data), r))
                 .into_iter()
                 .collect()
         }
     }
-}
-
-/// The dynamic, modifier or text at a point.
-pub fn mark_at_point(score: &InterpretedScore, p: PagePoint) -> Option<MarkRef> {
-    find_mark(score, Some(p.page), |_, r| r.contains(p)).map(|(m, _)| m)
-}
-
-/// Where a dynamic or modifier is on its page.
-pub fn mark_rect(score: &InterpretedScore, mark: MarkRef) -> Option<PageRect> {
-    find_mark(score, None, |m, _| m == mark).map(|(_, r)| r)
-}
-
-/// `only_page` leaves out the other pages.
-fn find_mark(
-    score: &InterpretedScore,
-    only_page: Option<usize>,
-    wanted: impl Fn(MarkRef, PageRect) -> bool,
-) -> Option<(MarkRef, PageRect)> {
-    let mut context = ContextState::new(crate::draw::helpers::count_staves(score));
-    let mut page = None;
-    for obj in score.walk() {
-        context.update_from_object(obj, score);
-        if matches!(obj.data, ObjData::Page(_)) {
-            page = Some(page.map_or(0, |n: usize| n + 1));
-        }
-        if only_page.is_some_and(|p| p != page.unwrap_or(0)) {
-            continue;
-        }
-        let rects = mark_rects(score, obj, &context, page.unwrap_or(0));
-        let found = rects.into_iter().find(|(m, r)| wanted(*m, *r));
-        if found.is_some() {
-            return found;
-        }
-    }
-    None
 }
 
 /// `FindRelObject`: what text entered at `p` would be attached to. If nothing is right
@@ -1343,6 +1270,17 @@ pub fn ending_place(score: &InterpretedScore, down: PagePoint, up: PagePoint) ->
         closed_left: true,
         closed_right: true,
     })
+}
+
+/// The staff that text, a tempo mark or an ending is on, or 0 if it is on the page.
+fn text_staff(data: &ObjData) -> i8 {
+    let staffn = match data {
+        ObjData::Graphic(g) => g.ext_header.staffn,
+        ObjData::Tempo(t) => t.ext_header.staffn,
+        ObjData::Ending(e) => e.ext_header.staffn,
+        _ => 0,
+    };
+    staffn.max(0)
 }
 
 /// Whether two points are in the same system.

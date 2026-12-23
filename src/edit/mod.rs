@@ -16,6 +16,7 @@ pub mod grace;
 pub mod marks;
 pub mod notes;
 pub mod place;
+pub mod select;
 pub mod signs;
 pub mod slurs;
 pub mod spans;
@@ -30,11 +31,13 @@ use crate::pitch_utils::qd2half_ln;
 use crate::respace::respace_measure;
 use crate::time_stamps::{end_meas_search, fix_time_stamps, measure_of};
 use marks::HairpinEnd;
+use place::{MarkRef, SignRef};
+use select::Selected;
 use signs::SignPlace;
 use texts::{NewEnding, NewTempo, NewText, TextPlace};
 
 /// Address of one note or grace note: its Sync's or grace Sync's link, and its index among the sync's notes.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct NoteRef {
     pub sync: Link,
     pub index: usize,
@@ -153,6 +156,11 @@ pub enum EditOp {
         code: u8,
         q_level: Option<i16>,
     },
+    /// Delete everything in a list.
+    RemoveAll(Vec<Selected>),
+    /// Beam notes, or take them out of their beams.
+    Beam(Vec<NoteRef>),
+    Unbeam(Vec<NoteRef>),
     /// Enter text, a rehearsal mark or a chord symbol.
     InsertText {
         place: TextPlace,
@@ -239,6 +247,8 @@ pub enum EditError {
     TupletAcross(i8),
     /// A hairpin would start in another measure than the note it is attached to.
     HairpinStart,
+    /// None of the notes can be beamed together.
+    NothingToBeam,
     /// A Nightingale file can't hold this character.
     NotMacRoman(char),
     /// Text can be 255 characters long at most.
@@ -354,6 +364,20 @@ fn apply_to(score: &mut InterpretedScore, op: EditOp) -> Result<Option<NoteRef>,
             code,
             q_level,
         } => marks::add_modifier(score, note, code, q_level).map(|_| Some(note)),
+        EditOp::RemoveAll(all) => remove_all(score, all).map(|_| None),
+        EditOp::Beam(notes) => {
+            let mut any = false;
+            for (voice, syncs) in by_voice(score, &notes)? {
+                any |= !spans::beam_notes(score, &syncs, voice)?.is_empty();
+            }
+            any.then_some(None).ok_or(EditError::NothingToBeam)
+        }
+        EditOp::Unbeam(notes) => {
+            for (voice, syncs) in by_voice(score, &notes)? {
+                spans::unbeam_notes(score, &syncs, voice)?;
+            }
+            Ok(None)
+        }
         EditOp::InsertText { place, text } => texts::insert_text(score, place, &text).map(|_| None),
         EditOp::InsertTempo {
             at,
@@ -461,6 +485,57 @@ fn find_insert_pt(score: &InterpretedScore, link: Link) -> Link {
         at = left.index;
     }
     at
+}
+
+/// The voices of some notes, and the syncs they are at. Grace notes are left out.
+fn by_voice(
+    score: &InterpretedScore,
+    notes: &[NoteRef],
+) -> Result<std::collections::BTreeMap<i8, Vec<Link>>, EditError> {
+    let mut found = std::collections::BTreeMap::<i8, Vec<Link>>::new();
+    for &at in notes.iter().filter(|n| !grace::is_grace(score, n.sync)) {
+        let syncs = found.entry(note_at(score, at)?.voice).or_default();
+        if !syncs.contains(&at.sync) {
+            syncs.push(at.sync);
+        }
+    }
+    Ok(found)
+}
+
+/// `DeleteSelection`: first what is attached to notes, then notes and signs, and bars
+/// last, since taking those away joins measures.
+fn remove_all(score: &mut InterpretedScore, mut all: Vec<Selected>) -> Result<(), EditError> {
+    let order: std::collections::HashMap<Link, usize> = score
+        .walk()
+        .enumerate()
+        .map(|(i, o)| (o.index, i))
+        .collect();
+    let is_bar = |link: Link| score.get(link).is_some_and(|o| place::is_bar(&o.data));
+    // From the end of the score, and the end of each chord, so places stay right.
+    all.sort_by_key(|what| {
+        let (step, link, index) = match *what {
+            Selected::Mark(MarkRef::Modifier(n, i)) => (0, n.sync, (n.index, i)),
+            Selected::Mark(MarkRef::Dynamic(l) | MarkRef::Text(l)) => (1, l, (0, 0)),
+            Selected::Note(n) => (2, n.sync, (n.index, 0)),
+            Selected::Sign(s) if is_bar(s.link) => (4, s.link, (0, 0)),
+            Selected::Sign(s) => (3, s.link, (s.staves.0 as usize, 0)),
+        };
+        let place = order.get(&link).copied().unwrap_or(0);
+        (step, std::cmp::Reverse((place, index)))
+    });
+    for what in all {
+        let op = match what {
+            Selected::Note(note) => EditOp::RemoveNote { note },
+            Selected::Sign(SignRef { link, staves }) => EditOp::RemoveSign { link, staves },
+            Selected::Mark(MarkRef::Dynamic(link)) => EditOp::RemoveDynamic { link },
+            Selected::Mark(MarkRef::Modifier(note, index)) => {
+                EditOp::RemoveModifier { note, index }
+            }
+            Selected::Mark(MarkRef::Text(link)) => EditOp::RemoveText { link },
+        };
+        apply_to(score, op)?;
+    }
+    Ok(())
 }
 
 /// The "Fix" calls at the end of OG `AddNote`, in the same order.

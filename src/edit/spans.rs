@@ -295,6 +295,82 @@ fn create_beam(
     Ok(beam)
 }
 
+/// `CreateBeams`: beam notes of one voice, in order. Where one of the voice's that is
+/// not among them comes between, or the system ends, the beam ends.
+pub fn beam_notes(
+    score: &mut InterpretedScore,
+    syncs: &[Link],
+    voice: i8,
+) -> Result<Vec<Link>, EditError> {
+    let wanted: HashSet<Link> = syncs.iter().copied().collect();
+    let mut runs = vec![Vec::new()];
+    for obj in score.walk() {
+        match &obj.data {
+            ObjData::System(_) => runs.push(Vec::new()),
+            ObjData::Sync(_) if wanted.contains(&obj.index) => {
+                runs.last_mut().expect("never empty").push(obj.index)
+            }
+            ObjData::Sync(_) if !voice_notes(score, obj.index, voice).is_empty() => {
+                runs.push(Vec::new())
+            }
+            _ => {}
+        }
+    }
+    let like = RemovedBeam {
+        syncs: Vec::new(),
+        voice,
+        beam_rests: 0,
+        thin: 0,
+    };
+    let mut beams = Vec::new();
+    for run in runs {
+        let run = beamable(score, &run, voice, false);
+        if !run.is_empty() {
+            beams.push(create_beam(score, &run, &like)?);
+        }
+    }
+    for &beam in &beams {
+        slant_beam(score, beam, None);
+    }
+    Ok(beams)
+}
+
+/// `UnbeamV`: take these notes out of their beams, and beam what is left of each beam on
+/// either side.
+pub fn unbeam_notes(
+    score: &mut InterpretedScore,
+    syncs: &[Link],
+    voice: i8,
+) -> Result<bool, EditError> {
+    let is_voices = |o: &&crate::ngl::interpret::InterpretedObject| match &o.data {
+        ObjData::BeamSet(b) => b.voice == voice && b.grace == 0,
+        _ => false,
+    };
+    let beams: Vec<Link> = score.walk().filter(is_voices).map(|o| o.index).collect();
+    let mut any = false;
+    for beam in beams {
+        let inside = members(score, beam);
+        let first = inside.iter().position(|s| syncs.contains(s));
+        let last = inside.iter().rposition(|s| syncs.contains(s));
+        let (Some(first), Some(last)) = (first, last) else {
+            continue;
+        };
+        check_beam(score, beam)?;
+        let Some(old) = remove_beam(score, beam) else {
+            continue;
+        };
+        any = true;
+        for rest in [&inside[..first], &inside[last + 1..]] {
+            let rest = beamable(score, rest, voice, old.beam_rests != 0);
+            if !rest.is_empty() {
+                let beam = create_beam(score, &rest, &old)?;
+                slant_beam(score, beam, None);
+            }
+        }
+    }
+    Ok(any)
+}
+
 /// The role to use when notes of a beam have only moved (`Rebeam`): if other
 /// voices share its staff, stems keep their direction.
 pub fn role_for_moved(score: &InterpretedScore, beam: Link) -> Option<VoiceRole> {
