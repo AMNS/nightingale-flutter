@@ -26,6 +26,7 @@
 - [x] Selecting many things at once; deleting them; beaming notes (`select.rs`)
 - [x] Making and removing tuplets (`tuplets.rs`)
 - [x] Insertion point; cut, copy and paste (`clipboard.rs`)
+- [x] Symbol-by-symbol comparison with OG's PostScript (`tests/og_postscript.rs`)
 - [ ] Paste Merge; Reformat (a system that gets too much pasted into it is squeezed)
 - [x] Menu bar from the original's menus (`src/ui/menu_bar.rs`, `nightingale/lib/menus.dart`); most commands still to do
 - [x] Opening and saving any file, MIDI export, asking before quitting with changes

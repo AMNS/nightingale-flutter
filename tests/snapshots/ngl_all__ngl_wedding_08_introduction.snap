@@ -1,0 +1,81 @@
+---
+source: tests/ngl_all.rs
+expression: summary
+---
+=== COMMAND COUNTS ===
+BarLine: 120
+Beam: 104
+BeginPage: 3
+ConnectorLine: 7
+EndPage: 3
+LedgerLine: 91
+MusicChar: 565
+NoteStem: 394
+SetMusicSize: 28
+SetWidths: 1
+Slur: 51
+Staff: 28
+TextString: 40
+TOTAL: 1435
+
+=== STAVES ===
+y=71.3 x=[106.5..567.0] lines=5 spacing=4.75
+y=120.0 x=[106.5..567.0] lines=5 spacing=4.75
+y=169.5 x=[106.5..567.0] lines=5 spacing=4.75
+y=218.0 x=[106.5..567.0] lines=5 spacing=4.75
+y=309.8 x=[36.0..567.0] lines=5 spacing=4.75
+y=358.5 x=[36.0..567.0] lines=5 spacing=4.75
+y=408.0 x=[36.0..567.0] lines=5 spacing=4.75
+y=456.5 x=[36.0..567.0] lines=5 spacing=4.75
+y=548.3 x=[36.0..567.0] lines=5 spacing=4.75
+y=597.0 x=[36.0..567.0] lines=5 spacing=4.75
+y=646.5 x=[36.0..567.0] lines=5 spacing=4.75
+y=695.0 x=[36.0..567.0] lines=5 spacing=4.75
+y=71.3 x=[36.0..567.0] lines=5 spacing=4.75
+y=120.0 x=[36.0..567.0] lines=5 spacing=4.75
+y=169.5 x=[36.0..567.0] lines=5 spacing=4.75
+y=218.0 x=[36.0..567.0] lines=5 spacing=4.75
+y=309.8 x=[36.0..567.0] lines=5 spacing=4.75
+y=358.5 x=[36.0..567.0] lines=5 spacing=4.75
+y=408.0 x=[36.0..567.0] lines=5 spacing=4.75
+y=456.5 x=[36.0..567.0] lines=5 spacing=4.75
+y=548.3 x=[36.0..567.0] lines=5 spacing=4.75
+y=597.0 x=[36.0..567.0] lines=5 spacing=4.75
+y=646.5 x=[36.0..567.0] lines=5 spacing=4.75
+y=695.0 x=[36.0..567.0] lines=5 spacing=4.75
+y=71.3 x=[36.0..567.0] lines=5 spacing=4.75
+y=120.0 x=[36.0..567.0] lines=5 spacing=4.75
+y=169.5 x=[36.0..567.0] lines=5 spacing=4.75
+y=218.0 x=[36.0..567.0] lines=5 spacing=4.75
+
+=== BARLINES: 120 total ===
+
+=== BEAMS: 104 total ===
+
+=== STEMS: 394 total ===
+
+=== SLURS: 51 total ===
+
+=== GLYPHS ===
+Smufl(57424): 14
+Smufl(57436): 7
+Smufl(57442): 7
+Smufl(57476): 8
+Smufl(57506): 18
+Smufl(57507): 26
+Smufl(57508): 368
+Smufl(57813): 1
+Smufl(57831): 6
+Smufl(57920): 3
+Smufl(57921): 1
+Smufl(57952): 18
+Smufl(57953): 1
+Smufl(57954): 58
+Smufl(58529): 2
+Smufl(58560): 4
+Smufl(58597): 3
+Smufl(58598): 4
+Smufl(58656): 4
+Smufl(58658): 4
+Smufl(58668): 4
+Smufl(58669): 4

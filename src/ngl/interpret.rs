@@ -1844,30 +1844,12 @@ pub fn interpret_heap(ngl: &NglFile) -> Result<InterpretedScore, String> {
             }
 
             RPTEND_TYPE => {
-                // Unpack RPTEND main object (8 bytes after OBJECTHEADER)
-                // Source: NObjTypes.h lines 147-157, NObjTypesN105.h lines 445-454
-                // Layout: first_obj(2) | start_rpt(2) | end_rpt(2) | sub_type(1) | count(1)
-                let first_obj = if obj_data.len() >= 2 {
-                    u16::from_be_bytes([obj_data[0], obj_data[1]])
-                } else {
-                    NILINK
-                };
-                let start_rpt = if obj_data.len() >= 4 {
-                    u16::from_be_bytes([obj_data[2], obj_data[3]])
-                } else {
-                    NILINK
-                };
-                let end_rpt = if obj_data.len() >= 6 {
-                    u16::from_be_bytes([obj_data[4], obj_data[5]])
-                } else {
-                    NILINK
-                };
-                let sub_type = if obj_data.len() >= 7 {
-                    obj_data[6] as i8
-                } else {
-                    0
-                };
-                let count = if obj_data.len() >= 8 { obj_data[7] } else { 0 };
+                // RPTEND_5: the first link is at offset 24, after a byte of padding.
+                // firstObj(2) | startRpt(2) | endRpt(2) | subType(1) | count(1)
+                let byte = |at: usize| obj_bytes.get(at).copied().unwrap_or(0);
+                let link = |at: usize| u16::from_be_bytes([byte(at), byte(at + 1)]);
+                let (first_obj, start_rpt, end_rpt) = (link(24), link(26), link(28));
+                let (sub_type, count) = (byte(30) as i8, byte(31));
                 ObjData::RptEnd(RptEnd {
                     header: header.clone(),
                     first_obj,

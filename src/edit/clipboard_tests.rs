@@ -412,7 +412,9 @@ fn what_cant_be_copied_or_pasted_says_so() {
 /// Copying several measures copies the barlines between them, and those are new ones.
 #[test]
 fn barlines_are_copied_too() {
-    for (name, score) in samples() {
+    for (name, mut score) in samples() {
+        // In one file, a measure number is out of date.
+        super::barlines::number_measures(&mut score, None);
         let all = measures(&score);
         let numbers = |score: &InterpretedScore| {
             let last = *measures(score).last().unwrap();

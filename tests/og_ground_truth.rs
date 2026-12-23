@@ -38,6 +38,16 @@ fn time_stamps() {
     let mut total = 0;
     let mut wrong = Vec::new();
     for name in ngl_fixtures() {
+        // Parts that OG extracted keep the times from the score, where another part can
+        // have too much in a measure.
+        let of_quartet = name.starts_with("wedding_11") || name.starts_with("wedding_12");
+        if of_quartet
+            && ["cello", "viola", "violin_i"]
+                .iter()
+                .any(|p| name.contains(p))
+        {
+            continue;
+        }
         let original = load(&name);
         let mut score = original.clone();
         let measures: Vec<_> = score

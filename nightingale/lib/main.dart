@@ -78,6 +78,39 @@ const List<_BundledScore> _bundledScores = [
   _BundledScore(title: 'Selfsame Twin', assetPath: 'assets/scores/15_selfsame_twin.ngl', format: 'ngl'),
   _BundledScore(title: 'Esmerelda', assetPath: 'assets/scores/16_esmerelda.ngl', format: 'ngl'),
   _BundledScore(title: 'Capital Regiment March', assetPath: 'assets/scores/17_capital_regiment_march.ngl', format: 'ngl'),
+  // ── NGL fixtures (Geoff's wedding music, with extracted parts) ──
+  _BundledScore(title: '01 Mothers', assetPath: 'assets/scores/wedding_01_mothers.ngl', format: 'ngl'),
+  _BundledScore(title: '02 Attendants', assetPath: 'assets/scores/wedding_02_attendants.ngl', format: 'ngl'),
+  _BundledScore(title: '03 Bride', assetPath: 'assets/scores/wedding_03_bride.ngl', format: 'ngl'),
+  _BundledScore(title: '04 Short Cue', assetPath: 'assets/scores/wedding_04_short_cue.ngl', format: 'ngl'),
+  _BundledScore(title: '05 Short Cue Another', assetPath: 'assets/scores/wedding_05_short_cue_another.ngl', format: 'ngl'),
+  _BundledScore(title: '06 Recessional', assetPath: 'assets/scores/wedding_06_recessional.ngl', format: 'ngl'),
+  _BundledScore(title: '07 Postlude', assetPath: 'assets/scores/wedding_07_postlude.ngl', format: 'ngl'),
+  _BundledScore(title: '08 Introduction', assetPath: 'assets/scores/wedding_08_introduction.ngl', format: 'ngl'),
+  _BundledScore(title: '08 Introduction: Trumpet', assetPath: 'assets/scores/wedding_08_introduction_trumpet.ngl', format: 'ngl'),
+  _BundledScore(title: '09 Yet Another Brief Cue', assetPath: 'assets/scores/wedding_09_yet_another_brief_cue.ngl', format: 'ngl'),
+  _BundledScore(title: '10 Super Brief Cue', assetPath: 'assets/scores/wedding_10_super_brief_cue.ngl', format: 'ngl'),
+  _BundledScore(title: '11 Penjinskya', assetPath: 'assets/scores/wedding_11_penjinskya.ngl', format: 'ngl'),
+  _BundledScore(title: '11 Penjinskya: Cello', assetPath: 'assets/scores/wedding_11_penjinskya_cello.ngl', format: 'ngl'),
+  _BundledScore(title: '11 Penjinskya: Viola', assetPath: 'assets/scores/wedding_11_penjinskya_viola.ngl', format: 'ngl'),
+  _BundledScore(title: '11 Penjinskya: Violin I', assetPath: 'assets/scores/wedding_11_penjinskya_violin_i.ngl', format: 'ngl'),
+  _BundledScore(title: '11 Penjinskya: Violin II', assetPath: 'assets/scores/wedding_11_penjinskya_violin_ii.ngl', format: 'ngl'),
+  _BundledScore(title: '12 Swiss Ann', assetPath: 'assets/scores/wedding_12_swiss_ann.ngl', format: 'ngl'),
+  _BundledScore(title: '12 Swiss Ann: Cello', assetPath: 'assets/scores/wedding_12_swiss_ann_cello.ngl', format: 'ngl'),
+  _BundledScore(title: '12 Swiss Ann: Viola', assetPath: 'assets/scores/wedding_12_swiss_ann_viola.ngl', format: 'ngl'),
+  _BundledScore(title: '12 Swiss Ann: Violin I', assetPath: 'assets/scores/wedding_12_swiss_ann_violin_i.ngl', format: 'ngl'),
+  _BundledScore(title: '12 Swiss Ann: Violin II', assetPath: 'assets/scores/wedding_12_swiss_ann_violin_ii.ngl', format: 'ngl'),
+  _BundledScore(title: '13 Prelude B', assetPath: 'assets/scores/wedding_13_prelude_b.ngl', format: 'ngl'),
+  _BundledScore(title: '14 Wedding Invitation', assetPath: 'assets/scores/wedding_14_wedding_invitation.ngl', format: 'ngl'),
+  _BundledScore(title: '15 Slowly', assetPath: 'assets/scores/wedding_15_slowly.ngl', format: 'ngl'),
+  _BundledScore(title: '16 Prelude A', assetPath: 'assets/scores/wedding_16_prelude_a.ngl', format: 'ngl'),
+  _BundledScore(title: '17 Prelude C', assetPath: 'assets/scores/wedding_17_prelude_c.ngl', format: 'ngl'),
+  _BundledScore(title: '18 Prelude D', assetPath: 'assets/scores/wedding_18_prelude_d.ngl', format: 'ngl'),
+  _BundledScore(title: '19 Yet Yet Another Brief Cue', assetPath: 'assets/scores/wedding_19_yet_yet_another_brief_cue.ngl', format: 'ngl'),
+  _BundledScore(title: '20 Lovekit Machine', assetPath: 'assets/scores/wedding_20_lovekit_machine.ngl', format: 'ngl'),
+  _BundledScore(title: '96 Don\'t Stop The Wedding', assetPath: 'assets/scores/wedding_96_dont_stop_the_wedding.ngl', format: 'ngl'),
+  _BundledScore(title: '97 Short Vamp', assetPath: 'assets/scores/wedding_97_short_vamp.ngl', format: 'ngl'),
+  _BundledScore(title: '98 Short And Nasty', assetPath: 'assets/scores/wedding_98_short_and_nasty.ngl', format: 'ngl'),
   // ── Notelist examples (classical/modern repertoire) ──
   _BundledScore(title: 'Bach: Eb Sonata', assetPath: 'assets/scores/BachEbSonata_20.nl', format: 'nl'),
   _BundledScore(title: 'Bach: St. Anne', assetPath: 'assets/scores/BachStAnne_63.nl', format: 'nl'),
@@ -431,11 +464,14 @@ class _ScoreBrowserState extends State<ScoreBrowser> {
                       final score = _bundledScores[index];
                       final selected = index == _selectedIndex;
 
-                      // Section headers: NGL before index 0, Notelist before index 17
+                      // Section headers, before the first score of each kind
                       Widget? header;
                       if (index == 0) {
                         header = _sectionHeader('NGL Scores', colorScheme);
                       } else if (index == 17) {
+                        header = _sectionHeader('Wedding Scores', colorScheme);
+                      } else if (score.format == 'nl' &&
+                          _bundledScores[index - 1].format != 'nl') {
                         header = _sectionHeader('Notelist Scores', colorScheme);
                       }
 

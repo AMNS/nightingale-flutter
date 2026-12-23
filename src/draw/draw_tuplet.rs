@@ -6,20 +6,14 @@
 
 use crate::context::ContextState;
 use crate::ngl::interpret::{InterpretedObject, InterpretedScore, ObjData};
-use crate::render::types::{ddist_to_render, MusicGlyph};
+use crate::render::types::MusicGlyph;
 use crate::render::MusicRenderer;
-
-use super::helpers::{d2r_sum3, lnspace_for_staff};
+use crate::respace::width_info;
+use crate::space_time::sync_width_right;
 
 /// Draw a Tuplet object — bracket + number.
 ///
 /// Port of DrawTUPLET (Tuplet.cp:1587-1723) and DrawPSTupletBracket (Tuplet.cp:1368-1411).
-///
-/// Rendering algorithm:
-/// 1. Find first and last syncs via ANoteTuple subobjects
-/// 2. Compute bracket endpoints from sync X positions + ydFirst/ydLast
-/// 3. Draw number (centered on bracket midpoint) using SMuFL timeSig digits
-/// 4. Draw bracket: left cutoff, left segment, gap for number, right segment, right cutoff
 pub fn draw_tuplet(
     score: &InterpretedScore,
     obj: &InterpretedObject,
@@ -56,157 +50,102 @@ pub fn draw_tuplet(
         None => return,
     };
 
-    let lnspace = lnspace_for_staff(staff_ctx.staff_height, staff_ctx.staff_lines);
+    let staff_height = staff_ctx.staff_height;
+    let line_space = staff_height / (staff_ctx.staff_lines as i16 - 1).max(1);
+    let std = |d: i32| d * staff_height as i32 / 32;
 
-    // Compute bracket X positions
-    // firstxd = sync.xd + tup.xd_first (relative to containing measure)
-    // We need absolute X, which is measure_left + sync.xd
-    // The context tracks measure_left based on the most recently traversed measure.
-    // Since tuplets are inserted after their last sync, the context should be correct.
-    //
-    // Port of GetTupletInfo (Tuplet.cp:1508-1515):
-    // firstxd = LinkXD(firstSyncL) + tup->xdFirst
-    // lastxd = LinkXD(lastSyncL) + lastNoteWidth + tup->xdLast
+    // GetTupletInfo. The numbers are in the middle, and stand on the line between the
+    // tuplet's ends.
+    let widths: Vec<_> = notes_at(score, last_sync)
+        .filter(|n| n.header.staffn == tup.ext_header.staffn)
+        .map(width_info)
+        .collect();
+    let last_width = std(sync_width_right(&widths, false) as i32);
+    let left = staff_ctx.measure_left as i32;
+    let top = staff_ctx.staff_top as i32;
+    let first_x = left + (first_sync.header.xd + tup.xd_first) as i32;
+    let last_x = left + (last_sync.header.xd + tup.xd_last) as i32 + last_width;
+    let (first_y, last_y) = (top + tup.yd_first as i32, top + tup.yd_last as i32);
+    let (mid_x, mid_y) = ((first_x + last_x) / 2, (first_y + last_y) / 2);
 
-    // Find the measure_left for the first sync by looking at context
-    // For simplicity, use the current staff_left + measure positions
-    let first_x = d2r_sum3(staff_ctx.measure_left, first_sync.header.xd, tup.xd_first);
-    let last_note_width = lnspace * 1.125; // HeadWidth = 9*lnSp/8
-    let last_x =
-        d2r_sum3(staff_ctx.measure_left, last_sync.header.xd, tup.xd_last) + last_note_width;
-
-    // Y positions (relative to staff top, in DDIST → render coords)
-    let staff_top_y = ddist_to_render(staff_ctx.staff_top);
-    let first_y = staff_top_y + ddist_to_render(tup.yd_first);
-    let last_y = staff_top_y + ddist_to_render(tup.yd_last);
-
-    // Bracket thickness — port of TUPLE_BRACKTHICK (style.h:116):
-    // (6*lnSpace)/50
-    let brack_thick = (6.0 * lnspace) / 50.0;
-    let brack_thick = brack_thick.max(0.3); // Minimum visible thickness
-
-    // Cutoff length — port of TUPLE_CUTOFFLEN (style.h:117):
-    // STD_LINEHT/2 = 4 STDIST → convert to render coords
-    // std2d(4, staffHeight, 5) = 4 * staffHeight / 32
-    let cutoff_len = lnspace * 0.5;
-
-    // Bracket delta — distance from note extreme to bracket line
-    // BRACKETUP = STD_LINEHT/2 = 4 STDIST
-    let brack_delta = lnspace * 0.5;
-
-    // Determine bracket orientation (above or below notes).
-    // Port of SetTupletYPos (Tuplet.cp): bracketBelow = (firstyd > staffHeight/2)
-    // yd_first is a DDIST offset from staff top; if it exceeds half the staff
-    // height, the bracket sits below (cutoffs point down).
-    let bracket_below = tup.yd_first > staff_ctx.staff_height / 2;
-    let first_bracket_y = if bracket_below {
-        first_y + brack_delta
-    } else {
-        first_y - brack_delta
+    // The numerator, and maybe a colon and the denominator
+    let digits = |n: u8| {
+        n.to_string()
+            .bytes()
+            .map(|b| 0xE880 + (b - b'0') as u32)
+            .collect()
     };
-    let last_bracket_y = if bracket_below {
-        last_y + brack_delta
-    } else {
-        last_y - brack_delta
+    let mut glyphs: Vec<u32> = digits(tup.acc_num);
+    if tup.denom_vis != 0 {
+        glyphs.push(COLON);
+        glyphs.extend::<Vec<u32>>(digits(tup.acc_denom));
+    }
+    // The width of a numeral of OG's music font, and of the colon
+    let glyph_width = |&g: &u32| match g {
+        COLON => 0.4 * line_space as f32,
+        _ => 0.76 * line_space as f32,
     };
-
-    // Midpoint for number placement
-    let mid_x = (first_x + last_x) / 2.0;
-    let mid_y = (first_bracket_y + last_bracket_y) / 2.0;
-
-    // Build the number string
-    let num_str = tup.acc_num.to_string();
-
-    // Estimate number width (in render coords): each digit ≈ 0.6 * lnspace
-    let num_char_width = lnspace * 0.6;
-    let num_width = num_str.len() as f32 * num_char_width;
-
-    // NUMMARGIN = 3 pixels ≈ 3/72 * 16 points ≈ 2/3 render unit
-    // More practically: about 0.3 * lnspace
-    let num_margin = lnspace * 0.3;
-
-    // Gap edges for the bracket
-    let gap_left = mid_x - num_width / 2.0 - num_margin;
-    let gap_right = mid_x + num_width / 2.0 + num_margin;
-
-    // Draw the number (if visible)
+    let width: f32 = glyphs.iter().map(glyph_width).sum();
+    let pt = |d: f32| d / 16.0;
     if tup.num_vis != 0 {
-        // SMuFL defines dedicated tuplet digit glyphs at U+E880–U+E889
-        // (tuplet0 through tuplet9), specifically designed for rhythmic grouping
-        // notation. These are smaller and more appropriately styled than the
-        // timeSig digits at U+E080.
-        //
-        // Use 100% size since these glyphs are already sized for tuplet context.
-        let tuplet_font_pct = 100.0;
-
-        let mut x_offset = -num_width / 2.0;
-        for digit_char in num_str.chars() {
-            if let Some(digit) = digit_char.to_digit(10) {
-                let glyph = 0xE880 + digit; // SMuFL tuplet0-9
-                renderer.music_char(
-                    mid_x + x_offset,
-                    mid_y,
-                    MusicGlyph::smufl(glyph),
-                    tuplet_font_pct,
-                );
-                x_offset += num_char_width;
-            }
+        let mut x = mid_x as f32 - width / 2.0;
+        for g in &glyphs {
+            renderer.music_char(pt(x), pt(mid_y as f32), MusicGlyph::smufl(*g), 100.0);
+            x += glyph_width(g);
         }
     }
-
-    // Draw the bracket (if visible)
-    if tup.brack_vis != 0 {
-        // Cutoff direction: points away from the staff center
-        let first_cutoff_up = !bracket_below;
-        let last_cutoff_up = !bracket_below;
-
-        // Helper: interpolate Y along the bracket line at a given X
-        let interp_y = |x: f32| -> f32 {
-            if (last_x - first_x).abs() < 0.001 {
-                first_bracket_y
-            } else {
-                let t = (x - first_x) / (last_x - first_x);
-                first_bracket_y + t * (last_bracket_y - first_bracket_y)
-            }
-        };
-
-        // 1. Left cutoff (vertical line at start)
-        let cutoff_sign = if first_cutoff_up { -1.0 } else { 1.0 };
-        renderer.line(
-            first_x,
-            first_bracket_y + cutoff_sign * cutoff_len,
-            first_x,
-            first_bracket_y,
-            brack_thick,
-        );
-
-        if tup.num_vis != 0 && gap_left > first_x + 1.0 {
-            // 2. Left bracket segment (from start to gap)
-            let gap_left_y = interp_y(gap_left);
-            renderer.line(first_x, first_bracket_y, gap_left, gap_left_y, brack_thick);
-
-            // 3. Right bracket segment (from gap end to endpoint)
-            let gap_right_y = interp_y(gap_right);
-            renderer.line(gap_right, gap_right_y, last_x, last_bracket_y, brack_thick);
-        } else {
-            // No number or bracket too short: draw continuous bracket
-            renderer.line(
-                first_x,
-                first_bracket_y,
-                last_x,
-                last_bracket_y,
-                brack_thick,
-            );
-        }
-
-        // 4. Right cutoff (vertical line at end)
-        let cutoff_sign = if last_cutoff_up { -1.0 } else { 1.0 };
-        renderer.line(
-            last_x,
-            last_bracket_y,
-            last_x,
-            last_bracket_y + cutoff_sign * cutoff_len,
-            brack_thick,
-        );
+    if tup.brack_vis == 0 {
+        return;
     }
+
+    // Which way the ends of the bracket point: to the notes
+    let note_y = |sync| {
+        let notes: Vec<_> = notes_at(score, sync)
+            .filter(|n| n.voice == tup.voice)
+            .collect();
+        let main = notes.iter().find(|n| n.ystem != n.yd).or(notes.first());
+        main.map_or((0, 0), |n| (n.header.staffn, n.yd as i32))
+    };
+    let (first_note, last_note) = (note_y(first_sync), note_y(last_sync));
+    let (first_up, last_up) = if first_note.0 != last_note.0 {
+        let y = |(staffn, yd): (i8, i32)| yd + ctx.get(staffn).map_or(0, |c| c.staff_top as i32);
+        (y(first_note) <= first_y, y(last_note) <= last_y)
+    } else {
+        (tup.yd_first > 0, tup.yd_first > 0)
+    };
+
+    // DrawPSTupletBracket. BRACKETUP and TUPLE_CUTOFFLEN are both half a space.
+    let (first_y, last_y) = (first_y - std(4), last_y - std(4));
+    let cutoff = |up: bool| if up { -std(4) } else { std(4) };
+    let thickness = (6 * line_space / 50) as f32;
+    let mut line = |x0: f32, y0: f32, x1: f32, y1: f32| {
+        renderer.line(pt(x0), pt(y0), pt(x1), pt(y1), pt(thickness));
+    };
+    let (x0, y0, x1, y1) = (first_x as f32, first_y as f32, last_x as f32, last_y as f32);
+    // NUMMARGIN is 3 points. If there is no room for the numbers, there is no bracket.
+    let gap = width / 2.0 + 48.0;
+    let (gap_from, gap_to) = (mid_x as f32 - gap, mid_x as f32 + gap);
+    if gap_from <= x0 {
+        return;
+    }
+    let at = |x: f32| y0 + (y1 - y0) * (x - x0) / (x1 - x0);
+    line(x0, y0 + cutoff(first_up) as f32, x0, y0);
+    if tup.num_vis != 0 {
+        line(x0, y0, gap_from, at(gap_from));
+        line(gap_to, at(gap_to), x1, y1);
+    } else {
+        line(x0, y0, x1, y1);
+    }
+    line(x1, y1, x1, y1 + cutoff(last_up) as f32);
+}
+
+/// `tupletColon`.
+const COLON: u32 = 0xE88A;
+
+fn notes_at<'a>(
+    score: &'a InterpretedScore,
+    sync: &InterpretedObject,
+) -> impl Iterator<Item = &'a crate::obj_types::ANote> {
+    let notes = score.notes.get(&sync.header.first_sub_obj);
+    notes.into_iter().flatten()
 }

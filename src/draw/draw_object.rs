@@ -1105,11 +1105,6 @@ pub fn draw_slur(
     use crate::render::types::ddist_wide_to_render;
 
     if let ObjData::Slur(slur) = &obj.data {
-        // Skip ties — those are handled by draw_ties() via note-level flags
-        if slur.tie {
-            return;
-        }
-
         let staffn = slur.ext_header.staffn;
         let staff_ctx = match ctx.get(staffn) {
             Some(c) => c,
@@ -1127,114 +1122,85 @@ pub fn draw_slur(
             .get(slur.last_sync_l)
             .is_some_and(|o| matches!(&o.data, ObjData::System(_)));
 
-        // Find the notes at each endpoint (GetSlurNoteLinks, Slurs.cp:809-863)
-        let first_note = if !first_is_measure {
-            find_slur_note(score, slur.first_sync_l, voice, true)
-        } else {
-            None
-        };
-        let last_note = if !last_is_system {
-            find_slur_note(score, slur.last_sync_l, voice, false)
-        } else {
-            None
-        };
-
-        // For cross-system slurs, validate that the required note endpoint exists.
-        // 1st piece (last_is_system): needs first_note (the real note at slur start)
-        // 2nd piece (first_is_measure): needs last_note (the real note at slur end)
-        // Reference: GetSlurContext (Slurs.cp:940-967)
-        if last_is_system && first_note.is_none() {
-            return; // 1st piece but no start note — skip
+        // GetSlurContext: the staves and measures at the two ends
+        let (mut first_staff, mut last_staff) = (staffn, staffn);
+        if slur.cross_staff != 0 {
+            match slur.cross_stf_back != 0 {
+                true => first_staff += 1,
+                false => last_staff += 1,
+            }
         }
-        if first_is_measure && last_note.is_none() {
-            return; // 2nd piece but no end note — skip
-        }
-        // Normal (non-cross-system) slurs need both endpoints
-        if !first_is_measure && !last_is_system && (first_note.is_none() || last_note.is_none()) {
+        let (Some(first_ctx), Some(last_ctx)) = (ctx.get(first_staff), ctx.get(last_staff)) else {
             return;
-        }
-
-        // Compute start position in DDIST (GetSlurContext, Slurs.cp:940-949)
-        let (xd_first, yd_first) = if first_is_measure {
-            // Cross-system 2nd piece: X at measure left, Y from last note
-            // For cross-system slurs, both endpoints are required (checked above)
-            let meas_xd = score.sys_rel_xd(slur.first_sync_l);
-            let yd = last_note.as_ref().map(|n| n.yd as i32).unwrap_or(0);
-            (
-                staff_ctx.staff_left as i32 + meas_xd,
-                staff_ctx.measure_top as i32 + yd,
-            )
-        } else if let Some(ref note) = first_note {
-            let sys_xd = score.sys_rel_xd(slur.first_sync_l);
-            (
-                staff_ctx.staff_left as i32 + sys_xd + note.xd as i32,
-                staff_ctx.measure_top as i32 + note.yd as i32,
-            )
-        } else {
-            return; // Can't find start note, skip
+        };
+        let left = |link| staff_ctx.staff_left as i32 + score.sys_rel_xd(link);
+        let system_right = match score.get(slur.last_sync_l).map(|o| &o.data) {
+            Some(ObjData::System(s)) => s.system_rect.right as i32,
+            _ => 0,
         };
 
-        // Compute end position in DDIST (GetSlurContext, Slurs.cp:951-967)
-        // For cross-system slurs: Y interpolation at system boundary
-        let (xd_last, yd_last) = if last_is_system {
-            // Cross-system 1st piece: extend to staff right edge
-            // Y position should be first_note.yd (on the first system)
-            let yd = first_note.as_ref().map(|n| n.yd as i32).unwrap_or(0);
-            (
-                staff_ctx.staff_right as i32,
-                staff_ctx.measure_top as i32 + yd,
-            )
-        } else if let Some(ref note) = last_note {
-            let sys_xd = score.sys_rel_xd(slur.last_sync_l);
-            (
-                staff_ctx.staff_left as i32 + sys_xd + note.xd as i32,
-                staff_ctx.measure_top as i32 + note.yd as i32,
-            )
-        } else {
-            return; // Can't find end note, skip
-        };
-
-        // Iterate slur subobjects and render Bezier curves
-        // (DrawSLUR PostScript path, DrawObject.cp:3086-3146)
-        let aslur_list = score.get_slur_subs(obj.header.first_sub_obj, obj.header.n_entries);
-        for aslur in &aslur_list {
-            if !aslur.visible {
+        // DrawSLUR
+        let subs = score.get_slur_subs(obj.header.first_sub_obj, obj.header.n_entries);
+        for aslur in subs.iter().filter(|s| s.visible) {
+            let find = |sync, is_start| {
+                let index = if is_start {
+                    aslur.first_ind
+                } else {
+                    aslur.last_ind
+                };
+                find_slur_note(score, sync, voice, is_start, slur.tie.then_some(index))
+            };
+            let first = (!first_is_measure).then(|| find(slur.first_sync_l, true));
+            let last = (!last_is_system).then(|| find(slur.last_sync_l, false));
+            // Whatever is at a note must be there.
+            let (Some(first), Some(last)) = (
+                first.map_or(Some(None), |n| n.map(Some)),
+                last.map_or(Some(None), |n| n.map(Some)),
+            ) else {
                 continue;
+            };
+            let Some(any) = first.as_ref().or(last.as_ref()) else {
+                continue;
+            };
+            let y = |c: &crate::obj_types::Context, n: &crate::obj_types::ANote| {
+                c.staff_top as i32 + n.yd as i32
+            };
+            let x_first = left(slur.first_sync_l) + first.as_ref().map_or(0, |n| n.xd as i32);
+            let x_last = match &last {
+                Some(n) => left(slur.last_sync_l) + n.xd as i32,
+                // As far as the end of the staff
+                None => system_right - 64,
+            };
+            let mut y_first = y(first_ctx, first.as_ref().unwrap_or(any));
+            let mut y_last = y(last_ctx, last.as_ref().unwrap_or(any));
+            // To or from a rest, it is horizontal.
+            if let (Some(a), Some(b)) = (&first, &last) {
+                if a.rest {
+                    y_first = y_last;
+                }
+                if b.rest {
+                    y_last = y_first;
+                }
             }
 
-            // Apply knot and endKnot offsets (all DDIST, cast i16→i32)
-            // Reference: DrawObject.cp:3091-3097
-            let start_xd = xd_first + aslur.seg.knot.h as i32;
-            let start_yd = yd_first + aslur.seg.knot.v as i32;
-            let end_xd = xd_last + aslur.end_knot.h as i32;
-            let end_yd = yd_last + aslur.end_knot.v as i32;
-
-            // Control points relative to knot/endKnot (DDIST)
-            // Reference: DrawObject.cp:3140-3143
-            let c0_xd = start_xd + aslur.seg.c0.h as i32;
-            let c0_yd = start_yd + aslur.seg.c0.v as i32;
-            let c1_xd = end_xd + aslur.seg.c1.h as i32;
-            let c1_yd = end_yd + aslur.seg.c1.v as i32;
-
-            // Convert DDIST to render coords (Points = DDIST / 16)
-            let p0 = Point {
-                x: ddist_wide_to_render(start_xd),
-                y: ddist_wide_to_render(start_yd),
+            // OG rounds the notes' positions to pixels, whatever the zoom is. Here they are
+            // exact.
+            let point = |x: i32, y: i32| Point {
+                x: ddist_wide_to_render(x),
+                y: ddist_wide_to_render(y),
             };
-            let c0_pt = Point {
-                x: ddist_wide_to_render(c0_xd),
-                y: ddist_wide_to_render(c0_yd),
-            };
-            let c1_pt = Point {
-                x: ddist_wide_to_render(c1_xd),
-                y: ddist_wide_to_render(c1_yd),
-            };
-            let p3 = Point {
-                x: ddist_wide_to_render(end_xd),
-                y: ddist_wide_to_render(end_yd),
-            };
-
-            renderer.slur(p0, c0_pt, c1_pt, p3, aslur.dashed);
+            let seg = &aslur.seg;
+            let x0 = x_first + seg.knot.h as i32;
+            let y0 = y_first + seg.knot.v as i32;
+            let x3 = x_last + aslur.end_knot.h as i32;
+            let y3 = y_last + aslur.end_knot.v as i32;
+            renderer.slur(
+                point(x0, y0),
+                point(x0 + seg.c0.h as i32, y0 + seg.c0.v as i32),
+                point(x3 + seg.c1.h as i32, y3 + seg.c1.v as i32),
+                point(x3, y3),
+                aslur.dashed,
+            );
         }
     }
 }
@@ -1250,6 +1216,7 @@ fn find_slur_note(
     sync_link: crate::basic_types::Link,
     voice: i8,
     is_start: bool,
+    index: Option<i8>,
 ) -> Option<crate::obj_types::ANote> {
     use crate::defs::SYNC_TYPE;
 
@@ -1258,6 +1225,13 @@ fn find_slur_note(
         return None;
     }
     let notes = score.get_notes(sync_obj.header.first_sub_obj);
+
+    // A tie goes with one of the voice's notes, by its place among them.
+    if let Some(index) = index {
+        let mut in_voice = notes.iter().filter(|n| n.voice == voice);
+        let found = in_voice.nth(index.max(0) as usize);
+        return found.or(notes.iter().find(|n| n.voice == voice)).cloned();
+    }
 
     // Primary: find note with matching voice and slurred flag
     let slurred = notes
@@ -2996,8 +2970,6 @@ pub fn draw_rptend(
         return;
     }
 
-    let x = ddist_to_render(obj.header.xd);
-
     // Iterate through each ARPTEND subobject
     for arptend in rptend_list {
         if !arptend.header.visible {
@@ -3026,7 +2998,7 @@ pub fn draw_rptend(
             _ => continue,
         };
 
-        // Draw the barline
+        let x = d2r_sum(staff_ctx.measure_left, obj.header.xd);
         let top_y = ddist_to_render(staff_ctx.staff_top);
         let bottom_y = if arptend.conn_staff > 0 {
             // Extend barline to connected staff below
