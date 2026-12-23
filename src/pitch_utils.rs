@@ -70,6 +70,27 @@ pub fn nl_midi_to_half_ln(note_num: u8, e_acc: u8, mid_c_half_ln: i16) -> Option
     Some(-half_lines + mid_c_half_ln)
 }
 
+/// `qd2halfLn` (defs.h): quarter-lines to half-lines.
+pub fn qd2half_ln(qd: i8) -> i16 {
+    qd as i16 / 2
+}
+
+/// `noteOffset` (vars.h): half-lines an octave sign adds, by `octSignType - 1`.
+pub const NOTE_OFFSET: [i16; 6] = [7, 14, 21, -7, -14, -21];
+
+/// `Pitch2MIDI`: MIDI note number of a position in half-lines ABOVE middle C.
+///
+/// `yqpit` counts quarter-lines BELOW middle C, so a note's position here is
+/// `-qd2half_ln(yqpit)`. `acc` is an accidental code, 0 for none.
+pub fn pitch_to_midi(half_lines: i16, acc: u8) -> i16 {
+    const HALF_LINE_TO_SEMI: [i16; 7] = [0, 2, 4, 5, 7, 9, 11];
+    let mut half_steps = HALF_LINE_TO_SEMI[half_lines.rem_euclid(7) as usize];
+    if acc != 0 {
+        half_steps += acc as i16 - AC_NATURAL as i16;
+    }
+    60 + 12 * half_lines.div_euclid(7) + half_steps
+}
+
 /// ClefMiddleCHalfLn — get half-line position of middle C for a given clef.
 ///
 /// Direct port from PitchUtils.cp (line 118).
@@ -112,6 +133,15 @@ pub fn half_ln_to_yd(half_ln: i16, staff_height: Ddist) -> Ddist {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn pitch_to_midi_known_pitches() {
+        // Half-lines above middle C: C4, D4, B4, C5, B3, C3, F2.
+        let midi = [0, 1, 6, 7, -1, -7, -11].map(|h| pitch_to_midi(h, 0));
+        assert_eq!(midi, [60, 62, 71, 72, 59, 48, 41]);
+        assert_eq!(pitch_to_midi(3, AC_NATURAL + 1), 66, "F sharp");
+        assert_eq!(pitch_to_midi(-1, AC_NATURAL - 1), 58, "B flat");
+    }
 
     #[test]
     fn test_clef_middle_c_half_ln_values() {
