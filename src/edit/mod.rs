@@ -31,6 +31,9 @@ pub enum EditOp {
     AddNoteToSync { template: NoteRef, yqpit: i8 },
     /// Remove one note from its sync. A sync always keeps at least one note.
     RemoveNote { note: NoteRef },
+    /// Delete a sync that is the last one in its measure, with its notes. Refused
+    /// if any span covers it. The measure keeps its width, as in append.
+    DeleteSync { sync: Link },
     /// Append a one-note sync just before `measure`, after the measure's last sync.
     /// The new note copies `template`, with pitch `yqpit` and logical duration `l_dur`.
     /// Its time stamp is the previous sync's time stamp plus that sync's note
@@ -52,6 +55,8 @@ pub enum EditError {
     NoSuchNote(NoteRef),
     /// Removing this note would leave its sync empty.
     LastNoteInSync(NoteRef),
+    /// The sync is not the last one in its measure, so deleting it would move others.
+    NotLastSyncInMeasure(Link),
     /// The link is not a Measure object.
     NotAMeasure(Link),
     /// The measure has no time signature before it.
@@ -97,13 +102,14 @@ impl EditSession {
     /// Apply one operation. On error the score and the undo history are unchanged.
     pub fn apply(&mut self, op: EditOp) -> Result<(), EditError> {
         let before = self.score.clone();
+        let touched = touched_measure(&self.score, op);
         apply_to(&mut self.score, op)?;
         // The raw heap bytes from the file no longer match the objects, and the
         // writer would write them back unchanged. Drop them so the writer
         // rebuilds the heaps from the objects.
         self.score.heaps_raw = None;
         // Respace the measure the edit touched, as OG does after an edit.
-        if let Some(measure) = touched_measure(&self.score, op) {
+        if let Some(measure) = touched {
             crate::layout::respace_measure(
                 &mut self.score,
                 measure,
@@ -175,6 +181,7 @@ fn apply_to(score: &mut InterpretedScore, op: EditOp) -> Result<(), EditError> {
         EditOp::SetNoteDuration { note, l_dur } => {
             note_mut(score, note)?.header.sub_type = l_dur;
         }
+        EditOp::DeleteSync { sync } => delete_sync(score, sync)?,
         EditOp::AddNoteToSync { template, yqpit } => {
             let mut copy = note_mut(score, template)?.clone();
             copy.yqpit = yqpit;
@@ -818,9 +825,127 @@ fn touched_measure(score: &InterpretedScore, op: EditOp) -> Option<Link> {
             let left = score.get(measure)?.header.left;
             measure_containing(score, left)
         }
+        EditOp::DeleteSync { sync } => measure_containing(score, sync),
         EditOp::SetNotePitch { note, .. }
         | EditOp::SetNoteDuration { note, .. }
         | EditOp::RemoveNote { note } => measure_containing(score, note.sync),
         EditOp::AddNoteToSync { template, .. } => measure_containing(score, template.sync),
+    }
+}
+
+/// OG keeps a sync as its own object. Deleting it unlinks it and drops its notes.
+/// Layout is recomputed for the containing measure by the caller.
+fn delete_sync(score: &mut InterpretedScore, sync: Link) -> Result<(), EditError> {
+    let (left, right, first_sub) = {
+        let obj = score.get(sync).ok_or(EditError::NotASync(sync))?;
+        if !matches!(obj.data, ObjData::Sync(_)) {
+            return Err(EditError::NotASync(sync));
+        }
+        (obj.header.left, obj.header.right, obj.header.first_sub_obj)
+    };
+
+    // The sync must be followed by a Measure before any other sync.
+    let mut cur = right;
+    let last_in_measure = loop {
+        match score.get(cur) {
+            Some(o) if o.header.obj_type as u8 == crate::defs::MEASURE_TYPE => break true,
+            Some(o) if matches!(o.data, ObjData::Sync(_)) => break false,
+            Some(o) => cur = o.header.right,
+            None => break false,
+        }
+    };
+    if !last_in_measure {
+        return Err(EditError::NotLastSyncInMeasure(sync));
+    }
+
+    // Spans that cover this sync, including one that starts or ends on it.
+    let order: Vec<Link> = score.walk().map(|o| o.index).collect();
+    let pos_of = |link: Link| order.iter().position(|l| *l == link);
+    let sync_pos = pos_of(sync).ok_or(EditError::NotASync(sync))?;
+    for obj in score.walk() {
+        let positions: Vec<usize> = span_sync_links(score, obj)
+            .iter()
+            .filter_map(|l| pos_of(*l))
+            .collect();
+        if let (Some(&first), Some(&last)) = (positions.iter().min(), positions.iter().max()) {
+            if first <= sync_pos && sync_pos <= last {
+                return Err(EditError::SpanWouldCross(obj.index));
+            }
+        }
+    }
+
+    // Unlink, then drop the notes and the object.
+    if let Some(l) = crate::layout::obj_mut_by_link(score, left) {
+        l.header.right = right;
+    }
+    if let Some(r) = crate::layout::obj_mut_by_link(score, right) {
+        r.header.left = left;
+    }
+    score.notes.remove(&first_sub);
+    score.objects.retain(|o| o.index != sync);
+    Ok(())
+}
+
+#[cfg(test)]
+mod delete_tests {
+    use super::*;
+    use crate::ngl::{interpret_heap, NglFile};
+
+    fn load() -> InterpretedScore {
+        let bytes = std::fs::read(
+            std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+                .join("tests/fixtures/01_me_and_lucy.ngl"),
+        )
+        .expect("fixture present");
+        interpret_heap(&NglFile::read_from_bytes(&bytes).expect("parses")).expect("interprets")
+    }
+
+    fn with_room(mut score: InterpretedScore) -> InterpretedScore {
+        let ts = score
+            .walk()
+            .find(|o| matches!(o.data, ObjData::TimeSig(_)))
+            .map(|o| o.header.first_sub_obj)
+            .expect("time signature");
+        for s in score.timesigs.get_mut(&ts).unwrap().iter_mut() {
+            s.numerator *= 2;
+        }
+        score
+    }
+
+    #[test]
+    fn append_then_delete_restores_the_object_list() {
+        let score = with_room(load());
+        let before = score.walk().count();
+        let (measure, template) =
+            super::append_tests::measure_and_template(&score).expect("fixture has a measure");
+        let mut session = EditSession::new(score);
+        session
+            .apply(EditOp::AppendSyncBeforeMeasure {
+                measure,
+                template,
+                yqpit: 2,
+                l_dur: 5,
+            })
+            .unwrap();
+        let added = session.score().get(measure).unwrap().header.left;
+        session.apply(EditOp::DeleteSync { sync: added }).unwrap();
+        assert_eq!(session.score().walk().count(), before);
+    }
+
+    #[test]
+    fn a_sync_that_is_not_last_in_its_measure_is_refused() {
+        let score = load();
+        // The first sync in the score is followed by more syncs in its measure.
+        let first_sync = score
+            .walk()
+            .find(|o| matches!(o.data, ObjData::Sync(_)))
+            .map(|o| o.index)
+            .expect("fixture has a sync");
+        let mut session = EditSession::new(score);
+        assert_eq!(
+            session.apply(EditOp::DeleteSync { sync: first_sync }),
+            Err(EditError::NotLastSyncInMeasure(first_sync))
+        );
+        assert!(!session.can_undo());
     }
 }
