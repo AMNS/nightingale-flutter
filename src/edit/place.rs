@@ -433,15 +433,71 @@ pub struct NoteClick {
     pub by_position: bool,
 }
 
-/// The line or space a note entered at `down` would get, for feedback: its staff
-/// number, half-line and height on the page.
-pub fn pitch_feedback(score: &InterpretedScore, down: PagePoint, y: f32) -> Option<(i8, i16, f32)> {
+/// `GetInsRect` allows this much above and below a system, in points.
+const INSERT_SLOP: f32 = 8.0;
+
+/// What to show while the mouse button is down with a note or rest tool, from the
+/// tracking loop of `InsTrackPitch` (OG TrackVMove.cp). In points on the page.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct EntryFeedback {
+    /// The line or space, 0 for the top line and increasing downwards.
+    pub half_ln: i16,
+    /// `SetCrossbar`: the bar across that line or space, which OG inverts.
+    pub bar: PageRect,
+    pub staff_top: f32,
+    /// Distance between staff lines.
+    pub line_space: f32,
+    pub staff_lines: i8,
+    /// Whether letting go here enters the note. Away from the system, it cancels.
+    pub inside: bool,
+}
+
+/// Feedback for a note being entered at `down`, with the mouse now at `mouse` and
+/// the pitch taken from the height `pitch_y`. For a rest, which has no pitch, the
+/// bar stays on the second space.
+pub fn entry_feedback(
+    score: &InterpretedScore,
+    down: PagePoint,
+    mouse: PagePoint,
+    pitch_y: f32,
+    rest: bool,
+) -> Option<EntryFeedback> {
     let system = system_at(score, down)?;
+    let ObjData::System(s) = &score.get(system.link)?.data else {
+        return None;
+    };
     let staffn = staff_at(&system, score, down.y)?;
-    let level = pitch_level(&system, score, staffn, y)?;
+    let half_ln = if rest {
+        3
+    } else {
+        pitch_level(&system, score, staffn, pitch_y)?
+    };
     let ctx = system.context.get(staffn)?;
-    let at = pt(ctx.staff_top) + level as f32 * ln_space(ctx) / 2.0;
-    Some((staffn, level, at))
+    let (staff_top, space) = (pt(ctx.staff_top), ln_space(ctx));
+    let level = |half_ln: i16| staff_top + half_ln as f32 * space / 2.0;
+    let width = space * (12.0 + 3.0) / 8.0; // LedgerLen + LedgerOtherLen
+    let r = &s.system_rect;
+    let system_rect = PageRect {
+        page: down.page,
+        left: pt(r.left),
+        top: pt(r.top) - INSERT_SLOP,
+        right: pt(r.right),
+        bottom: pt(r.bottom) + INSERT_SLOP,
+    };
+    Some(EntryFeedback {
+        half_ln,
+        bar: PageRect {
+            page: down.page,
+            left: down.x - width / 2.0,
+            top: level(half_ln - 1),
+            right: down.x + width / 2.0,
+            bottom: level(half_ln + 1),
+        },
+        staff_top,
+        line_space: space,
+        staff_lines: ctx.staff_lines,
+        inside: system_rect.contains(mouse),
+    })
 }
 
 /// `InsertNote`: the edit a click with a note or rest tool calls for. `None` if

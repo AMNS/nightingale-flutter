@@ -953,6 +953,7 @@ class _BitmapScoreViewState extends State<BitmapScoreView> {
           image: img,
           width: displayWidth,
           height: displayHeight,
+          fit: BoxFit.fill,
           filterQuality: FilterQuality.medium,
         ),
       ),

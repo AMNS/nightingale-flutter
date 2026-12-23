@@ -7,9 +7,11 @@ import 'package:nightingale/tool_palette.dart';
 
 void main() {
   const quarter = ToolDto(
-    code: 0x71, name: 'Quarter note', row: 3, column: 0, ready: true);
+    code: 0x71, name: 'Quarter note', row: 3, column: 0, ready: true,
+    cursorCell: 3, hotX: 6, hotY: 14);
   const clef = ToolDto(
-    code: 0x26, name: 'Treble clef', row: 3, column: 4, ready: false);
+    code: 0x26, name: 'Treble clef', row: 3, column: 4, ready: false,
+    cursorCell: 13, hotX: 8, hotY: 8);
 
   testWidgets('a tap picks a tool, unless it is not ready', (tester) async {
     final picked = <int>[];

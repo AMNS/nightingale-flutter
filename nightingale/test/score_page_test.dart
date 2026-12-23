@@ -1,0 +1,75 @@
+// Clicks must land on what is drawn under them, at any zoom. No Rust bridge calls.
+
+import 'dart:ui' as ui;
+
+import 'package:flutter/rendering.dart' show RenderRepaintBoundary;
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:nightingale/score_page.dart';
+
+const _dpi = 144.0;
+const _pageSize = Size(120, 100); // points
+
+/// A white page with a black square on it, centered at [mark].
+Future<ui.Image> _pageWithMark(Offset mark) {
+  final recorder = ui.PictureRecorder();
+  final canvas = Canvas(recorder)..scale(_dpi / 72);
+  canvas.drawRect(Offset.zero & _pageSize, Paint()..color = Colors.white);
+  canvas.drawRect(Rect.fromCenter(center: mark, width: 6, height: 6), Paint());
+  final size = _pageSize * (_dpi / 72);
+  return recorder.endRecording().toImage(size.width.round(), size.height.round());
+}
+
+/// Center of the dark pixels on the screen, from the corner of the page.
+Future<Offset> _findMark(WidgetTester tester, Finder boundary) async {
+  final render = tester.renderObject<RenderRepaintBoundary>(boundary);
+  final image = await render.toImage();
+  final bytes = (await image.toByteData())!;
+  var sum = Offset.zero;
+  var count = 0;
+  for (var y = 0; y < image.height; y++) {
+    for (var x = 0; x < image.width; x++) {
+      if (bytes.getUint8((y * image.width + x) * 4) < 100) {
+        sum += Offset(x + 0.5, y + 0.5);
+        count++;
+      }
+    }
+  }
+  image.dispose();
+  expect(count, greaterThan(0), reason: 'the mark is on the screen');
+  return sum / count.toDouble();
+}
+
+void main() {
+  for (final zoom in [0.5, 1.0, 1.5, 2.0, 2.5, 3.0, 4.0]) {
+    testWidgets('a click lands on what is under it at $zoom', (tester) async {
+      const mark = Offset(30, 25);
+      final downs = <Offset>[];
+      await tester.runAsync(() async {
+        final image = await _pageWithMark(mark);
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Align(
+              alignment: Alignment.topLeft,
+              child: RepaintBoundary(
+                key: const ValueKey('boundary'),
+                child: ScorePage(
+                  image: image,
+                  dpi: _dpi,
+                  zoom: zoom,
+                  onDown: downs.add,
+                ),
+              ),
+            ),
+          ),
+        );
+        final boundary = find.byKey(const ValueKey('boundary'));
+        expect(tester.getSize(boundary), _pageSize * zoom);
+        final seen = await _findMark(tester, boundary);
+        await tester.tapAt(tester.getTopLeft(boundary) + seen);
+      });
+      expect(downs, hasLength(1));
+      expect((downs.single - mark).distance, lessThan(1), reason: '$downs');
+    });
+  }
+}

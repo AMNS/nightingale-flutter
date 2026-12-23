@@ -152,6 +152,10 @@ jobs:
       - name: flutter analyze
         run: flutter analyze
 
+      - name: Check that the committed bindings are up to date
+        if: always()
+        run: ../scripts/check-bindings.sh
+
       - name: flutter test
         run: flutter test
         # Runs test/widget_test.dart: ScoreView + CMD_* constant checks.
