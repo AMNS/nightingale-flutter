@@ -5,7 +5,7 @@
 
 use super::place::{self, NoteClick, PagePoint, PageRect};
 use super::{EditError, EditOp, EditSession, NoteRef};
-use crate::ngl::interpret::InterpretedScore;
+use crate::ngl::interpret::{InterpretedScore, ObjData};
 use crate::ngl::writer::NglWriter;
 use crate::ngl::{interpret_heap, NglFile};
 use crate::ui::tools::{Tool, ToolKind};
@@ -62,6 +62,15 @@ impl Editor {
     /// Whether there are changes since the score was opened or saved.
     pub fn is_changed(&self) -> bool {
         self.saved_at != Some(self.undo_pages.len())
+    }
+
+    /// How many pages the score has.
+    pub fn page_count(&self) -> usize {
+        let pages = self.score().walk();
+        pages
+            .filter(|o| matches!(o.data, ObjData::Page(_)))
+            .count()
+            .max(1)
     }
 
     /// Where the selected note is.

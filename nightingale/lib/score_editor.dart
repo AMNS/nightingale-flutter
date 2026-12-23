@@ -1,3 +1,4 @@
+import 'dart:async' show Timer;
 import 'dart:io' show File, Platform;
 import 'dart:math' as math;
 import 'dart:ui' as ui;
@@ -8,7 +9,6 @@ import 'package:material_ui/material_ui.dart';
 import 'compare_screen.dart' show rgbaToImage;
 import 'score_page.dart';
 import 'src/rust/api/editor.dart';
-import 'src/rust/api/score.dart';
 import 'tool_palette.dart';
 
 /// The open score, with the tool palette beside it.
@@ -16,13 +16,9 @@ import 'tool_palette.dart';
 /// The score itself is in Rust. This passes on mouse and key events, and redraws
 /// the page that changed.
 class ScoreEditor extends StatefulWidget {
-  /// The score's pages as first opened.
-  final List<PageBitmapDto> pages;
+  final EditorPagesDto pages;
   final String title;
   final String fontDir;
-
-  /// Resolution of the page bitmaps.
-  final double dpi;
 
   /// Screen pixels per point.
   final double zoom;
@@ -35,7 +31,6 @@ class ScoreEditor extends StatefulWidget {
     required this.pages,
     required this.title,
     required this.fontDir,
-    required this.dpi,
     required this.zoom,
     required this.onUnsavedChanged,
   });
@@ -68,10 +63,61 @@ class _Drag {
   _Drag(this.page, this.down, this.tool) : at = down, pitchY = down.dy;
 }
 
+/// Highest resolution to draw pages at. A letter page is then about 50 MB.
+const double _maxDpi = 360;
+
+class _PageImage {
+  ui.Image? image;
+
+  /// Number of the last drawing asked for, and of the one shown.
+  int asked = 0;
+  int shown = 0;
+}
+
+/// Tells when it comes on the screen, or near it, and when it leaves.
+class _WhileShown extends StatefulWidget {
+  final VoidCallback onShown;
+  final VoidCallback onHidden;
+  final Widget child;
+
+  const _WhileShown({
+    super.key,
+    required this.onShown,
+    required this.onHidden,
+    required this.child,
+  });
+
+  @override
+  State<_WhileShown> createState() => _WhileShownState();
+}
+
+class _WhileShownState extends State<_WhileShown> {
+  @override
+  void initState() {
+    super.initState();
+    widget.onShown();
+  }
+
+  @override
+  void dispose() {
+    widget.onHidden();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.child;
+}
+
 class _ScoreEditorState extends State<ScoreEditor> {
+  double _pixelRatio = 1;
+  Timer? _redraw;
+  final ScrollController _scroll = ScrollController();
   final FocusNode _focus = FocusNode(debugLabel: 'score');
   final List<ToolDto> _tools = paletteTools();
-  List<ui.Image?> _images = [];
+
+  /// Pages that are on the screen or near it. Others are not kept, since a page
+  /// can take tens of megabytes.
+  final Map<int, _PageImage> _images = {};
   EditorStateDto _state = const EditorStateDto(
     changedPage: -1,
     alert: '',
@@ -95,9 +141,30 @@ class _ScoreEditorState extends State<ScoreEditor> {
   void initState() {
     super.initState();
     _loadCursors();
-    _images = List.filled(widget.pages.length, null);
-    for (var i = 0; i < widget.pages.length; i++) {
-      _showPage(i, widget.pages[i]);
+  }
+
+  @override
+  void didUpdateWidget(ScoreEditor old) {
+    super.didUpdateWidget(old);
+    if (old.zoom != widget.zoom) {
+      _redrawSoon();
+      // Stay at the same place in the score.
+      if (_scroll.hasClients) {
+        final to = _scroll.offset * widget.zoom / old.zoom;
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted && _scroll.hasClients) _scroll.jumpTo(to);
+        });
+      }
+    }
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final ratio = MediaQuery.devicePixelRatioOf(context);
+    if (ratio != _pixelRatio) {
+      _pixelRatio = ratio;
+      _redrawSoon();
     }
   }
 
@@ -116,22 +183,64 @@ class _ScoreEditorState extends State<ScoreEditor> {
   @override
   void dispose() {
     _cursors?.dispose();
-    for (final image in _images) {
-      image?.dispose();
+    _redraw?.cancel();
+    _scroll.dispose();
+    for (final page in _images.values) {
+      page.image?.dispose();
     }
     _focus.dispose();
     super.dispose();
   }
 
-  Future<void> _showPage(int index, PageBitmapDto page) async {
-    if (page.width == 0) return;
-    final image = await rgbaToImage(page.rgba, page.width, page.height);
-    if (!mounted) {
+  /// Resolution at which a page has one pixel for each of the screen's.
+  double get _dpi => math.min(72 * widget.zoom * _pixelRatio, _maxDpi);
+
+  /// Draw the visible pages again once the zoom has settled. Until then they are
+  /// stretched.
+  void _redrawSoon() {
+    _redraw?.cancel();
+    _redraw = Timer(const Duration(milliseconds: 150), () {
+      for (final page in _images.keys.toList()) {
+        _drawPage(page);
+      }
+    });
+  }
+
+  void _pageShown(int page) {
+    _images[page] = _PageImage();
+    _drawPage(page);
+  }
+
+  void _pageHidden(int page) {
+    final old = _images.remove(page)?.image;
+    // It may still be in the frame being built.
+    if (old != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => old.dispose());
+    }
+  }
+
+  /// Draw a page as it is now, if it is visible.
+  Future<void> _drawPage(int index) async {
+    final page = _images[index];
+    if (page == null) return;
+    final turn = ++page.asked;
+    final bitmap = await editorRenderPage(
+      page: index,
+      fontDir: widget.fontDir,
+      dpi: _dpi,
+    );
+    if (bitmap.width == 0) return;
+    final image = await rgbaToImage(bitmap.rgba, bitmap.width, bitmap.height);
+    // It may have been hidden meanwhile, or a later drawing may be there already.
+    if (!mounted || _images[index] != page || turn < page.shown) {
       image.dispose();
       return;
     }
-    final old = _images[index];
-    setState(() => _images[index] = image);
+    final old = page.image;
+    setState(() {
+      page.image = image;
+      page.shown = turn;
+    });
     old?.dispose();
   }
 
@@ -145,15 +254,7 @@ class _ScoreEditorState extends State<ScoreEditor> {
     if (!mounted) return;
     try {
       final state = await action();
-      final page = state.changedPage;
-      if (page >= 0 && page < _images.length) {
-        final bitmap = await editorRenderPage(
-          page: page,
-          fontDir: widget.fontDir,
-          dpi: widget.dpi,
-        );
-        await _showPage(page, bitmap);
-      }
+      if (state.changedPage >= 0) await _drawPage(state.changedPage);
       if (!mounted) return;
       setState(() => _state = state);
       widget.onUnsavedChanged(state.unsaved);
@@ -393,20 +494,31 @@ class _ScoreEditorState extends State<ScoreEditor> {
   }
 
   Widget _pages() {
+    const gap = 16.0;
+    final size = Size(widget.pages.width, widget.pages.height) * widget.zoom;
     return Container(
       color: Colors.grey.shade200,
-      child: SingleChildScrollView(
-        child: SingleChildScrollView(
+      child: LayoutBuilder(
+        builder: (context, room) => SingleChildScrollView(
           scrollDirection: Axis.horizontal,
-          padding: const EdgeInsets.all(24),
-          child: Column(
-            children: [
-              for (var i = 0; i < _images.length; i++)
-                Padding(
-                  padding: const EdgeInsets.only(bottom: 16),
-                  child: _page(i),
+          child: SizedBox(
+            width: math.max(room.maxWidth, size.width + 48),
+            height: room.maxHeight,
+            child: ListView.builder(
+              controller: _scroll,
+              padding: const EdgeInsets.symmetric(vertical: 24),
+              itemCount: widget.pages.count,
+              itemExtent: size.height + gap,
+              itemBuilder: (context, index) => _WhileShown(
+                key: ValueKey(index),
+                onShown: () => _pageShown(index),
+                onHidden: () => _pageHidden(index),
+                child: Align(
+                  alignment: Alignment.topCenter,
+                  child: _page(index),
                 ),
-            ],
+              ),
+            ),
           ),
         ),
       ),
@@ -414,12 +526,10 @@ class _ScoreEditorState extends State<ScoreEditor> {
   }
 
   Widget _page(int index) {
-    final image = _images[index];
-    if (image == null) return const SizedBox(width: 100, height: 100);
     final selection = _state.selection;
     return ScorePage(
-      image: image,
-      dpi: widget.dpi,
+      image: _images[index]?.image,
+      pageSize: Size(widget.pages.width, widget.pages.height),
       zoom: widget.zoom,
       selection: selection == null || selection.page != index
           ? null

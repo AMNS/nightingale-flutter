@@ -103,14 +103,16 @@ const double _renderDpi = 144.0;
 class _ScoreBrowserState extends State<ScoreBrowser> {
   // Score display state — bitmap pages from BitmapRenderer
   List<PageBitmapDto>? _pages;
+
+  /// Set if the score is open for editing, instead of [_pages]. Only .ngl files
+  /// can be.
+  EditorPagesDto? _open;
   String _status = 'Select a score';
   bool _loading = false;
   double _scale = 1.5;
   int _selectedIndex = -1;
   String _fontDir = '';
 
-  /// The score shown is open for editing. Only .ngl files can be.
-  bool _editable = false;
   bool _unsaved = false;
 
   @override
@@ -193,33 +195,31 @@ class _ScoreBrowserState extends State<ScoreBrowser> {
       debugPrint('[Nightingale] Loading ${score.format.toUpperCase()}: '
           '${score.assetPath} (${data.lengthInBytes} bytes)');
 
-      List<PageBitmapDto> pages;
-      var editable = false;
+      List<PageBitmapDto>? pages;
+      EditorPagesDto? open;
       if (score.format == 'ngl') {
-        pages = await renderNglToBitmaps(
-          data: bytes, fontDir: _fontDir, dpi: _renderDpi);
         final opened = await editorOpen(data: bytes);
-        if (opened.alert.isNotEmpty) debugPrint('[Nightingale] ${opened.alert}');
-        editable = opened.alert.isEmpty;
+        if (opened.alert.isNotEmpty) throw opened.alert;
+        open = editorPages();
       } else {
         pages = await renderNotelistToBitmaps(
           data: bytes, fontDir: _fontDir, dpi: _renderDpi);
       }
 
-      debugPrint('[Nightingale] Got ${pages.length} pages for ${score.title}');
+      final count = open?.count ?? pages?.length ?? 0;
+      debugPrint('[Nightingale] Got $count pages for ${score.title}');
 
       setState(() {
         _pages = pages;
-        _editable = editable;
+        _open = open;
         _unsaved = false;
         _loading = false;
-        if (pages.isEmpty) {
+        if (count == 0) {
           _status = 'Error: no pages rendered for ${score.title}';
         } else {
           final fmt = score.format.toUpperCase();
           _status = '${score.title}  [$fmt]  |  '
-              '${pages.length} page${pages.length > 1 ? 's' : ''}  |  '
-              '${_renderDpi.round()} DPI';
+              '$count page${count > 1 ? 's' : ''}';
         }
       });
     } catch (e, stackTrace) {
@@ -227,6 +227,10 @@ class _ScoreBrowserState extends State<ScoreBrowser> {
       debugPrint('[Nightingale] Stack trace: $stackTrace');
       setState(() {
         _loading = false;
+        // What was open may be closed by now.
+        _open = null;
+        _pages = null;
+        _unsaved = false;
         _status = 'Error loading ${score.title}: $e';
       });
     }
@@ -443,7 +447,9 @@ class _ScoreBrowserState extends State<ScoreBrowser> {
 
                 // Score canvas
                 Expanded(
-                  child: _pages == null
+                  child: _open != null
+                      ? _editor(_open!)
+                      : _pages == null
                       ? Center(
                           child: Column(
                             mainAxisSize: MainAxisSize.min,
@@ -465,20 +471,6 @@ class _ScoreBrowserState extends State<ScoreBrowser> {
                                 style: TextStyle(color: colorScheme.error),
                               ),
                             )
-                          : _editable
-                              ? AbsorbPointer(
-                                  // Not while another score is loading.
-                                  absorbing: _loading,
-                                  child: ScoreEditor(
-                                      key: ObjectKey(_pages),
-                                      pages: _pages!,
-                                      title: _bundledScores[_selectedIndex].title,
-                                      fontDir: _fontDir,
-                                      dpi: _renderDpi,
-                                      zoom: _scale,
-                                      onUnsavedChanged: (unsaved) => _unsaved = unsaved,
-                                  ),
-                                )
                           : BitmapScoreView(
                               pages: _pages!,
                               // Convert user zoom to display scale:
@@ -491,6 +483,21 @@ class _ScoreBrowserState extends State<ScoreBrowser> {
             ),
           ),
         ],
+      ),
+    );
+  }
+
+  Widget _editor(EditorPagesDto open) {
+    return AbsorbPointer(
+      // Not while another score is loading.
+      absorbing: _loading,
+      child: ScoreEditor(
+        key: ObjectKey(open),
+        pages: open,
+        title: _bundledScores[_selectedIndex].title,
+        fontDir: _fontDir,
+        zoom: _scale,
+        onUnsavedChanged: (unsaved) => _unsaved = unsaved,
       ),
     );
   }
