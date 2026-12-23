@@ -20,6 +20,15 @@ use super::draw_object::{
 use super::draw_tuplet::draw_tuplet;
 use super::helpers::{count_staves, first_staff_lnspace, TieEndpoint};
 
+/// Bravura's metadata, if its file is there. It is read once, since that takes longer
+/// than drawing.
+fn bravura_metadata() -> Option<&'static SmuflMetadata> {
+    static METADATA: std::sync::OnceLock<Option<SmuflMetadata>> = std::sync::OnceLock::new();
+    METADATA
+        .get_or_init(|| SmuflMetadata::load("assets/fonts/bravura_metadata.json").ok())
+        .as_ref()
+}
+
 /// Render an entire score through a MusicRenderer.
 ///
 /// This is the Rust equivalent of DrawScoreRange() from DrawHighLevel.cp (line 1145).
@@ -43,21 +52,20 @@ pub fn render_score(score: &InterpretedScore, renderer: &mut dyn MusicRenderer) 
     // lnspace = staff_height_pt / 4.0 (line space in points, same as SMuFL "staff space" unit)
     let lnspace = first_staff_lnspace(score);
 
-    let (staff_lw, ledger_lw, stem_lw, bar_lw) =
-        if let Ok(metadata) = SmuflMetadata::load("assets/fonts/bravura_metadata.json") {
-            // Use SMuFL metadata values: convert staff spaces → points
-            metadata.compute_line_widths_pt(lnspace * 4.0)
-        } else {
-            // Fallback to OG defaults (percentages of lnSpace)
-            // OG stores: STAFFLW_DFLT=8, LEDGERLW_DFLT=13, STEMLW_DFLT=8, BARLINELW_DFLT=10
-            // Reference: Initialize.cp:952-955, PS_Stdio.cp PS_Recompute() lines 2023-2048
-            (
-                0.08 * lnspace, // 8% of lnSpace
-                0.13 * lnspace, // 13% of lnSpace
-                0.08 * lnspace, // 8% of lnSpace
-                0.10 * lnspace, // 10% of lnSpace
-            )
-        };
+    let (staff_lw, ledger_lw, stem_lw, bar_lw) = if let Some(metadata) = bravura_metadata() {
+        // Use SMuFL metadata values: convert staff spaces → points
+        metadata.compute_line_widths_pt(lnspace * 4.0)
+    } else {
+        // Fallback to OG defaults (percentages of lnSpace)
+        // OG stores: STAFFLW_DFLT=8, LEDGERLW_DFLT=13, STEMLW_DFLT=8, BARLINELW_DFLT=10
+        // Reference: Initialize.cp:952-955, PS_Stdio.cp PS_Recompute() lines 2023-2048
+        (
+            0.08 * lnspace, // 8% of lnSpace
+            0.13 * lnspace, // 13% of lnSpace
+            0.08 * lnspace, // 8% of lnSpace
+            0.10 * lnspace, // 10% of lnSpace
+        )
+    };
 
     renderer.set_widths(staff_lw, ledger_lw, stem_lw, bar_lw);
 
@@ -86,6 +94,8 @@ pub fn render_score(score: &InterpretedScore, renderer: &mut dyn MusicRenderer) 
     // when PAGE objects are encountered in the walk.
     // Reference: PS_Stdio.cp, PS_NewPage() / PS_EndPage()
     let mut current_page: i32 = -1; // -1 = no page started yet
+                                    // Objects on a page that isn't drawn only update the context.
+    let mut drawn = true;
 
     // Track whether the next Measure object is the first in its system.
     // Used by draw_measure to decide measure number placement.
@@ -95,6 +105,12 @@ pub fn render_score(score: &InterpretedScore, renderer: &mut dyn MusicRenderer) 
     for obj in score.walk() {
         // Update context BEFORE drawing (matches C++ pipeline)
         ctx.update_from_object(obj, score);
+
+        if let ObjData::Page(page) = &obj.data {
+            drawn = renderer.draws_page((page.sheet_num + 1) as u32);
+        } else if !drawn {
+            continue;
+        }
 
         match &obj.data {
             // PAGE objects trigger page breaks for multi-page NGL scores.

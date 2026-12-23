@@ -28,7 +28,7 @@ pub mod command_renderer;
 pub mod pdf_renderer;
 pub mod types;
 
-pub use bitmap_renderer::BitmapRenderer;
+pub use bitmap_renderer::{BitmapRenderer, Fonts};
 pub use command::RenderCommand;
 pub use command_renderer::CommandRenderer;
 pub use pdf_renderer::PdfRenderer;
@@ -245,6 +245,11 @@ pub trait MusicRenderer {
     ///
     /// Reference: PS_Stdio.cp, PS_NewPage(), line 1016
     fn begin_page(&mut self, page_num: u32);
+
+    /// Whether anything drawn on this page would be kept.
+    fn draws_page(&self, _page_num: u32) -> bool {
+        true
+    }
 
     /// End the current page.
     ///

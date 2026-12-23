@@ -225,15 +225,23 @@ pub struct BitmapRenderer {
     /// State stack for save/restore.
     state_stack: Vec<RenderState>,
 
+    fonts: Fonts,
+}
+
+/// The fonts of a `BitmapRenderer`, with the outlines used so far. Reading them takes
+/// longer than drawing a page, so one that draws often can pass them on to the next
+/// renderer.
+#[derive(Default)]
+pub struct Fonts {
     /// Music font (Bravura or other SMuFL font).
-    music_font: Option<LoadedFont>,
+    music: Option<LoadedFont>,
     /// Sonata legacy music font (optional; used for OG comparison).
-    sonata_font: Option<LoadedFont>,
+    sonata: Option<LoadedFont>,
     /// Reverse mapping: SMuFL code point → Sonata char code.
     /// Built when Sonata font is loaded, used to intercept Smufl glyphs.
     smufl_to_sonata: HashMap<u32, u32>,
     /// Text fonts keyed by role: "sans", "sans-bold", "serif-italic", etc.
-    text_fonts: HashMap<String, LoadedFont>,
+    text: HashMap<String, LoadedFont>,
 }
 
 impl BitmapRenderer {
@@ -253,18 +261,25 @@ impl BitmapRenderer {
             page_has_content: false,
             state: RenderState::default(),
             state_stack: Vec::new(),
-            music_font: None,
-            sonata_font: None,
-            smufl_to_sonata: HashMap::new(),
-            text_fonts: HashMap::new(),
+            fonts: Fonts::default(),
         }
+    }
+
+    /// Use fonts loaded by another renderer.
+    pub fn set_fonts(&mut self, fonts: Fonts) {
+        self.fonts = fonts;
+    }
+
+    /// Take the fonts out, when done drawing.
+    pub fn into_fonts(self) -> Fonts {
+        self.fonts
     }
 
     /// Load a SMuFL-compatible music font (e.g. Bravura.otf).
     pub fn load_music_font(&mut self, data: Vec<u8>) -> bool {
         // Scan SMuFL Private Use Area (U+E000..U+F8FF)
         if let Some(font) = LoadedFont::load(data, std::slice::from_ref(&(0xE000..=0xF8FF))) {
-            self.music_font = Some(font);
+            self.fonts.music = Some(font);
             true
         } else {
             false
@@ -307,8 +322,8 @@ impl BitmapRenderer {
                 font.cmap.len(),
                 rev.len()
             );
-            self.smufl_to_sonata = rev;
-            self.sonata_font = Some(font);
+            self.fonts.smufl_to_sonata = rev;
+            self.fonts.sonata = Some(font);
             true
         } else {
             false
@@ -332,7 +347,7 @@ impl BitmapRenderer {
         // Scan Basic Latin + Latin-1 Supplement + Latin Extended-A
         let ranges = [0x20..=0x7E, 0xA0..=0xFF, 0x100..=0x17F];
         if let Some(font) = LoadedFont::load(data, &ranges) {
-            self.text_fonts.insert(role.to_string(), font);
+            self.fonts.text.insert(role.to_string(), font);
             true
         } else {
             false
@@ -396,6 +411,12 @@ impl BitmapRenderer {
     /// Get raw RGBA pixel data for a page (premultiplied alpha).
     pub fn page_data(&self, page: usize) -> Option<&[u8]> {
         self.pages.get(page).map(|p| p.data())
+    }
+
+    /// Take a page out as its size and RGBA pixel data, without copying it.
+    pub fn take_page(&mut self, page: usize) -> Option<(u32, u32, Vec<u8>)> {
+        let found = (page < self.pages.len()).then(|| self.pages.remove(page))?;
+        Some((found.width(), found.height(), found.take()))
     }
 
     /// Get pixel dimensions of a page.
@@ -904,7 +925,7 @@ impl MusicRenderer for BitmapRenderer {
         let mut bar_width = music_size * 0.18;
 
         // Try to get bar_width from bracketTop glyph advance width
-        if let Some(ref font) = self.music_font {
+        if let Some(ref font) = self.fonts.music {
             let top_cp: u32 = 0xE003; // bracketTop
             if let Some(gid) = font.glyph_id(top_cp) {
                 let aw = font.advance_width(gid);
@@ -920,7 +941,7 @@ impl MusicRenderer for BitmapRenderer {
         }
 
         // Draw top serif glyph (bracketTop U+E003)
-        if let Some(ref mut font) = self.music_font {
+        if let Some(ref mut font) = self.fonts.music {
             let top_cp: u32 = 0xE003;
             if let Some(gid) = font.glyph_id(top_cp) {
                 if let Some(glyph_path) = font.get_glyph_path(gid) {
@@ -939,7 +960,7 @@ impl MusicRenderer for BitmapRenderer {
         }
 
         // Draw bottom serif glyph (bracketBottom U+E004)
-        if let Some(ref mut font) = self.music_font {
+        if let Some(ref mut font) = self.fonts.music {
             let bottom_cp: u32 = 0xE004;
             if let Some(gid) = font.glyph_id(bottom_cp) {
                 if let Some(glyph_path) = font.get_glyph_path(gid) {
@@ -1073,18 +1094,18 @@ impl MusicRenderer for BitmapRenderer {
         };
 
         // If Sonata font is loaded, try to reverse-map SMuFL → Sonata and render.
-        // Compute sonata_cp before taking a mutable borrow on self.sonata_font to
-        // satisfy the borrow checker (self.smufl_to_sonata is a distinct field).
-        let sonata_cp: Option<u32> = if self.sonata_font.is_some() {
+        // Compute sonata_cp before taking a mutable borrow on self.fonts.sonata to
+        // satisfy the borrow checker (self.fonts.smufl_to_sonata is a distinct field).
+        let sonata_cp: Option<u32> = if self.fonts.sonata.is_some() {
             match glyph {
                 MusicGlyph::Sonata(ch) => Some(ch as u32),
-                MusicGlyph::Smufl(cp) => self.smufl_to_sonata.get(&cp).copied(),
+                MusicGlyph::Smufl(cp) => self.fonts.smufl_to_sonata.get(&cp).copied(),
             }
         } else {
             None
         };
         if let Some(scp) = sonata_cp {
-            if let Some(font) = self.sonata_font.as_mut() {
+            if let Some(font) = self.fonts.sonata.as_mut() {
                 if let Some(gid) = font.glyph_id(scp) {
                     if let Some(glyph_path) = font.get_glyph_path(gid) {
                         let font_size = self.state.music_size * size_percent / 100.0;
@@ -1104,7 +1125,7 @@ impl MusicRenderer for BitmapRenderer {
         }
 
         // Primary path: render from SMuFL music font (Bravura etc.)
-        if let Some(ref mut font) = self.music_font {
+        if let Some(ref mut font) = self.fonts.music {
             if let Some(gid) = font.glyph_id(codepoint) {
                 if let Some(glyph_path) = font.get_glyph_path(gid) {
                     let font_size = self.state.music_size * size_percent / 100.0;
@@ -1156,7 +1177,7 @@ impl MusicRenderer for BitmapRenderer {
         let dpi_scale = self.scale;
 
         // Try loaded text font first
-        if let Some(loaded) = self.text_fonts.get_mut(&role) {
+        if let Some(loaded) = self.fonts.text.get_mut(&role) {
             let upm = loaded.units_per_em as f32;
             let font_scale = font_size / upm * sx * dpi_scale;
             let mut cursor_x = cursor_x_start;
@@ -1234,7 +1255,7 @@ impl MusicRenderer for BitmapRenderer {
 
         // Without a pixmap, drawing does nothing.
         self.current_pixmap = None;
-        if self.only_page.is_none_or(|p| p == page_num) {
+        if self.draws_page(page_num) {
             // Create new pixmap for this page
             let pw = (self.page_width_pt * self.scale).ceil() as u32;
             let ph = (self.page_height_pt * self.scale).ceil() as u32;
@@ -1252,6 +1273,10 @@ impl MusicRenderer for BitmapRenderer {
         self.state.scale_x = 1.0;
         self.state.scale_y = 1.0;
         self.state_stack.clear();
+    }
+
+    fn draws_page(&self, page_num: u32) -> bool {
+        self.only_page.is_none_or(|p| p == page_num)
     }
 
     fn end_page(&mut self) {
@@ -1291,14 +1316,14 @@ impl MusicRenderer for BitmapRenderer {
     }
 
     fn uses_sonata_font(&self) -> bool {
-        self.sonata_font.is_some()
+        self.fonts.sonata.is_some()
     }
 
     fn measure_text_width(&self, text: &str, font: &TextFont) -> Option<f32> {
         let role = Self::text_font_role(font);
         let font_size = font.size.max(4.0);
 
-        let loaded = self.text_fonts.get(&role)?;
+        let loaded = self.fonts.text.get(&role)?;
         let upm = loaded.units_per_em as f32;
         let font_scale = font_size / upm;
 

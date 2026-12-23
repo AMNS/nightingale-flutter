@@ -20,6 +20,7 @@
 - [x] Grace notes; clefs, key and time signatures, barlines (`grace.rs`, `signs.rs`, `barlines.rs`)
 - [x] Selecting and deleting clefs, signatures and barlines
 - [x] Dynamics, hairpins, articulations, ornaments, fingerings, tremolo (`marks.rs`)
+- [x] Quick redraws: optimized debug builds, fonts kept, unchanged pages skipped
 - [ ] The other tools: text, tempo, chord symbols, endings, lines, pedal, chord slash
 - [ ] Dragging notes sideways, selecting ranges, cut and paste
 

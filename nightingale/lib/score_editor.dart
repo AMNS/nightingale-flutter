@@ -3,6 +3,7 @@ import 'dart:io' show File, Platform;
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 
+import 'package:flutter/foundation.dart' show kDebugMode;
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -75,6 +76,10 @@ const double _maxDpi = 360;
 
 class _PageImage {
   ui.Image? image;
+
+  /// What is on the page shown, and its resolution.
+  int? look;
+  double dpi = 0;
 
   /// Number of the last drawing asked for, and of the one shown.
   int asked = 0;
@@ -244,11 +249,14 @@ class _ScoreEditorState extends State<ScoreEditor> {
     final page = _images[index];
     if (page == null) return;
     final turn = ++page.asked;
+    final dpi = _dpi;
     final bitmap = await editorRenderPage(
       page: index,
       fontDir: widget.fontDir,
-      dpi: _dpi,
+      dpi: dpi,
+      shown: page.dpi == dpi ? page.look : null,
     );
+    // Nothing on it has changed.
     if (bitmap.width == 0) return;
     final image = await rgbaToImage(bitmap.rgba, bitmap.width, bitmap.height);
     // It may have been hidden meanwhile, or a later drawing may be there already.
@@ -260,6 +268,8 @@ class _ScoreEditorState extends State<ScoreEditor> {
     setState(() {
       page.image = image;
       page.shown = turn;
+      page.look = bitmap.look;
+      page.dpi = dpi;
     });
     old?.dispose();
   }
@@ -272,10 +282,14 @@ class _ScoreEditorState extends State<ScoreEditor> {
 
   Future<void> _run(Future<EditorStateDto> Function() action) async {
     if (!mounted) return;
+    final time = Stopwatch()..start();
     try {
       final state = await action();
       if (state.changedPage >= 0) {
         await _drawPage(state.changedPage);
+        if (kDebugMode) {
+          debugPrint('[Nightingale] Redrawn in ${time.elapsedMilliseconds} ms');
+        }
         // A tie or slur can go on to the next page.
         for (final page in _images.keys.toList()) {
           if (page != state.changedPage) unawaited(_drawPage(page));
