@@ -224,12 +224,13 @@ impl ContextState {
                 }
             }
 
-            ObjData::Dynamic(_dynamic) => {
-                // Dynamic object: iterate subobjects and update dynamicType per staff
+            ObjData::Dynamic(dynamic) if dynamic.dynamic_type < FIRSTHAIRPIN_DYNAM as i8 => {
+                // Update dynamicType per staff. The type is the object's; the subobjects'
+                // own is not used. Hairpins do not count.
                 if let Some(adynamic_list) = score.dynamics.get(&obj.header.first_sub_obj) {
                     for adynamic in adynamic_list {
                         if let Some(ctx) = self.get_mut(adynamic.header.staffn) {
-                            ctx.dynamic_type = adynamic.header.sub_type;
+                            ctx.dynamic_type = dynamic.dynamic_type;
                         }
                     }
                 }

@@ -1,10 +1,11 @@
 //! Recompute values that original Nightingale stored in its files, and compare.
 
 use nightingale_core::accidentals::effective_acc;
-use nightingale_core::context::build_context_map;
+use nightingale_core::context::{build_context_map, ContextState};
 use nightingale_core::defs::HALF_L_DUR;
 use nightingale_core::edit::notes::{note_ystem, voice_role};
 use nightingale_core::edit::spans;
+use nightingale_core::midi::export::dynamic_to_velocity;
 use nightingale_core::ngl::interpret::{InterpretedScore, ObjData};
 use nightingale_core::ngl::{interpret_heap, NglFile};
 use nightingale_core::obj_types::ANoteBeam;
@@ -259,4 +260,31 @@ fn beams() {
     assert!(subs_differ * 100 < made);
     // The other stems were moved or flipped, or have other lengths.
     assert!(near * 10 > stems * 9);
+}
+
+/// OG gives a new note the velocity of the dynamic mark in effect.
+#[test]
+fn velocities() {
+    let (mut total, mut same) = (0, 0);
+    for name in ngl_fixtures() {
+        let score = load(&name);
+        let mut context = ContextState::new(64);
+        for obj in score.walk() {
+            context.update_from_object(obj, &score);
+            if !matches!(obj.data, ObjData::Sync(_)) {
+                continue;
+            }
+            for n in score.get_notes(obj.header.first_sub_obj) {
+                if n.rest {
+                    continue;
+                }
+                let dynamic = context.get(n.header.staffn).unwrap().dynamic_type;
+                total += 1;
+                same += (dynamic_to_velocity(dynamic) == n.on_velocity) as i32;
+            }
+        }
+    }
+    eprintln!("{same} of {total} velocities match");
+    // The others were played in from a keyboard or changed by hand.
+    assert!(same * 10 > total * 8);
 }
