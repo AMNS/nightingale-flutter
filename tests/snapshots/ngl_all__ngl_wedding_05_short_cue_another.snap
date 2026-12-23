@@ -1,0 +1,54 @@
+---
+source: tests/ngl_all.rs
+expression: summary
+---
+=== COMMAND COUNTS ===
+BarLine: 44
+Beam: 14
+BeginPage: 1
+ConnectorLine: 2
+EndPage: 1
+LedgerLine: 47
+MusicChar: 177
+NoteStem: 95
+SetMusicSize: 8
+SetWidths: 1
+Slur: 18
+Staff: 8
+TextString: 18
+TOTAL: 434
+
+=== STAVES ===
+y=71.3 x=[106.5..567.0] lines=5 spacing=4.75
+y=120.0 x=[106.5..567.0] lines=5 spacing=4.75
+y=169.5 x=[106.5..567.0] lines=5 spacing=4.75
+y=218.0 x=[106.5..567.0] lines=5 spacing=4.75
+y=309.8 x=[36.0..567.0] lines=5 spacing=4.75
+y=358.5 x=[36.0..567.0] lines=5 spacing=4.75
+y=408.0 x=[36.0..567.0] lines=5 spacing=4.75
+y=456.5 x=[36.0..567.0] lines=5 spacing=4.75
+
+=== BARLINES: 44 total ===
+
+=== BEAMS: 14 total ===
+
+=== STEMS: 95 total ===
+
+=== SLURS: 18 total ===
+
+=== GLYPHS ===
+Smufl(57424): 4
+Smufl(57436): 2
+Smufl(57442): 2
+Smufl(57476): 8
+Smufl(57506): 15
+Smufl(57507): 24
+Smufl(57508): 71
+Smufl(57813): 1
+Smufl(57831): 3
+Smufl(57952): 17
+Smufl(57954): 7
+Smufl(58532): 6
+Smufl(58533): 8
+Smufl(58595): 3
+Smufl(59523): 6

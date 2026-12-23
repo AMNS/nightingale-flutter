@@ -11,7 +11,7 @@ Bracket: 42
 ConnectorLine: 14
 EndPage: 14
 FrameRect: 1
-LedgerLine: 699
+LedgerLine: 675
 Line: 12
 MusicChar: 2976
 NoteStem: 1387
@@ -20,7 +20,7 @@ SetWidths: 1
 Slur: 94
 Staff: 195
 TextString: 17
-TOTAL: 6604
+TOTAL: 6580
 
 === STAVES ===
 y=107.0 x=[116.0..575.0] lines=5 spacing=4.00

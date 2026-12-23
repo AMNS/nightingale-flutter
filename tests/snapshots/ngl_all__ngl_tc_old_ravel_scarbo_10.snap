@@ -10,7 +10,7 @@ Brace: 5
 ConnectorLine: 5
 EndPage: 1
 HDashedLine: 4
-LedgerLine: 243
+LedgerLine: 209
 Line: 3
 MusicChar: 519
 NoteStem: 195
@@ -19,7 +19,7 @@ SetWidths: 1
 Slur: 38
 Staff: 10
 TextString: 13
-TOTAL: 1126
+TOTAL: 1092
 
 === STAVES ===
 y=88.0 x=[54.0..558.0] lines=5 spacing=4.00

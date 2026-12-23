@@ -7,14 +7,14 @@ BarLine: 5
 BeginPage: 2
 Brace: 2
 EndPage: 2
-LedgerLine: 18
+LedgerLine: 48
 MusicChar: 360
 NoteStem: 48
 SetMusicSize: 32
 SetWidths: 1
 Staff: 32
 TextString: 3
-TOTAL: 505
+TOTAL: 535
 
 === STAVES ===
 y=72.0 x=[72.0..558.0] lines=5 spacing=6.00

@@ -9,7 +9,7 @@ BeginPage: 1
 Brace: 4
 ConnectorLine: 4
 EndPage: 1
-LedgerLine: 47
+LedgerLine: 45
 Line: 3
 MusicChar: 409
 NoteStem: 196
@@ -18,7 +18,7 @@ SetWidths: 1
 Slur: 56
 Staff: 8
 TextString: 12
-TOTAL: 807
+TOTAL: 805
 
 === STAVES ===
 y=67.0 x=[92.0..740.0] lines=5 spacing=5.00

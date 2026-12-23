@@ -1,0 +1,153 @@
+---
+source: tests/ngl_all.rs
+expression: summary
+---
+=== COMMAND COUNTS ===
+BarLine: 852
+Beam: 399
+BeginPage: 8
+ConnectorLine: 24
+EndPage: 8
+LedgerLine: 454
+Line: 16
+MusicChar: 3764
+NoteStem: 2105
+SetMusicSize: 96
+SetWidths: 1
+Slur: 335
+Staff: 96
+TextString: 278
+TOTAL: 8436
+
+=== STAVES ===
+y=44.1 x=[93.0..583.0] lines=5 spacing=4.50
+y=101.9 x=[93.0..583.0] lines=5 spacing=4.50
+y=159.9 x=[93.0..583.0] lines=5 spacing=4.50
+y=218.4 x=[93.0..583.0] lines=5 spacing=4.50
+y=287.5 x=[29.0..583.0] lines=5 spacing=4.50
+y=345.3 x=[29.0..583.0] lines=5 spacing=4.50
+y=403.4 x=[29.0..583.0] lines=5 spacing=4.50
+y=461.9 x=[29.0..583.0] lines=5 spacing=4.50
+y=530.9 x=[29.0..583.0] lines=5 spacing=4.50
+y=588.8 x=[29.0..583.0] lines=5 spacing=4.50
+y=646.8 x=[29.0..583.0] lines=5 spacing=4.50
+y=705.3 x=[29.0..583.0] lines=5 spacing=4.50
+y=44.1 x=[29.0..583.0] lines=5 spacing=4.50
+y=101.9 x=[29.0..583.0] lines=5 spacing=4.50
+y=159.9 x=[29.0..583.0] lines=5 spacing=4.50
+y=218.4 x=[29.0..583.0] lines=5 spacing=4.50
+y=287.5 x=[29.0..583.0] lines=5 spacing=4.50
+y=345.3 x=[29.0..583.0] lines=5 spacing=4.50
+y=403.4 x=[29.0..583.0] lines=5 spacing=4.50
+y=461.9 x=[29.0..583.0] lines=5 spacing=4.50
+y=530.9 x=[29.0..583.0] lines=5 spacing=4.50
+y=588.8 x=[29.0..583.0] lines=5 spacing=4.50
+y=646.8 x=[29.0..583.0] lines=5 spacing=4.50
+y=705.3 x=[29.0..583.0] lines=5 spacing=4.50
+y=44.1 x=[29.0..583.0] lines=5 spacing=4.50
+y=101.9 x=[29.0..583.0] lines=5 spacing=4.50
+y=159.9 x=[29.0..583.0] lines=5 spacing=4.50
+y=218.4 x=[29.0..583.0] lines=5 spacing=4.50
+y=287.5 x=[29.0..583.0] lines=5 spacing=4.50
+y=345.3 x=[29.0..583.0] lines=5 spacing=4.50
+y=403.4 x=[29.0..583.0] lines=5 spacing=4.50
+y=461.9 x=[29.0..583.0] lines=5 spacing=4.50
+y=530.9 x=[29.0..583.0] lines=5 spacing=4.50
+y=588.8 x=[29.0..583.0] lines=5 spacing=4.50
+y=646.8 x=[29.0..583.0] lines=5 spacing=4.50
+y=705.3 x=[29.0..583.0] lines=5 spacing=4.50
+y=44.1 x=[29.0..583.0] lines=5 spacing=4.50
+y=101.9 x=[29.0..583.0] lines=5 spacing=4.50
+y=159.9 x=[29.0..583.0] lines=5 spacing=4.50
+y=218.4 x=[29.0..583.0] lines=5 spacing=4.50
+y=287.5 x=[29.0..583.0] lines=5 spacing=4.50
+y=345.3 x=[29.0..583.0] lines=5 spacing=4.50
+y=403.4 x=[29.0..583.0] lines=5 spacing=4.50
+y=461.9 x=[29.0..583.0] lines=5 spacing=4.50
+y=530.9 x=[29.0..583.0] lines=5 spacing=4.50
+y=588.8 x=[29.0..583.0] lines=5 spacing=4.50
+y=646.8 x=[29.0..583.0] lines=5 spacing=4.50
+y=705.3 x=[29.0..583.0] lines=5 spacing=4.50
+y=44.1 x=[29.0..583.0] lines=5 spacing=4.50
+y=101.9 x=[29.0..583.0] lines=5 spacing=4.50
+y=159.9 x=[29.0..583.0] lines=5 spacing=4.50
+y=218.4 x=[29.0..583.0] lines=5 spacing=4.50
+y=287.5 x=[29.0..583.0] lines=5 spacing=4.50
+y=345.3 x=[29.0..583.0] lines=5 spacing=4.50
+y=403.4 x=[29.0..583.0] lines=5 spacing=4.50
+y=461.9 x=[29.0..583.0] lines=5 spacing=4.50
+y=530.9 x=[29.0..583.0] lines=5 spacing=4.50
+y=588.8 x=[29.0..583.0] lines=5 spacing=4.50
+y=646.8 x=[29.0..583.0] lines=5 spacing=4.50
+y=705.3 x=[29.0..583.0] lines=5 spacing=4.50
+y=44.1 x=[29.0..583.0] lines=5 spacing=4.50
+y=101.9 x=[29.0..583.0] lines=5 spacing=4.50
+y=159.9 x=[29.0..583.0] lines=5 spacing=4.50
+y=218.4 x=[29.0..583.0] lines=5 spacing=4.50
+y=287.5 x=[29.0..583.0] lines=5 spacing=4.50
+y=345.3 x=[29.0..583.0] lines=5 spacing=4.50
+y=403.4 x=[29.0..583.0] lines=5 spacing=4.50
+y=461.9 x=[29.0..583.0] lines=5 spacing=4.50
+y=530.9 x=[29.0..583.0] lines=5 spacing=4.50
+y=588.8 x=[29.0..583.0] lines=5 spacing=4.50
+y=646.8 x=[29.0..583.0] lines=5 spacing=4.50
+y=705.3 x=[29.0..583.0] lines=5 spacing=4.50
+y=44.1 x=[29.0..583.0] lines=5 spacing=4.50
+y=101.9 x=[29.0..583.0] lines=5 spacing=4.50
+y=159.9 x=[29.0..583.0] lines=5 spacing=4.50
+y=218.4 x=[29.0..583.0] lines=5 spacing=4.50
+y=287.5 x=[29.0..583.0] lines=5 spacing=4.50
+y=345.3 x=[29.0..583.0] lines=5 spacing=4.50
+y=403.4 x=[29.0..583.0] lines=5 spacing=4.50
+y=461.9 x=[29.0..583.0] lines=5 spacing=4.50
+y=530.9 x=[29.0..583.0] lines=5 spacing=4.50
+y=588.8 x=[29.0..583.0] lines=5 spacing=4.50
+y=646.8 x=[29.0..583.0] lines=5 spacing=4.50
+y=705.3 x=[29.0..583.0] lines=5 spacing=4.50
+y=44.1 x=[29.0..583.0] lines=5 spacing=4.50
+y=101.9 x=[29.0..583.0] lines=5 spacing=4.50
+y=159.9 x=[29.0..583.0] lines=5 spacing=4.50
+y=218.4 x=[29.0..583.0] lines=5 spacing=4.50
+y=287.5 x=[29.0..583.0] lines=5 spacing=4.50
+y=345.3 x=[29.0..583.0] lines=5 spacing=4.50
+y=403.4 x=[29.0..583.0] lines=5 spacing=4.50
+y=461.9 x=[29.0..583.0] lines=5 spacing=4.50
+y=530.9 x=[29.0..583.0] lines=5 spacing=4.50
+y=588.8 x=[29.0..583.0] lines=5 spacing=4.50
+y=646.8 x=[29.0..583.0] lines=5 spacing=4.50
+y=705.3 x=[29.0..583.0] lines=5 spacing=4.50
+
+=== BARLINES: 852 total ===
+
+=== BEAMS: 399 total ===
+
+=== STEMS: 2105 total ===
+
+=== SLURS: 335 total ===
+
+=== GLYPHS ===
+Smufl(57424): 48
+Smufl(57436): 24
+Smufl(57442): 24
+Smufl(57474): 12
+Smufl(57475): 12
+Smufl(57476): 24
+Smufl(57507): 286
+Smufl(57508): 1819
+Smufl(57811): 6
+Smufl(57813): 10
+Smufl(57831): 519
+Smufl(57920): 91
+Smufl(57921): 117
+Smufl(57952): 25
+Smufl(57953): 1
+Smufl(57954): 536
+Smufl(58560): 20
+Smufl(58595): 64
+Smufl(58596): 5
+Smufl(58597): 49
+Smufl(58598): 46
+Smufl(58658): 4
+Smufl(58668): 10
+Smufl(58669): 10
+Smufl(59523): 2

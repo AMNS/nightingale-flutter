@@ -8,7 +8,7 @@ Beam: 96
 BeginPage: 2
 Brace: 6
 EndPage: 2
-LedgerLine: 600
+LedgerLine: 205
 MusicChar: 573
 NoteStem: 205
 SetMusicSize: 12
@@ -16,7 +16,7 @@ SetWidths: 1
 Slur: 43
 Staff: 12
 TextString: 2
-TOTAL: 1578
+TOTAL: 1183
 
 === STAVES ===
 y=72.0 x=[72.0..558.0] lines=5 spacing=6.00

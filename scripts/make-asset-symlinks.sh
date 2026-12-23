@@ -37,6 +37,12 @@ for name in \
   ln -sf "${FIXTURES_REL}/${name}.ngl" "$SCORES/${name}.ngl"
 done
 
+# The wedding music (32 files, with extracted parts)
+for file in "$REPO_ROOT"/tests/fixtures/wedding_*.ngl; do
+  name="$(basename "$file")"
+  ln -sf "${FIXTURES_REL}/${name}" "$SCORES/${name}"
+done
+
 # Notelist examples (41 files) — canonical location: tests/notelist_examples/
 for name in \
     accidentals "BachEbSonata_20.2sizes" BachEbSonata_20 BachStAnne_63 \
@@ -53,5 +59,5 @@ for name in \
 done
 
 echo "Done. Symlinks in $SCORES"
-echo "  .ngl → tests/fixtures/            (17 files)"
+echo "  .ngl → tests/fixtures/            (49 files)"
 echo "  .nl  → tests/notelist_examples/   (41 files)"

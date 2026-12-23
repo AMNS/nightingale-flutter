@@ -9,16 +9,16 @@ BeginPage: 14
 Brace: 28
 ConnectorLine: 28
 EndPage: 14
-LedgerLine: 1338
+LedgerLine: 1162
 LineHorizontalThick: 269
-MusicChar: 3389
+MusicChar: 3405
 NoteStem: 1332
 SetMusicSize: 140
 SetWidths: 1
 Slur: 64
 Staff: 140
 TextString: 675
-TOTAL: 8353
+TOTAL: 8193
 
 === STAVES ===
 y=113.1 x=[134.0..763.0] lines=5 spacing=4.50
@@ -185,6 +185,8 @@ Smufl(57920): 21
 Smufl(57921): 2
 Smufl(57953): 8
 Smufl(57954): 256
+Smufl(57962): 8
+Smufl(57963): 8
 Smufl(58560): 5
 Smufl(58595): 143
 Smufl(58596): 5

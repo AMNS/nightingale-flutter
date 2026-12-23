@@ -614,8 +614,8 @@ pub fn sonata_char_to_smufl(ch: u8) -> Option<u32> {
         0xB5 => Some(0xE56E), // MCH_longInvMordent -> ornamentTremblement
 
         // Dynamic marks
-        0xB8 => Some(0xE52F), // MCH_ppp -> dynamicPPP
-        0xB9 => Some(0xE531), // MCH_pp -> dynamicPP
+        0xB8 => Some(0xE52A), // MCH_ppp -> dynamicPPP
+        0xB9 => Some(0xE52B), // MCH_pp -> dynamicPP
         0x70 => Some(0xE520), // 'p' = MCH_p -> dynamicPiano
         0x50 => Some(0xE52C), // 'P' = MCH_mp -> dynamicMP
         0x46 => Some(0xE52D), // 'F' = MCH_mf -> dynamicMF

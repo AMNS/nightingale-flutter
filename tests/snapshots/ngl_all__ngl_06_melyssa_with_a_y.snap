@@ -9,7 +9,7 @@ BeginPage: 22
 Bracket: 22
 ConnectorLine: 22
 EndPage: 22
-LedgerLine: 952
+LedgerLine: 913
 Line: 12
 LineHorizontalThick: 143
 MusicChar: 3922
@@ -19,7 +19,7 @@ SetWidths: 1
 Slur: 280
 Staff: 154
 TextString: 880
-TOTAL: 8713
+TOTAL: 8674
 
 === STAVES ===
 y=75.4 x=[126.0..763.0] lines=5 spacing=4.50

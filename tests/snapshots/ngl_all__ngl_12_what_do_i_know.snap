@@ -8,15 +8,15 @@ Beam: 686
 BeginPage: 20
 ConnectorLine: 40
 EndPage: 20
-LedgerLine: 1560
+LedgerLine: 1425
 MusicChar: 5111
 NoteStem: 1748
 SetMusicSize: 160
 SetWidths: 1
-Slur: 95
+Slur: 98
 Staff: 160
 TextString: 1103
-TOTAL: 11184
+TOTAL: 11052
 
 === STAVES ===
 y=76.8 x=[176.0..763.0] lines=5 spacing=4.50
@@ -186,7 +186,7 @@ y=516.0 x=[122.0..763.0] lines=5 spacing=4.50
 
 === STEMS: 1748 total ===
 
-=== SLURS: 95 total ===
+=== SLURS: 98 total ===
 
 === GLYPHS ===
 Smufl(57424): 80

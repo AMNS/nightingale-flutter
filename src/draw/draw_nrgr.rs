@@ -9,6 +9,7 @@ use crate::context::ContextState;
 use crate::defs::*;
 use crate::ngl::interpret::{InterpretedObject, InterpretedScore};
 use crate::obj_types::{ANote, Context, XSTD_OFFSET};
+use crate::pitch_utils::clef_middle_c_half_ln;
 use crate::render::types::{ddist_to_render, ddist_wide_to_render, MusicGlyph};
 use crate::render::MusicRenderer;
 use crate::utility::{acc_x_offset, std2d};
@@ -169,6 +170,72 @@ pub(crate) fn find_stem_down(
     anote.ystem > anote.yd
 }
 
+/// `DrawNCLedgers`, `GetNCLedgerInfo` and `DrawNoteLedgers`: the ledger lines of a note or
+/// chord. They are longer as far as the furthest note on the other side of the stem.
+fn draw_ledgers(
+    note: &crate::obj_types::ANote,
+    all: &[crate::obj_types::ANote],
+    ctx: &crate::obj_types::Context,
+    x: f32,
+    lnspace: f32,
+    renderer: &mut dyn MusicRenderer,
+) {
+    // `config.ledgerLLen` and `config.ledgerLOtherLen`, in 32nds of a space
+    // WIDENOTEHEAD_PCT
+    let size = match note.header.sub_type {
+        BREVE_L_DUR => 1.6,
+        WHOLE_L_DUR => 1.35,
+        _ => 1.0,
+    };
+    let long_side = 48.0 / 32.0 * lnspace * size;
+    let short_side = 12.0 / 32.0 * lnspace;
+    let sticks_out = long_side - 1.125 * lnspace * size;
+    let stem_down = note.ystem > note.yd;
+    let lines = ctx.staff_lines as i16;
+
+    // Heights in quarter-spaces from the top of the staff
+    let middle_c = 2 * clef_middle_c_half_ln(ctx.clef_type as u8);
+    let chord = all.iter().filter(|n| {
+        let same = n.voice == note.voice && n.header.staffn == note.header.staffn;
+        !n.rest && (same && note.in_chord || std::ptr::eq(*n, note))
+    });
+    let heights: Vec<(i16, bool)> = chord
+        .map(|n| (n.yqpit as i16 + middle_c, n.other_stem_side))
+        .collect();
+    let far = |above: bool, across: bool| {
+        let some = heights.iter().filter(|(_, o)| !across || *o).map(|h| h.0);
+        if above {
+            some.min()
+        } else {
+            some.max()
+        }
+    };
+    for above in [true, false] {
+        let Some(end) = far(above, false) else {
+            continue;
+        };
+        let across = far(above, true).unwrap_or(0);
+        let mut at = if above { -4 } else { 4 * lines };
+        while if above { at >= end } else { at <= end } {
+            let is_long = if above {
+                at >= across && across < 0
+            } else {
+                at <= across
+            };
+            let (left, length) = match (is_long, stem_down) {
+                (true, true) => (x - long_side, 2.0 * long_side),
+                (true, false) => (x - sticks_out, 2.0 * long_side),
+                (false, true) => (x - short_side, long_side + short_side),
+                (false, false) => (x - sticks_out, long_side + short_side),
+            };
+            let down = at as i32 * ctx.staff_height as i32 / (4 * (lines as i32 - 1)).max(1);
+            let y = ddist_wide_to_render(ctx.staff_top as i32 + down);
+            renderer.ledger_line(y, left + length / 2.0, length / 2.0);
+            at += if above { -4 } else { 4 };
+        }
+    }
+}
+
 /// Draw a single note (notehead, accidental, ledger lines, stem, flag, dots).
 ///
 /// Reference: DrawNRGR.cp, DrawNote() (line 662)
@@ -257,43 +324,25 @@ fn draw_note(
             // Reference: utility.rs acc_x_offset() implements AccXDOffset from DrawUtils.cp:1519-1527
             let offset_ddist =
                 acc_x_offset(xmove, note_ctx.staff_height, note_ctx.staff_lines as i16);
-            let acc_x = acc_anchor - ddist_to_render(offset_ddist);
+            let mut acc_x = acc_anchor - ddist_to_render(offset_ddist);
+            if anote.courtesy_acc != 0 {
+                // In parentheses, from `config.courtesyAccLXD` and `courtesyAccRXD`, in
+                // eighths of a space. STD_ACCWIDTH and COURTESYACC_PARENWID
+                let acc_width = 9.0 / 8.0 * lnspace;
+                let right = acc_x + acc_width - 4.0 * acc_width / 5.0;
+                acc_x = right - lnspace;
+                let left = acc_x - 6.0 / 8.0 * lnspace;
+                renderer.music_char(left, note_y, MusicGlyph::smufl(0xE26A), 100.0);
+                renderer.music_char(right, note_y, MusicGlyph::smufl(0xE26B), 100.0);
+            }
             renderer.music_char(acc_x, note_y, MusicGlyph::smufl(acc_glyph), 100.0);
         }
     }
 
-    // Draw ledger lines if needed
-    // Reference: DrawUtils.cp NoteLedgers() (line 1552)
-    // Config defaults: ledgerLLen=48, ledgerLOtherLen=12 (in 32nds of lnSpace)
-    let ledgers = ledger_lines_for_note(anote.yd, note_ctx.staff_height);
-    if !ledgers.is_empty() {
-        let stem_down = anote.ystem > anote.yd;
-        // OG Ngale: dLLen = ledgerLLen * lnSpace / 32 = 48/32 = 1.5 * lnSpace
-        let d_l_len = 1.5 * lnspace;
-        // dLOtherLen = 12/32 = 0.375 * lnSpace
-        let d_l_other_len = 0.375 * lnspace;
-        // HeadWidth = 9*lnSpace*4/32 = 1.125 * lnSpace
-        let head_width = 1.125 * lnspace;
-        let d_sticks_out = d_l_len - head_width; // 0.375 * lnSpace
-
-        // Left edge of ledger line relative to note_x
-        // Note: note_x is the glyph origin (left edge of notehead)
-        let ledger_left = if stem_down {
-            note_x - d_l_other_len // extend slightly left
-        } else {
-            note_x - d_sticks_out // extend by sticks_out amount
-        };
-        let ledger_len = d_l_len + d_l_other_len; // total length: 1.875 * lnSpace
-                                                  // Compute center X for our renderer API (which takes center + half_width)
-        let ledger_center_x = ledger_left + ledger_len / 2.0;
-        let ledger_half_width = ledger_len / 2.0;
-
-        for halfline in ledgers {
-            let ledger_y = ddist_wide_to_render(
-                note_ctx.staff_top as i32 + (halfline as i32 * note_ctx.staff_height as i32 / 8),
-            );
-            renderer.ledger_line(ledger_y, ledger_center_x, ledger_half_width);
-        }
+    // A chord's ledger lines are drawn once, with the note that has the stem.
+    let is_main = !anote.in_chord || anote.ystem != anote.yd;
+    if is_main {
+        draw_ledgers(anote, anote_list, note_ctx, note_x, lnspace, renderer);
     }
 
     // Draw stem if not whole note or breve (l_dur > 2)
@@ -350,24 +399,25 @@ fn draw_note(
         };
 
         // Stem endpoints: from near notehead to ystem.
-        // Temporarily removing beam extension to debug beam/stem alignment.
-        // TODO: Re-evaluate if extension is needed based on OG coordinate semantics.
-        // Reference: PS_Stdio.cp, PS_NoteStem(), line 1725-1731
-        let beam_extend = 0.0; // was: if anote.beamed { 0.5_f32 } else { 0.0 };
+        // Reference: PS_Stdio.cp, PS_NoteStem(), line 1725-1731: a stem up to a beam ends
+        // half a point short, inside the beam.
+        let into_beam = if anote.beamed { 0.5 } else { 0.0 };
+        // OG's `stemFudge`: a stem down starts a little below the middle of the notehead,
+        // so its corner doesn't show at the notehead's edge.
+        let line_space = note_ctx.staff_height / (note_ctx.staff_lines as i16 - 1).max(1);
+        let stem_fudge = 3 * line_space / 20;
         let stem_top = if stem_down {
             // Stem down: ystem is below (larger y), yd is above.
-            // Top = notehead, bottom = ystem + extension
-            d2r_sum(note_ctx.staff_top, anote.ystem.min(stem_near_yd))
+            d2r_sum3(
+                note_ctx.staff_top,
+                anote.ystem.min(stem_near_yd),
+                stem_fudge,
+            )
         } else {
-            // Stem up: ystem is above (smaller y), extend further up (subtract)
-            d2r_sum(note_ctx.staff_top, anote.ystem.min(stem_near_yd)) - beam_extend
+            // Stem up: ystem is above (smaller y)
+            d2r_sum(note_ctx.staff_top, anote.ystem.min(stem_near_yd)) + into_beam
         };
-        let stem_bottom = if stem_down {
-            // Stem down: extend further down (add)
-            d2r_sum(note_ctx.staff_top, anote.ystem.max(stem_near_yd)) + beam_extend
-        } else {
-            d2r_sum(note_ctx.staff_top, anote.ystem.max(stem_near_yd))
-        };
+        let stem_bottom = d2r_sum(note_ctx.staff_top, anote.ystem.max(stem_near_yd));
 
         // Stem width: 8% of staff interline space.
         // Reference: PS_Stdio.cp:952, STEMLW_DFLT = 8 (% of lnSpace)

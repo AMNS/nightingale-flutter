@@ -56,14 +56,11 @@ pub fn render_score(score: &InterpretedScore, renderer: &mut dyn MusicRenderer) 
     let mut tie_starts: Vec<TieEndpoint> = Vec::new();
     let mut tie_ends: Vec<TieEndpoint> = Vec::new();
 
-    // Collect slur endpoints for Notelist scores (NGL slurs render via draw_slur).
+    // Collect tie and slur endpoints for Notelist scores. In .ngl files they are objects,
+    // with their own shapes, and render via draw_slur.
     // slur_starts: notes with slurred_r (start of slur arc)
     // slur_ends: notes with slurred_l (end of slur arc)
-    // Only for sources with no Slur objects (Notelist). In .ngl files the flags
-    // mark notes whose slurs exist as objects, which `draw_slur` draws.
-    let slurs_from_flags = !score
-        .walk()
-        .any(|o| matches!(&o.data, ObjData::Slur(s) if !s.tie));
+    let slurs_from_flags = !score.walk().any(|o| matches!(o.data, ObjData::Slur(_)));
     let mut slur_starts: Vec<TieEndpoint> = Vec::new();
     let mut slur_ends: Vec<TieEndpoint> = Vec::new();
 
@@ -152,8 +149,8 @@ pub fn render_score(score: &InterpretedScore, renderer: &mut dyn MusicRenderer) 
                 }
                 // Always collect tie/slur endpoints (even invisible syncs
                 // can be tie/slur anchors that affect visible objects).
-                collect_tie_endpoints(score, obj, &ctx, &mut tie_starts, &mut tie_ends);
                 if slurs_from_flags {
+                    collect_tie_endpoints(score, obj, &ctx, &mut tie_starts, &mut tie_ends);
                     collect_slur_endpoints(score, obj, &ctx, &mut slur_starts, &mut slur_ends);
                 }
             }

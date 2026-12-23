@@ -14,10 +14,10 @@ MusicChar: 785
 NoteStem: 604
 SetMusicSize: 30
 SetWidths: 1
-Slur: 38
+Slur: 36
 Staff: 30
 TextString: 89
-TOTAL: 2028
+TOTAL: 2026
 
 === STAVES ===
 y=115.5 x=[131.0..523.0] lines=5 spacing=3.50
@@ -57,7 +57,7 @@ y=587.2 x=[72.0..523.0] lines=5 spacing=3.50
 
 === STEMS: 604 total ===
 
-=== SLURS: 38 total ===
+=== SLURS: 36 total ===
 
 === GLYPHS ===
 Smufl(57424): 20
