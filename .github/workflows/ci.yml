@@ -5,6 +5,8 @@ on:
     branches: [main]
   pull_request:
     branches: [main]
+  # The Mac build runs only when started by hand, from the Actions tab.
+  workflow_dispatch:
 
 env:
   CARGO_TERM_COLOR: always
@@ -40,52 +42,19 @@ jobs:
       - name: cargo clippy
         run: cargo clippy --all-targets -- -D warnings
 
+      - name: Install pdftoppm, to turn PDFs into bitmaps
+        run: sudo apt-get update -q && sudo apt-get install -y poppler-utils
+
       - name: cargo test
         run: cargo test --all
-        # Note: PDF rendering tests run separately in the 'visual-tests' job
-        # and upload rendered output as downloadable artifacts for manual review.
+        # Leaves PDFs, exported MusicXML and bitmap differences in test-output/.
 
-  # ─── Visual tests: PDF rendering + output as artifacts ─────────────────────
-  visual-tests:
-    name: Visual tests + artifacts
-    runs-on: macos-latest
-    # Run on macOS for consistent PDF rendering (CoreGraphics).
-
-    steps:
-      - uses: actions/checkout@v4
-
-      - name: Install Rust stable
-        uses: dtolnay/rust-toolchain@stable
-
-      - name: Cache Cargo registry + build
-        uses: actions/cache@v4
-        with:
-          path: |
-            ~/.cargo/registry
-            ~/.cargo/git
-            target
-          key: ${{ runner.os }}-cargo-visual-${{ hashFiles('**/Cargo.lock') }}
-          restore-keys: ${{ runner.os }}-cargo-visual-
-
-      - name: Run all tests (includes PDF rendering + MusicXML pipeline)
-        run: cargo test --all -- --nocapture
-        # Produces PDFs and exported MusicXML in test-output/ for visual review.
-
-      - name: Upload test output (PDFs, MusicXML, diffs)
+      - name: Upload test output
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: visual-test-output
           path: test-output/
-          retention-days: 30
-          if-no-files-found: warn
-
-      - name: Upload golden bitmaps (current)
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: golden-bitmaps
-          path: tests/golden_bitmaps/
           retention-days: 30
           if-no-files-found: warn
 
@@ -167,6 +136,7 @@ jobs:
   # ─── Flutter: test + build macOS ────────────────────────────────────────────
   flutter-macos:
     name: Flutter build (macos)
+    if: github.event_name == 'workflow_dispatch'
     runs-on: macos-latest
     defaults:
       run:
