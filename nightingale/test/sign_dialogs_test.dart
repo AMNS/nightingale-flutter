@@ -83,4 +83,17 @@ void main() {
     );
     expect(choice, (barline: false, always: true));
   });
+
+  testWidgets('tremolo slashes are 1 to 6', (tester) async {
+    final slashes = await answer(
+      tester,
+      (c) => askSlashes(c, 2),
+      () async {
+        await tester.tap(find.text('3'));
+        await tester.pump();
+        await tester.tap(find.text('OK'));
+      },
+    );
+    expect(slashes, 3);
+  });
 }

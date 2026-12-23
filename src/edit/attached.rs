@@ -184,7 +184,7 @@ pub fn remove_others(score: &mut InterpretedScore, sync: Link, voice: i8, staffn
 
 /// `FixDynamicContext`: if `link` is a dynamic mark about to go, the one before it
 /// applies to what follows, as far as the next.
-fn fix_dynamic_context(score: &mut InterpretedScore, link: Link) {
+pub(super) fn fix_dynamic_context(score: &mut InterpretedScore, link: Link) {
     let is_mark = |data: &ObjData| matches!(data, ObjData::Dynamic(d) if d.dynamic_type < FIRSTHAIRPIN_DYNAM as i8);
     let Some(obj) = score.get(link).filter(|o| is_mark(&o.data)) else {
         return;
@@ -193,7 +193,7 @@ fn fix_dynamic_context(score: &mut InterpretedScore, link: Link) {
     let Some(staffn) = subs.and_then(|v| v.first()).map(|s| s.header.staffn) else {
         return;
     };
-    let mut cur = obj.header.right;
+    let after = obj.header.right;
     let old = match &obj.data {
         ObjData::Dynamic(d) => d.dynamic_type,
         _ => return,
@@ -202,7 +202,14 @@ fn fix_dynamic_context(score: &mut InterpretedScore, link: Link) {
     if new == old || !(1..FIRSTHAIRPIN_DYNAM as i8).contains(&new) {
         return;
     }
-    // EFixContForDynamic
+    carry_dynamic(score, after, staffn, new);
+}
+
+/// `EFixContForDynamic`: a dynamic mark applies from `from` as far as the next one on
+/// the staff.
+pub(super) fn carry_dynamic(score: &mut InterpretedScore, from: Link, staffn: i8, new: i8) {
+    let is_mark = |data: &ObjData| matches!(data, ObjData::Dynamic(d) if d.dynamic_type < FIRSTHAIRPIN_DYNAM as i8);
+    let mut cur = from;
     while let Some(obj) = score.get(cur) {
         let key = obj.header.first_sub_obj;
         let next = obj.header.right;
@@ -237,5 +244,45 @@ fn fix_dynamic_context(score: &mut InterpretedScore, link: Link) {
             _ => {}
         }
         cur = next;
+    }
+}
+
+/// `DSRemoveGraphic`, `DSObjRemGraphic` and their like: take away the text, tempo
+/// marks and endings attached to a clef, signature or barline that goes from these
+/// staves, or from all with `whole`.
+pub(super) fn remove_from_sign(
+    score: &mut InterpretedScore,
+    link: Link,
+    staves: &[i8],
+    whole: bool,
+) {
+    let gone = |staffn: i8| whole || staves.contains(&staffn);
+    let found: Vec<Link> = score
+        .walk()
+        .filter(|o| match &o.data {
+            ObjData::Graphic(g) => {
+                let here = g.first_obj == link || g.graphic_type == GR_DRAW && g.last_obj == link;
+                here && gone(g.ext_header.staffn)
+            }
+            ObjData::Tempo(t) => t.first_obj_l == link && gone(t.ext_header.staffn),
+            ObjData::Ending(e) => {
+                let here = e.first_obj_l == link || e.last_obj_l == link;
+                here && gone(e.ext_header.staffn)
+            }
+            _ => false,
+        })
+        .map(|o| o.index)
+        .collect();
+    for attached in found {
+        let key = score
+            .get(attached)
+            .map_or(NILINK, |o| o.header.first_sub_obj);
+        if matches!(
+            score.get(attached).map(|o| &o.data),
+            Some(ObjData::Graphic(_))
+        ) {
+            score.graphics.remove(&key);
+        }
+        unlink(score, attached);
     }
 }

@@ -12,14 +12,14 @@ ConnectorLine: 36
 EndPage: 36
 LedgerLine: 515
 Line: 36
-MusicChar: 8144
+MusicChar: 8339
 NoteStem: 2113
 SetMusicSize: 360
 SetWidths: 1
 Slur: 506
 Staff: 360
 TextString: 400
-TOTAL: 14114
+TOTAL: 14309
 
 === STAVES ===
 y=250.0 x=[131.0..749.0] lines=5 spacing=4.00
@@ -394,10 +394,11 @@ y=534.0 x=[81.0..749.0] lines=5 spacing=4.00
 === GLYPHS ===
 Smufl(57424): 252
 Smufl(57442): 108
-Smufl(57473): 100
-Smufl(57474): 140
-Smufl(57475): 30
-Smufl(57476): 450
+Smufl(57473): 139
+Smufl(57474): 222
+Smufl(57475): 81
+Smufl(57476): 472
+Smufl(57477): 1
 Smufl(57478): 80
 Smufl(57506): 81
 Smufl(57507): 73

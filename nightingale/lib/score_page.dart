@@ -1,6 +1,6 @@
 import 'dart:ui' as ui;
 
-import 'package:flutter/foundation.dart' show ValueListenable;
+import 'package:flutter/foundation.dart' show ValueListenable, listEquals;
 import 'package:flutter/gestures.dart' show PointerHoverEvent, kPrimaryButton;
 import 'package:material_ui/material_ui.dart';
 
@@ -70,6 +70,21 @@ class SlurMark {
   });
 }
 
+/// A hairpin being drawn. In points on the page.
+class HairpinMark {
+  final Offset from;
+  final double toX;
+
+  /// Whether the wide end is where the mouse is now.
+  final bool opensAtEnd;
+
+  const HairpinMark({
+    required this.from,
+    required this.toX,
+    required this.opensAtEnd,
+  });
+}
+
 /// One page of a score. Tells where on the page the mouse is, in points from the
 /// top left corner, whatever the zoom.
 class ScorePage extends StatefulWidget {
@@ -82,10 +97,11 @@ class ScorePage extends StatefulWidget {
   /// Screen pixels per point.
   final double zoom;
 
-  /// The selected note.
-  final Rect? selection;
+  /// Where what is selected is.
+  final List<Rect> selection;
   final EntryMark? mark;
   final SlurMark? slur;
+  final HairpinMark? hairpin;
 
   /// The cursor over the page, or null for the system's arrow.
   final DrawnCursor? cursor;
@@ -100,9 +116,10 @@ class ScorePage extends StatefulWidget {
     required this.image,
     required this.pageSize,
     required this.zoom,
-    this.selection,
+    this.selection = const [],
     this.mark,
     this.slur,
+    this.hairpin,
     this.cursor,
     this.onDown,
     this.onMove,
@@ -160,6 +177,7 @@ class _ScorePageState extends State<ScorePage> {
               selection: widget.selection,
               mark: widget.mark,
               slur: widget.slur,
+              hairpin: widget.hairpin,
               cursor: widget.cursor,
               mouse: _mouse,
             ),
@@ -181,9 +199,10 @@ class _ScorePageState extends State<ScorePage> {
 /// The selection, the feedback for a note being entered, and the cursor.
 class _OverlayPainter extends CustomPainter {
   final double zoom;
-  final Rect? selection;
+  final List<Rect> selection;
   final EntryMark? mark;
   final SlurMark? slur;
+  final HairpinMark? hairpin;
   final DrawnCursor? cursor;
   final ValueListenable<Offset?> mouse;
 
@@ -192,6 +211,7 @@ class _OverlayPainter extends CustomPainter {
     required this.selection,
     required this.mark,
     required this.slur,
+    required this.hairpin,
     required this.cursor,
     required this.mouse,
   }) : super(repaint: mouse);
@@ -208,12 +228,15 @@ class _OverlayPainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
-    final s = selection;
-    if (s != null) canvas.drawRect(_onScreen(s).inflate(1), _invert);
+    for (final s in selection) {
+      canvas.drawRect(_onScreen(s).inflate(1), _invert);
+    }
     final m = mark;
     if (m != null) _paintMark(canvas, m);
     final curve = slur;
     if (curve != null) _paintSlur(canvas, curve);
+    final wedge = hairpin;
+    if (wedge != null) _paintHairpin(canvas, wedge);
     final at = mouse.value;
     if (at != null) cursor?.paint(canvas, at);
   }
@@ -232,6 +255,16 @@ class _OverlayPainter extends CustomPainter {
         ..style = PaintingStyle.stroke
         ..strokeWidth = 1.5,
     );
+  }
+
+  void _paintHairpin(Canvas canvas, HairpinMark h) {
+    final (from, to) = (h.from * zoom, Offset(h.toX, h.from.dy) * zoom);
+    final (point, mouth) = h.opensAtEnd ? (from, to) : (to, from);
+    // About the usual width on a staff of the usual size.
+    final half = Offset(0, 3.5 * zoom);
+    final line = Paint()..strokeWidth = 1;
+    canvas.drawLine(point, mouth - half, line);
+    canvas.drawLine(point, mouth + half, line);
   }
 
   void _paintMark(Canvas canvas, EntryMark m) {
@@ -283,8 +316,9 @@ class _OverlayPainter extends CustomPainter {
   @override
   bool shouldRepaint(_OverlayPainter old) =>
       zoom != old.zoom ||
-      selection != old.selection ||
+      !listEquals(selection, old.selection) ||
       mark != old.mark ||
       slur != old.slur ||
+      hairpin != old.hairpin ||
       cursor != old.cursor;
 }

@@ -56,6 +56,9 @@ class _Drag {
   double pitchY;
   int accidental = 0;
 
+  /// Whether the Shift key was down at first.
+  final bool extend = HardwareKeyboard.instance.isShiftPressed;
+
   /// For a slur: whether it curves up, or null if it does not start at a note.
   bool? curvesUp;
 
@@ -125,6 +128,7 @@ class _ScoreEditorState extends State<ScoreEditor> {
   EditorStateDto _state = const EditorStateDto(
     changedPage: -1,
     alert: '',
+    selection: [],
     canUndo: false,
     canRedo: false,
     unsaved: false,
@@ -142,6 +146,7 @@ class _ScoreEditorState extends State<ScoreEditor> {
     denominator: 4,
     allStaves: true,
   );
+  static int _slashes = 2;
   static bool _barline = true;
   static bool _alwaysBarline = false;
   bool _byPosition = false;
@@ -374,10 +379,16 @@ class _ScoreEditorState extends State<ScoreEditor> {
     drag.at = at;
     final keyboard = HardwareKeyboard.instance;
     // Drags with a modifier key are measured in screen pixels.
+    final accidental = keyboard.isShiftPressed
+        ? dragAccidental(
+            tool: drag.tool,
+            dy: (at.dy - drag.pitchY) * widget.zoom,
+          )
+        : null;
     if (drag.tool == slurTool || drag.tool == arrowTool) {
       drag.pitchY = at.dy;
-    } else if (keyboard.isShiftPressed) {
-      drag.accidental = dragAccidental(dy: (at.dy - drag.pitchY) * widget.zoom);
+    } else if (accidental != null) {
+      drag.accidental = accidental;
     } else if (drag.tool != dragTool &&
         (keyboard.isMetaPressed || keyboard.isControlPressed)) {
       drag.tool = dragDuration(
@@ -402,7 +413,9 @@ class _ScoreEditorState extends State<ScoreEditor> {
     // Letting go of a note away from the system cancels it.
     if (feedback != null && !feedback.inside) return;
     if (drag.tool != _tool && drag.tool != dragTool) _pickTool(drag.tool);
-    if (drag.tool == keySigTool ||
+    final asksSlashes = drag.tool == tremoloTool && feedback != null;
+    if (asksSlashes ||
+        drag.tool == keySigTool ||
         drag.tool == timeSigTool ||
         maybeBarlineTools.contains(drag.tool)) {
       unawaited(_askAndAdd(drag));
@@ -418,6 +431,7 @@ class _ScoreEditorState extends State<ScoreEditor> {
         accidental: drag.accidental,
         upX: at.dx,
         upY: at.dy,
+        extend: drag.extend,
       ),
     );
   }
@@ -452,6 +466,13 @@ class _ScoreEditorState extends State<ScoreEditor> {
           denominator: choice.denominator,
           allStaves: choice.allStaves,
         ),
+      );
+    } else if (drag.tool == tremoloTool) {
+      final slashes = await askSlashes(context, _slashes);
+      if (slashes == null) return;
+      _slashes = slashes;
+      await _act(
+        () => editorAddTremolo(page: page, x: x, y: y, slashes: slashes),
       );
     } else {
       if (!_alwaysBarline) {
@@ -614,21 +635,17 @@ class _ScoreEditorState extends State<ScoreEditor> {
   }
 
   Widget _page(int index) {
-    final selection = _state.selection;
     return ScorePage(
       image: _images[index]?.image,
       pageSize: Size(widget.pages.width, widget.pages.height),
       zoom: widget.zoom,
-      selection: selection == null || selection.page != index
-          ? null
-          : Rect.fromLTRB(
-              selection.left,
-              selection.top,
-              selection.right,
-              selection.bottom,
-            ),
+      selection: [
+        for (final r in _state.selection)
+          if (r.page == index) Rect.fromLTRB(r.left, r.top, r.right, r.bottom),
+      ],
       mark: _drag?.page == index ? _mark : null,
       slur: _drag?.page == index ? _slur(_drag!) : null,
+      hairpin: _drag?.page == index ? _hairpin(_drag!) : null,
       cursor: _cursor(_drag?.tool ?? _tool),
       onDown: (at) => _onDown(index, at),
       onMove: _onMove,
@@ -642,6 +659,17 @@ class _ScoreEditorState extends State<ScoreEditor> {
     final up = drag.curvesUp;
     if (up == null || (drag.at.dx - drag.down.dx).abs() < 2) return null;
     return SlurMark(from: drag.down, to: drag.at, curvesUp: up);
+  }
+
+  /// The hairpin being drawn, once it is long enough to be entered.
+  HairpinMark? _hairpin(_Drag drag) {
+    if (!hairpinTools.contains(drag.tool)) return null;
+    if ((drag.at.dx - drag.down.dx).abs() < 5) return null;
+    return HairpinMark(
+      from: drag.down,
+      toX: drag.at.dx,
+      opensAtEnd: drag.tool == crescendoTool,
+    );
   }
 
   DrawnCursor? _cursor(int code) {

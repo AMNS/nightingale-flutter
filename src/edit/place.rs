@@ -788,3 +788,452 @@ pub fn note_rect(score: &InterpretedScore, note: NoteRef) -> Option<PageRect> {
     }
     None
 }
+
+/// A clef, signature or bar, on some of its staves.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SignRef {
+    pub link: Link,
+    /// The first and last staves.
+    pub staves: (i8, i8),
+}
+
+/// Where a clef, signature or bar can be clicked, as staves and rectangles.
+/// `context` must be up to date with `obj`.
+fn sign_rects(
+    score: &InterpretedScore,
+    obj: &InterpretedObject,
+    context: &ContextState,
+    page: usize,
+) -> Vec<(i8, PageRect)> {
+    let key = &obj.header.first_sub_obj;
+    let xd = pt(obj.header.xd);
+    // How wide things are, in staff spaces, and how far to the left they reach.
+    let on_staff = |staffn: i8, last: i8, xd: f32, left: f32, width: f32| {
+        let (ctx, below) = (context.get(staffn)?, context.get(last)?);
+        let space = ln_space(ctx);
+        let origin = match obj.data {
+            ObjData::Measure(_) => pt(ctx.measure_left),
+            _ if ctx.measure_left > 0 => pt(ctx.measure_left) + xd,
+            _ => pt(ctx.staff_left) + xd,
+        };
+        let rect = PageRect {
+            page,
+            left: origin - left * space,
+            top: pt(ctx.staff_top),
+            right: origin + width * space,
+            bottom: pt(below.staff_top) + pt(below.staff_height),
+        };
+        (ctx.staff_visible && ctx.staff_height > 0).then_some((staffn, rect))
+    };
+    // Bars reach down to the last staff they are connected to.
+    let bar = |staffn: i8, above: bool, connected: i8, width: f32| {
+        let last = if connected > 0 { connected } else { staffn };
+        on_staff(staffn, last, xd, 0.4, width).filter(|_| !above)
+    };
+    match &obj.data {
+        ObjData::Clef(_) => {
+            let subs = score.clefs.get(key).into_iter().flatten();
+            let subs = subs.filter(|c| c.header.visible);
+            subs.filter_map(|c| {
+                let width = if c.small != 0 { 2.1 } else { 2.8 };
+                on_staff(c.header.staffn, c.header.staffn, xd + pt(c.xd), 0.0, width)
+            })
+            .collect()
+        }
+        ObjData::KeySig(_) => {
+            let subs = score.keysigs.get(key).into_iter().flatten();
+            let subs = subs.filter(|k| k.header.visible);
+            subs.filter_map(|k| {
+                let n = match k.ks_info.n_ks_items {
+                    n if n > 0 => n,
+                    _ => k.header.sub_type.max(1),
+                };
+                let width = 9.0 / 8.0 * n as f32;
+                on_staff(k.header.staffn, k.header.staffn, xd + pt(k.xd), 0.0, width)
+            })
+            .collect()
+        }
+        ObjData::TimeSig(_) => {
+            let subs = score.timesigs.get(key).into_iter().flatten();
+            let subs = subs.filter(|t| t.header.visible);
+            subs.filter_map(|t| {
+                let wide = t.numerator >= 10 || t.denominator >= 10;
+                let width = if wide { 3.2 } else { 1.8 };
+                on_staff(t.header.staffn, t.header.staffn, xd + pt(t.xd), 0.0, width)
+            })
+            .collect()
+        }
+        ObjData::Measure(_) => {
+            let subs = score.measures.get(key).into_iter().flatten();
+            let width = |kind: i8| if kind == 1 { 0.4 } else { 1.2 };
+            subs.filter_map(|m| {
+                let kind = m.header.sub_type;
+                bar(m.header.staffn, m.conn_above, m.conn_staff, width(kind))
+            })
+            .collect()
+        }
+        ObjData::PsMeas(_) => {
+            let subs = score.psmeas_subs.get(key).into_iter().flatten();
+            subs.filter_map(|m| bar(m.header.staffn, m.conn_above, m.conn_staff, 0.8))
+                .collect()
+        }
+        ObjData::RptEnd(_) => {
+            let subs = score.rptend_subs.get(key).into_iter().flatten();
+            subs.filter_map(|m| bar(m.header.staffn, m.conn_above != 0, m.conn_staff, 1.2))
+                .collect()
+        }
+        _ => Vec::new(),
+    }
+}
+
+/// Whether an object is a bar, which goes for all staves at once.
+fn is_bar(data: &ObjData) -> bool {
+    matches!(
+        data,
+        ObjData::Measure(_) | ObjData::PsMeas(_) | ObjData::RptEnd(_)
+    )
+}
+
+/// `CheckCLEF`, `CheckKEYSIG`, `CheckMEASURE` and their like: the clef, signature or
+/// bar at a point. Those that only show what is in effect at the start of a system
+/// can't be selected, nor can a system's first, invisible barline.
+pub fn sign_at_point(score: &InterpretedScore, p: PagePoint) -> Option<SignRef> {
+    let system = system_at(score, p)?;
+    let ObjData::System(s) = &score.get(system.link)?.data else {
+        return None;
+    };
+    let first_system = s.system_num == 1;
+    // As it is at the system, not at its end.
+    let mut context = ContextState::new(crate::draw::helpers::count_staves(score));
+    let mut inside = false;
+    let mut started = false;
+    for obj in score.walk() {
+        context.update_from_object(obj, score);
+        if obj.index == system.link {
+            inside = true;
+            continue;
+        }
+        if !inside {
+            continue;
+        }
+        if is_system_end(&obj.data) {
+            break;
+        }
+        let first_bar = !started && matches!(obj.data, ObjData::Measure(_));
+        started |= first_bar;
+        if first_bar || !started && !first_system {
+            continue;
+        }
+        let rects = sign_rects(score, obj, &context, p.page);
+        if let Some((staffn, _)) = rects.iter().find(|(_, r)| r.contains(p)) {
+            let staves = if is_bar(&obj.data) {
+                (1, context.num_staves() as i8)
+            } else {
+                (*staffn, *staffn)
+            };
+            return Some(SignRef {
+                link: obj.index,
+                staves,
+            });
+        }
+    }
+    None
+}
+
+/// Where a clef, signature or bar is on its page, to show it as selected.
+pub fn sign_rects_of(score: &InterpretedScore, sign: SignRef) -> Vec<PageRect> {
+    let mut context = ContextState::new(crate::draw::helpers::count_staves(score));
+    let mut page = None;
+    for obj in score.walk() {
+        context.update_from_object(obj, score);
+        if matches!(obj.data, ObjData::Page(_)) {
+            page = Some(page.map_or(0, |n: usize| n + 1));
+        }
+        if obj.index == sign.link {
+            let (first, last) = sign.staves;
+            let rects = sign_rects(score, obj, &context, page.unwrap_or(0)).into_iter();
+            let rects = rects.filter(|(s, _)| (first..=last).contains(s));
+            return rects.map(|(_, r)| r).collect();
+        }
+    }
+    Vec::new()
+}
+
+/// Points to DDIST.
+fn ddist(points: f32) -> Ddist {
+    (points * 16.0).round() as Ddist
+}
+
+/// Where a new dynamic mark goes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct DynamicPlace {
+    /// The sync it is attached to.
+    pub sync: Link,
+    pub staffn: i8,
+    /// From the left edge of the staff.
+    pub x: Ddist,
+    /// Half-lines from the top of the staff.
+    pub half_ln: i16,
+    /// For a hairpin, where it ends.
+    pub end: Option<super::marks::HairpinEnd>,
+    /// Whether a hairpin was drawn from right to left, which turns it around.
+    pub backwards: bool,
+}
+
+/// The staff a dynamic at `p` is for: that of the note there, or the nearest.
+pub fn dynamic_staff(score: &InterpretedScore, p: PagePoint) -> Option<i8> {
+    let on = note_at_point(score, p)
+        .and_then(|n| Some(notes_of(score, n.sync).get(n.index)?.header.staffn));
+    on.or_else(|| clicked_staff(score, p))
+}
+
+/// The visible syncs of a system with something on this staff, and their left edges.
+fn syncs_on<'a>(
+    system: &'a SystemHere,
+    score: &'a InterpretedScore,
+    staffn: i8,
+) -> impl DoubleEndedIterator<Item = (Link, f32)> + 'a {
+    let on_staff = move |l: Link| {
+        let notes = notes_of(score, l).iter();
+        let mut notes = notes.filter(|n| n.header.visible);
+        is_sync(score, l) && notes.any(|n| n.header.staffn == staffn)
+    };
+    system
+        .lefts
+        .iter()
+        .copied()
+        .filter(move |(l, _)| on_staff(*l))
+}
+
+/// `InsertDynamic`: a mark is attached to the first sync to the right of the click,
+/// give or take three points.
+pub fn dynamic_place(score: &InterpretedScore, down: PagePoint, y: f32) -> Option<DynamicPlace> {
+    const SLOP: f32 = 3.0;
+    let system = system_at(score, down)?;
+    let staffn = dynamic_staff(score, down)?;
+    let x = down.x.max(system.lefts.first()?.1 + 1.0);
+    let (sync, _) = syncs_on(&system, score, staffn).find(|(_, left)| *left > x - SLOP)?;
+    let ctx = system.context.get(staffn)?;
+    Some(DynamicPlace {
+        sync,
+        staffn,
+        x: ddist(x) - ctx.staff_left,
+        half_ln: pitch_level(&system, score, staffn, y)?,
+        end: None,
+        backwards: false,
+    })
+}
+
+/// `InsertHairpin` and `TrackAndAddHairpin`: a hairpin drawn from `down` to `up`, in
+/// one system. It starts at the last sync before its left end, if that is in the same
+/// measure, else at the measure's first, and ends at the last one before its right end.
+pub fn hairpin_place(
+    score: &InterpretedScore,
+    down: PagePoint,
+    up: PagePoint,
+) -> Option<DynamicPlace> {
+    let system = system_at(score, down)?;
+    let staffn = dynamic_staff(score, down)?;
+    let ctx = system.context.get(staffn)?;
+    let down_x = down.x.max(system.lefts.first()?.1 + 1.0);
+    let last_before = |x: f32| {
+        let before = syncs_on(&system, score, staffn).take_while(|(_, left)| *left <= x);
+        before.last().map(|(l, _)| l)
+    };
+    let position = |l: Link| system.lefts.iter().position(|(o, _)| *o == l);
+
+    // The sync at the button press.
+    let first_on_staff = syncs_on(&system, score, staffn).next()?.0;
+    let mut here = last_before(down_x).unwrap_or(first_on_staff);
+    let bars = system.lefts.iter().take_while(|(_, left)| *left <= down_x);
+    let bars =
+        bars.filter(|(l, _)| matches!(score.get(*l).map(|o| &o.data), Some(ObjData::Measure(_))));
+    let measure = bars.last().map_or(system.lefts[0].0, |(l, _)| *l);
+    if position(here) < position(measure) {
+        let mut after = syncs_on(&system, score, staffn);
+        here = after.find(|(l, _)| position(*l) > position(measure))?.0;
+    }
+    let there = last_before(up.x).unwrap_or(first_on_staff);
+
+    let backwards = up.x <= down_x;
+    let (left_x, right_x) = if backwards {
+        (up.x, down_x)
+    } else {
+        (down_x, up.x)
+    };
+    let (first, last) = if backwards {
+        (there, here)
+    } else {
+        (here, there)
+    };
+    // The end is never before the start.
+    let (first, last) = match position(last) < position(first) {
+        true if backwards => (last, last),
+        true => (first, first),
+        false => (first, last),
+    };
+    let half = ln_space(ctx) / 2.0;
+    Some(DynamicPlace {
+        sync: first,
+        staffn,
+        x: ddist(left_x) - ctx.staff_left,
+        half_ln: ((down.y - pt(ctx.staff_top)) / half).round() as i16,
+        end: Some(super::marks::HairpinEnd {
+            sync: last,
+            x: ddist(right_x) - ctx.staff_left,
+        }),
+        backwards,
+    })
+}
+
+/// Whether moving the mouse from `down.y` to `y` reaches another line or space, and if
+/// so which. As in OG, without that a modifier goes to its usual place.
+pub fn moved_to(score: &InterpretedScore, down: PagePoint, staffn: i8, y: f32) -> Option<i16> {
+    let system = system_at(score, down)?;
+    let from = pitch_level(&system, score, staffn, down.y)?;
+    let to = pitch_level(&system, score, staffn, y)?;
+    (from != to).then_some(to)
+}
+
+/// The staff of the note or rest at `p`, but not of a grace note, which can't have
+/// modifiers.
+pub fn modifiable(score: &InterpretedScore, p: PagePoint) -> Option<(NoteRef, i8)> {
+    let at = note_at_point(score, p).filter(|n| is_sync(score, n.sync))?;
+    let note = notes_of(score, at.sync).get(at.index)?;
+    Some((at, note.header.staffn))
+}
+
+/// Something attached to notes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MarkRef {
+    Dynamic(Link),
+    /// A note, and which of its modifiers.
+    Modifier(NoteRef, usize),
+}
+
+/// About where the marks of an object are.
+fn mark_rects(
+    score: &InterpretedScore,
+    obj: &InterpretedObject,
+    context: &ContextState,
+    page: usize,
+) -> Vec<(MarkRef, PageRect)> {
+    let key = &obj.header.first_sub_obj;
+    match &obj.data {
+        ObjData::Dynamic(d) => {
+            let sub = score.dynamics.get(key).and_then(|v| v.first());
+            let Some((sub, ctx)) = sub
+                .filter(|s| s.header.visible)
+                .and_then(|s| Some((s, context.get(s.header.staffn)?)))
+            else {
+                return Vec::new();
+            };
+            let space = ln_space(ctx);
+            let x_of = |sync: Link, xd: i32| {
+                (ctx.staff_left as i32 + score.sys_rel_xd(sync) + xd) as f32 / 16.0
+            };
+            let left = x_of(d.first_sync_l, obj.header.xd as i32 + sub.xd as i32);
+            let y = pt(ctx.measure_top) + pt(sub.yd);
+            let hairpin = d.dynamic_type >= crate::defs::FIRSTHAIRPIN_DYNAM as i8;
+            let (right, above, below) = if hairpin {
+                (x_of(d.last_sync_l, sub.endxd as i32), 0.7, 0.7)
+            } else {
+                let letters = match d.dynamic_type {
+                    1 | 10 => 4.0,
+                    2 | 9 => 3.0,
+                    4 | 7 => 1.0,
+                    _ => 2.0,
+                };
+                (left + 1.5 * letters * space, 1.2, 0.6)
+            };
+            let rect = PageRect {
+                page,
+                left: left.min(right),
+                top: y - above * space,
+                right: left.max(right),
+                bottom: y + below * space,
+            };
+            vec![(MarkRef::Dynamic(obj.index), rect)]
+        }
+        ObjData::Sync(_) => {
+            let notes = notes_of(score, obj.index);
+            let mut found = Vec::new();
+            for (i, n) in notes.iter().enumerate() {
+                let mods = score.modnrs.get(&n.first_mod);
+                let Some((mods, ctx)) = mods
+                    .filter(|_| n.first_mod != NILINK && n.header.visible)
+                    .and_then(|m| Some((m, context.get(n.header.staffn)?)))
+                else {
+                    continue;
+                };
+                let space = ln_space(ctx);
+                let head = head_rect(obj, n, notes, ctx, page);
+                let above =
+                    |m: &crate::obj_types::AModNr| m.ystdpit as f32 * space / 8.0 <= pt(n.yd);
+                for (index, m) in mods.iter().enumerate().filter(|(_, m)| m.visible) {
+                    let tremolo = (24..=29).contains(&m.mod_code);
+                    let y = if tremolo {
+                        let along = if n.ystem > n.yd { -1.0 } else { 1.0 };
+                        pt(ctx.staff_top) + pt(n.ystem) + along * space
+                    } else {
+                        // Tall signs reach away from the note.
+                        let shift = match m.mod_code {
+                            10..=13 | 15 | 17 | 18 | 22 | 23 | 30 | 31 if above(m) => -0.3,
+                            _ => 0.0,
+                        };
+                        pt(ctx.staff_top) + (m.ystdpit as f32 / 8.0 + shift) * space
+                    };
+                    let half = if m.mod_code == 14 || m.mod_code == 16 {
+                        0.4
+                    } else {
+                        0.8
+                    };
+                    let note = NoteRef {
+                        sync: obj.index,
+                        index: i,
+                    };
+                    let rect = PageRect {
+                        page,
+                        left: head.left - 0.2 * space,
+                        top: y - half * space,
+                        right: head.right + 0.2 * space,
+                        bottom: y + half * space,
+                    };
+                    found.push((MarkRef::Modifier(note, index), rect));
+                }
+            }
+            found
+        }
+        _ => Vec::new(),
+    }
+}
+
+/// The dynamic, or the modifier of a note, at a point.
+pub fn mark_at_point(score: &InterpretedScore, p: PagePoint) -> Option<MarkRef> {
+    find_mark(score, |_, r| r.contains(p)).map(|(m, _)| m)
+}
+
+/// Where a dynamic or modifier is on its page.
+pub fn mark_rect(score: &InterpretedScore, mark: MarkRef) -> Option<PageRect> {
+    find_mark(score, |m, _| m == mark).map(|(_, r)| r)
+}
+
+fn find_mark(
+    score: &InterpretedScore,
+    wanted: impl Fn(MarkRef, PageRect) -> bool,
+) -> Option<(MarkRef, PageRect)> {
+    let mut context = ContextState::new(crate::draw::helpers::count_staves(score));
+    let mut page = None;
+    for obj in score.walk() {
+        context.update_from_object(obj, score);
+        if matches!(obj.data, ObjData::Page(_)) {
+            page = Some(page.map_or(0, |n: usize| n + 1));
+        }
+        let rects = mark_rects(score, obj, &context, page.unwrap_or(0));
+        let found = rects.into_iter().find(|(m, r)| wanted(*m, *r));
+        if found.is_some() {
+            return found;
+        }
+    }
+    None
+}

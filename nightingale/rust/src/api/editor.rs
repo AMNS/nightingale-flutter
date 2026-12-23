@@ -12,6 +12,10 @@ use std::sync::{Mutex, MutexGuard};
 
 use super::score::{load_fonts_for_bitmap, PageBitmapDto};
 
+/// The hairpins, from `DynamicType`.
+const DIM: i8 = 22;
+const CRESC: i8 = 23;
+
 static EDITOR: Mutex<Option<Editor>> = Mutex::new(None);
 
 fn editor() -> MutexGuard<'static, Option<Editor>> {
@@ -36,8 +40,8 @@ pub struct EditorStateDto {
     pub changed_page: i32,
     /// Text of an alert to show, or empty.
     pub alert: String,
-    /// The selected note or rest.
-    pub selection: Option<PageRectDto>,
+    /// What is selected: one note, or a clef, signature or bar on each of its staves.
+    pub selection: Vec<PageRectDto>,
     pub can_undo: bool,
     pub can_redo: bool,
     /// There are changes that have not been saved.
@@ -98,7 +102,9 @@ fn act(action: impl FnOnce(&mut Editor) -> Result<Option<usize>, String>) -> Edi
             _ => -1,
         },
         alert: result.err().unwrap_or_default(),
-        selection: open.and_then(|e| e.selection()).map(rect_dto),
+        selection: open.map_or(Vec::new(), |e| {
+            e.selection().into_iter().map(rect_dto).collect()
+        }),
         can_undo: open.is_some_and(|e| e.can_undo()),
         can_redo: open.is_some_and(|e| e.can_redo()),
         unsaved: open.is_some_and(|e| e.is_changed()),
@@ -144,6 +150,7 @@ pub fn editor_pages() -> EditorPagesDto {
 /// Use a tool: `x` and `y` are where the mouse went down, `pitch_y` its height when
 /// last moved without the Shift key, and `accidental` from `drag_accidental`, or 0.
 /// `up_x` and `up_y` are where it came up.
+/// `extend` is whether the Shift key was down at first, to select on more staves.
 pub fn editor_click(
     tool: i32,
     page: i32,
@@ -153,6 +160,7 @@ pub fn editor_click(
     accidental: i32,
     up_x: f64,
     up_y: f64,
+    extend: bool,
 ) -> EditorStateDto {
     act(|e| {
         let tool = tool_for(tool).ok_or("There is no such tool.")?;
@@ -161,12 +169,13 @@ pub fn editor_click(
             pitch_y: pitch_y as f32,
             accident: accidental as u8,
             up: point(page, up_x, up_y),
+            extend,
         };
         e.click(tool, mouse)
     })
 }
 
-/// Delete the selected note or rest.
+/// Delete what is selected.
 pub fn editor_delete() -> EditorStateDto {
     act(|e| e.delete_selection())
 }
@@ -261,7 +270,13 @@ pub fn editor_add_bar(tool: i32, page: i32, x: f64, y: f64, barline: bool) -> Ed
     })
 }
 
-/// Feedback while the mouse button is down with a note or rest tool. `down_x` and
+/// Attach tremolo slashes, 1 to 6, to a note.
+pub fn editor_add_tremolo(page: i32, x: f64, y: f64, slashes: i32) -> EditorStateDto {
+    act(|e| e.add_tremolo(point(page, x, y), slashes as u8))
+}
+
+/// Feedback while the mouse button is down with a tool that enters something at a line
+/// or space. `down_x` and
 /// `down_y` are where it went down, `x` and `y` where it is now, and `pitch_y` its
 /// height when last moved without a modifier key. `None` outside the systems.
 #[flutter_rust_bridge::frb(sync)]
@@ -281,6 +296,11 @@ pub fn editor_entry_feedback(
         ToolKind::Note(_) | ToolKind::Grace(_) => (false, None),
         ToolKind::Rest(_) => (true, None),
         ToolKind::Drag => (false, Some(place::draggable(score, down)?.1)),
+        ToolKind::Dynamic(DIM..=CRESC) => return None,
+        ToolKind::Dynamic(_) => (false, Some(place::dynamic_staff(score, down)?)),
+        ToolKind::Modifier(_) | ToolKind::Tremolo => {
+            (false, Some(place::modifiable(score, down)?.1))
+        }
         _ => return None,
     };
     let f = place::entry_feedback(score, down, mouse, pitch_y as f32, rest, staffn)?;
@@ -304,7 +324,7 @@ pub fn editor_slur_curves_up(page: i32, x: f64, y: f64) -> Option<bool> {
     Some(place::slur_curves_up(score, note))
 }
 
-/// Code of the note tool that a drag of `dx` screen pixels with the Command key
+/// Code of the note or dynamic tool that a drag of `dx` screen pixels with the Command key
 /// down changes this one to.
 #[flutter_rust_bridge::frb(sync)]
 pub fn drag_duration(tool: i32, dx: f64) -> i32 {
@@ -312,10 +332,12 @@ pub fn drag_duration(tool: i32, dx: f64) -> i32 {
 }
 
 /// The accidental for a drag of `dy` screen pixels with the Shift key down: 1 to 5,
-/// from double flat to double sharp.
+/// from double flat to double sharp. `None` if this tool doesn't enter accidentals.
 #[flutter_rust_bridge::frb(sync)]
-pub fn drag_accidental(dy: f64) -> i32 {
-    place::drag_accidental(dy as f32) as i32
+pub fn drag_accidental(tool: i32, dy: f64) -> Option<i32> {
+    let kind = tool_for(tool)?.kind;
+    let has_pitch = matches!(kind, ToolKind::Note(_) | ToolKind::Grace(_) | ToolKind::Drag);
+    has_pitch.then(|| place::drag_accidental(dy as f32) as i32)
 }
 
 /// The tools on the palette.

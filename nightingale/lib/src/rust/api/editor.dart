@@ -21,6 +21,7 @@ EditorPagesDto editorPages() =>
 /// Use a tool: `x` and `y` are where the mouse went down, `pitch_y` its height when
 /// last moved without the Shift key, and `accidental` from `drag_accidental`, or 0.
 /// `up_x` and `up_y` are where it came up.
+/// `extend` is whether the Shift key was down at first, to select on more staves.
 Future<EditorStateDto> editorClick(
         {required int tool,
         required int page,
@@ -29,7 +30,8 @@ Future<EditorStateDto> editorClick(
         required double pitchY,
         required int accidental,
         required double upX,
-        required double upY}) =>
+        required double upY,
+        required bool extend}) =>
     RustLib.instance.api.crateApiEditorEditorClick(
         tool: tool,
         page: page,
@@ -38,9 +40,10 @@ Future<EditorStateDto> editorClick(
         pitchY: pitchY,
         accidental: accidental,
         upX: upX,
-        upY: upY);
+        upY: upY,
+        extend: extend);
 
-/// Delete the selected note or rest.
+/// Delete what is selected.
 Future<EditorStateDto> editorDelete() =>
     RustLib.instance.api.crateApiEditorEditorDelete();
 
@@ -108,7 +111,17 @@ Future<EditorStateDto> editorAddBar(
     RustLib.instance.api.crateApiEditorEditorAddBar(
         tool: tool, page: page, x: x, y: y, barline: barline);
 
-/// Feedback while the mouse button is down with a note or rest tool. `down_x` and
+/// Attach tremolo slashes, 1 to 6, to a note.
+Future<EditorStateDto> editorAddTremolo(
+        {required int page,
+        required double x,
+        required double y,
+        required int slashes}) =>
+    RustLib.instance.api.crateApiEditorEditorAddTremolo(
+        page: page, x: x, y: y, slashes: slashes);
+
+/// Feedback while the mouse button is down with a tool that enters something at a line
+/// or space. `down_x` and
 /// `down_y` are where it went down, `x` and `y` where it is now, and `pitch_y` its
 /// height when last moved without a modifier key. `None` outside the systems.
 EntryFeedbackDto? editorEntryFeedback(
@@ -135,15 +148,15 @@ bool? editorSlurCurvesUp(
     RustLib.instance.api
         .crateApiEditorEditorSlurCurvesUp(page: page, x: x, y: y);
 
-/// Code of the note tool that a drag of `dx` screen pixels with the Command key
+/// Code of the note or dynamic tool that a drag of `dx` screen pixels with the Command key
 /// down changes this one to.
 int dragDuration({required int tool, required double dx}) =>
     RustLib.instance.api.crateApiEditorDragDuration(tool: tool, dx: dx);
 
 /// The accidental for a drag of `dy` screen pixels with the Shift key down: 1 to 5,
-/// from double flat to double sharp.
-int dragAccidental({required double dy}) =>
-    RustLib.instance.api.crateApiEditorDragAccidental(dy: dy);
+/// from double flat to double sharp. `None` if this tool doesn't enter accidentals.
+int? dragAccidental({required int tool, required double dy}) =>
+    RustLib.instance.api.crateApiEditorDragAccidental(tool: tool, dy: dy);
 
 /// The tools on the palette.
 List<ToolDto> paletteTools() =>
@@ -188,8 +201,8 @@ class EditorStateDto {
   /// Text of an alert to show, or empty.
   final String alert;
 
-  /// The selected note or rest.
-  final PageRectDto? selection;
+  /// What is selected: one note, or a clef, signature or bar on each of its staves.
+  final List<PageRectDto> selection;
   final bool canUndo;
   final bool canRedo;
 
@@ -199,7 +212,7 @@ class EditorStateDto {
   const EditorStateDto({
     required this.changedPage,
     required this.alert,
-    this.selection,
+    required this.selection,
     required this.canUndo,
     required this.canRedo,
     required this.unsaved,

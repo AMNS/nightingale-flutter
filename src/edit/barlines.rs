@@ -5,8 +5,8 @@
 //! `UpdateMeasNums` (Utilities/DSUtils.cp).
 
 use super::signs::{insert_point, make_space};
-use super::{insert_object, spans, EditError};
-use crate::accidentals::keep_pitches_after_barline;
+use super::{attached, insert_object, spans, unlink, EditError};
+use crate::accidentals::{keep_pitches_after_barline, keep_pitches_without_barline};
 use crate::basic_types::{Link, Rect, NILINK};
 use crate::context::get_context_at;
 use crate::defs::{MEASURE_TYPE, PSMEAS_TYPE, RPTEND_TYPE};
@@ -187,17 +187,7 @@ fn left_measure(score: &InterpretedScore, link: Link) -> Result<Link, EditError>
 /// `IsFakeMeasure`: whether a Measure only ends the one before, or goes on from the
 /// last one of the system before.
 fn is_fake(score: &InterpretedScore, measure: Link) -> bool {
-    let first_in_system = |m: Link| {
-        let mut cur = score.get(m).map_or(NILINK, |o| o.header.left);
-        while let Some(obj) = score.get(cur) {
-            match obj.data {
-                ObjData::Measure(_) => return false,
-                ObjData::System(_) => return true,
-                _ => cur = obj.header.left,
-            }
-        }
-        true
-    };
+    let first_in_system = |m: Link| starts_system(score, m);
     let is_empty = |m: Link| {
         let end = end_meas_search(score, m);
         let mut cur = score.get(m).map_or(NILINK, |o| o.header.right);
@@ -261,4 +251,79 @@ pub fn note_entered(score: &mut InterpretedScore, link: Link) {
     if matches!(measure.map(|o| &o.data), Some(ObjData::Measure(m)) if m.fake_meas != 0) {
         number_measures(score, None);
     }
+}
+
+/// Whether a Measure is the first in its system. Its barline is invisible, and can't
+/// be deleted.
+pub fn starts_system(score: &InterpretedScore, measure: Link) -> bool {
+    let mut cur = score.get(measure).map_or(NILINK, |o| o.header.left);
+    while let Some(obj) = score.get(cur) {
+        match obj.data {
+            ObjData::Measure(_) => return false,
+            ObjData::System(_) => return true,
+            _ => cur = obj.header.left,
+        }
+    }
+    true
+}
+
+/// `DeleteMeasure`, and what `DeleteSelection` does around it: join a measure to the
+/// one before.
+pub fn remove_barline(score: &mut InterpretedScore, link: Link) -> Result<(), EditError> {
+    let Some(ObjData::Measure(old)) = score.get(link).map(|o| o.data.clone()) else {
+        return Err(EditError::NotInMeasure(link));
+    };
+    if starts_system(score, link) {
+        return Err(EditError::NotInMeasure(link));
+    }
+    let left = score.get(link).map_or(NILINK, |o| o.header.left);
+    let previous = measure_of(score, left).ok_or(EditError::NotInMeasure(link))?;
+    let key = old.header.first_sub_obj;
+    let subs = score.measures.get(&key).into_iter().flatten();
+    let staves: Vec<i8> = subs.map(|m| m.header.staffn).collect();
+    for staffn in staves {
+        keep_pitches_without_barline(score, link, staffn);
+    }
+    attached::remove_from_sign(score, link, &[], true);
+    if let Some(ObjData::Measure(m)) = score.get_mut(old.l_measure).map(|o| &mut o.data) {
+        m.r_measure = old.r_measure;
+    }
+    if let Some(ObjData::Measure(m)) = score.get_mut(old.r_measure).map(|o| &mut o.data) {
+        m.l_measure = old.l_measure;
+    }
+    unlink(score, link);
+    score.measures.remove(&key);
+    super::notes::fix_whole_rests(score, previous);
+    fix_time_stamps(score, previous);
+    number_measures(score, Some(previous));
+    respace_measures(score, previous, previous);
+    Ok(())
+}
+
+/// Take away a bar that is not a barline.
+pub fn remove_bar(score: &mut InterpretedScore, link: Link) -> Result<(), EditError> {
+    let Some(obj) = score.get(link) else {
+        return Err(EditError::NotInMeasure(link));
+    };
+    let (key, left) = (obj.header.first_sub_obj, obj.header.left);
+    match obj.data {
+        ObjData::PsMeas(_) => drop(score.psmeas_subs.remove(&key)),
+        ObjData::RptEnd(_) => drop(score.rptend_subs.remove(&key)),
+        _ => return Err(EditError::NotInMeasure(link)),
+    }
+    attached::remove_from_sign(score, link, &[], true);
+    unlink(score, link);
+    for obj in &mut score.objects {
+        if let ObjData::RptEnd(r) = &mut obj.data {
+            for l in [&mut r.first_obj, &mut r.start_rpt, &mut r.end_rpt] {
+                if *l == link {
+                    *l = NILINK;
+                }
+            }
+        }
+    }
+    if let Some(measure) = measure_of(score, left) {
+        respace_measures(score, measure, measure);
+    }
+    Ok(())
 }

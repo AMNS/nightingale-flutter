@@ -1,0 +1,267 @@
+//! Dynamics, and what is attached to single notes: articulations, ornaments,
+//! fingerings and tremolo slashes.
+//!
+//! Port of `NewDynamic`, `NewMODNR` and `ModNRPitchLev` (OG CFilesEditor/InsNew.cp),
+//! and `InitDynamic` and `SetupHairpin` (CFilesBoth/Objects.cp).
+
+use super::attached::carry_dynamic;
+use super::notes::voice_role;
+use super::{insert_object, note_at, unlink, EditError, NoteRef};
+use crate::basic_types::{Ddist, Link, NILINK};
+use crate::context::get_context_at;
+use crate::defs::{DYNAMIC_TYPE, FIRSTHAIRPIN_DYNAM};
+use crate::ngl::interpret::{InterpretedScore, ObjData};
+use crate::obj_types::{ADynamic, AModNr, Dynamic, SubObjHeader, XSTD_OFFSET};
+use crate::objects::VoiceRole;
+use crate::pitch_utils::clef_middle_c_half_ln;
+use crate::time_stamps::end_meas_search;
+
+/// `config.hairpinMouthWidth` in the 5.6 application's CNFG resource, in
+/// quarter-spaces.
+pub const HAIRPIN_MOUTH: u8 = 5;
+
+pub const MOD_FERMATA: u8 = 10;
+pub const MOD_TREMOLO1: u8 = 24;
+const MOD_TREMOLO6: u8 = 29;
+
+/// Where a hairpin ends.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct HairpinEnd {
+    /// The sync its end is attached to.
+    pub sync: Link,
+    /// The end's distance from the left edge of the staff.
+    pub x: Ddist,
+}
+
+/// Enter a dynamic mark or hairpin, attached to `sync`. `kind` is from
+/// `DynamicType`, `x` is from the left edge of the staff, and `half_ln` from its top.
+pub fn insert_dynamic(
+    score: &mut InterpretedScore,
+    sync: Link,
+    staffn: i8,
+    kind: i8,
+    x: Ddist,
+    half_ln: i16,
+    end: Option<HairpinEnd>,
+) -> Result<(), EditError> {
+    super::sync_key(score, sync)?;
+    let ctx = get_context_at(score, sync, staffn);
+    let left = score.sys_rel_xd(sync) as Ddist;
+    let mut endxd = 0;
+    if let Some(end) = end {
+        let barline_after = |sync: Link| {
+            let next = end_meas_search(score, sync);
+            let next = score.get(next)?;
+            matches!(next.data, ObjData::Measure(_)).then_some(next.header.xd)
+        };
+        if barline_after(sync).is_some_and(|b| b < x) {
+            return Err(EditError::HairpinStart);
+        }
+        let last = score.sys_rel_xd(end.sync) as Ddist;
+        endxd = match barline_after(end.sync) {
+            // Two points short of the barline
+            Some(b) if b < end.x => b - last - 2 * 16,
+            _ => end.x - last,
+        };
+    }
+    let yd = (half_ln as i32 * ctx.staff_height as i32 / (2 * (ctx.staff_lines as i32 - 1)).max(1))
+        as Ddist;
+    let sub = ADynamic {
+        header: SubObjHeader {
+            next: NILINK,
+            staffn,
+            sub_type: 0,
+            selected: false,
+            visible: true,
+            soft: false,
+        },
+        mouth_width: if end.is_some() { HAIRPIN_MOUTH } else { 0 },
+        small: 0,
+        other_width: 0,
+        xd: 0,
+        yd,
+        endxd,
+        endyd: yd,
+        d_mod_code: 0,
+        cross_staff: 0,
+    };
+    let key = score.dynamics.keys().max().map_or(1, |k| k + 1);
+    let link = insert_object(score, sync, DYNAMIC_TYPE, key, 1, |header| {
+        ObjData::Dynamic(Dynamic {
+            header,
+            dynamic_type: kind,
+            filler: false,
+            cross_sys: false,
+            first_sync_l: sync,
+            last_sync_l: end.map_or(NILINK, |e| e.sync),
+        })
+    });
+    if let Some(o) = score.get_mut(link) {
+        o.header.xd = x - left;
+    }
+    score.dynamics.insert(key, vec![sub]);
+    // FixContextForDynamic. Hairpins don't affect velocities.
+    if kind < FIRSTHAIRPIN_DYNAM as i8 && kind != ctx.dynamic_type {
+        carry_dynamic(score, sync, staffn, kind);
+    }
+    Ok(())
+}
+
+/// Delete a dynamic mark or hairpin.
+pub fn remove_dynamic(score: &mut InterpretedScore, link: Link) {
+    super::attached::fix_dynamic_context(score, link);
+    let key = score.get(link).map_or(NILINK, |o| o.header.first_sub_obj);
+    unlink(score, link);
+    score.dynamics.remove(&key);
+}
+
+/// Attach a modifier to a note or rest. `q_level` is its height in quarter-lines from
+/// the top of the staff; without it, it goes where OG's `ModNRPitchLev` puts it.
+/// Tremolo slashes go on the stem of the note's chord.
+pub fn add_modifier(
+    score: &mut InterpretedScore,
+    at: NoteRef,
+    code: u8,
+    q_level: Option<i16>,
+) -> Result<(), EditError> {
+    let key = super::sync_key(score, at.sync)?;
+    let voice = note_at(score, at)?.voice;
+    let is_tremolo = (MOD_TREMOLO1..=MOD_TREMOLO6).contains(&code);
+    let (index, level) = if is_tremolo {
+        (main_note(score, key, voice).unwrap_or(at.index), 0)
+    } else {
+        let level = q_level.unwrap_or_else(|| modifier_level(score, at, code));
+        (at.index, level)
+    };
+    let new = AModNr {
+        next: NILINK,
+        selected: false,
+        visible: true,
+        soft: false,
+        xstd: XSTD_OFFSET as u8,
+        mod_code: code,
+        data: 0,
+        // qd2std
+        ystdpit: (2 * level).clamp(i8::MIN as i16, i8::MAX as i16) as i8,
+    };
+    let new_key = score.modnrs.keys().max().map_or(1, |k| k + 1);
+    let notes = score.notes.get_mut(&key);
+    let note = notes
+        .and_then(|v| v.get_mut(index))
+        .ok_or(EditError::NoSuchNote(at))?;
+    if note.first_mod == NILINK {
+        note.first_mod = new_key;
+    }
+    score.modnrs.entry(note.first_mod).or_default().push(new);
+    Ok(())
+}
+
+/// Delete one of the modifiers of a note.
+pub fn remove_modifier(
+    score: &mut InterpretedScore,
+    at: NoteRef,
+    index: usize,
+) -> Result<(), EditError> {
+    let first = note_at(score, at)?.first_mod;
+    let gone = EditError::NoSuchNote(at);
+    let mods = score.modnrs.get_mut(&first).ok_or(gone)?;
+    if index >= mods.len() {
+        return Err(gone);
+    }
+    mods.remove(index);
+    if mods.is_empty() {
+        score.modnrs.remove(&first);
+        let key = super::sync_key(score, at.sync)?;
+        let notes = score.notes.get_mut(&key);
+        if let Some(n) = notes.and_then(|v| v.get_mut(at.index)) {
+            n.first_mod = NILINK;
+        }
+    }
+    Ok(())
+}
+
+/// `FindMainNote`: the voice's note with the stem, or its only note.
+fn main_note(score: &InterpretedScore, key: Link, voice: i8) -> Option<usize> {
+    let notes = score.notes.get(&key)?;
+    let in_voice = || (0..notes.len()).filter(|&i| notes[i].voice == voice);
+    let stemmed = in_voice().find(|&i| notes[i].ystem != notes[i].yd);
+    stemmed.or_else(|| in_voice().next())
+}
+
+/// Whether a modifier can be inside the staff, whether it always goes above, and how
+/// much further out it goes than a staccato dot, below and above: `modInfoTable`, as it is in the
+/// 5.6 application, which differs from the source for accents and circles.
+fn modifier_info(code: u8) -> (bool, bool, i16, i16) {
+    match code {
+        0..=9 => (false, false, 2, -2),
+        10 | 11 | 18..=20 | 31 => (false, true, 0, -2),
+        12 => (false, false, 2, -1),
+        13 | 30 => (false, false, 3, -2),
+        17 | 22 | 23 => (false, true, 0, -3),
+        _ => (true, false, 0, 0),
+    }
+}
+
+/// `ModNRPitchLev`: where to put a modifier, in quarter-lines from the top of the
+/// staff.
+pub fn modifier_level(score: &InterpretedScore, at: NoteRef, code: u8) -> i16 {
+    let main = super::sync_key(score, at.sync).ok().and_then(|key| {
+        let voice = note_at(score, at).ok()?.voice;
+        score.notes.get(&key)?.get(main_note(score, key, voice)?)
+    });
+    let Some(main) = main else { return 0 };
+    let ctx = get_context_at(score, at.sync, main.header.staffn);
+    let stem_down = main.yd <= main.ystem;
+    let (top, bottom) = match ctx.show_lines {
+        // Only the middle line shows, or none.
+        0 | 1 => (8, 8),
+        _ => (0, 4 * (ctx.staff_lines as i16 - 1)),
+    };
+    let (in_staff, always_above, below_by, above_by) = modifier_info(code);
+    let above = match voice_role(score, main.voice, main.header.staffn) {
+        VoiceRole::Upper => true,
+        _ if always_above => true,
+        VoiceRole::Lower => false,
+        VoiceRole::Single => stem_down,
+    };
+
+    // Work as if it goes below; above is the same upside down.
+    let flip = if above { -1 } else { 1 };
+    let use_stem = above != stem_down;
+    let mut from = if use_stem {
+        let height = ctx.staff_height as i32;
+        let quarters = 4 * (ctx.staff_lines as i32 - 1);
+        (main.ystem as i32 * quarters / height.max(1)) as i16
+    } else {
+        main.yqpit as i16 + 2 * clef_middle_c_half_ln(ctx.clef_type as u8)
+    };
+    let edge = if above { top } else { bottom };
+    let inside = (edge - from) * flip > 0;
+    let mut level = match (in_staff, inside) {
+        (true, true) => {
+            // The end of a stem may not be at a line or space.
+            if use_stem && from % 2 != 0 {
+                from -= flip;
+            }
+            let past_line = if from % 4 == 0 { 2 } else { 0 };
+            from + flip * (4 + past_line)
+        }
+        (true, false) if use_stem => from + flip * 3,
+        (false, true) => edge + flip * 3,
+        _ => from + flip * 4,
+    };
+    level += if above { above_by } else { below_by };
+
+    // OG moves it only out of the way of the note's first modifier.
+    let first = score.modnrs.get(&main.first_mod);
+    if let Some(first) = first
+        .and_then(|v| v.first())
+        .filter(|_| main.first_mod != NILINK)
+    {
+        let apart = (first.ystdpit as i16 / 2 - level).abs();
+        if apart < 4 {
+            level += flip * (4 - apart);
+        }
+    }
+    level
+}

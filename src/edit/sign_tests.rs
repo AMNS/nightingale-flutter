@@ -9,11 +9,11 @@ use crate::ngl::writer::NglWriter;
 use crate::ngl::{interpret_heap, NglFile};
 use crate::pitch_utils::clef_middle_c_half_ln;
 
-fn read(bytes: &[u8]) -> InterpretedScore {
+pub(super) fn read(bytes: &[u8]) -> InterpretedScore {
     interpret_heap(&NglFile::read_from_bytes(bytes).expect("parses")).expect("interprets")
 }
 
-fn samples() -> Vec<(String, InterpretedScore)> {
+pub(super) fn samples() -> Vec<(String, InterpretedScore)> {
     let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures");
     let mut paths: Vec<_> = std::fs::read_dir(dir)
         .unwrap()
@@ -320,4 +320,54 @@ fn new_barlines_split_a_measure() {
         }
     }
     assert!(tried > 20, "{tried}, {refused} refused");
+}
+
+#[test]
+fn deleting_signs_and_barlines_keeps_the_pitches() {
+    let mut tried = [0; 4];
+    for (name, score) in samples() {
+        let before = contradictions(&score);
+        let sounding = pitches(&score);
+        let staves = (1, crate::draw::helpers::count_staves(&score) as i8);
+        let mut seen = [0; 4];
+        let mut found = Vec::new();
+        for obj in score.walk() {
+            let (kind, step) = match &obj.data {
+                ObjData::Clef(c) if c.in_measure => (0, 5),
+                ObjData::KeySig(k) if k.in_measure => (1, 1),
+                ObjData::TimeSig(t) if t.in_measure => (2, 9),
+                ObjData::Measure(_) if !barlines::starts_system(&score, obj.index) => (3, 41),
+                _ => continue,
+            };
+            if seen[kind] % step == 0 {
+                found.push((kind, obj.index));
+            }
+            seen[kind] += 1;
+        }
+        // The opening ones too
+        for (kind, is_kind) in [
+            (
+                0,
+                (|d| matches!(d, ObjData::Clef(_))) as fn(&ObjData) -> bool,
+            ),
+            (1, |d| matches!(d, ObjData::KeySig(_))),
+            (2, |d| matches!(d, ObjData::TimeSig(_))),
+        ] {
+            let mut objects = score.walk();
+            found.extend(objects.find(|o| is_kind(&o.data)).map(|o| (kind, o.index)));
+        }
+        for (i, (kind, link)) in found.into_iter().enumerate() {
+            let op = EditOp::RemoveSign { link, staves };
+            let new = edited(&score, op).unwrap_or_else(|e| panic!("{name} L{link}: {e:?}"));
+            assert_same(&pitches(&new), &sounding, &format!("{name} L{link}"));
+            let wrong = contradictions(&new);
+            assert!(wrong.len() <= before.len(), "{name} L{link}: {wrong:#?}");
+            if i % 4 == 0 {
+                check_saved(&name, &new);
+            }
+            tried[kind] += 1;
+        }
+    }
+    eprintln!("clefs, key and time signatures, barlines: {tried:?}");
+    assert!(tried.iter().all(|n| *n > 10), "{tried:?}");
 }

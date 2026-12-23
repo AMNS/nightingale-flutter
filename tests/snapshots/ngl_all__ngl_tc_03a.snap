@@ -14,7 +14,8 @@ NoteStem: 19
 SetMusicSize: 2
 SetWidths: 1
 Staff: 2
-TOTAL: 61
+TextString: 1
+TOTAL: 62
 
 === STAVES ===
 y=60.1 x=[36.0..171.0] lines=5 spacing=4.00

@@ -17,7 +17,7 @@ use crate::obj_types::{AClef, AKeySig, ATimeSig, Clef, KeySig, SubObjHeader, Tim
 use crate::objects::{setup_ks_info, VoiceRole};
 use crate::pitch_utils::clef_middle_c_half_ln;
 use crate::respace::{move_system_start, respace_measure, respace_measures};
-use crate::space_time::{stdist_to_ddist, timesig_width_right};
+use crate::space_time::{clef_width_right, stdist_to_ddist, timesig_width_right};
 use crate::time_stamps::{end_meas_search, fix_time_stamps, measure_of};
 use std::collections::HashSet;
 
@@ -155,8 +155,17 @@ pub fn insert_clef(
             let subs = score.clefs.get_mut(&key).into_iter().flatten();
             let sub = subs.into_iter().find(|c| c.header.staffn == staffn);
             let sub = sub.ok_or(EditError::NotInMeasure(link))?;
-            let old = sub.header.sub_type;
+            let (old, was_visible) = (sub.header.sub_type, sub.header.visible);
             *sub = new(false);
+            let mut others = score.clefs.get(&key).into_iter().flatten();
+            let any_other = others.any(|c| c.header.staffn != staffn && c.header.visible);
+            if !was_visible && !any_other {
+                // FixInitialxds, in this system only
+                let height = get_context_at(score, link, 1).staff_height;
+                let after = right_of(score, link);
+                let width = stdist_to_ddist(clef_width_right(false) as f32, height);
+                widen_openings(score, after, after, width);
+            }
             let staff = opening(score, |d| matches!(d, ObjData::Staff(_)));
             set_clef_context(score, staff.unwrap_or(NILINK), staffn, clef);
             (link, old)
@@ -641,16 +650,7 @@ pub fn insert_time_sig(
     for s in on {
         time_changed(score, link, s, (kind, numerator, denominator));
     }
-    // Whole-measure rests may last longer or shorter now.
-    let mut measure = measure_of(score, link).or_else(|| {
-        let mut objects = score.walk();
-        let first = objects.find(|o| matches!(o.data, ObjData::Measure(_)));
-        first.map(|o| o.index)
-    });
-    while let Some(m) = measure {
-        fix_time_stamps(score, m);
-        measure = next_after(score, m, |d| matches!(d, ObjData::Measure(_)));
-    }
+    fix_times_from(score, link);
     if place != SignPlace::Opening {
         make_space(score, link);
     }
@@ -705,5 +705,229 @@ fn time_changed(score: &mut InterpretedScore, from: Link, staffn: i8, time: (i8,
             _ => set_time_context(score, cur, staffn, time),
         }
         cur = right;
+    }
+}
+
+/// Delete a clef, key signature or time signature from the staves `on`. What was in
+/// effect before it is again, as far as the next one.
+///
+/// As in OG, those before the first barline of the score are only hidden, and become a
+/// treble clef, no sharps or flats, and 4/4.
+pub fn remove(score: &mut InterpretedScore, link: Link, on: &[i8]) -> Result<(), EditError> {
+    let gone = EditError::NotInMeasure(link);
+    let obj = score.get(link).ok_or(gone)?;
+    let key = obj.header.first_sub_obj;
+    let left = obj.header.left;
+    let first_measure = opening(score, |_| true).map(|l| right_of(score, l));
+    let is_opening = first_measure.is_some_and(|m| later(score, link, m) == m);
+    let in_measure = match obj.data {
+        ObjData::Clef(Clef { in_measure, .. })
+        | ObjData::KeySig(KeySig { in_measure, .. })
+        | ObjData::TimeSig(TimeSig { in_measure, .. }) => in_measure,
+        _ => return Err(gone),
+    };
+    // Those at the start of the other systems show what is in effect there.
+    if !is_opening && !in_measure {
+        return Err(gone);
+    }
+
+    // What each staff had, and what was in effect before that.
+    let had = |staffn: &i8| match score.get(link).map(|o| &o.data) {
+        Some(ObjData::Clef(_)) => {
+            let sub = score.clefs.get(&key)?.iter();
+            let sub = sub.clone().find(|c| c.header.staffn == *staffn)?;
+            Some((*staffn, Sign::Clef(sub.header.sub_type)))
+        }
+        Some(ObjData::KeySig(_)) => {
+            let sub = score.keysigs.get(&key)?.iter();
+            let sub = sub.clone().find(|k| k.header.staffn == *staffn)?;
+            Some((*staffn, Sign::Key(sub.ks_info)))
+        }
+        _ => {
+            let sub = score.timesigs.get(&key)?.iter();
+            sub.clone().find(|t| t.header.staffn == *staffn)?;
+            Some((*staffn, Sign::Time))
+        }
+    };
+    let had: Vec<(i8, Sign)> = on.iter().filter_map(had).collect();
+    if had.is_empty() {
+        return Err(gone);
+    }
+    let before: Vec<_> = had
+        .iter()
+        .map(|(s, _)| {
+            if is_opening {
+                (TREBLE, key_signature(0), COMMON_TIME)
+            } else {
+                let c = get_context_at(score, link, *s);
+                let time = (c.time_sig_type, c.numerator, c.denominator);
+                (c.clef_type, c.ks_info, time)
+            }
+        })
+        .collect();
+
+    let whole = if is_opening {
+        hide_opening(score, link, on)
+    } else {
+        let keep = |staffn: i8| !on.contains(&staffn);
+        let mut left_here = 0;
+        if let Some(v) = score.clefs.get_mut(&key).filter(|_| is_clef(&had)) {
+            v.retain(|c| keep(c.header.staffn));
+            left_here = v.len();
+        } else if let Some(v) = score.keysigs.get_mut(&key).filter(|_| is_key(&had)) {
+            v.retain(|k| keep(k.header.staffn));
+            left_here = v.len();
+        } else if let Some(v) = score.timesigs.get_mut(&key) {
+            v.retain(|t| keep(t.header.staffn));
+            left_here = v.len();
+        }
+        super::set_n_entries(score, link, left_here);
+        left_here == 0
+    };
+    super::attached::remove_from_sign(score, link, on, whole);
+    let mut from = link;
+    if whole && !is_opening {
+        super::unlink(score, link);
+        match had[0].1 {
+            Sign::Clef(_) => drop(score.clefs.remove(&key)),
+            Sign::Key(_) => drop(score.keysigs.remove(&key)),
+            Sign::Time => drop(score.timesigs.remove(&key)),
+        }
+        // What was attached is gone, and may have been just before it.
+        from = left;
+        while !score.walk().any(|o| o.index == from) {
+            from = left_of(score, from);
+        }
+    }
+
+    let staff = opening(score, |d| matches!(d, ObjData::Staff(_))).unwrap_or(NILINK);
+    let mut beams = Vec::new();
+    let mut end = from;
+    for ((staffn, old), (clef, ks, time)) in had.iter().zip(&before) {
+        match old {
+            Sign::Clef(old) => {
+                if is_opening {
+                    set_clef_context(score, staff, *staffn, *clef);
+                }
+                beams.extend(clef_changed(score, from, *staffn, *old, *clef)?);
+            }
+            Sign::Key(old) => {
+                if is_opening {
+                    set_key_context(score, staff, *staffn, ks);
+                }
+                let stop = key_changed(score, from, *staffn, old, ks);
+                end = later(score, end, stop);
+            }
+            Sign::Time => {
+                if is_opening {
+                    set_time_context(score, staff, *staffn, *time);
+                }
+                time_changed(score, from, *staffn, *time);
+            }
+        }
+    }
+    if is_key(&had) {
+        let next = if is_opening {
+            Some(link)
+        } else {
+            next_after(score, from, |d| matches!(d, ObjData::KeySig(_)))
+        };
+        let in_measure = match next.and_then(|l| score.get(l)).map(|o| &o.data) {
+            Some(ObjData::KeySig(k)) => k.in_measure,
+            _ => true,
+        };
+        if let Some(next) = next.filter(|_| !in_measure) {
+            fit_opening_key(score, next, end);
+        }
+    }
+    if matches!(had[0].1, Sign::Time) {
+        fix_times_from(score, from);
+    }
+    if !is_opening {
+        if let Some(measure) = measure_of(score, from) {
+            respace_measure(score, measure);
+        }
+    }
+    for (beam, role) in beams {
+        spans::slant_beam(score, beam, role);
+    }
+    Ok(())
+}
+
+/// `DFLT_CLEF`.
+const TREBLE: i8 = 3;
+/// `DFLT_TSTYPE`, `config.defaultTSNum` and `config.defaultTSDenom`.
+const COMMON_TIME: (i8, i8, i8) = (1, 4, 4);
+
+/// What `remove` takes from a staff.
+enum Sign {
+    Clef(i8),
+    Key(KsInfo),
+    Time,
+}
+
+fn is_clef(had: &[(i8, Sign)]) -> bool {
+    matches!(had[0].1, Sign::Clef(_))
+}
+
+fn is_key(had: &[(i8, Sign)]) -> bool {
+    matches!(had[0].1, Sign::Key(_))
+}
+
+/// `DelClefBefFirst`, `DelKeySigBefFirst` and `DelTimeSigBefFirst`: hide an opening
+/// sign on these staves. Returns whether it is now hidden on all.
+fn hide_opening(score: &mut InterpretedScore, link: Link, on: &[i8]) -> bool {
+    let key = score.get(link).map_or(NILINK, |o| o.header.first_sub_obj);
+    let height = get_context_at(score, link, 1).staff_height;
+    let mut width = 0;
+    let mut shown = false;
+    match score.get(link).map(|o| &o.data) {
+        Some(ObjData::Clef(_)) => {
+            for c in score.clefs.get_mut(&key).into_iter().flatten() {
+                if on.contains(&c.header.staffn) {
+                    c.header.visible = false;
+                    c.header.sub_type = TREBLE;
+                }
+                shown |= c.header.visible;
+            }
+            width = clef_width_right(false);
+        }
+        Some(ObjData::KeySig(_)) => {
+            // `fit_opening_key` sees to its width.
+            for k in score.keysigs.get_mut(&key).into_iter().flatten() {
+                if on.contains(&k.header.staffn) {
+                    k.header.visible = false;
+                    k.ks_info = key_signature(0);
+                }
+                shown |= k.header.visible;
+            }
+        }
+        Some(ObjData::TimeSig(_)) => {
+            for t in score.timesigs.get_mut(&key).into_iter().flatten() {
+                width = width.max(timesig_width_right(t.numerator as u8, t.denominator as u8));
+                if on.contains(&t.header.staffn) {
+                    t.header.visible = false;
+                    (t.header.sub_type, t.numerator, t.denominator) = COMMON_TIME;
+                }
+                shown |= t.header.visible;
+            }
+        }
+        _ => {}
+    }
+    if !shown && width > 0 {
+        let after = right_of(score, link);
+        widen_openings(score, after, after, -stdist_to_ddist(width as f32, height));
+    }
+    !shown
+}
+
+/// `FixTimeStamps` from here to the end of the score.
+fn fix_times_from(score: &mut InterpretedScore, link: Link) {
+    // Whole-measure rests may last longer or shorter now.
+    let is_measure = |d: &ObjData| matches!(d, ObjData::Measure(_));
+    let mut measure = measure_of(score, link).or_else(|| next_after(score, link, is_measure));
+    while let Some(m) = measure {
+        fix_time_stamps(score, m);
+        measure = next_after(score, m, is_measure);
     }
 }
