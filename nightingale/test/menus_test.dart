@@ -1,5 +1,7 @@
 // The menus: which commands the keys choose, and what is shown. No Rust bridge calls.
 
+import 'dart:typed_data' show Int32List;
+
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
