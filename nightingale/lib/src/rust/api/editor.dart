@@ -67,6 +67,47 @@ Future<PageBitmapDto> editorRenderPage(
     RustLib.instance.api
         .crateApiEditorEditorRenderPage(page: page, fontDir: fontDir, dpi: dpi);
 
+/// Enter a key signature at a point: more than 0 for sharps, less for flats, or 0 to
+/// cancel the one before. On all staves, or on the one at the point.
+Future<EditorStateDto> editorAddKeySig(
+        {required int page,
+        required double x,
+        required double y,
+        required int sharps,
+        required bool allStaves}) =>
+    RustLib.instance.api.crateApiEditorEditorAddKeySig(
+        page: page, x: x, y: y, sharps: sharps, allStaves: allStaves);
+
+/// Enter a time signature at a point. `kind` is 1 to show it as numbers, 2 as C, 3 as
+/// cut time, and 4 as the numerator only.
+Future<EditorStateDto> editorAddTimeSig(
+        {required int page,
+        required double x,
+        required double y,
+        required int kind,
+        required int numerator,
+        required int denominator,
+        required bool allStaves}) =>
+    RustLib.instance.api.crateApiEditorEditorAddTimeSig(
+        page: page,
+        x: x,
+        y: y,
+        kind: kind,
+        numerator: numerator,
+        denominator: denominator,
+        allStaves: allStaves);
+
+/// Enter a double bar or repeat bar, with the code of its tool. If it is not to be a
+/// barline, it does not start a new measure.
+Future<EditorStateDto> editorAddBar(
+        {required int tool,
+        required int page,
+        required double x,
+        required double y,
+        required bool barline}) =>
+    RustLib.instance.api.crateApiEditorEditorAddBar(
+        tool: tool, page: page, x: x, y: y, barline: barline);
+
 /// Feedback while the mouse button is down with a note or rest tool. `down_x` and
 /// `down_y` are where it went down, `x` and `y` where it is now, and `pitch_y` its
 /// height when last moved without a modifier key. `None` outside the systems.

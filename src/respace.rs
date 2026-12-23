@@ -9,15 +9,17 @@
 
 use crate::basic_types::{Ddist, Link, NILINK};
 use crate::context::get_context_at;
-use crate::defs::{RESFACTOR, WHOLEMR_L_DUR};
+use crate::defs::WHOLEMR_L_DUR;
 use crate::ngl::interpret::{InterpretedScore, ObjData};
-use crate::obj_types::ANote;
+use crate::obj_types::{ANote, ATimeSig, PsMeasType};
 use crate::space_time::{
-    keysig_width_right, measure_width_left, measure_width_right, respace_1bar_by_map,
-    stdist_to_ddist, sync_width_left, sync_width_right, timesig_width_right, NoteWidthInfo,
-    SpaceTimeInfo, SpacingConfig, EMPTY_MEAS_WIDTH, IDEAL_SPACE_MAP, J_IT, STD_LINEHT_F,
+    clef_width_right, f_ideal_space_by_map, grsync_width_left, grsync_width_right,
+    keysig_width_right, measure_width_left, measure_width_right, stdist_to_ddist, sync_width_left,
+    sync_width_right, timesig_width_right, NoteWidthInfo, SpacingConfig, EMPTY_MEAS_WIDTH,
+    IDEAL_SPACE_MAP, STD_LINEHT_F,
 };
 use crate::time_stamps::{end_meas_search, measure_spine};
+use std::collections::{BTreeMap, BTreeSet};
 
 /// Offset of `spaceMap` in the N103/N105 score header: nine longs, in STDIST.
 const SPACE_MAP_OFFSET: usize = 1596;
@@ -80,78 +82,387 @@ fn range(score: &InterpretedScore, start: Link, end: Link) -> Vec<Link> {
     links
 }
 
-fn empty_measure_width(prev_bar_width: i16) -> i16 {
-    prev_bar_width + SpacingConfig::SHIPPED.sp_after_bar + EMPTY_MEAS_WIDTH
+/// `FIDEAL_RESOLVE`: spacing is worked out in tenths of an STDIST.
+const FINE: i32 = 10;
+/// `STD_LINEHT`.
+const LINE: i16 = 8;
+/// `config.minRSpace_KSTS_N` in the 5.6 application's CNFG resource, in STDIST.
+const MIN_SPACE_AFTER_SIGNATURE: i16 = 10;
+
+/// How an object takes part in spacing (`justType` in OG's `objTable`).
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Just {
+    /// `J_IT`: in time order across all staves.
+    Ordered,
+    /// `J_IP`: goes just before what follows it on its staves.
+    Before,
 }
 
-/// Ideal positions of a measure's syncs, and its width, in STDIST.
+/// What an object takes up on one staff, in STDIST: `SymWidthLeft`, `SymWidthRight`.
+#[derive(Debug, Clone, Copy, Default)]
+struct Extent {
+    left: i16,
+    right: i16,
+}
+
+/// `SPACETIMEINFO`, and the object's widths.
+struct Item {
+    just: Just,
+    /// Has notes, normal or grace.
+    has_notes: bool,
+    is_sync: bool,
+    is_signature: bool,
+    dur: i32,
+    frac: f32,
+    staves: BTreeMap<i8, Extent>,
+}
+
+impl Item {
+    /// The widths for `ANYONE`.
+    fn widest(&self) -> Extent {
+        self.staves.values().fold(Extent::default(), |a, b| Extent {
+            left: a.left.max(b.left),
+            right: a.right.max(b.right),
+        })
+    }
+}
+
+/// Widths of the notes of a sync, by staff.
+fn sync_extents(notes: &[ANote]) -> BTreeMap<i8, Extent> {
+    let mut staves: BTreeMap<i8, Vec<&ANote>> = BTreeMap::new();
+    for n in notes {
+        staves.entry(n.header.staffn).or_default().push(n);
+    }
+    let extents = staves.into_iter().map(|(staffn, on_staff)| {
+        let widths: Vec<_> = on_staff
+            .iter()
+            .map(|n| {
+                // A chord's stem belongs to one of its notes.
+                let mut chord = on_staff.iter().filter(|m| m.voice == n.voice);
+                let stem_down = chord.any(|m| m.ystem > m.yd);
+                NoteWidthInfo {
+                    note_to_left: n.other_stem_side && stem_down,
+                    note_to_right: n.other_stem_side && !stem_down,
+                    ..width_info(n)
+                }
+            })
+            .collect();
+        let extent = Extent {
+            left: sync_width_left(&widths),
+            right: sync_width_right(&widths, false),
+        };
+        (staffn, extent)
+    });
+    extents.collect()
+}
+
+/// Widths of any object that is not attached to another, by staff.
+fn extents(score: &InterpretedScore, link: Link) -> BTreeMap<i8, Extent> {
+    let Some(obj) = score.get(link) else {
+        return BTreeMap::new();
+    };
+    let key = &obj.header.first_sub_obj;
+    let on = |staffn: i8, left: i16, right: i16| (staffn, Extent { left, right });
+    match &obj.data {
+        ObjData::Sync(_) => {
+            let notes = score.notes.get(key).map_or(&[][..], |v| v);
+            sync_extents(notes)
+        }
+        ObjData::GrSync(_) => {
+            let notes = score.grnotes.get(key).map_or(&[][..], |v| v);
+            let mut staves: BTreeMap<i8, Vec<NoteWidthInfo>> = BTreeMap::new();
+            for n in notes {
+                let on_staff = staves.entry(n.header.staffn).or_default();
+                on_staff.push(width_info(n));
+            }
+            let widths = staves.into_iter();
+            widths
+                .map(|(s, w)| on(s, grsync_width_left(&w), grsync_width_right(&w, false)))
+                .collect()
+        }
+        ObjData::Clef(_) => {
+            let subs = score.clefs.get(key).into_iter().flatten();
+            subs.map(|c| on(c.header.staffn, 0, clef_width_right(c.small != 0)))
+                .collect()
+        }
+        ObjData::KeySig(_) => {
+            let subs = score.keysigs.get(key).into_iter().flatten();
+            subs.map(|k| {
+                // A signature that cancels another shows that many naturals.
+                let n = match k.ks_info.n_ks_items {
+                    n if n > 0 => n,
+                    _ => k.header.sub_type.max(0),
+                };
+                // OG gives one of no accidentals the width of one.
+                on(k.header.staffn, 0, keysig_width_right(n.max(1) as u8))
+            })
+            .collect()
+        }
+        ObjData::TimeSig(_) => {
+            let subs = score.timesigs.get(key).into_iter().flatten();
+            subs.map(|t| on(t.header.staffn, 0, timesig_width(t)))
+                .collect()
+        }
+        ObjData::Measure(_) => {
+            let subs = score.measures.get(key).map_or(&[][..], |v| v);
+            let kind = subs.first().map_or(0, |m| m.header.sub_type as u8);
+            let (left, right) = (measure_width_left(kind), measure_width_right(kind));
+            subs.iter()
+                .map(|m| on(m.header.staffn, left, right))
+                .collect()
+        }
+        ObjData::PsMeas(_) => {
+            let subs = score.psmeas_subs.get(key).map_or(&[][..], |v| v);
+            const FINAL_DOUBLE: i8 = PsMeasType::PsmFinalDbl as i8;
+            let right = match subs.first().map(|m| m.header.sub_type) {
+                Some(FINAL_DOUBLE) => LINE,
+                _ => LINE / 2,
+            };
+            subs.iter()
+                .map(|m| on(m.header.staffn, LINE / 8, right))
+                .collect()
+        }
+        ObjData::RptEnd(_) => {
+            let subs = score.rptend_subs.get(key).into_iter().flatten();
+            subs.map(|r| on(r.header.staffn, LINE / 2, 5 * LINE / 2))
+                .collect()
+        }
+        ObjData::Spacer(s) => [on(s.ext_header.staffn, 0, s.sp_width)].into(),
+        _ => BTreeMap::new(),
+    }
+}
+
+fn timesig_width(t: &ATimeSig) -> i16 {
+    const C_TIME: i8 = 2;
+    const CUT_TIME: i8 = 3;
+    match t.header.sub_type {
+        C_TIME | CUT_TIME => 2 * LINE,
+        _ => timesig_width_right(t.numerator as u8, t.denominator as u8),
+    }
+}
+
+/// Ideal positions of the objects in a measure, and its width, in STDIST. Those
+/// attached to others are left out.
 ///
 /// `Respace1Bar`. The object that ends the measure is the last item, so the last
 /// note gets the space its duration calls for.
 pub fn measure_positions(score: &InterpretedScore, measure: Link) -> (Vec<(Link, i16)>, i16) {
-    let spine = measure_spine(score, measure);
-    let bar_type = |link: Link| {
-        let obj = score.get(link)?;
-        let subs = score.measures.get(&obj.header.first_sub_obj)?;
-        Some(subs.first()?.header.sub_type as u8)
-    };
-    let prev_bar_width = bar_type(measure).map_or(0, measure_width_right);
-    if spine.is_empty() {
-        return (Vec::new(), empty_measure_width(prev_bar_width));
-    }
-
-    let mut info: Vec<SpaceTimeInfo> = Vec::new();
-    for (index, item) in spine.iter().enumerate() {
-        let notes = score
-            .get(item.sync)
-            .and_then(|o| score.notes.get(&o.header.first_sub_obj));
-        let widths: Vec<_> = notes.into_iter().flatten().map(width_info).collect();
-        info.push(SpaceTimeInfo {
-            index,
-            start_time: item.start,
-            dur: item.dur,
-            frac: item.frac,
-            is_sync: true,
-            just_type: J_IT,
-            width_left: sync_width_left(&widths),
-            width_right: sync_width_right(&widths, false),
-        });
-    }
-    let end = end_meas_search(score, measure);
-    info.push(SpaceTimeInfo {
-        index: spine.len(),
-        start_time: 0,
-        dur: 0,
-        frac: 1.0,
-        is_sync: false,
-        just_type: J_IT,
-        width_left: bar_type(end).map_or(0, measure_width_left),
-        width_right: 0,
-    });
-
     let percent = match score.get(measure).map(|o| &o.data) {
         Some(ObjData::Measure(m)) if m.space_percent > 0 => m.space_percent as i32,
         _ => 100,
     };
-    let positions = respace_1bar_by_map(
-        &info,
-        RESFACTOR * percent,
-        prev_bar_width,
-        &space_map(score),
-        &SpacingConfig::SHIPPED,
-    );
-    let width = positions[spine.len()].max(empty_measure_width(prev_bar_width));
-    let syncs = spine.iter().map(|s| s.sync).zip(positions).collect();
-    (syncs, width)
+    positions_at(score, measure, percent)
+}
+
+/// `measure_positions`, with `percent` of the normal space for durations.
+fn positions_at(score: &InterpretedScore, measure: Link, percent: i32) -> (Vec<(Link, i16)>, i16) {
+    let config = SpacingConfig::SHIPPED;
+    let bar_right = extents(score, measure)
+        .values()
+        .next()
+        .map_or(0, |e| e.right);
+    let min_width = bar_right + config.sp_after_bar + EMPTY_MEAS_WIDTH;
+    let spine = measure_spine(score, measure);
+    if spine.is_empty() {
+        return (Vec::new(), min_width);
+    }
+
+    let mut items: Vec<Item> = Vec::new();
+    for item in &spine {
+        let data = score.get(item.link).map(|o| &o.data);
+        let is_signature = matches!(data, Some(ObjData::KeySig(_) | ObjData::TimeSig(_)));
+        let goes_before =
+            is_signature || matches!(data, Some(ObjData::Clef(_) | ObjData::GrSync(_)));
+        items.push(Item {
+            just: if goes_before {
+                Just::Before
+            } else {
+                Just::Ordered
+            },
+            has_notes: item.is_sync || matches!(data, Some(ObjData::GrSync(_))),
+            is_sync: item.is_sync,
+            is_signature,
+            dur: item.dur,
+            frac: item.frac,
+            staves: extents(score, item.link),
+        });
+    }
+    let end = end_meas_search(score, measure);
+    items.push(Item {
+        just: Just::Ordered,
+        has_notes: false,
+        is_sync: false,
+        is_signature: false,
+        dur: 0,
+        frac: 1.0,
+        staves: extents(score, end),
+    });
+
+    let map = space_map(score);
+    let scale = percent as f32 / 100.0;
+    let mut before = vec![0; items.len()];
+    let after_bar = if items[0].is_sync {
+        config.sp_after_bar
+    } else {
+        config.min_sp_after_bar
+    };
+    before[0] = fine(bar_right + after_bar);
+    let mut previous: Option<&Item> = None;
+    for (i, item) in items.iter().enumerate() {
+        if item.just == Just::Ordered {
+            if let Some(p) = previous.filter(|_| i > 0) {
+                let ideal = (scale * f_ideal_space_by_map(p.dur, &map)) as i32;
+                before[i] = (p.frac * ideal as f32) as i32;
+            }
+            previous = Some(item);
+        }
+    }
+    widen_for_ordered(&items, &mut before, &config);
+    // ConsiderLedgerLines, which the source has next, is not in version 5.6.
+    let mut at = Vec::new();
+    let mut x = 0;
+    for b in &before {
+        x += b;
+        at.push(x);
+    }
+    make_room_before(&items, &mut before, &mut at, &config);
+
+    let mut positions = at.iter().map(|p| (p / FINE) as i16);
+    let objects = spine.iter().map(|s| s.link).zip(positions.by_ref());
+    let objects = objects.collect();
+    let width = (at[at.len() - 1] / FINE) as i16;
+    (objects, width.max(min_width))
+}
+
+/// `STD2F`.
+fn fine(std: i16) -> i32 {
+    std as i32 * FINE
+}
+
+/// `ConsiderITWidths`: keep the ordered objects of each staff from overlapping.
+fn widen_for_ordered(items: &[Item], before: &mut [i32], config: &SpacingConfig) {
+    // Space since the last object on each staff, and what that object takes up.
+    // A staff not in the map has had none.
+    let mut on_staff: BTreeMap<i8, (i32, i16)> = BTreeMap::new();
+    let mut x = 0;
+    let last = items.len() - 1;
+    for (i, item) in items.iter().enumerate() {
+        if item.just != Just::Ordered {
+            continue;
+        }
+        x += before[i];
+        for (staffn, extent) in &item.staves {
+            let (since, right) = on_staff.get(staffn).copied().unwrap_or((0, 0));
+            let gap = match i {
+                0 => config.min_sp_after_bar,
+                i if i == last => config.min_sp_before_bar,
+                _ => config.min_r_space,
+            };
+            let needed = fine(right + extent.left + gap) - (x - since);
+            if needed > 0 {
+                before[i] += needed;
+                x += needed;
+            }
+        }
+        for (staffn, extent) in &item.staves {
+            on_staff.insert(*staffn, (x, extent.right));
+        }
+    }
+}
+
+/// `ConsiderIPWidths`: clefs, signatures and grace notes go as close as they can to
+/// what follows them. Make more room if they need it on some staff.
+fn make_room_before(items: &[Item], before: &mut [i32], at: &mut [i32], config: &SpacingConfig) {
+    let goes_before = |i: usize| items[i].just == Just::Before;
+    if !(0..items.len()).any(goes_before) {
+        return;
+    }
+    let mut after = vec![0; items.len()];
+    for i in (0..items.len()).filter(|&i| goes_before(i)) {
+        let widest = items[i].widest();
+        if i == 0 {
+            before[0] = before[0].max(fine(widest.left + config.min_sp_after_bar));
+        } else {
+            before[i] = fine(widest.left + config.min_r_space);
+        }
+        // Signatures need extra space before notes.
+        let extra = if items[i].is_signature && items[i + 1].has_notes {
+            MIN_SPACE_AFTER_SIGNATURE
+        } else {
+            0
+        };
+        after[i] = fine(widest.right + extra);
+    }
+
+    // IPMarginWidth: what the second takes up to its left, on the first's staves.
+    let margin = |first: usize, second: usize| {
+        let staves = items[first].staves.keys();
+        let lefts = staves.filter_map(|s| items[second].staves.get(s).map(|e| e.left));
+        fine(lefts.max().unwrap_or(0))
+    };
+
+    let staves: BTreeSet<i8> = items
+        .iter()
+        .flat_map(|i| i.staves.keys())
+        .copied()
+        .collect();
+    for s in staves {
+        for i in 1..items.len() {
+            if goes_before(i) || !goes_before(i - 1) {
+                continue;
+            }
+            // IPGroupWidth
+            let group = (0..i).rev().take_while(|&j| goes_before(j));
+            let group = group.skip_while(|&j| !items[j].staves.contains_key(&s));
+            let group: Vec<usize> = group
+                .take_while(|&j| items[j].staves.contains_key(&s))
+                .collect();
+            if group.is_empty() {
+                continue;
+            }
+            let width: i32 = group.iter().map(|&j| before[j] + after[j]).sum();
+            let previous = (0..i).rev().find_map(|j| {
+                let extent = items[j].staves.get(&s).filter(|_| !goes_before(j))?;
+                Some(at[j] + fine(extent.right))
+            });
+            let room = at[i] - previous.unwrap_or(0) - margin(i - 1, i);
+            if width > room {
+                at[i..].iter_mut().for_each(|x| *x += width - room);
+            }
+        }
+    }
+
+    // Objects next to each other that share no staff can be at the same place.
+    let mut i = items.len() - 1;
+    while i > 0 {
+        i -= 1;
+        if !goes_before(i) {
+            continue;
+        }
+        let mut next = i + 1;
+        let mut leftmost = i;
+        at[i] = at[next] - margin(i, next) - after[i];
+        while i > 0 && goes_before(i - 1) {
+            i -= 1;
+            let mut shared = items[i].staves.keys();
+            if shared.any(|s| items[i + 1].staves.contains_key(s)) {
+                next = leftmost;
+            }
+            at[i] = at[next] - margin(i, next) - after[i];
+            if at[i] < at[leftmost] {
+                leftmost = i;
+            }
+        }
+    }
 }
 
 /// The room a system's last measure needs, in DDIST: that of its contents or, if it
 /// has none, of its barline. `MeasJustWidth` (OG DSUtils.cp:984).
 fn meas_just_width(score: &InterpretedScore, measure: Link, staff_height: Ddist) -> i32 {
     let to_ddist = |std: i16| stdist_to_ddist(std as f32, staff_height) as i32;
-    let (syncs, width) = measure_positions(score, measure);
-    if let Some(&(sync, at)) = syncs.last() {
-        return xd_of(score, sync) + to_ddist(width - at);
+    let (objects, width) = measure_positions(score, measure);
+    if let Some(&(last, at)) = objects.last() {
+        return xd_of(score, last) + to_ddist(width - at);
     }
     let subs = score
         .get(measure)
@@ -164,63 +475,53 @@ fn meas_just_width(score: &InterpretedScore, measure: Link, staff_height: Ddist)
 
 /// Respace the measure that starts at `measure`, and fit its system around it.
 pub fn respace_measure(score: &mut InterpretedScore, measure: Link) {
-    if !matches!(
-        score.get(measure).map(|o| &o.data),
-        Some(ObjData::Measure(_))
-    ) {
-        return;
-    }
-    let staff_height = get_context_at(score, measure, 1).staff_height;
-    let (positions, width) = measure_positions(score, measure);
-    let width = stdist_to_ddist(width as f32, staff_height) as i32;
-    let end = end_meas_search(score, measure);
-    let first = score.get(measure).map_or(NILINK, |o| o.header.right);
-
-    // Symbols between syncs that take up space, such as grace notes and clefs, keep
-    // their distance from the next sync or the barline.
-    let old_end = xd_of(score, end) - xd_of(score, measure);
-    let mut moves = Vec::new();
-    let mut waiting = Vec::new();
-    for link in range(score, first, end) {
-        match score.get(link).map(|o| &o.data) {
-            Some(ObjData::Sync(_)) => {
-                let new = positions.iter().find(|(l, _)| *l == link);
-                let new = new.map_or(0, |(_, p)| stdist_to_ddist(*p as f32, staff_height)) as i32;
-                let shift = new - xd_of(score, link);
-                moves.extend(waiting.drain(..).map(|l| (l, xd_of(score, l) + shift)));
-                moves.push((link, new));
-            }
-            Some(
-                ObjData::GrSync(_)
-                | ObjData::Clef(_)
-                | ObjData::KeySig(_)
-                | ObjData::TimeSig(_)
-                | ObjData::PsMeas(_)
-                | ObjData::Spacer(_),
-            ) => waiting.push(link),
-            _ => {}
-        }
-    }
-    let ends_at_barline = matches!(score.get(end).map(|o| &o.data), Some(ObjData::Measure(_)));
-    if ends_at_barline {
-        let shift = width - old_end;
-        moves.extend(waiting.drain(..).map(|l| (l, xd_of(score, l) + shift)));
-    }
-    for (link, xd) in moves {
-        set_xd(score, link, xd);
-    }
-
-    // As in OG (which has a FIXME for it), squeezing the system afterwards can leave
-    // these rests off center.
-    center_whole_meas_rests(score, measure, width, staff_height);
-    fit_system(score, measure, width, staff_height);
+    respace_measures(score, measure, measure);
 }
 
-/// `PositionWholeMeasures` and `PositionSysByTable`: give `measure` its new width,
+/// `RespaceBars`: respace the measures of one system from `first` to `last`, and fit
+/// the system around them. As in OG, all get the first one's `space_percent`.
+pub fn respace_measures(score: &mut InterpretedScore, first: Link, last: Link) {
+    let Some(ObjData::Measure(m)) = score.get(first).map(|o| &o.data) else {
+        return;
+    };
+    let percent = match m.space_percent {
+        p if p > 0 => p,
+        _ => 100,
+    };
+    let staff_height = get_context_at(score, first, 1).staff_height;
+    let mut widths = Vec::new();
+    let mut measure = first;
+    loop {
+        let (positions, width) = positions_at(score, measure, percent as i32);
+        let width = stdist_to_ddist(width as f32, staff_height) as i32;
+        for (link, at) in positions {
+            set_xd(score, link, stdist_to_ddist(at as f32, staff_height) as i32);
+        }
+        if let Some(ObjData::Measure(m)) = score.get_mut(measure).map(|o| &mut o.data) {
+            m.space_percent = percent;
+        }
+        // As in OG (which has a FIXME for it), squeezing the system afterwards can
+        // leave these rests off center.
+        center_whole_meas_rests(score, measure, width, staff_height);
+        widths.push((measure, width));
+        let next = end_meas_search(score, measure);
+        let is_measure = matches!(score.get(next).map(|o| &o.data), Some(ObjData::Measure(_)));
+        if measure == last || !is_measure {
+            break;
+        }
+        measure = next;
+    }
+    fit_system(score, &widths, staff_height);
+}
+
+/// `PositionWholeMeasures` and `PositionSysByTable`: give measures their new widths,
 /// move the measures after it, and squeeze the system if it is now too long.
-fn fit_system(score: &mut InterpretedScore, measure: Link, width: i32, staff_height: Ddist) {
+fn fit_system(score: &mut InterpretedScore, widths: &[(Link, i32)], staff_height: Ddist) {
+    let Some(&(first_changed, _)) = widths.first() else {
+        return;
+    };
     // The System to the left, and the measures it holds.
-    let mut system = measure;
+    let mut system = first_changed;
     while !matches!(
         score.get(system).map(|o| &o.data),
         Some(ObjData::System(_)) | None
@@ -244,13 +545,15 @@ fn fit_system(score: &mut InterpretedScore, measure: Link, width: i32, staff_hei
         cur = obj.header.right;
     }
 
-    let Some(at) = measures.iter().position(|&m| m == measure) else {
-        return;
-    };
-    if let Some(&next) = measures.get(at + 1) {
-        let shift = xd_of(score, measure) + width - xd_of(score, next);
-        for &m in &measures[at + 1..] {
-            set_xd(score, m, xd_of(score, m) + shift);
+    for &(measure, width) in widths {
+        let Some(at) = measures.iter().position(|&m| m == measure) else {
+            continue;
+        };
+        if let Some(&next) = measures.get(at + 1) {
+            let shift = xd_of(score, measure) + width - xd_of(score, next);
+            for &m in &measures[at + 1..] {
+                set_xd(score, m, xd_of(score, m) + shift);
+            }
         }
     }
 
@@ -289,10 +592,7 @@ fn fit_system(score: &mut InterpretedScore, measure: Link, width: i32, staff_hei
     for (i, &m) in measures.iter().enumerate() {
         let right = measures.get(i + 1).map_or(sys_width, |&n| xd_of(score, n));
         let width = right - xd_of(score, m);
-        let key = score.get(m).map_or(NILINK, |o| o.header.first_sub_obj);
-        for sub in score.measures.get_mut(&key).into_iter().flatten() {
-            sub.meas_size_rect.right = sub.meas_size_rect.left + width as Ddist;
-        }
+        set_width(score, m, width);
     }
 }
 
@@ -337,5 +637,63 @@ fn center_whole_meas_rests(
             }
             _ => {}
         }
+    }
+}
+
+/// Move the first barline of a system by `shift`, and fit the measures between there
+/// and the right edge.
+///
+/// OG moves all the system's measures instead (`MoveAllMeasures`), so that they stick
+/// out at the right until something in the system is respaced.
+pub fn move_system_start(score: &mut InterpretedScore, first: Link, shift: Ddist) {
+    let mut measures = vec![first];
+    let end = loop {
+        let last = measures[measures.len() - 1];
+        let next = end_meas_search(score, last);
+        if !matches!(score.get(next).map(|o| &o.data), Some(ObjData::Measure(_))) {
+            break next;
+        }
+        measures.push(next);
+    };
+    let last = measures[measures.len() - 1];
+    let context = get_context_at(score, end, 1);
+    let edge = if end_meas_search(score, last) == score.get(last).map_or(end, |o| o.header.right) {
+        // The last barline ends the system.
+        xd_of(score, last)
+    } else {
+        (context.staff_right - context.staff_left) as i32
+    };
+    let old = xd_of(score, first);
+    let new = old + shift as i32;
+    if edge <= old || edge <= new {
+        return;
+    }
+    let fit = |x: i32| (x as i64 * (edge - new) as i64 / (edge - old) as i64) as i32;
+    for (i, &m) in measures.iter().enumerate() {
+        set_xd(score, m, new + fit(xd_of(score, m) - old));
+        let inside = score.get(m).map_or(NILINK, |o| o.header.right);
+        for link in range(score, inside, end_meas_search(score, m)) {
+            set_xd(score, link, fit(xd_of(score, link)));
+        }
+        if let Some(ObjData::Measure(d)) = score.get_mut(m).map(|o| &mut o.data) {
+            d.space_percent = fit(d.space_percent as i32) as i16;
+        }
+        if i > 0 {
+            set_width(
+                score,
+                measures[i - 1],
+                xd_of(score, m) - xd_of(score, measures[i - 1]),
+            );
+        }
+    }
+}
+
+/// `SetMeasWidth`.
+fn set_width(score: &mut InterpretedScore, measure: Link, width: i32) {
+    let key = score
+        .get(measure)
+        .map_or(NILINK, |o| o.header.first_sub_obj);
+    for sub in score.measures.get_mut(&key).into_iter().flatten() {
+        sub.meas_size_rect.right = sub.meas_size_rect.left + width as Ddist;
     }
 }

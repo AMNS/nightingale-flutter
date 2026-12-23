@@ -4,14 +4,19 @@
 //! an edit that cannot be done shows an alert and changes nothing.
 
 use super::place::{self, NoteClick, PagePoint, PageRect};
+use super::signs::SignPlace;
 use super::{EditError, EditOp, EditSession, NoteRef};
 use crate::ngl::interpret::{InterpretedScore, ObjData};
 use crate::ngl::writer::NglWriter;
 use crate::ngl::{interpret_heap, NglFile};
+use crate::obj_types::{BarlineType, PsMeasType};
+use crate::time_stamps::{time_sig_dur, MAX_SAFE_MEASDUR};
 use crate::ui::tools::{Tool, ToolKind};
 
 /// `MAX_L_DUR`: code of the shortest duration, a 128th.
 const MAX_L_DUR: i8 = 9;
+
+const DOTTED: i8 = PsMeasType::PsmDotted as i8;
 
 /// `SLOP` (NewSlur.cp): a slur shorter than this goes to the next note.
 const SLUR_SLOP: f32 = 2.0;
@@ -88,17 +93,23 @@ impl Editor {
     /// Use a tool. Returns the page that changed, if any, or the text of an alert.
     pub fn click(&mut self, tool: &Tool, mouse: MouseDrag) -> Result<Option<usize>, String> {
         let page = mouse.down.page;
-        let (l_dur, rest) = match tool.kind {
+        let (l_dur, rest, grace) = match tool.kind {
             ToolKind::Arrow => {
                 self.selected = place::note_at_point(self.score(), mouse.down);
                 return Ok(None);
             }
+            ToolKind::Clef(clef) => return self.add_clef(mouse.down, clef),
+            ToolKind::Barline(kind) => return self.add_barline(mouse.down, kind, true),
+            ToolKind::DottedBar => return self.add_barline(mouse.down, DOTTED, false),
+            // The front end asks first, then calls the functions below.
+            ToolKind::KeySignature | ToolKind::TimeSignature => return Ok(None),
             ToolKind::NotYet => return Err(format!("The {} tool isn't ready yet.", tool.name)),
             ToolKind::AugmentationDot => return self.add_dot(mouse.down),
             ToolKind::Slur => return self.add_slur(mouse),
             ToolKind::Drag => return self.drag(mouse),
-            ToolKind::Note(l_dur) => (l_dur, false),
-            ToolKind::Rest(l_dur) => (l_dur, true),
+            ToolKind::Note(l_dur) => (l_dur, false, false),
+            ToolKind::Rest(l_dur) => (l_dur, true, false),
+            ToolKind::Grace(l_dur) => (l_dur, false, true),
         };
         let click = NoteClick {
             down: mouse.down,
@@ -106,6 +117,7 @@ impl Editor {
             accident: mouse.accident,
             l_dur,
             rest,
+            grace,
             by_position: self.by_position,
         };
         match place::note_entry(self.score(), &click) {
@@ -127,6 +139,101 @@ impl Editor {
         };
         self.apply(EditOp::AddSlur { note, to }, mouse.down.page)?;
         Ok(Some(mouse.down.page))
+    }
+
+    fn add_clef(&mut self, at: PagePoint, clef: i8) -> Result<Option<usize>, String> {
+        let Some(staffn) = place::clicked_staff(self.score(), at) else {
+            return Ok(None);
+        };
+        let place = place::sign_place(self.score(), at, Some(staffn), true);
+        let op = place.map(|place| EditOp::InsertClef {
+            place,
+            staffn,
+            clef,
+        });
+        self.apply_if(op, at.page)
+    }
+
+    /// `InsertKeySig`, once the user has chosen: more than 0 for sharps, less for
+    /// flats.
+    pub fn add_key_sig(
+        &mut self,
+        at: PagePoint,
+        sharps: i8,
+        all_staves: bool,
+    ) -> Result<Option<usize>, String> {
+        let op = self.sign_at(at, all_staves).map(|(place, staffn)| {
+            let sharps = sharps.clamp(-7, 7);
+            EditOp::InsertKeySig {
+                place,
+                staffn,
+                sharps,
+            }
+        });
+        self.apply_if(op, at.page)
+    }
+
+    /// `InsertTimeSig`, once the user has chosen. `kind` is from `TimeSigType`.
+    pub fn add_time_sig(
+        &mut self,
+        at: PagePoint,
+        kind: i8,
+        numerator: i8,
+        denominator: i8,
+        all_staves: bool,
+    ) -> Result<Option<usize>, String> {
+        if numerator < 1 || !matches!(denominator, 1 | 2 | 4 | 8 | 16 | 32 | 64) {
+            return Err("Nightingale can't handle that time signature.".into());
+        }
+        if time_sig_dur(numerator, denominator) > MAX_SAFE_MEASDUR {
+            return Err(format!(
+                "{numerator}/{denominator} has too long a duration: the longest measure \
+                 Nightingale can handle is about 34 whole notes."
+            ));
+        }
+        let op = self
+            .sign_at(at, all_staves)
+            .map(|(place, staffn)| EditOp::InsertTimeSig {
+                place,
+                staffn,
+                kind,
+                numerator,
+                denominator,
+            });
+        self.apply_if(op, at.page)
+    }
+
+    fn sign_at(&self, at: PagePoint, all_staves: bool) -> Option<(SignPlace, Option<i8>)> {
+        let clicked = place::clicked_staff(self.score(), at)?;
+        let staffn = (!all_staves).then_some(clicked);
+        let place = place::sign_place(self.score(), at, staffn, false)?;
+        Some((place, staffn))
+    }
+
+    /// `InsertMeasure`; or, if it is not to be a barline, `InsertPseudoMeas` or
+    /// `InsertRptEnd`. `kind` is from `BarlineType`.
+    pub fn add_barline(
+        &mut self,
+        at: PagePoint,
+        kind: i8,
+        barline: bool,
+    ) -> Result<Option<usize>, String> {
+        const DOUBLE: i8 = BarlineType::BarDouble as i8;
+        let before = place::barline_place(self.score(), at);
+        let op = before.map(|before| match kind {
+            _ if barline => EditOp::InsertBarline { before, kind },
+            DOTTED => EditOp::InsertPseudoBarline { before, kind },
+            DOUBLE => EditOp::InsertPseudoBarline {
+                before,
+                kind: PsMeasType::PsmDouble as i8,
+            },
+            _ => EditOp::InsertRepeat { before, kind },
+        });
+        self.apply_if(op, at.page)
+    }
+
+    fn apply_if(&mut self, op: Option<EditOp>, page: usize) -> Result<Option<usize>, String> {
+        op.map(|op| self.apply(op, page)).transpose()
     }
 
     /// `DoSymbolDrag`, for moving a note up or down. OG takes a drag that is more
@@ -156,6 +263,10 @@ impl Editor {
         let Some(note) = place::note_at_point(self.score(), at) else {
             return Ok(None);
         };
+        // Grace notes never have dots.
+        if super::grace::is_grace(self.score(), note.sync) {
+            return Ok(None);
+        }
         let n = super::note_at(self.score(), note).map_err(|e| self.alert(e))?;
         let (l_dur, ndots) = (n.header.sub_type, n.ndots);
         if l_dur == 0 {
@@ -243,8 +354,8 @@ impl Editor {
                 voice_name(voice)
             ),
             EditError::InSpan(_) => {
-                "Changing a beam across staves or systems, or the length of a note in a tuplet, \
-                 isn't ready yet."
+                "Changing a beam across staves or systems, a beam of grace notes, or the length \
+                 of a note in a tuplet isn't ready yet."
                     .into()
             }
             EditError::Attached(_) => {
@@ -259,7 +370,13 @@ impl Editor {
                 .into(),
             EditError::NoSlurHere => "You cannot insert a slur here.".into(),
             EditError::CrossStaff => "Slurs from one staff to another aren't ready yet.".into(),
-            EditError::NotInMeasure(_) => "Notes and rests must be inside a measure.".into(),
+            EditError::TupletAcross(staffn) => {
+                format!("Can't insert a barline in the middle of a tuplet (staff {staffn}).")
+            }
+            EditError::NoKeyToCancel(staffn) => {
+                format!("Staff {staffn} has no key signature to cancel.")
+            }
+            EditError::NotInMeasure(_) => "That must be inside a measure.".into(),
             EditError::IsRest => "A rest has no pitch to change.".into(),
             EditError::NotASync(_) | EditError::NoSuchNote(_) => {
                 "That note is no longer there.".into()

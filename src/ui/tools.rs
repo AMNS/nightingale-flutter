@@ -18,12 +18,24 @@ pub enum ToolKind {
     Note(i8),
     /// Enter a rest of this duration code.
     Rest(i8),
+    /// Enter a grace note of this duration code.
+    Grace(i8),
     /// Add a dot to a note, rest or chord.
     AugmentationDot,
     /// Draw a tie or slur from one note to another.
     Slur,
     /// Move notes up and down.
     Drag,
+    /// Enter a clef of this type, from `ClefType`.
+    Clef(i8),
+    /// Enter a key signature, which the user is asked for.
+    KeySignature,
+    /// Enter a time signature, which the user is asked for.
+    TimeSignature,
+    /// Enter a barline of this type, from `BarlineType`.
+    Barline(i8),
+    /// Enter a dotted bar, which is never a barline.
+    DottedBar,
     /// Nothing happens yet.
     NotYet,
 }
@@ -41,7 +53,10 @@ const fn tool(code: u8, name: &'static str, kind: ToolKind) -> Tool {
     Tool { code, name, kind }
 }
 
-use ToolKind::{Arrow, AugmentationDot, Drag, NotYet, Note, Rest, Slur};
+use ToolKind::{
+    Arrow, AugmentationDot, Barline, Clef, DottedBar, Drag, Grace, KeySignature, NotYet, Note,
+    Rest, Slur, TimeSignature,
+};
 
 #[rustfmt::skip]
 pub const TOOLS: &[Tool] = &[
@@ -65,26 +80,26 @@ pub const TOOLS: &[Tool] = &[
     tool(b'T', "64th rest", Rest(8)),
     tool(b'Y', "128th rest", Rest(9)),
     tool(b'.', "Augmentation dot", AugmentationDot),
-    tool(0xCE, "Quarter grace note", NotYet),
-    tool(0xE4, "Eighth grace note", NotYet),
-    tool(0xF4, "16th grace note", NotYet),
-    tool(0xE5, "32nd grace note", NotYet),
-    tool(b'&', "Treble clef", NotYet),
-    tool(b'B', "C clef", NotYet),
-    tool(b'?', "Bass clef", NotYet),
-    tool(b'=', "Percussion clef", NotYet),
-    tool(0xE0, "Treble clef with 8 below", NotYet),
-    tool(b'a', "Treble clef with 8 above", NotYet),
-    tool(b'b', "Bass clef with 8 below", NotYet),
-    tool(b'#', "Key signature", NotYet),
-    tool(b'8', "Time signature", NotYet),
-    tool(b'l', "Barline", NotYet),
-    tool(0xD5, "Double barline", NotYet),
-    tool(0xD3, "Final double barline", NotYet),
-    tool(0xF1, "Dotted barline", NotYet),
-    tool(b'[', "Left repeat", NotYet),
-    tool(b']', "Right repeat", NotYet),
-    tool(b'{', "Two-way repeat", NotYet),
+    tool(0xCE, "Quarter grace note", Grace(4)),
+    tool(0xE4, "Eighth grace note", Grace(5)),
+    tool(0xF4, "16th grace note", Grace(6)),
+    tool(0xE5, "32nd grace note", Grace(7)),
+    tool(b'&', "Treble clef", Clef(3)),
+    tool(b'B', "C clef", Clef(6)),
+    tool(b'?', "Bass clef", Clef(10)),
+    tool(b'=', "Percussion clef", Clef(12)),
+    tool(0xE0, "Treble clef with 8 below", Clef(7)),
+    tool(b'a', "Treble clef with 8 above", Clef(1)),
+    tool(b'b', "Bass clef with 8 below", Clef(11)),
+    tool(b'#', "Key signature", KeySignature),
+    tool(b'8', "Time signature", TimeSignature),
+    tool(b'l', "Barline", Barline(1)),
+    tool(0xD5, "Double barline", Barline(2)),
+    tool(0xD3, "Final double barline", Barline(3)),
+    tool(0xF1, "Dotted barline", DottedBar),
+    tool(b'[', "Left repeat", Barline(5)),
+    tool(b']', "Right repeat", Barline(6)),
+    tool(b'{', "Two-way repeat", Barline(7)),
     tool(0xB8, "ppp", NotYet),
     tool(0xB9, "pp", NotYet),
     tool(b'p', "p", NotYet),
@@ -197,10 +212,12 @@ const DUR_STEP: f32 = 4.0;
 /// `CalcNewDurIndex`: the note tool that a drag of `dx` screen pixels with the
 /// Command key down changes this one to. To the right is longer.
 pub fn drag_duration(tool: &'static Tool, dx: f32) -> &'static Tool {
-    let Note(l_dur) = tool.kind else {
-        return tool;
+    let steps = (dx / DUR_STEP) as i8;
+    let dragged = match tool.kind {
+        Note(l_dur) => Note((l_dur - steps).clamp(1, 9)),
+        Grace(l_dur) => Grace((l_dur - steps).clamp(4, 7)),
+        _ => return tool,
     };
-    let dragged = Note((l_dur - (dx / DUR_STEP) as i8).clamp(1, 9));
     TOOLS.iter().find(|t| t.kind == dragged).unwrap_or(tool)
 }
 

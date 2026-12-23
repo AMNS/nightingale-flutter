@@ -643,7 +643,7 @@ mod mouse {
     use super::*;
     use crate::edit::editor::{Editor, MouseDrag};
     use crate::edit::place::{
-        entry_feedback, note_at_point, note_entry, note_rect, NoteClick, PagePoint,
+        entry_feedback, note_at_point, note_entry, note_rect, sign_place, NoteClick, PagePoint,
     };
     use crate::ui::tools::tool_for_code;
 
@@ -720,6 +720,7 @@ mod mouse {
                 accident: 0,
                 l_dur: QTR_L_DUR,
                 rest: false,
+                grace: false,
                 by_position: true,
             };
             let Some(EditOp::AddNoteToSync { sync, note: new }) = note_entry(&score, &entry) else {
@@ -783,6 +784,122 @@ mod mouse {
             let r = note_rect(score, last).unwrap();
             x = r.right + 6.0;
         }
+    }
+
+    #[test]
+    fn grace_notes_go_before_the_next_note_and_take_no_time() {
+        let mut editor = editor();
+        let main = first(editor.score(), |n| n.header.staffn == 3 && !n.rest);
+        let time = time_of(editor.score(), main.sync);
+        let at = center(editor.score(), main);
+        let grace = tool_for_code(0xE4).unwrap();
+        let before = PagePoint {
+            x: at.x - 8.0,
+            ..at
+        };
+        assert_eq!(editor.click(grace, click(before)), Ok(Some(0)));
+        let score = editor.score();
+        let mut link = score.get(main.sync).unwrap().header.left;
+        while !grace::is_grace(score, link) {
+            // Only what is attached to the note, such as a syllable, is in between.
+            let obj = score.get(link).unwrap();
+            assert!(!matches!(obj.data, ObjData::Sync(_) | ObjData::Measure(_)));
+            link = obj.header.left;
+        }
+        assert_eq!(time_of(score, main.sync), time);
+        let new = NoteRef {
+            sync: link,
+            index: 0,
+        };
+        assert!(note_rect(score, new).unwrap().right < note_rect(score, main).unwrap().left);
+
+        // A click on it makes a chord, and one on the same line is refused.
+        let on = center(score, new);
+        assert_eq!(note_at_point(score, on), Some(new));
+        assert!(editor.click(grace, click(on)).is_err());
+        let third = PagePoint {
+            y: on.y - 4.5,
+            ..on
+        };
+        assert_eq!(editor.click(grace, click(third)), Ok(Some(0)));
+        let score = editor.score();
+        let notes = &score.grnotes[&score.get(link).unwrap().header.first_sub_obj];
+        assert_eq!(notes.len(), 2);
+        assert!(notes.iter().all(|n| n.in_chord));
+        assert_eq!(
+            notes.iter().filter(|n| n.ystem != n.yd).count(),
+            1,
+            "one stem"
+        );
+        assert_eq!(notes[0].yqpit - notes[1].yqpit, 4);
+
+        // It is all there after saving, and goes away note by note.
+        let saved = read(&editor.to_bytes().unwrap());
+        let mut saved_graces = saved
+            .walk()
+            .filter(|o| matches!(o.data, ObjData::GrSync(_)));
+        assert_eq!(saved_graces.next().unwrap().header.n_entries, 2);
+        assert_eq!(editor.delete_selection(), Ok(Some(0)));
+        let arrow = tool_for_code(crate::ui::tools::ARROW).unwrap();
+        editor
+            .click(arrow, click(center(editor.score(), new)))
+            .unwrap();
+        assert_eq!(editor.delete_selection(), Ok(Some(0)));
+        let mut objects = editor.score().walk();
+        assert!(!objects.any(|o| matches!(o.data, ObjData::GrSync(_))));
+    }
+
+    #[test]
+    fn clefs_signatures_and_barlines_go_where_the_click_is() {
+        let mut editor = editor();
+        let count =
+            |e: &Editor, f: fn(&ObjData) -> bool| e.score().walk().filter(|o| f(&o.data)).count();
+        let clefs = |e: &Editor| count(e, |d| matches!(d, ObjData::Clef(_)));
+        let bars = |e: &Editor| count(e, |d| matches!(d, ObjData::Measure(_)));
+        let main = first(editor.score(), |n| n.header.staffn == 3 && !n.rest);
+        let at = center(editor.score(), main);
+        let before = PagePoint {
+            x: at.x - 8.0,
+            ..at
+        };
+
+        let (n_clefs, n_bars) = (clefs(&editor), bars(&editor));
+        let treble = tool_for_code(b'&').unwrap();
+        assert_eq!(editor.click(treble, click(before)), Ok(Some(0)));
+        assert_eq!(clefs(&editor), n_clefs + 1);
+        let moved = center(editor.score(), main);
+        assert!(moved.y > at.y + 18.0, "F2 is far below the treble staff");
+        assert!(editor.undo().is_some());
+
+        assert_eq!(editor.add_key_sig(before, -3, true), Ok(Some(0)));
+        assert!(editor.add_key_sig(at, 0, true).is_ok(), "cancels it");
+        assert!(editor.add_time_sig(at, 1, 3, 5, true).is_err());
+        assert!(editor.add_time_sig(at, 1, 99, 1, true).is_err());
+        assert_eq!(editor.add_time_sig(before, 1, 3, 4, true), Ok(Some(0)));
+
+        let barline = tool_for_code(b'l').unwrap();
+        assert_eq!(editor.click(barline, click(before)), Ok(Some(0)));
+        assert_eq!(bars(&editor), n_bars + 1);
+        assert_eq!(editor.add_barline(before, 2, false), Ok(Some(0)));
+        assert_eq!(editor.add_barline(before, 6, false), Ok(Some(0)));
+        let dotted = tool_for_code(0xF1).unwrap();
+        assert_eq!(editor.click(dotted, click(before)), Ok(Some(0)));
+        assert_eq!(bars(&editor), n_bars + 1, "these are not barlines");
+        assert_eq!(count(&editor, |d| matches!(d, ObjData::PsMeas(_))), 2);
+        assert_eq!(count(&editor, |d| matches!(d, ObjData::RptEnd(_))), 1);
+        assert!(editor.to_bytes().is_ok());
+
+        // Before the first barline, they take the place of what is there.
+        let n_clefs = clefs(&editor);
+        let mut left = at;
+        left.x = 0.0;
+        while sign_place(editor.score(), left, None, false) != Some(signs::SignPlace::Opening) {
+            left.x += 5.0;
+            assert!(left.x < at.x);
+        }
+        assert_eq!(editor.click(treble, click(left)), Ok(Some(0)));
+        assert_eq!(editor.add_key_sig(left, 2, true), Ok(Some(0)));
+        assert_eq!(clefs(&editor), n_clefs);
     }
 
     #[test]
@@ -921,8 +1038,8 @@ mod mouse {
         let quarter = tool_for_code(b'q').unwrap();
         let alert = editor.click(quarter, on_rest).unwrap_err();
         assert!(alert.ends_with("that voice already has a rest."), "{alert}");
-        let clef = tool_for_code(b'&').unwrap();
-        assert!(editor.click(clef, on_rest).is_err());
+        let piano = tool_for_code(b'p').unwrap();
+        assert!(editor.click(piano, on_rest).is_err());
         assert!(!editor.can_undo());
     }
 }

@@ -187,9 +187,9 @@ fn spacing() {
             if !matches!(score.get(end).unwrap().data, ObjData::Measure(_)) {
                 continue; // the last measure fills out its system
             }
-            let (syncs, width) = measure_positions(&score, m.index);
+            let (objects, width) = measure_positions(&score, m.index);
             widths.push((xd(end) - xd(m.index)) / ddist(width));
-            for pair in syncs.windows(2) {
+            for pair in objects.windows(2) {
                 let ideal = ddist(pair[1].1 - pair[0].1);
                 gaps.push((xd(pair[1].0) - xd(pair[0].0)) / ideal);
             }

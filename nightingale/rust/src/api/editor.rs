@@ -225,6 +225,42 @@ pub fn editor_render_page(page: i32, font_dir: String, dpi: f64) -> PageBitmapDt
     }
 }
 
+/// Enter a key signature at a point: more than 0 for sharps, less for flats, or 0 to
+/// cancel the one before. On all staves, or on the one at the point.
+pub fn editor_add_key_sig(
+    page: i32,
+    x: f64,
+    y: f64,
+    sharps: i32,
+    all_staves: bool,
+) -> EditorStateDto {
+    act(|e| e.add_key_sig(point(page, x, y), sharps as i8, all_staves))
+}
+
+/// Enter a time signature at a point. `kind` is 1 to show it as numbers, 2 as C, 3 as
+/// cut time, and 4 as the numerator only.
+pub fn editor_add_time_sig(
+    page: i32,
+    x: f64,
+    y: f64,
+    kind: i32,
+    numerator: i32,
+    denominator: i32,
+    all_staves: bool,
+) -> EditorStateDto {
+    let (numerator, denominator) = (numerator as i8, denominator as i8);
+    act(|e| e.add_time_sig(point(page, x, y), kind as i8, numerator, denominator, all_staves))
+}
+
+/// Enter a double bar or repeat bar, with the code of its tool. If it is not to be a
+/// barline, it does not start a new measure.
+pub fn editor_add_bar(tool: i32, page: i32, x: f64, y: f64, barline: bool) -> EditorStateDto {
+    act(|e| match tool_for(tool).map(|t| t.kind) {
+        Some(ToolKind::Barline(kind)) => e.add_barline(point(page, x, y), kind, barline),
+        _ => Err("That tool does not enter barlines.".to_string()),
+    })
+}
+
 /// Feedback while the mouse button is down with a note or rest tool. `down_x` and
 /// `down_y` are where it went down, `x` and `y` where it is now, and `pitch_y` its
 /// height when last moved without a modifier key. `None` outside the systems.
@@ -242,7 +278,7 @@ pub fn editor_entry_feedback(
     let score = guard.as_ref()?.score();
     let (down, mouse) = (point(page, down_x, down_y), point(page, x, y));
     let (rest, staffn) = match tool_for(tool)?.kind {
-        ToolKind::Note(_) => (false, None),
+        ToolKind::Note(_) | ToolKind::Grace(_) => (false, None),
         ToolKind::Rest(_) => (true, None),
         ToolKind::Drag => (false, Some(place::draggable(score, down)?.1)),
         _ => return None,

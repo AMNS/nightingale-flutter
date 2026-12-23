@@ -175,3 +175,123 @@ pub fn ins_note_fix_accs(
     fix_accidental(score, from, staffn, pos, before);
     accident
 }
+
+/// The accidentals written on `staffn` in the measure before `target`; the last one
+/// on each line or space, 0 for none.
+fn written_before(score: &InterpretedScore, target: Link, staffn: i8) -> AccTable {
+    let mut table = AccTable([0; MAX_STAFFPOS]);
+    let mut cur = score.get(target).map_or(NILINK, |o| o.header.left);
+    while let Some(obj) = score.get(cur) {
+        if matches!(obj.data, ObjData::Measure(_)) {
+            break;
+        }
+        for note in notes_of(score, cur).into_iter().flatten().rev() {
+            if note.header.staffn == staffn && !note.rest {
+                if let Some(slot) = table.slot(qd2half_ln(note.yqpit)).filter(|s| **s == 0) {
+                    *slot = note.accident;
+                }
+            }
+        }
+        cur = obj.header.left;
+    }
+    table
+}
+
+/// `FixAllAccidentals`: give the first note on each line or space of a measure the
+/// accidental `keep` has for it, if it has none. Goes from `from` as far as `end`,
+/// or the end of the measure.
+fn show_accidentals(
+    score: &mut InterpretedScore,
+    from: Link,
+    end: Link,
+    staffn: i8,
+    mut keep: AccTable,
+) {
+    let mut cur = from;
+    while let Some(obj) = score.get(cur).filter(|_| cur != end) {
+        let (right, key) = (obj.header.right, obj.header.first_sub_obj);
+        let notes = match obj.data {
+            ObjData::Measure(_) | ObjData::System(_) | ObjData::Page(_) | ObjData::Tail(_) => {
+                return
+            }
+            ObjData::Sync(_) => score.notes.get_mut(&key),
+            ObjData::GrSync(_) => score.grnotes.get_mut(&key),
+            _ => None,
+        };
+        for note in notes.into_iter().flatten() {
+            if note.header.staffn != staffn || note.rest {
+                continue;
+            }
+            if let Some(slot) = keep.slot(qd2half_ln(note.yqpit)) {
+                if note.accident == 0 && *slot != 0 {
+                    note.accident = *slot;
+                    note.acc_soft = true;
+                }
+                *slot = 0;
+            }
+        }
+        cur = right;
+    }
+}
+
+/// `FixNewMeasAccs`: a barline has been put in at `measure`. Notes after it no
+/// longer take the accidentals of those before, so show them.
+pub fn keep_pitches_after_barline(score: &mut InterpretedScore, measure: Link, staffn: i8) {
+    let Some(from) = score.get(measure).map(|o| o.header.right) else {
+        return;
+    };
+    let mut keep = written_before(score, measure, staffn);
+    let key_sig = get_context_at(score, measure, staffn).ks_info;
+    for (slot, after) in keep.0.iter_mut().zip(AccTable::from_key_sig(&key_sig).0) {
+        if *slot == after {
+            *slot = 0;
+        }
+    }
+    show_accidentals(score, from, NILINK, staffn, keep);
+}
+
+/// `EFixAccsForKeySig`: the key signature on `staffn` changes from `old` to `new`
+/// from the object `from` as far as `end`. Show accidentals so that the notes sound
+/// the same.
+///
+/// OG does this also where an accidental earlier in the measure still applies, which
+/// changes the pitch. Here such notes are left alone.
+pub fn keep_pitches_in_key(
+    score: &mut InterpretedScore,
+    from: Link,
+    end: Link,
+    staffn: i8,
+    old: &KsInfo,
+    new: &KsInfo,
+) {
+    let modifiers = |ks| {
+        let table = AccTable::from_key_sig(ks).0;
+        table.map(|acc| if acc == 0 { AC_NATURAL } else { acc })
+    };
+    let mut keep = modifiers(old);
+    for (slot, now) in keep.iter_mut().zip(modifiers(new)) {
+        if *slot == now {
+            *slot = 0;
+        }
+    }
+    let mut starts = vec![from];
+    let mut cur = from;
+    while let Some(obj) = score.get(cur).filter(|_| cur != end) {
+        if matches!(obj.data, ObjData::Measure(_)) {
+            starts.push(obj.header.right);
+        }
+        cur = obj.header.right;
+    }
+    let written = written_before(score, from, staffn).0;
+    for (i, start) in starts.into_iter().enumerate() {
+        let mut keep = keep;
+        for (slot, _) in keep
+            .iter_mut()
+            .zip(written)
+            .filter(|(_, w)| i == 0 && *w != 0)
+        {
+            *slot = 0;
+        }
+        show_accidentals(score, start, end, staffn, AccTable(keep));
+    }
+}
