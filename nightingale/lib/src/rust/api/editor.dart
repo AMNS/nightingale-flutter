@@ -8,11 +8,15 @@ import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 import 'score.dart';
 
 // These functions are ignored because they are not marked as `pub`: `act`, `editor`, `point`, `rect_dto`, `tool_for`
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `clone`, `clone`, `fmt`, `fmt`, `fmt`, `fmt`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `clone`, `clone`, `clone`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
 
 /// Open the contents of an .ngl file, in place of any score open before.
 Future<EditorStateDto> editorOpen({required List<int> data}) =>
     RustLib.instance.api.crateApiEditorEditorOpen(data: data);
+
+/// The pages of the open score. The count is 0 if none is open.
+EditorPagesDto editorPages() =>
+    RustLib.instance.api.crateApiEditorEditorPages();
 
 /// Use a tool: `x` and `y` are where the mouse went down, `pitch_y` its height when
 /// last moved without the Shift key, and `accidental` from `drag_accidental`, or 0.
@@ -95,6 +99,33 @@ List<ToolDto> paletteTools() =>
 /// Code of the tool that typing `character` picks, or -1.
 int toolCodeForKey({required String character}) =>
     RustLib.instance.api.crateApiEditorToolCodeForKey(character: character);
+
+/// The pages of the open score.
+class EditorPagesDto {
+  final int count;
+
+  /// Size of each page in points.
+  final double width;
+  final double height;
+
+  const EditorPagesDto({
+    required this.count,
+    required this.width,
+    required this.height,
+  });
+
+  @override
+  int get hashCode => count.hashCode ^ width.hashCode ^ height.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is EditorPagesDto &&
+          runtimeType == other.runtimeType &&
+          count == other.count &&
+          width == other.width &&
+          height == other.height;
+}
 
 /// What to show after an action on the open score.
 class EditorStateDto {
