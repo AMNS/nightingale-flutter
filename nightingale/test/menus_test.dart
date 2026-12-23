@@ -74,11 +74,18 @@ void main() {
   test('all of the items are there, but only some can be chosen', () {
     final bar = platformMenus(_menus, commands).cast<PlatformMenu>();
     expect(bar.map((m) => m.label), ['Nightingale', 'File', 'View']);
-    final all = bar.skip(1).expand((m) => m.descendants);
-    final items = {
-      for (final i in all)
-        if (i is! PlatformMenuItemGroup) i.label: i.onSelected != null,
-    };
+    final items = <String, bool>{};
+    void visit(PlatformMenuItem item) {
+      if (item is PlatformMenuItemGroup) {
+        item.members.forEach(visit);
+      } else if (item is PlatformMenu) {
+        item.menus.forEach(visit);
+      } else {
+        items[item.label] = item.onSelected != null;
+      }
+    }
+
+    bar.skip(1).forEach(visit);
     expect(items['Save'], isTrue);
     expect(items['Enlarge'], isFalse);
     expect(items['✓ 25%'], isTrue);
