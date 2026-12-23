@@ -7,7 +7,7 @@ import '../frb_generated.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
 // These functions are ignored because they are not marked as `pub`: `act`, `drag`, `editor`, `look`, `point`, `rect_dto`, `take_fonts`, `tool_for`, `write_file`
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
 
 /// Open the contents of an .ngl file, in place of any score open before.
 Future<EditorStateDto> editorOpen({required List<int> data}) =>
@@ -241,6 +241,44 @@ EntryFeedbackDto? editorEntryFeedback(
         x: x,
         y: y,
         pitchY: pitchY);
+
+/// Play the note that a note tool, or dragging a note, would give now, until
+/// `editor_silence`. See `editor_click`.
+void editorSound(
+        {required int tool,
+        required int page,
+        required double x,
+        required double y,
+        required double pitchY,
+        required int accidental}) =>
+    RustLib.instance.api.crateApiEditorEditorSound(
+        tool: tool,
+        page: page,
+        x: x,
+        y: y,
+        pitchY: pitchY,
+        accidental: accidental);
+
+/// End the note of `editor_sound`.
+void editorSilence() => RustLib.instance.api.crateApiEditorEditorSilence();
+
+/// Play the score: 1 for all of it, 2 from what is selected or the insertion point on,
+/// and 3 for just what is selected.
+Future<PlayingDto> editorPlay({required int what}) =>
+    RustLib.instance.api.crateApiEditorEditorPlay(what: what);
+
+/// Milliseconds since the start of what is being played, or -1 when it has ended.
+int playPosition() => RustLib.instance.api.crateApiEditorPlayPosition();
+
+/// Stop playing, and end all notes.
+void stopPlaying() => RustLib.instance.api.crateApiEditorStopPlaying();
+
+/// Select the notes that were being played when it was stopped, or if only what was
+/// selected was being played, those of them that are.
+Future<EditorStateDto> editorSelectPlayed(
+        {required int link, required bool selectedOnly}) =>
+    RustLib.instance.api.crateApiEditorEditorSelectPlayed(
+        link: link, selectedOnly: selectedOnly);
 
 /// Whether a tie or slur drawn from here would curve up. `None` if there is no note
 /// here to draw it from.
@@ -619,6 +657,62 @@ class PasteResultDto {
           runtimeType == other.runtimeType &&
           state == other.state &&
           question == other.question;
+}
+
+/// Notes that are played together.
+class PlayedDto {
+  /// Milliseconds after the first ones.
+  final double start;
+
+  /// For `editor_select_played`.
+  final int link;
+
+  /// Where they are, from the top to the bottom of the system. `None` if they are
+  /// invisible.
+  final PageRectDto? rect;
+
+  const PlayedDto({
+    required this.start,
+    required this.link,
+    this.rect,
+  });
+
+  @override
+  int get hashCode => start.hashCode ^ link.hashCode ^ rect.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is PlayedDto &&
+          runtimeType == other.runtimeType &&
+          start == other.start &&
+          link == other.link &&
+          rect == other.rect;
+}
+
+/// What came of `editor_play`.
+class PlayingDto {
+  /// In the order they are played. Empty if there is nothing to play.
+  final List<PlayedDto> played;
+
+  /// Text of an alert, if it can't be played, or empty.
+  final String alert;
+
+  const PlayingDto({
+    required this.played,
+    required this.alert,
+  });
+
+  @override
+  int get hashCode => played.hashCode ^ alert.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is PlayingDto &&
+          runtimeType == other.runtimeType &&
+          played == other.played &&
+          alert == other.alert;
 }
 
 /// A tempo mark. `beat` is the duration code of a beat.
