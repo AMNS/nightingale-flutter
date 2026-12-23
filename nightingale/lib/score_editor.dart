@@ -1,5 +1,5 @@
 import 'dart:async' show Timer, unawaited;
-import 'dart:io' show File, Platform;
+import 'dart:io' show File;
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 
@@ -8,6 +8,8 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'compare_screen.dart' show rgbaToImage;
+import 'file_dialogs.dart';
+import 'menus.dart';
 import 'score_page.dart';
 import 'sign_dialogs.dart';
 import 'src/rust/api/editor.dart';
@@ -26,8 +28,17 @@ class ScoreEditor extends StatefulWidget {
   /// Screen pixels per point.
   final double zoom;
 
+  /// The file it is from, or null if it is not from one that can be saved.
+  final String? path;
+
   /// Told whether there are unsaved changes, after every action.
   final ValueChanged<bool> onUnsavedChanged;
+
+  /// Told the menu commands for the score, whenever they change.
+  final ValueChanged<Map<int, MenuCommand>> onCommandsChanged;
+
+  /// Told the new file when the score is saved as another.
+  final ValueChanged<String> onSavedAs;
 
   const ScoreEditor({
     super.key,
@@ -35,7 +46,10 @@ class ScoreEditor extends StatefulWidget {
     required this.title,
     required this.fontDir,
     required this.zoom,
+    required this.path,
     required this.onUnsavedChanged,
+    required this.onCommandsChanged,
+    required this.onSavedAs,
   });
 
   @override
@@ -141,6 +155,9 @@ class _ScoreEditorState extends State<ScoreEditor> {
     alert: '',
     selection: [],
     canPaste: false,
+    hasNotes: false,
+    hasBeamed: false,
+    hasTupled: false,
     canUndo: false,
     canRedo: false,
     unsaved: false,
@@ -188,6 +205,94 @@ class _ScoreEditorState extends State<ScoreEditor> {
   void initState() {
     super.initState();
     _loadCursors();
+    // Not while the menus may be being built. This also tells what was copied from the
+    // score that was open before.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      _act(() => editorSetInsertByPosition(byPosition: false));
+      // So the keys that choose tools work before the first click.
+      _focus.requestFocus();
+    });
+  }
+
+  /// `FixMenus`: what can be done now.
+  void _tellCommands() {
+    if (!mounted) return;
+    final selected = _state.selection.isNotEmpty;
+    VoidCallback? when(bool can, Future<EditorStateDto> Function() action) =>
+        can ? () => _act(action) : null;
+    widget.onCommandsChanged({
+      Command.save: MenuCommand(_save),
+      Command.saveAs: MenuCommand(_saveAs),
+      Command.exportMidi: MenuCommand(_exportMidi),
+      Command.undo: MenuCommand(when(_state.canUndo, editorUndo)),
+      Command.cut: MenuCommand(when(selected, editorCut)),
+      Command.copy: MenuCommand(when(selected, editorCopy)),
+      Command.paste: MenuCommand(_state.canPaste ? _paste : null),
+      Command.clear: MenuCommand(when(selected, editorDelete)),
+      Command.selectAll: MenuCommand(when(true, editorSelectAll)),
+      Command.insertByPosition: MenuCommand(
+        () => _setByPosition(!_byPosition),
+        checked: _byPosition,
+      ),
+      Command.beam: MenuCommand(
+        when(_state.hasNotes, editorBeam),
+        text: _state.hasBeamed ? 'Unbeam Notes' : 'Beam Notes',
+      ),
+      Command.tuplet: MenuCommand(
+        when(_state.hasNotes, editorTuplet),
+        text: _state.hasTupled ? 'Remove Tuplet' : 'Create Tuplet',
+      ),
+      Command.goTo: MenuCommand(_goToPage),
+      Command.goToSelection: MenuCommand(
+        selected || _state.caret != null ? _goToSelection : null,
+      ),
+      Command.redraw: MenuCommand(_redrawAll),
+    });
+  }
+
+  void _setByPosition(bool byPosition) {
+    setState(() => _byPosition = byPosition);
+    _act(() => editorSetInsertByPosition(byPosition: byPosition));
+    _focus.requestFocus();
+  }
+
+  void _redrawAll() {
+    for (final entry in _images.entries) {
+      entry.value.look = null;
+      _drawPage(entry.key);
+    }
+  }
+
+  // ── Moving around ─────────────────────────────────────────
+
+  static const double _pageGap = 16;
+  static const double _pageMargin = 24;
+
+  /// Show a place on a page, with some room above it.
+  void _scrollTo(int page, double y) {
+    if (!_scroll.hasClients) return;
+    final height = widget.pages.height * widget.zoom + _pageGap;
+    final position = _scroll.position;
+    final room = y == 0 ? 0.0 : position.viewportDimension / 3;
+    final to = _pageMargin + page * height + y * widget.zoom - room;
+    _scroll.jumpTo(
+      to.clamp(position.minScrollExtent, position.maxScrollExtent),
+    );
+  }
+
+  void _goToSelection() {
+    final at = _state.selection.firstOrNull ?? _state.caret;
+    if (at != null) _scrollTo(at.page, at.top);
+  }
+
+  Future<void> _goToPage() async {
+    final page = await showDialog<int>(
+      context: context,
+      builder: (_) => _GoToDialog(count: widget.pages.count),
+    );
+    if (page != null) _scrollTo(page - 1, 0);
+    _focus.requestFocus();
   }
 
   @override
@@ -320,6 +425,7 @@ class _ScoreEditorState extends State<ScoreEditor> {
       if (!mounted) return;
       setState(() => _state = state);
       widget.onUnsavedChanged(state.unsaved);
+      _tellCommands();
       if (state.alert.isNotEmpty) _alert(state.alert);
     } catch (e) {
       // Later actions must still run.
@@ -375,13 +481,41 @@ class _ScoreEditorState extends State<ScoreEditor> {
     if (yes ?? false) await _act(() => paste(pin: true));
   }
 
+  /// Save in the file the score is from, or ask where.
   Future<void> _save() async {
-    final home = Platform.environment['HOME'] ?? '';
-    final path = await showDialog<String>(
-      context: context,
-      builder: (_) => _SaveDialog(path: '$home/Documents/${widget.title}.ngl'),
+    final path = widget.path;
+    if (path == null) return _saveAs();
+    await _act(() => editorSave(path: path));
+  }
+
+  Future<void> _saveAs() async {
+    final path = widget.path;
+    var to = await askSavePath(
+      context,
+      name: '${widget.title}.ngl',
+      directory: path == null ? null : File(path).parent.path,
     );
-    if (path != null) await _act(() => editorSave(path: path));
+    if (to == null || !mounted) return;
+    if (!to.toLowerCase().endsWith('.ngl')) to = '$to.ngl';
+    final file = to;
+    await _act(() async {
+      final state = await editorSave(path: file);
+      if (state.alert.isEmpty) widget.onSavedAs(file);
+      return state;
+    });
+    _focus.requestFocus();
+  }
+
+  Future<void> _exportMidi() async {
+    final path = widget.path;
+    final to = await askSavePath(
+      context,
+      name: '${widget.title}.mid',
+      directory: path == null ? null : File(path).parent.path,
+    );
+    if (to == null) return;
+    await _act(() => editorExportMidi(path: to));
+    _focus.requestFocus();
   }
 
   void _pickTool(int code) {
@@ -398,25 +532,12 @@ class _ScoreEditorState extends State<ScoreEditor> {
     final keyboard = HardwareKeyboard.instance;
     final key = event.logicalKey;
     if (keyboard.isMetaPressed || keyboard.isControlPressed) {
-      if (key == LogicalKeyboardKey.keyZ) {
-        _act(keyboard.isShiftPressed ? editorRedo : editorUndo);
-      } else if (key == LogicalKeyboardKey.keyA) {
-        _act(editorSelectAll);
-      } else if (key == LogicalKeyboardKey.keyX) {
-        _act(editorCut);
-      } else if (key == LogicalKeyboardKey.keyC) {
-        _act(editorCopy);
-      } else if (key == LogicalKeyboardKey.keyV) {
-        _paste();
-      } else if (key == LogicalKeyboardKey.keyB) {
-        _act(editorBeam);
-      } else if (key == LogicalKeyboardKey.digit3) {
-        _act(editorTuplet);
-      } else if (key == LogicalKeyboardKey.keyS) {
-        _save();
-      } else {
+      // The menus have the others. The original has no Redo there: its Undo undoes
+      // itself.
+      if (key != LogicalKeyboardKey.keyZ || !keyboard.isShiftPressed) {
         return KeyEventResult.ignored;
       }
+      _act(editorRedo);
       return KeyEventResult.handled;
     }
     if (key == LogicalKeyboardKey.backspace || key == LogicalKeyboardKey.delete) {
@@ -778,7 +899,7 @@ class _ScoreEditorState extends State<ScoreEditor> {
                     : () => _act(editorTuplet),
               ),
               IconButton(
-                tooltip: 'Save As',
+                tooltip: 'Save (⌘S)',
                 icon: const Icon(Icons.save_outlined),
                 onPressed: _save,
               ),
@@ -797,12 +918,7 @@ class _ScoreEditorState extends State<ScoreEditor> {
             children: [
               Checkbox(
                 value: _byPosition,
-                onChanged: (value) {
-                  final byPosition = value ?? false;
-                  setState(() => _byPosition = byPosition);
-                  _act(() => editorSetInsertByPosition(byPosition: byPosition));
-                  _focus.requestFocus();
-                },
+                onChanged: (value) => _setByPosition(value ?? false),
               ),
               const Text('Insert By Position', style: TextStyle(fontSize: 12)),
             ],
@@ -813,7 +929,6 @@ class _ScoreEditorState extends State<ScoreEditor> {
   }
 
   Widget _pages() {
-    const gap = 16.0;
     final size = Size(widget.pages.width, widget.pages.height) * widget.zoom;
     return Container(
       color: Colors.grey.shade200,
@@ -825,9 +940,9 @@ class _ScoreEditorState extends State<ScoreEditor> {
             height: room.maxHeight,
             child: ListView.builder(
               controller: _scroll,
-              padding: const EdgeInsets.symmetric(vertical: 24),
+              padding: const EdgeInsets.symmetric(vertical: _pageMargin),
               itemCount: widget.pages.count,
-              itemExtent: size.height + gap,
+              itemExtent: size.height + _pageGap,
               itemBuilder: (context, index) => _WhileShown(
                 key: ValueKey(index),
                 onShown: () => _pageShown(index),
@@ -934,61 +1049,50 @@ class _ScoreEditorState extends State<ScoreEditor> {
   }
 }
 
-/// Asks where to save, and whether to replace a file that is there.
-class _SaveDialog extends StatefulWidget {
-  final String path;
+/// Asks for the number of a page.
+class _GoToDialog extends StatefulWidget {
+  final int count;
 
-  const _SaveDialog({required this.path});
+  const _GoToDialog({required this.count});
 
   @override
-  State<_SaveDialog> createState() => _SaveDialogState();
+  State<_GoToDialog> createState() => _GoToDialogState();
 }
 
-class _SaveDialogState extends State<_SaveDialog> {
-  late final TextEditingController _path = TextEditingController(
-    text: widget.path,
-  );
+class _GoToDialogState extends State<_GoToDialog> {
+  final TextEditingController _page = TextEditingController();
 
   @override
   void dispose() {
-    _path.dispose();
+    _page.dispose();
     super.dispose();
+  }
+
+  void _done() {
+    final page = int.tryParse(_page.text.trim());
+    if (page != null && page >= 1 && page <= widget.count) {
+      Navigator.of(context).pop(page);
+    }
   }
 
   @override
   Widget build(BuildContext context) {
-    return ValueListenableBuilder(
-      valueListenable: _path,
-      builder: (context, value, _) {
-        final path = value.text.trim();
-        final exists = path.isNotEmpty && File(path).existsSync();
-        return AlertDialog(
-          title: const Text('Save score as'),
-          content: SizedBox(
-            width: 480,
-            child: TextField(
-              controller: _path,
-              autofocus: true,
-              decoration: InputDecoration(
-                labelText: 'File',
-                helperText: exists ? 'There is already a file here.' : ' ',
-              ),
-            ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(context).pop(),
-              child: const Text('Cancel'),
-            ),
-            TextButton(
-              onPressed: path.isEmpty
-                  ? null
-                  : () => Navigator.of(context).pop(path),
-              child: Text(exists ? 'Replace' : 'Save'),
-            ),
-          ],
-        );
-      },
+    return AlertDialog(
+      title: const Text('Go to'),
+      content: TextField(
+        controller: _page,
+        autofocus: true,
+        keyboardType: TextInputType.number,
+        decoration: InputDecoration(labelText: 'Page (1 to ${widget.count})'),
+        onSubmitted: (_) => _done(),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('Cancel'),
+        ),
+        TextButton(onPressed: _done, child: const Text('Go To')),
+      ],
     );
   }
 }

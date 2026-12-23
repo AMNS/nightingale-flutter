@@ -1,9 +1,15 @@
 import 'dart:io' show Directory, File, Platform;
+import 'dart:typed_data' show Uint8List;
+import 'dart:ui' show AppExitResponse;
+
 import 'package:material_ui/material_ui.dart';
-import 'package:flutter/services.dart' show rootBundle;
+import 'package:flutter/services.dart'
+    show HardwareKeyboard, KeyEvent, KeyUpEvent, rootBundle;
 import 'src/rust/api/editor.dart';
 import 'src/rust/api/score.dart';
 import 'src/rust/frb_generated.dart';
+import 'file_dialogs.dart';
+import 'menus.dart';
 import 'score_editor.dart';
 import 'score_painter.dart';
 import 'compare_screen.dart';
@@ -110,17 +116,102 @@ class _ScoreBrowserState extends State<ScoreBrowser> {
   String _status = 'Select a score';
   bool _loading = false;
   double _scale = 1.5;
+  /// Which of the bundled scores is shown, or -1.
   int _selectedIndex = -1;
+  String _title = '';
+
+  /// The file the score is from, or null for a bundled one.
+  String? _path;
   String _fontDir = '';
 
   bool _unsaved = false;
 
+  final List<MenuDto> _menus = menuBar();
+
+  /// The menu commands for the score that is open.
+  final ValueNotifier<Map<int, MenuCommand>> _commands = ValueNotifier(const {});
+  late final AppLifecycleListener _lifecycle;
+
   @override
   void initState() {
     super.initState();
+    _lifecycle = AppLifecycleListener(
+      onExitRequested: () async => await _discardChanges()
+          ? AppExitResponse.exit
+          : AppExitResponse.cancel,
+    );
     _resolveFontDir();
     // Auto-load the first score
     _loadScore(0);
+  }
+
+  @override
+  void dispose() {
+    _lifecycle.dispose();
+    _commands.dispose();
+    super.dispose();
+  }
+
+  /// All that the menus can do now.
+  Map<int, MenuCommand> _allCommands(Map<int, MenuCommand> editor) {
+    // Not from under a dialog, as the Mac's menus would.
+    MenuCommand guarded(MenuCommand c) {
+      final run = c.run;
+      return MenuCommand(
+        run == null
+            ? null
+            : () {
+                if (ModalRoute.of(context)?.isCurrent ?? true) run();
+              },
+        text: c.text,
+        checked: c.checked,
+      );
+    }
+
+    final shown = _open != null || _pages != null;
+    final (smaller, larger) = (
+      nextSize(_scale, larger: false),
+      nextSize(_scale, larger: true),
+    );
+    void zoom(double scale) => setState(() => _scale = scale);
+    final all = {
+      Command.open: MenuCommand(_openFile),
+      Command.openNotelist: MenuCommand(_openFile),
+      Command.revert: MenuCommand(_open != null && _unsaved ? _revert : null),
+      Command.reduce: MenuCommand(
+        shown && smaller != null ? () => zoom(smaller) : null,
+      ),
+      Command.enlarge: MenuCommand(
+        shown && larger != null ? () => zoom(larger) : null,
+      ),
+      for (final (i, size) in Command.sizes.indexed)
+        Command.firstSize + i: MenuCommand(
+          shown ? () => zoom(size) : null,
+          checked: (_scale - size).abs() < 0.001,
+        ),
+      if (_open != null) ...editor,
+    };
+    return all.map((code, c) => MapEntry(code, guarded(c)));
+  }
+
+  /// Keys for menu commands. On a Mac, its menus only get those that nothing here takes.
+  KeyEventResult _onKey(FocusNode node, KeyEvent event) {
+    final keyboard = HardwareKeyboard.instance;
+    if (event is KeyUpEvent ||
+        !(keyboard.isMetaPressed || keyboard.isControlPressed)) {
+      return KeyEventResult.ignored;
+    }
+    final commands = _allCommands(_commands.value);
+    final code = commandForKey(
+      _menus,
+      commands,
+      key: event.logicalKey,
+      shift: keyboard.isShiftPressed,
+      option: keyboard.isAltPressed,
+    );
+    if (code == null) return KeyEventResult.ignored;
+    commands[code]!.run!();
+    return KeyEventResult.handled;
   }
 
   /// Resolve the font directory. Tries project root first (dev mode),
@@ -160,11 +251,10 @@ class _ScoreBrowserState extends State<ScoreBrowser> {
   /// Ask whether to go on and lose unsaved changes.
   Future<bool> _discardChanges() async {
     if (!_unsaved) return true;
-    final title = _bundledScores[_selectedIndex].title;
     final discard = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
-        content: Text('Discard the changes to "$title"?'),
+        content: Text('Discard the changes to "$_title"?'),
         actions: [
           TextButton(
             onPressed: () => Navigator.of(context).pop(false),
@@ -181,33 +271,79 @@ class _ScoreBrowserState extends State<ScoreBrowser> {
   }
 
   Future<void> _loadScore(int index) async {
-    if (_loading || !await _discardChanges() || !mounted) return;
     final score = _bundledScores[index];
+    await _load(
+      title: score.title,
+      index: index,
+      read: () async {
+        final data = await rootBundle.load(score.assetPath);
+        return data.buffer.asUint8List();
+      },
+    );
+  }
+
+  /// Ask for a file, and open it.
+  Future<void> _openFile() async {
+    final path = await askOpenPath(context);
+    if (path != null && mounted) await _openPath(path);
+  }
+
+  Future<void> _openPath(String path) => _load(
+    title: _titleOf(path),
+    path: path,
+    read: () => File(path).readAsBytes(),
+  );
+
+  static String _titleOf(String path) {
+    final name = path.split('/').last;
+    final dot = name.lastIndexOf('.');
+    return dot > 0 ? name.substring(0, dot) : name;
+  }
+
+  Future<void> _revert() async {
+    final path = _path;
+    if (path != null) {
+      await _openPath(path);
+    } else if (_selectedIndex >= 0) {
+      await _loadScore(_selectedIndex);
+    }
+  }
+
+  /// Show a score, in place of the one shown now.
+  Future<void> _load({
+    required String title,
+    required Future<Uint8List> Function() read,
+    int index = -1,
+    String? path,
+  }) async {
+    if (_loading || !await _discardChanges() || !mounted) return;
     setState(() {
       _selectedIndex = index;
+      _title = title;
+      _path = path;
       _loading = true;
-      _status = 'Rendering ${score.title}...';
+      _status = 'Rendering $title...';
     });
 
     try {
-      final data = await rootBundle.load(score.assetPath);
-      final bytes = data.buffer.asUint8List();
-      debugPrint('[Nightingale] Loading ${score.format.toUpperCase()}: '
-          '${score.assetPath} (${data.lengthInBytes} bytes)');
+      final bytes = await read();
+      // Notelist files are text, and start with a percent sign.
+      final isNotelist = bytes.isNotEmpty && bytes.first == 0x25;
+      debugPrint('[Nightingale] Loading $title (${bytes.length} bytes)');
 
       List<PageBitmapDto>? pages;
       EditorPagesDto? open;
-      if (score.format == 'ngl') {
+      if (isNotelist) {
+        pages = await renderNotelistToBitmaps(
+          data: bytes, fontDir: _fontDir, dpi: _renderDpi);
+      } else {
         final opened = await editorOpen(data: bytes);
         if (opened.alert.isNotEmpty) throw opened.alert;
         open = editorPages();
-      } else {
-        pages = await renderNotelistToBitmaps(
-          data: bytes, fontDir: _fontDir, dpi: _renderDpi);
       }
 
       final count = open?.count ?? pages?.length ?? 0;
-      debugPrint('[Nightingale] Got $count pages for ${score.title}');
+      debugPrint('[Nightingale] Got $count pages for $title');
 
       setState(() {
         _pages = pages;
@@ -215,15 +351,15 @@ class _ScoreBrowserState extends State<ScoreBrowser> {
         _unsaved = false;
         _loading = false;
         if (count == 0) {
-          _status = 'Error: no pages rendered for ${score.title}';
+          _status = 'Error: no pages rendered for $title';
         } else {
-          final fmt = score.format.toUpperCase();
-          _status = '${score.title}  [$fmt]  |  '
+          final format = isNotelist ? 'NL' : 'NGL';
+          _status = '$title  [$format]  |  '
               '$count page${count > 1 ? 's' : ''}';
         }
       });
     } catch (e, stackTrace) {
-      debugPrint('[Nightingale] Error loading ${score.title}: $e');
+      debugPrint('[Nightingale] Error loading $title: $e');
       debugPrint('[Nightingale] Stack trace: $stackTrace');
       setState(() {
         _loading = false;
@@ -231,13 +367,30 @@ class _ScoreBrowserState extends State<ScoreBrowser> {
         _open = null;
         _pages = null;
         _unsaved = false;
-        _status = 'Error loading ${score.title}: $e';
+        _status = 'Error loading $title: $e';
       });
     }
   }
 
   @override
   Widget build(BuildContext context) {
+    return ValueListenableBuilder(
+      valueListenable: _commands,
+      builder: (context, editor, child) => Platform.isMacOS
+          ? PlatformMenuBar(
+              menus: platformMenus(_menus, _allCommands(editor)),
+              child: child,
+            )
+          : child!,
+      child: Focus(
+        autofocus: true,
+        onKeyEvent: _onKey,
+        child: _body(context),
+      ),
+    );
+  }
+
+  Widget _body(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
 
     return Scaffold(
@@ -392,9 +545,8 @@ class _ScoreBrowserState extends State<ScoreBrowser> {
                       Expanded(
                         child: Slider(
                           value: _scale,
-                          min: 0.5,
-                          max: 4.0,
-                          divisions: 14,
+                          min: Command.sizes.first,
+                          max: Command.sizes.last,
                           label: '${(_scale * 100).round()}%',
                           onChanged: (v) => setState(() => _scale = v),
                         ),
@@ -494,10 +646,18 @@ class _ScoreBrowserState extends State<ScoreBrowser> {
       child: ScoreEditor(
         key: ObjectKey(open),
         pages: open,
-        title: _bundledScores[_selectedIndex].title,
+        title: _title,
+        path: _path,
         fontDir: _fontDir,
         zoom: _scale,
         onUnsavedChanged: (unsaved) => _unsaved = unsaved,
+        onCommandsChanged: (commands) => _commands.value = commands,
+        onSavedAs: (path) => setState(() {
+          _path = path;
+          _title = _titleOf(path);
+          _selectedIndex = -1;
+          _status = _title;
+        }),
       ),
     );
   }

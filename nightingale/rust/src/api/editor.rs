@@ -9,9 +9,11 @@ use nightingale_core::edit::editor::{Editor, MouseDrag, PasteProblem};
 use nightingale_core::edit::place::{self, PagePoint, PageRect};
 use nightingale_core::edit::select;
 use nightingale_core::edit::texts::{self, NewTempo, NewText, TextPlace};
+use nightingale_core::midi::export::export_to_midi;
 use nightingale_core::ngl::interpret::{InterpretedScore, TextStyle};
 use nightingale_core::obj_types::GraphicType;
 use nightingale_core::render::{BitmapRenderer, CommandRenderer, Fonts, MusicRenderer};
+use nightingale_core::ui::menu_bar;
 use nightingale_core::ui::tools::{self, Tool, ToolKind};
 use std::collections::hash_map::DefaultHasher;
 use std::hash::{Hash, Hasher};
@@ -53,6 +55,10 @@ pub struct EditorStateDto {
     pub caret: Option<PageRectDto>,
     /// Whether anything has been cut or copied.
     pub can_paste: bool,
+    /// Whether any note is selected, any that is beamed, and any in a tuplet.
+    pub has_notes: bool,
+    pub has_beamed: bool,
+    pub has_tupled: bool,
     pub can_undo: bool,
     pub can_redo: bool,
     /// There are changes that have not been saved.
@@ -118,6 +124,9 @@ fn act(action: impl FnOnce(&mut Editor) -> Result<Option<usize>, String>) -> Edi
         }),
         caret: open.and_then(|e| e.caret()).map(rect_dto),
         can_paste: open.is_some_and(|e| e.can_paste()),
+        has_notes: open.is_some_and(|e| e.has_notes()),
+        has_beamed: open.is_some_and(|e| e.has_beamed()),
+        has_tupled: open.is_some_and(|e| e.has_tupled()),
         can_undo: open.is_some_and(|e| e.can_undo()),
         can_redo: open.is_some_and(|e| e.can_redo()),
         unsaved: open.is_some_and(|e| e.is_changed()),
@@ -285,17 +294,69 @@ pub fn editor_set_insert_by_position(by_position: bool) -> EditorStateDto {
 pub fn editor_save(path: String) -> EditorStateDto {
     act(|e| {
         let bytes = e.to_bytes()?;
-        // Write beside it first, so a failure can't leave half a file.
-        let partial = format!("{path}.partial");
-        std::fs::write(&partial, bytes)
-            .and_then(|_| std::fs::rename(&partial, &path))
-            .map_err(|err| {
-                let _ = std::fs::remove_file(&partial);
-                format!("The score couldn't be saved: {err}")
-            })?;
+        write_file(&path, &bytes)?;
         e.mark_saved();
         Ok(None)
     })
+}
+
+/// Write a file. It is written beside its place first, so a failure can't leave half of it.
+fn write_file(path: &str, bytes: &[u8]) -> Result<(), String> {
+    let partial = format!("{path}.partial");
+    std::fs::write(&partial, bytes)
+        .and_then(|_| std::fs::rename(&partial, path))
+        .map_err(|err| {
+            let _ = std::fs::remove_file(&partial);
+            format!("The file couldn't be saved: {err}")
+        })
+}
+
+/// Save the open score as a MIDI file.
+pub fn editor_export_midi(path: String) -> EditorStateDto {
+    act(|e| write_file(&path, &export_to_midi(e.score())).map(|_| None))
+}
+
+/// One line of a menu. See `menu_bar::Item`.
+#[derive(Debug, Clone)]
+pub struct MenuItemDto {
+    /// 100 times the menu's ID, plus the place of the item, from 1.
+    pub code: i32,
+    /// Empty for a separator.
+    pub text: String,
+    /// The key to press with the Command key, or empty.
+    pub key: String,
+    pub shift: bool,
+    pub option: bool,
+    /// Codes of the items it opens, in `submenu_items` of its menu.
+    pub submenu: Vec<i32>,
+}
+
+#[derive(Debug, Clone)]
+pub struct MenuDto {
+    pub title: String,
+    pub items: Vec<MenuItemDto>,
+    pub submenu_items: Vec<MenuItemDto>,
+}
+
+/// The original's menu bar.
+#[flutter_rust_bridge::frb(sync)]
+pub fn menu_bar() -> Vec<MenuDto> {
+    let dto = |i: &menu_bar::Item| MenuItemDto {
+        code: i.code,
+        text: i.text.clone(),
+        key: i.key.map(String::from).unwrap_or_default(),
+        shift: i.shift,
+        option: i.option,
+        submenu: i.submenu.iter().map(|s| s.code).collect(),
+    };
+    let menus = menu_bar::bar().into_iter();
+    menus
+        .map(|m| MenuDto {
+            items: m.items.iter().map(dto).collect(),
+            submenu_items: m.items.iter().flat_map(|i| &i.submenu).map(dto).collect(),
+            title: m.title,
+        })
+        .collect()
 }
 
 /// Fonts for drawing pages, and the directory they are from. Pages can be drawn at the

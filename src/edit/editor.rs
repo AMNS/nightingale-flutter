@@ -191,8 +191,7 @@ impl Editor {
         if notes.is_empty() {
             return Ok(None);
         }
-        let tupled = |n: &NoteRef| super::note_at(self.score(), *n).is_ok_and(|n| n.in_tuplet);
-        let op = if notes.iter().any(tupled) {
+        let op = if self.has_tupled() {
             EditOp::Untuple(notes)
         } else {
             EditOp::Tuple(notes)
@@ -208,8 +207,7 @@ impl Editor {
         if notes.is_empty() {
             return Ok(None);
         }
-        let beamed = |n: &NoteRef| super::note_at(self.score(), *n).is_ok_and(|n| n.beamed);
-        let op = if notes.iter().any(beamed) {
+        let op = if self.has_beamed() {
             EditOp::Unbeam(notes)
         } else {
             EditOp::Beam(notes)
@@ -656,6 +654,28 @@ impl Editor {
     pub fn caret(&self) -> Option<PageRect> {
         let caret = self.caret.filter(|_| self.selected.is_empty())?;
         place::caret_rect(self.score(), caret.before, caret.staffn)
+    }
+
+    /// Whether any of the selected notes satisfies `is_it`.
+    fn any_note(&self, is_it: impl Fn(&crate::obj_types::ANote) -> bool) -> bool {
+        let mut notes = self.selected.iter().filter_map(|s| match s {
+            Selected::Note(n) => super::note_at(self.score(), *n).ok(),
+            _ => None,
+        });
+        notes.any(is_it)
+    }
+
+    /// Whether the commands to beam and to make a tuplet would undo that instead.
+    pub fn has_beamed(&self) -> bool {
+        self.any_note(|n| n.beamed)
+    }
+
+    pub fn has_tupled(&self) -> bool {
+        self.any_note(|n| n.in_tuplet)
+    }
+
+    pub fn has_notes(&self) -> bool {
+        self.any_note(|_| true)
     }
 
     pub fn can_paste(&self) -> bool {
