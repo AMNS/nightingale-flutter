@@ -19,8 +19,8 @@ use crate::utility::{calc_ystem, nflags, DFLT_XMOVEACC};
 
 // From the CNFG resource of the Nightingale 5.6 application, which overrides the
 // fallback values in Initialize.cp. In quarter-spaces, or as noted.
-const STEMLEN_NORMAL: i16 = 14;
-const STEMLEN_2V: i16 = 12;
+pub(super) const STEMLEN_NORMAL: i16 = 14;
+pub(super) const STEMLEN_2V: i16 = 12;
 const STEMLEN_OUTSIDE: i16 = 11;
 const LEGATO_PCT: i32 = 95;
 const NOTEOFF_VELOCITY: u8 = 64;
@@ -330,6 +330,20 @@ pub(super) fn fix_sync_voice(score: &mut InterpretedScore, sync: Link, voice: i8
         stem_len(staff_half_ln(&notes[near_end], &ctx), stem_down, role, &ctx),
         false,
     );
+    arrange_chord(notes, members, stem_down, main, ystem, &ctx);
+}
+
+/// Stem lengths, notehead sides and accidental positions of a chord. `members` are
+/// its notes from the top down.
+fn arrange_chord(
+    notes: &mut [ANote],
+    mut members: Vec<usize>,
+    stem_down: bool,
+    main: usize,
+    ystem: Ddist,
+    ctx: &Context,
+) {
+    let first = members[0];
     let xd = members
         .iter()
         .find(|&&i| notes[i].ystem != notes[i].yd)
@@ -344,7 +358,7 @@ pub(super) fn fix_sync_voice(score: &mut InterpretedScore, sync: Link, voice: i8
         .iter()
         .map(|&i| (notes[i].accident != 0).then_some(notes[i].yqpit))
         .collect();
-    let sides = arrange_chord_notes(&yds, stem_down, qd2d(2, &ctx));
+    let sides = arrange_chord_notes(&yds, stem_down, qd2d(2, ctx));
     let acc_x = arrange_accs(&accs, stem_down);
     for (k, &i) in members.iter().enumerate() {
         let note = &mut notes[i];
@@ -354,6 +368,34 @@ pub(super) fn fix_sync_voice(score: &mut InterpretedScore, sync: Link, voice: i8
         note.ystem = if i == main { ystem } else { note.yd };
         note.xd = xd;
     }
+}
+
+/// `FixSyncInBeamset`: end the stem of one voice of a beamed sync at `ystem`.
+pub(super) fn set_beamed_ystem(score: &mut InterpretedScore, sync: Link, voice: i8, ystem: Ddist) {
+    let key = score.get(sync).map_or(NILINK, |o| o.header.first_sub_obj);
+    let notes = score.notes.get(&key).map_or(&[][..], |v| &v[..]);
+    let in_voice = |i: &usize| notes[*i].voice == voice;
+    let mut members: Vec<usize> = (0..notes.len()).filter(in_voice).collect();
+    members.sort_by_key(|&i| notes[i].yd);
+    let stemmed = members.iter().find(|&&i| notes[i].ystem != notes[i].yd);
+    let Some(&old_main) = stemmed.or(members.first()) else {
+        return;
+    };
+    let stem_down = notes[old_main].yd < ystem;
+    let ctx = get_context_at(score, sync, notes[old_main].header.staffn);
+    let Some(notes) = score.notes.get_mut(&key) else {
+        return;
+    };
+    if members.len() == 1 {
+        notes[old_main].ystem = ystem;
+        return;
+    }
+    let main = if stem_down {
+        members[0]
+    } else {
+        members[members.len() - 1]
+    };
+    arrange_chord(notes, members, stem_down, main, ystem, &ctx);
 }
 
 /// `FixWholeRests`: whole rests are whole-measure rests exactly when their voice

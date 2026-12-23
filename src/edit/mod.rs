@@ -5,13 +5,14 @@
 //! rests and time stamps, and respace the measure. OG does not limit how much a
 //! measure holds, and neither does this.
 //!
-//! Not handled yet: notes in beams, tuplets and octave signs, and removing notes
-//! other symbols are attached to. Those edits are refused, leaving the score as
-//! it was. Undo keeps a snapshot of the whole score before each change.
+//! Not handled yet: beams across staves or systems, new durations for notes in
+//! tuplets, and removing notes other symbols are attached to. Those edits are
+//! refused, leaving the score as it was. Undo keeps a snapshot of the whole score before each change.
 
 pub mod editor;
 pub mod notes;
 pub mod place;
+pub mod spans;
 
 use crate::accidentals::del_note_fix_accs;
 use crate::basic_types::{Link, NILINK};
@@ -85,7 +86,7 @@ pub enum EditError {
     VoiceHasRest(i8),
     /// The voice has something in this sync on another staff.
     VoiceOnStaff { voice: i8, staffn: i8 },
-    /// The place or note is in this beam, tuplet or octave sign.
+    /// The place or note is in this beam or tuplet, which can't be changed yet.
     InSpan(Link),
     /// This object is attached to the note's sync, or the note is tied or slurred.
     Attached(Link),
@@ -185,46 +186,6 @@ fn note_at(score: &InterpretedScore, note: NoteRef) -> Result<&ANote, EditError>
         .ok_or(EditError::NoSuchNote(note))
 }
 
-/// The beam, tuplet or octave sign that covers the place just before `at`, for a
-/// note in this voice and staff. With `inclusive`, also one that starts at `at`.
-fn span_at(
-    score: &InterpretedScore,
-    at: Link,
-    voice: i8,
-    staffn: i8,
-    inclusive: bool,
-) -> Option<Link> {
-    // These objects come before their first sync, so none starts to the right.
-    let mut before = std::collections::HashSet::new();
-    let mut cur = score.get(at)?.header.left;
-    while let Some(obj) = score.get(cur) {
-        let key = &obj.header.first_sub_obj;
-        let syncs: Vec<Link> = match &obj.data {
-            ObjData::BeamSet(b) if b.voice == voice => {
-                let subs = score.notebeams.get(key).into_iter().flatten();
-                subs.map(|s| s.bp_sync).collect()
-            }
-            ObjData::Tuplet(t) if t.voice == voice => {
-                let subs = score.tuplets.get(key).into_iter().flatten();
-                subs.map(|s| s.tp_sync).collect()
-            }
-            ObjData::Ottava(o) if o.ext_header.staffn == staffn => {
-                let subs = score.ottavas.get(key).into_iter().flatten();
-                subs.map(|s| s.op_sync).collect()
-            }
-            _ => Vec::new(),
-        };
-        let started = syncs.iter().any(|s| before.contains(s));
-        let continues = syncs.iter().any(|s| !before.contains(s));
-        if continues && (started || (inclusive && syncs.contains(&at))) {
-            return Some(cur);
-        }
-        before.insert(cur);
-        cur = obj.header.left;
-    }
-    None
-}
-
 /// `FindInsertPt`: symbols attached to the object at `link` come just before it,
 /// so a new object goes before those.
 fn find_insert_pt(score: &InterpretedScore, link: Link) -> Link {
@@ -263,6 +224,95 @@ fn finish(score: &mut InterpretedScore, at: Link) {
     }
 }
 
+/// `finish`, after making again a beam that was removed because `changed`, a sync
+/// in it, is different. `at` is any object in the measure.
+fn finish_with_beam(
+    score: &mut InterpretedScore,
+    at: Link,
+    changed: Link,
+    removed: Option<spans::RemovedBeam>,
+) -> Result<(), EditError> {
+    let beams = match &removed {
+        Some(old) => spans::beam_again(score, old, changed)?,
+        None => Vec::new(),
+    };
+    finish(score, at);
+    for beam in beams {
+        spans::slant_beam(score, beam, None);
+    }
+    Ok(())
+}
+
+/// The beam a note is in, if it can be made again.
+fn beam_of(score: &InterpretedScore, at: NoteRef, note: &ANote) -> Result<Option<Link>, EditError> {
+    if !note.beamed {
+        return Ok(None);
+    }
+    let around = spans::spans_at(score, at.sync, note.voice, note.header.staffn, true);
+    let beam = around.beam.ok_or(EditError::InSpan(at.sync))?;
+    spans::check_beam(score, beam)?;
+    Ok(Some(beam))
+}
+
+/// `InsertNode`: put a new object before `before`, with `n_entries` subobjects
+/// under `key`.
+fn insert_object(
+    score: &mut InterpretedScore,
+    before: Link,
+    obj_type: u8,
+    key: Link,
+    n_entries: usize,
+    data: impl FnOnce(ObjectHeader) -> ObjData,
+) -> Link {
+    let left = score.get(before).map_or(NILINK, |o| o.header.left);
+    let link = score.objects.iter().map(|o| o.index).max().unwrap_or(0) + 1;
+    let header = ObjectHeader {
+        right: before,
+        left,
+        first_sub_obj: key,
+        xd: 0,
+        yd: 0,
+        obj_type: obj_type as i8,
+        selected: false,
+        visible: true,
+        soft: false,
+        valid: false,
+        tweaked: false,
+        spare_flag: false,
+        ohdr_filler1: 0,
+        obj_rect: Default::default(),
+        rel_size: 0,
+        ohdr_filler2: 0,
+        n_entries: n_entries as u8,
+    };
+    score.objects.push(InterpretedObject {
+        index: link,
+        header: header.clone(),
+        data: data(header),
+    });
+    if let Some(o) = score.get_mut(left) {
+        o.header.right = link;
+    }
+    if let Some(o) = score.get_mut(before) {
+        o.header.left = link;
+    }
+    link
+}
+
+/// Take an object out of the list. It keeps its slot, so other links stay valid,
+/// and the writer leaves out objects that are not in the list.
+fn unlink(score: &mut InterpretedScore, link: Link) {
+    let Some((left, right)) = score.get(link).map(|o| (o.header.left, o.header.right)) else {
+        return;
+    };
+    if let Some(o) = score.get_mut(left) {
+        o.header.right = right;
+    }
+    if let Some(o) = score.get_mut(right) {
+        o.header.left = left;
+    }
+}
+
 fn insert_sync(
     score: &mut InterpretedScore,
     before: Link,
@@ -275,52 +325,29 @@ fn insert_sync(
     if end_meas_search(score, measure) != before && measure_of(score, before) != Some(measure) {
         return Err(EditError::NotInMeasure(before));
     }
-    if let Some(span) = span_at(score, before, new.voice, new.staffn, false) {
-        return Err(EditError::InSpan(span));
+    let around = spans::spans_at(score, before, new.voice, new.staffn, false);
+    if let Some(beam) = around.beam {
+        spans::check_beam(score, beam)?;
     }
 
-    let link = score.objects.iter().map(|o| o.index).max().unwrap_or(0) + 1;
     let key = score.notes.keys().max().map_or(1, |k| k + 1);
-    let header = ObjectHeader {
-        right: before,
-        left,
-        first_sub_obj: key,
-        xd: 0,
-        yd: 0,
-        obj_type: SYNC_TYPE as i8,
-        selected: false,
-        visible: true,
-        soft: false,
-        valid: false,
-        tweaked: false,
-        spare_flag: false,
-        ohdr_filler1: 0,
-        obj_rect: Default::default(),
-        rel_size: 0,
-        ohdr_filler2: 0,
-        n_entries: 1,
-    };
-    score.objects.push(InterpretedObject {
-        index: link,
-        header: header.clone(),
-        data: ObjData::Sync(Sync {
+    let link = insert_object(score, before, SYNC_TYPE, key, 1, |header| {
+        ObjData::Sync(Sync {
             header,
             time_stamp: 0,
-        }),
+        })
     });
-    for (at, is_left) in [(left, true), (before, false)] {
-        if let Some(o) = score.get_mut(at) {
-            if is_left {
-                o.header.right = link;
-            } else {
-                o.header.left = link;
-            }
-        }
+    if let Some(ottava) = around.ottava {
+        spans::add_to_ottava(score, ottava, link);
     }
-
-    let note = notes::setup_note(score, link, new);
+    let mut note = notes::setup_note(score, link, new);
+    note.in_ottava = around.ottava.is_some() && !new.rest;
     score.notes.insert(key, vec![note]);
-    finish(score, link);
+    if let Some(tuplet) = around.tuplet {
+        spans::remove_tuplet(score, tuplet, true);
+    }
+    let removed = around.beam.and_then(|b| spans::remove_beam(score, b));
+    finish_with_beam(score, link, link, removed)?;
     Ok(NoteRef {
         sync: link,
         index: 0,
@@ -333,8 +360,9 @@ fn add_note_to_sync(
     mut new: NewNote,
 ) -> Result<NoteRef, EditError> {
     let key = sync_key(score, sync)?;
-    if let Some(span) = span_at(score, sync, new.voice, new.staffn, true) {
-        return Err(EditError::InSpan(span));
+    let around = spans::spans_at(score, sync, new.voice, new.staffn, true);
+    if let Some(beam) = around.beam {
+        spans::check_beam(score, beam)?;
     }
     let existing = score.notes.get(&key).map_or(&[][..], |v| &v[..]);
     let chord = existing.iter().find(|n| n.voice == new.voice).cloned();
@@ -357,7 +385,11 @@ fn add_note_to_sync(
         new.ndots = n.ndots;
     }
 
+    if let Some(ottava) = around.ottava {
+        spans::add_to_ottava(score, ottava, sync);
+    }
     let mut note = notes::setup_note(score, sync, &new);
+    note.in_ottava = around.ottava.is_some() && !new.rest;
     let same_pitch = existing_note(score, key, |n| {
         n.voice == new.voice && n.yqpit == note.yqpit
     });
@@ -368,6 +400,10 @@ fn add_note_to_sync(
         // Not the main note, so no stem until FixSyncForChord decides.
         note.ystem = note.yd;
         note.xd = n.xd;
+        note.in_tuplet = n.in_tuplet;
+        note.play_dur = n.play_dur;
+    } else if let Some(tuplet) = around.tuplet {
+        spans::remove_tuplet(score, tuplet, true);
     }
     let list = score.notes.entry(key).or_default();
     list.push(note);
@@ -376,7 +412,8 @@ fn add_note_to_sync(
     if chord.is_some() {
         notes::fix_sync_voice(score, sync, new.voice);
     }
-    finish(score, sync);
+    let removed = around.beam.and_then(|b| spans::remove_beam(score, b));
+    finish_with_beam(score, sync, sync, removed)?;
     Ok(NoteRef { sync, index })
 }
 
@@ -405,10 +442,7 @@ fn set_note_pitch(
     if note.rest {
         return Err(EditError::IsRest);
     }
-    if note.beamed {
-        let span = span_at(score, at.sync, note.voice, note.header.staffn, true);
-        return Err(EditError::InSpan(span.unwrap_or(at.sync)));
-    }
+    let beam = beam_of(score, at, &note)?;
     if note.tied_l || note.tied_r {
         return Err(EditError::Attached(at.sync));
     }
@@ -427,6 +461,9 @@ fn set_note_pitch(
             index,
         }));
     }
+    let role = beam.and_then(|b| spans::role_for_moved(score, b));
+    let removed = beam.and_then(|b| spans::remove_beam(score, b));
+    note.beamed = false;
     let (voice, in_chord) = (note.voice, note.in_chord);
     if let Some(slot) = score.notes.get_mut(&key).and_then(|v| v.get_mut(at.index)) {
         if in_chord {
@@ -435,6 +472,12 @@ fn set_note_pitch(
         *slot = note;
     }
     notes::fix_sync_voice(score, at.sync, voice);
+    // Rebeam
+    if let Some(old) = removed {
+        for beam in spans::beam_again(score, &old, at.sync)? {
+            spans::slant_beam(score, beam, role);
+        }
+    }
     Ok(())
 }
 
@@ -444,12 +487,19 @@ fn set_note_duration(
     l_dur: i8,
     ndots: u8,
 ) -> Result<(), EditError> {
-    let note = note_at(score, at)?;
+    let note = note_at(score, at)?.clone();
     let (voice, staffn) = (note.voice, note.header.staffn);
-    if note.beamed || note.in_tuplet {
-        let span = span_at(score, at.sync, voice, staffn, true);
-        return Err(EditError::InSpan(span.unwrap_or(at.sync)));
+    let only_dots = note.header.sub_type == l_dur;
+    if note.in_tuplet && !only_dots {
+        let around = spans::spans_at(score, at.sync, voice, staffn, true);
+        return Err(EditError::InSpan(around.tuplet.unwrap_or(at.sync)));
     }
+    // Dots don't change a beam.
+    let beam = if only_dots {
+        None
+    } else {
+        beam_of(score, at, &note)?
+    };
     let key = sync_key(score, at.sync)?;
     let play_dur = notes::calc_play_dur(score, at.sync, staffn, l_dur, ndots);
     for note in score.notes.get_mut(&key).into_iter().flatten() {
@@ -460,8 +510,11 @@ fn set_note_duration(
             note.x_move_dots = notes::x_move_dots(l_dur);
         }
     }
-    notes::fix_sync_voice(score, at.sync, voice);
-    finish(score, at.sync);
+    let removed = beam.and_then(|b| spans::remove_beam(score, b));
+    if !only_dots {
+        notes::fix_sync_voice(score, at.sync, voice);
+    }
+    finish_with_beam(score, at.sync, at.sync, removed)?;
     Ok(())
 }
 
@@ -469,10 +522,7 @@ fn remove_note(score: &mut InterpretedScore, at: NoteRef) -> Result<(), EditErro
     let note = note_at(score, at)?.clone();
     let key = sync_key(score, at.sync)?;
     let (voice, staffn) = (note.voice, note.header.staffn);
-    if note.beamed || note.in_tuplet || note.in_ottava {
-        let span = span_at(score, at.sync, voice, staffn, true);
-        return Err(EditError::InSpan(span.unwrap_or(at.sync)));
-    }
+    let beam = beam_of(score, at, &note)?;
     if note.tied_l || note.tied_r || note.slurred_l || note.slurred_r {
         return Err(EditError::Attached(at.sync));
     }
@@ -483,24 +533,29 @@ fn remove_note(score: &mut InterpretedScore, at: NoteRef) -> Result<(), EditErro
         }
     }
 
+    let around = spans::spans_at(score, at.sync, voice, staffn, true);
+    let others = score.notes.get(&key).into_iter().flatten().enumerate();
+    let mut others = others.filter(|(i, _)| *i != at.index).map(|(_, n)| n);
+    let (voice_stays, staff_stays) = others.by_ref().fold((false, false), |(v, s), n| {
+        (v || n.voice == voice, s || n.header.staffn == staffn)
+    });
+
     if !note.rest {
         let pos = qd2half_ln(note.yqpit);
         del_note_fix_accs(score, at.sync, staffn, pos, note.accident);
     }
+    if let Some(tuplet) = around.tuplet.filter(|_| note.in_tuplet && !voice_stays) {
+        spans::remove_tuplet(score, tuplet, false);
+    }
+    if let Some(ottava) = around.ottava.filter(|_| !staff_stays) {
+        spans::remove_from_ottava(score, ottava, at.sync);
+    }
+    let removed = beam.and_then(|b| spans::remove_beam(score, b));
     if is_last {
-        // Unlink the sync. It keeps its slot, so other links stay valid, and the
-        // writer leaves out objects that are not in the list.
-        let (left, right) = score
-            .get(at.sync)
-            .map_or((NILINK, NILINK), |o| (o.header.left, o.header.right));
-        if let Some(o) = score.get_mut(left) {
-            o.header.right = right;
-        }
-        if let Some(o) = score.get_mut(right) {
-            o.header.left = left;
-        }
+        let left = score.get(at.sync).map_or(NILINK, |o| o.header.left);
+        unlink(score, at.sync);
         score.notes.remove(&key);
-        finish(score, left);
+        finish_with_beam(score, left, at.sync, removed)?;
     } else {
         if let Some(list) = score.notes.get_mut(&key) {
             list.remove(at.index);
@@ -508,7 +563,7 @@ fn remove_note(score: &mut InterpretedScore, at: NoteRef) -> Result<(), EditErro
             set_n_entries(score, at.sync, n);
         }
         notes::fix_sync_voice(score, at.sync, voice);
-        finish(score, at.sync);
+        finish_with_beam(score, at.sync, at.sync, removed)?;
     }
     Ok(())
 }

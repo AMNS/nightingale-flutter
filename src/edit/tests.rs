@@ -2,6 +2,7 @@ use super::*;
 use crate::defs::*;
 use crate::ngl::writer::NglWriter;
 use crate::ngl::{interpret_heap, NglFile};
+use crate::obj_types::{ANoteOttava, ExtObjHeader, Ottava};
 
 fn read(bytes: &[u8]) -> InterpretedScore {
     interpret_heap(&NglFile::read_from_bytes(bytes).expect("parses")).expect("interprets")
@@ -285,47 +286,241 @@ fn duration_changes_move_later_syncs() {
     assert_eq!(time_of(session.score(), next.sync), t + 240);
 }
 
-#[test]
-fn edits_inside_beams_are_refused_and_change_nothing() {
-    let score = lucy();
-    let beamed = first(&score, |n| n.beamed);
-    let n = note_at(&score, beamed).unwrap().clone();
-    let next = barline_after(&score, beamed);
-    // The sync after the first beamed one is inside the beam.
-    let mut inside = score.get(beamed.sync).unwrap().header.right;
-    while !matches!(score.get(inside).unwrap().data, ObjData::Sync(_)) {
-        inside = score.get(inside).unwrap().header.right;
+/// Lengths of the beams in the measure that `at` is in, for its voice.
+fn beam_sizes(score: &InterpretedScore, at: Link, voice: i8) -> Vec<usize> {
+    let measure = measure_of(score, at);
+    let beams = score.walk().filter(|o| match &o.data {
+        ObjData::BeamSet(b) => b.voice == voice && measure_of(score, o.index) == measure,
+        _ => false,
+    });
+    beams
+        .map(|o| {
+            let subs = &score.notebeams[&o.header.first_sub_obj];
+            assert_eq!(subs.len(), o.header.n_entries as usize);
+            // Every stem ends on the line between the first and the last.
+            let point = |link: Link| {
+                let sync = score.get(link).unwrap();
+                let notes = score.get_notes(sync.header.first_sub_obj);
+                let mut notes = notes.iter().filter(|n| n.voice == voice);
+                let n = notes.find(|n| n.ystem != n.yd).unwrap();
+                assert!(n.beamed);
+                (sync.header.xd as f32, n.ystem as f32)
+            };
+            let points: Vec<_> = subs.iter().map(|s| point(s.bp_sync)).collect();
+            let (a, b) = (points[0], points[points.len() - 1]);
+            for (x, y) in &points {
+                let line = a.1 + (b.1 - a.1) * (x - a.0) / (b.0 - a.0);
+                assert!((y - line).abs() <= 2.0, "{points:?}");
+            }
+            subs.len()
+        })
+        .collect()
+}
+
+/// The next sync with something in this voice.
+fn next_in_voice(score: &InterpretedScore, sync: Link, voice: i8) -> Link {
+    let mut cur = score.get(sync).unwrap().header.right;
+    loop {
+        let obj = score.get(cur).expect("another sync");
+        let notes = score.get_notes(obj.header.first_sub_obj);
+        if matches!(obj.data, ObjData::Sync(_)) && notes.iter().any(|n| n.voice == voice) {
+            return cur;
+        }
+        cur = obj.header.right;
     }
+}
+
+/// The bass has eighth notes in measure 2, beamed in pairs.
+#[test]
+fn edits_inside_a_beam_make_it_again() {
+    let score = lucy();
+    let beamed = first(&score, |n| n.beamed && n.voice == 2);
+    let second = next_in_voice(&score, beamed.sync, 2);
+    assert_eq!(beam_sizes(&score, beamed.sync, 2), [2, 2, 2, 2]);
     let mut session = EditSession::new(score);
+    let note = |l_dur, rest| NewNote {
+        staffn: 2,
+        voice: 2,
+        l_dur,
+        rest,
+        ..quarter(3)
+    };
+    let mut check = |op, sizes: &[usize]| {
+        session.apply(op).unwrap();
+        assert_eq!(beam_sizes(session.score(), beamed.sync, 2), sizes, "{op:?}");
+        let saved = NglWriter::new().write_to_bytes(session.score()).unwrap();
+        assert_eq!(contents(&read(&saved)), contents(session.score()));
+        session.undo();
+    };
+    let insert = |note| EditOp::InsertSync {
+        before: second,
+        note,
+    };
+    check(insert(note(EIGHTH_L_DUR, false)), &[3, 2, 2, 2]);
+    check(insert(note(SIXTEENTH_L_DUR, false)), &[3, 2, 2, 2]);
+    // The beam goes over a rest, but breaks at a note that has no beams.
+    check(insert(note(EIGHTH_L_DUR, true)), &[2, 2, 2, 2]);
+    check(insert(note(QTR_L_DUR, false)), &[2, 2, 2]);
+    let chord = EditOp::AddNoteToSync {
+        sync: second,
+        note: note(EIGHTH_L_DUR, false),
+    };
+    check(chord, &[2, 2, 2, 2]);
+    check(EditOp::RemoveNote { note: beamed }, &[2, 2, 2]);
+    let longer = |ndots, l_dur| EditOp::SetNoteDuration {
+        note: beamed,
+        l_dur,
+        ndots,
+    };
+    check(longer(0, QTR_L_DUR), &[2, 2, 2]);
+    check(longer(1, EIGHTH_L_DUR), &[2, 2, 2, 2]);
+    let moved = EditOp::SetNotePitch {
+        note: beamed,
+        half_ln: 0,
+        accident: 0,
+    };
+    check(moved, &[2, 2, 2, 2]);
+    assert_eq!(contents(session.score()), contents(&lucy()));
+}
+
+fn fixture_with(found: impl Fn(&InterpretedScore) -> Option<Link>) -> (InterpretedScore, Link) {
+    let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures");
+    let mut paths: Vec<_> = std::fs::read_dir(dir)
+        .unwrap()
+        .map(|e| e.unwrap().path())
+        .filter(|p| p.extension().is_some_and(|e| e == "ngl"))
+        .collect();
+    paths.sort();
+    let mut scores = paths.iter().map(|p| read(&std::fs::read(p).unwrap()));
+    scores
+        .find_map(|s| found(&s).map(|link| (s.clone(), link)))
+        .expect("a fixture")
+}
+
+#[test]
+fn a_note_inserted_in_a_tuplet_ends_the_tuplet() {
+    let tuplet = |s: &InterpretedScore| {
+        let mut tuplets = s.walk().filter(|o| matches!(o.data, ObjData::Tuplet(_)));
+        tuplets
+            .find(|o| {
+                let subs = &s.tuplets[&o.header.first_sub_obj];
+                let ObjData::Tuplet(t) = &o.data else {
+                    return false;
+                };
+                let spans = spans::spans_at(s, subs[1].tp_sync, t.voice, t.ext_header.staffn, true);
+                subs.len() == 3 && spans.beam.is_none_or(|b| spans::check_beam(s, b).is_ok())
+            })
+            .map(|o| o.index)
+    };
+    let (score, link) = fixture_with(tuplet);
+    let obj = score.get(link).unwrap();
+    let ObjData::Tuplet(t) = &obj.data else {
+        unreachable!()
+    };
+    let subs = score.tuplets[&obj.header.first_sub_obj].clone();
     let note = NewNote {
-        staffn: n.header.staffn,
-        voice: n.voice,
+        staffn: t.ext_header.staffn,
+        voice: t.voice,
+        l_dur: EIGHTH_L_DUR,
         ..quarter(4)
     };
-    for op in [
-        EditOp::InsertSync {
-            before: inside,
-            note,
-        },
-        EditOp::RemoveNote { note: beamed },
-        EditOp::SetNoteDuration {
-            note: beamed,
-            l_dur: QTR_L_DUR,
-            ndots: 0,
-        },
-    ] {
-        assert!(
-            matches!(session.apply(op), Err(EditError::InSpan(_))),
-            "{op:?}"
-        );
+    let voice = t.voice;
+    let in_tuplet = |s: &InterpretedScore, sync| {
+        let notes = s.get_notes(s.get(sync).unwrap().header.first_sub_obj);
+        notes.iter().any(|n| n.voice == voice && n.in_tuplet)
+    };
+    assert!(in_tuplet(&score, subs[0].tp_sync));
+    let count = |s: &InterpretedScore| {
+        let tuplets = s.walk().filter(|o| matches!(o.data, ObjData::Tuplet(_)));
+        tuplets.count()
+    };
+    let before = count(&score);
+    let mut session = EditSession::new(score);
+    let op = EditOp::InsertSync {
+        before: subs[1].tp_sync,
+        note,
+    };
+    session.apply(op).unwrap();
+    assert_eq!(count(session.score()), before - 1);
+    assert!(!in_tuplet(session.score(), subs[0].tp_sync));
+    session.undo();
+
+    let gone = NoteRef {
+        sync: subs[1].tp_sync,
+        index: 0,
+    };
+    if session.apply(EditOp::RemoveNote { note: gone }).is_ok() {
+        assert!(count(session.score()) <= before);
     }
-    assert!(!session.can_undo());
-    assert_eq!(contents(session.score()), contents(&lucy()));
-    // The place before the beam, and the end of the measure, are both free.
-    for before in [beamed.sync, next] {
-        session.apply(EditOp::InsertSync { before, note }).unwrap();
-        assert!(session.undo());
+}
+
+#[test]
+fn a_note_inserted_in_an_octave_sign_joins_it() {
+    // No fixture has an octave sign, so put one over the bass's first two notes.
+    let mut score = lucy();
+    let a = first(&score, |n| n.beamed && n.voice == 2).sync;
+    let b = next_in_voice(&score, a, 2);
+    let key = 1;
+    let sign = insert_object(&mut score, a, OTTAVA_TYPE, key, 2, |header| {
+        ObjData::Ottava(Ottava {
+            header,
+            ext_header: ExtObjHeader { staffn: 2 },
+            no_cutoff: 0,
+            cross_staff: 0,
+            cross_system: 0,
+            oct_sign_type: 1, // 8va
+            filler: 0,
+            number_vis: true,
+            unused1: false,
+            brack_vis: true,
+            unused2: false,
+            nxd: 0,
+            nyd: 0,
+            xd_first: 0,
+            yd_first: 0,
+            xd_last: 0,
+            yd_last: 0,
+        })
+    });
+    let subs = [a, b].map(|op_sync| ANoteOttava { next: 0, op_sync });
+    score.ottavas.insert(key, subs.to_vec());
+
+    let mut session = EditSession::new(score);
+    let note = NewNote {
+        staffn: 2,
+        voice: 2,
+        l_dur: EIGHTH_L_DUR,
+        ..quarter(4)
+    };
+    let new = session.apply(EditOp::InsertSync { before: b, note });
+    let new = new.unwrap().unwrap();
+    let syncs =
+        |s: &InterpretedScore| -> Vec<Link> { s.ottavas[&key].iter().map(|o| o.op_sync).collect() };
+    assert_eq!(syncs(session.score()), [a, new.sync, b]);
+    let n = note_at(session.score(), new).unwrap();
+    assert!(n.in_ottava);
+    assert_eq!(n.note_num, 50 + 12, "D3, an octave up");
+
+    session.apply(EditOp::RemoveNote { note: new }).unwrap();
+    assert_eq!(syncs(session.score()), [a, b]);
+    // A note just before or after the sign is not in it.
+    let after = next_in_voice(session.score(), b, 2);
+    for before in [a, after] {
+        let new = session.apply(EditOp::InsertSync { before, note });
+        let n = note_at(session.score(), new.unwrap().unwrap()).unwrap();
+        assert_eq!((n.in_ottava, n.note_num), (false, 50));
+        session.undo();
     }
+    // Take both notes away, on staff 2 only, and the sign goes too.
+    for sync in [a, b] {
+        let notes = session
+            .score()
+            .get_notes(sync_key(session.score(), sync).unwrap());
+        let index = notes.iter().position(|n| n.voice == 2).unwrap();
+        let note = NoteRef { sync, index };
+        session.apply(EditOp::RemoveNote { note }).unwrap();
+    }
+    assert!(!session.score().walk().any(|o| o.index == sign));
 }
 
 #[test]

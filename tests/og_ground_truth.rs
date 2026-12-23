@@ -4,8 +4,10 @@ use nightingale_core::accidentals::effective_acc;
 use nightingale_core::context::build_context_map;
 use nightingale_core::defs::HALF_L_DUR;
 use nightingale_core::edit::notes::{note_ystem, voice_role};
+use nightingale_core::edit::spans;
 use nightingale_core::ngl::interpret::{InterpretedScore, ObjData};
 use nightingale_core::ngl::{interpret_heap, NglFile};
+use nightingale_core::obj_types::ANoteBeam;
 use nightingale_core::pitch_utils::{clef_middle_c_half_ln, pitch_to_midi, qd2half_ln};
 use nightingale_core::respace::measure_positions;
 use nightingale_core::space_time::stdist_to_ddist;
@@ -191,4 +193,70 @@ fn spacing() {
         eprintln!("{name}: {w}% of measure widths and {g}% of gaps within 5%");
         assert!(w >= 80 && g >= 80, "{name}: widths {w}%, gaps {g}%");
     }
+}
+
+/// Take away every beam, make it again, and compare it with what OG stored.
+#[test]
+fn beams() {
+    let (mut beams, mut made, mut subs_differ) = (0, 0, 0);
+    let (mut stems, mut near, mut flipped) = (0, 0, 0);
+    for name in ngl_fixtures() {
+        let original = load(&name);
+        let (mut file_stems, mut file_near) = (0, 0);
+        let mut score = original.clone();
+        for obj in original.walk() {
+            let ObjData::BeamSet(b) = &obj.data else {
+                continue;
+            };
+            if b.grace != 0 {
+                continue;
+            }
+            beams += 1;
+            if spans::check_beam(&original, obj.index).is_err() {
+                continue;
+            }
+            let role = spans::role_for_moved(&score, obj.index);
+            let old_subs = original.notebeams[&obj.header.first_sub_obj].clone();
+            let removed = spans::remove_beam(&mut score, obj.index).unwrap();
+            let new = spans::beam_again(&mut score, &removed, old_subs[0].bp_sync);
+            let new = new.unwrap_or_default();
+            if new.len() != 1 {
+                eprintln!("{name} L{}: made {} beams", obj.index, new.len());
+                continue;
+            }
+            made += 1;
+            spans::slant_beam(&mut score, new[0], role);
+            let key = score.get(new[0]).unwrap().header.first_sub_obj;
+            let parts = |subs: &[ANoteBeam]| -> Vec<_> {
+                let part = |s: &ANoteBeam| (s.bp_sync, s.startend, s.fracs);
+                subs.iter().map(part).collect()
+            };
+            subs_differ += (parts(&score.notebeams[&key]) != parts(&old_subs)) as i32;
+
+            for sub in &old_subs {
+                let key = original.get(sub.bp_sync).unwrap().header.first_sub_obj;
+                let stem = |s: &InterpretedScore| {
+                    let mut notes = s.notes[&key].iter().filter(|n| n.voice == b.voice);
+                    let n = notes.find(|n| n.ystem != n.yd && !n.rest)?;
+                    Some((n.ystem, n.ystem > n.yd))
+                };
+                let (Some(old), Some(new)) = (stem(&original), stem(&score)) else {
+                    continue;
+                };
+                stems += 1;
+                file_stems += 1;
+                flipped += (old.1 != new.1) as i32;
+                let close = (old.0 - new.0).abs() <= 16; // a point
+                near += close as i32;
+                file_near += close as i32;
+            }
+        }
+        eprintln!("{name}: {file_near} of {file_stems} stems within a point");
+    }
+    eprintln!("{made} of {beams} beams made again; {subs_differ} with other parts");
+    eprintln!("{stems} stems: {near} within a point, {flipped} the other way");
+    // The other parts are secondary beams the user broke by hand.
+    assert!(subs_differ * 100 < made);
+    // The other stems were moved or flipped, or have other lengths.
+    assert!(near * 10 > stems * 9);
 }
