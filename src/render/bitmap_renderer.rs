@@ -205,6 +205,8 @@ pub struct BitmapRenderer {
     pages: Vec<Pixmap>,
     /// Current page being drawn on.
     current_pixmap: Option<Pixmap>,
+    /// If set, the only page to draw, by the number given to `begin_page`.
+    only_page: Option<u32>,
     /// Page dimensions in points.
     page_width_pt: f32,
     page_height_pt: f32,
@@ -242,6 +244,7 @@ impl BitmapRenderer {
         Self {
             pages: Vec::new(),
             current_pixmap: None,
+            only_page: None,
             page_width_pt: 612.0, // US Letter default
             page_height_pt: 792.0,
             dpi,
@@ -377,6 +380,12 @@ impl BitmapRenderer {
     /// Get the completed pages as Pixmap references.
     pub fn pages(&self) -> &[Pixmap] {
         &self.pages
+    }
+
+    /// Draw only this page, counting from 1. The others are skipped and do not
+    /// appear in `pages`, which makes redrawing one page of a long score quick.
+    pub fn set_only_page(&mut self, page_num: u32) {
+        self.only_page = Some(page_num);
     }
 
     /// Get the number of completed pages.
@@ -1215,7 +1224,7 @@ impl MusicRenderer for BitmapRenderer {
 
     // ================== Page Management ==================
 
-    fn begin_page(&mut self, _page_num: u32) {
+    fn begin_page(&mut self, page_num: u32) {
         // Save current page if it has content
         if self.in_page && self.page_has_content {
             if let Some(pixmap) = self.current_pixmap.take() {
@@ -1223,14 +1232,18 @@ impl MusicRenderer for BitmapRenderer {
             }
         }
 
-        // Create new pixmap for this page
-        let pw = (self.page_width_pt * self.scale).ceil() as u32;
-        let ph = (self.page_height_pt * self.scale).ceil() as u32;
-        let mut pixmap = Pixmap::new(pw.max(1), ph.max(1)).expect("failed to create pixmap");
-        // Fill with white background
-        pixmap.fill(tiny_skia::Color::WHITE);
+        // Without a pixmap, drawing does nothing.
+        self.current_pixmap = None;
+        if self.only_page.is_none_or(|p| p == page_num) {
+            // Create new pixmap for this page
+            let pw = (self.page_width_pt * self.scale).ceil() as u32;
+            let ph = (self.page_height_pt * self.scale).ceil() as u32;
+            let mut pixmap = Pixmap::new(pw.max(1), ph.max(1)).expect("failed to create pixmap");
+            // Fill with white background
+            pixmap.fill(tiny_skia::Color::WHITE);
 
-        self.current_pixmap = Some(pixmap);
+            self.current_pixmap = Some(pixmap);
+        }
         self.in_page = true;
         self.page_has_content = false;
         // Reset state for new page (keep fonts and settings, clear transform)

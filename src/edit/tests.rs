@@ -435,3 +435,172 @@ fn an_overfull_system_is_squeezed_to_its_right_edge() {
         "{bars:?}, was {old_bars:?}"
     );
 }
+
+mod mouse {
+    use super::*;
+    use crate::edit::editor::{Editor, MouseDrag};
+    use crate::edit::place::{note_at_point, note_entry, note_rect, NoteClick, PagePoint};
+    use crate::ui::tools::tool_for_code;
+
+    fn center(score: &InterpretedScore, note: NoteRef) -> PagePoint {
+        let r = note_rect(score, note).expect("on a page");
+        PagePoint {
+            page: r.page,
+            x: (r.left + r.right) / 2.0,
+            y: (r.top + r.bottom) / 2.0,
+        }
+    }
+
+    fn click(down: PagePoint) -> MouseDrag {
+        MouseDrag {
+            down,
+            pitch_y: down.y,
+            accident: 0,
+        }
+    }
+
+    fn editor() -> Editor {
+        let path = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/tests/fixtures/01_me_and_lucy.ngl"
+        );
+        Editor::open(&std::fs::read(path).unwrap()).unwrap()
+    }
+
+    fn all_notes(score: &InterpretedScore) -> Vec<(NoteRef, ANote)> {
+        let syncs = score.walk().filter(|o| matches!(o.data, ObjData::Sync(_)));
+        syncs
+            .flat_map(|o| {
+                let notes = score.get_notes(o.header.first_sub_obj);
+                let sync = o.index;
+                let refs = move |(index, n)| (NoteRef { sync, index }, n);
+                notes.into_iter().enumerate().map(refs)
+            })
+            .collect()
+    }
+
+    #[test]
+    fn a_click_on_any_note_finds_it_and_its_pitch() {
+        let score = lucy();
+        let mut checked = 0;
+        for (note, n) in all_notes(&score) {
+            if n.rest || !n.header.visible || note.sync % 5 != 0 {
+                continue;
+            }
+            let at = center(&score, note);
+            assert_eq!(note_at_point(&score, at), Some(note));
+            // A note entered there would join it, on the same line or space.
+            let entry = NoteClick {
+                down: at,
+                pitch_y: at.y,
+                accident: 0,
+                l_dur: QTR_L_DUR,
+                rest: false,
+                by_position: true,
+            };
+            let Some(EditOp::AddNoteToSync { sync, note: new }) = note_entry(&score, &entry) else {
+                panic!("{note:?}: a new sync");
+            };
+            assert_eq!((sync, new.staffn), (note.sync, n.header.staffn));
+            assert_eq!(new.half_ln, n.yd / (STAFF_HEIGHT / 8));
+            checked += 1;
+        }
+        assert!(checked > 100, "{checked}");
+    }
+
+    #[test]
+    fn a_click_in_an_empty_measure_starts_at_its_beginning() {
+        let mut editor = editor();
+        // Staff 5 has a whole-measure rest in measure 1.
+        let rest = first(editor.score(), |n| n.header.staffn == 5 && n.rest);
+        let mut at = center(editor.score(), rest);
+        at.x += 30.0;
+        let quarter = tool_for_code(b'q').unwrap();
+        // The rest fills the measure, so by time the note goes after it. By
+        // position it does too, unless the click is on a sync.
+        let page = editor.click(quarter, click(at)).unwrap();
+        assert_eq!(page, Some(0));
+        let score = editor.score();
+        let new = first(score, |n| n.header.staffn == 5 && !n.rest);
+        assert_eq!(time_of(score, new.sync), 1920);
+        let new_rect = note_rect(score, new).unwrap();
+        assert!(new_rect.top < at.y && at.y < new_rect.bottom + 3.0);
+    }
+
+    #[test]
+    fn notes_entered_one_after_another_follow_in_time() {
+        let mut editor = editor();
+        let rest = first(editor.score(), |n| n.header.staffn == 5 && n.rest);
+        let at = center(editor.score(), rest);
+        // Take out the whole-measure rest first, as one would.
+        let arrow = tool_for_code(crate::ui::tools::ARROW).unwrap();
+        assert_eq!(editor.click(arrow, click(at)), Ok(None));
+        assert!(editor.selection().is_some());
+        assert_eq!(editor.delete_selection(), Ok(Some(0)));
+        assert_eq!(editor.delete_selection(), Ok(None), "nothing is selected");
+
+        let quarter = tool_for_code(b'q').unwrap();
+        let mut x = at.x;
+        for time in [0, 480, 960, 1440] {
+            assert_eq!(
+                editor.click(quarter, click(PagePoint { x, ..at })),
+                Ok(Some(0))
+            );
+            let score = editor.score();
+            let first_measure = measure_of(score, rest.sync);
+            let (last, _) = all_notes(score)
+                .into_iter()
+                .rfind(|(r, n)| {
+                    let here = measure_of(score, r.sync) == first_measure;
+                    here && n.header.staffn == 5 && !n.rest
+                })
+                .unwrap();
+            assert_eq!(time_of(score, last.sync), time);
+            let r = note_rect(score, last).unwrap();
+            x = r.right + 6.0;
+        }
+    }
+
+    #[test]
+    fn dots_undo_and_saving() {
+        let mut editor = editor();
+        let at = center(
+            editor.score(),
+            first(editor.score(), |n| !n.rest && !n.beamed),
+        );
+        let dot = tool_for_code(b'.').unwrap();
+        assert!(!editor.is_changed());
+        assert_eq!(editor.click(dot, click(at)), Ok(Some(0)));
+        let dotted = first(editor.score(), |n| !n.rest && !n.beamed);
+        assert_eq!(note_at(editor.score(), dotted).unwrap().ndots, 1);
+        assert!(editor.is_changed());
+        let bytes = editor.to_bytes().unwrap();
+        assert_eq!(contents(&read(&bytes)), contents(editor.score()));
+
+        assert_eq!(editor.undo(), Some(0));
+        assert!(!editor.is_changed());
+        assert_eq!(editor.undo(), None);
+        assert_eq!(editor.redo(), Some(0));
+        editor.mark_saved();
+        assert!(!editor.is_changed());
+        editor.undo();
+        assert!(editor.is_changed(), "the saved state has the dot");
+    }
+
+    #[test]
+    fn refusals_say_why() {
+        let mut editor = editor();
+        let rest = first(editor.score(), |n| n.header.staffn == 5 && n.rest);
+        // The rest is centered in its measure, but its sync is at the beginning.
+        let half_rest = first(editor.score(), |n| n.header.staffn == 3);
+        let mut at = center(editor.score(), rest);
+        at.x = center(editor.score(), half_rest).x;
+        let on_rest = click(at);
+        let quarter = tool_for_code(b'q').unwrap();
+        let alert = editor.click(quarter, on_rest).unwrap_err();
+        assert!(alert.ends_with("that voice already has a rest."), "{alert}");
+        let clef = tool_for_code(b'&').unwrap();
+        assert!(editor.click(clef, on_rest).is_err());
+        assert!(!editor.can_undo());
+    }
+}

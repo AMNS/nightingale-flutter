@@ -1,0 +1,76 @@
+import 'package:material_ui/material_ui.dart';
+
+import 'src/rust/api/editor.dart';
+
+/// Code of the arrow tool, which selects.
+const int arrowTool = 3;
+
+/// The tool palette, drawn with the original's bitmap.
+class ToolPalette extends StatelessWidget {
+  final List<ToolDto> tools;
+  final int selected;
+  final ValueChanged<ToolDto> onSelected;
+
+  const ToolPalette({
+    super.key,
+    required this.tools,
+    required this.selected,
+    required this.onSelected,
+  });
+
+  // Cells in tool_palette.png, including the line on their right and below.
+  static const double _cellWidth = 17;
+  static const double _cellHeight = 25;
+  static const double _imageWidth = 135;
+  static const double _imageHeight = 299;
+  static const double _scale = 1.5;
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox(
+      width: _imageWidth * _scale,
+      height: _imageHeight * _scale,
+      child: Stack(
+        children: [
+          Image.asset(
+            'assets/tool_palette.png',
+            width: _imageWidth * _scale,
+            height: _imageHeight * _scale,
+            fit: BoxFit.fill,
+            filterQuality: FilterQuality.none,
+          ),
+          for (final tool in tools) _cell(tool),
+        ],
+      ),
+    );
+  }
+
+  Widget _cell(ToolDto tool) {
+    BoxDecoration? decoration;
+    if (tool.code == selected) {
+      // Invert it, as the original does.
+      decoration = const BoxDecoration(
+        color: Colors.white,
+        backgroundBlendMode: BlendMode.difference,
+      );
+    } else if (!tool.ready) {
+      decoration = BoxDecoration(color: Colors.white.withValues(alpha: 0.7));
+    }
+    return Positioned(
+      left: tool.column * _cellWidth * _scale,
+      top: tool.row * _cellHeight * _scale,
+      width: (_cellWidth - 1) * _scale,
+      height: (_cellHeight - 1) * _scale,
+      child: Tooltip(
+        message: tool.ready ? tool.name : '${tool.name} (not ready yet)',
+        waitDuration: const Duration(milliseconds: 500),
+        child: GestureDetector(
+          key: ValueKey('tool-${tool.code}'),
+          behavior: HitTestBehavior.opaque,
+          onTap: tool.ready ? () => onSelected(tool) : null,
+          child: DecoratedBox(decoration: decoration ?? const BoxDecoration()),
+        ),
+      ),
+    );
+  }
+}

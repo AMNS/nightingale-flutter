@@ -1,8 +1,10 @@
 import 'dart:io' show Directory, File, Platform;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart' show rootBundle;
+import 'src/rust/api/editor.dart';
 import 'src/rust/api/score.dart';
 import 'src/rust/frb_generated.dart';
+import 'score_editor.dart';
 import 'score_painter.dart';
 import 'compare_screen.dart';
 import 'qa_compare_screen.dart';
@@ -107,6 +109,10 @@ class _ScoreBrowserState extends State<ScoreBrowser> {
   int _selectedIndex = -1;
   String _fontDir = '';
 
+  /// The score shown is open for editing. Only .ngl files can be.
+  bool _editable = false;
+  bool _unsaved = false;
+
   @override
   void initState() {
     super.initState();
@@ -149,7 +155,31 @@ class _ScoreBrowserState extends State<ScoreBrowser> {
     debugPrint('[Nightingale] WARNING: could not find font directory');
   }
 
+  /// Ask whether to go on and lose unsaved changes.
+  Future<bool> _discardChanges() async {
+    if (!_unsaved) return true;
+    final title = _bundledScores[_selectedIndex].title;
+    final discard = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        content: Text('Discard the changes to "$title"?'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(false),
+            child: const Text('Cancel'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(true),
+            child: const Text('Discard'),
+          ),
+        ],
+      ),
+    );
+    return discard ?? false;
+  }
+
   Future<void> _loadScore(int index) async {
+    if (_loading || !await _discardChanges() || !mounted) return;
     final score = _bundledScores[index];
     setState(() {
       _selectedIndex = index;
@@ -164,9 +194,13 @@ class _ScoreBrowserState extends State<ScoreBrowser> {
           '${score.assetPath} (${data.lengthInBytes} bytes)');
 
       List<PageBitmapDto> pages;
+      var editable = false;
       if (score.format == 'ngl') {
         pages = await renderNglToBitmaps(
           data: bytes, fontDir: _fontDir, dpi: _renderDpi);
+        final opened = await editorOpen(data: bytes);
+        if (opened.alert.isNotEmpty) debugPrint('[Nightingale] ${opened.alert}');
+        editable = opened.alert.isEmpty;
       } else {
         pages = await renderNotelistToBitmaps(
           data: bytes, fontDir: _fontDir, dpi: _renderDpi);
@@ -176,6 +210,8 @@ class _ScoreBrowserState extends State<ScoreBrowser> {
 
       setState(() {
         _pages = pages;
+        _editable = editable;
+        _unsaved = false;
         _loading = false;
         if (pages.isEmpty) {
           _status = 'Error: no pages rendered for ${score.title}';
@@ -429,6 +465,20 @@ class _ScoreBrowserState extends State<ScoreBrowser> {
                                 style: TextStyle(color: colorScheme.error),
                               ),
                             )
+                          : _editable
+                              ? AbsorbPointer(
+                                  // Not while another score is loading.
+                                  absorbing: _loading,
+                                  child: ScoreEditor(
+                                      key: ObjectKey(_pages),
+                                      pages: _pages!,
+                                      title: _bundledScores[_selectedIndex].title,
+                                      fontDir: _fontDir,
+                                      dpi: _renderDpi,
+                                      zoom: _scale,
+                                      onUnsavedChanged: (unsaved) => _unsaved = unsaved,
+                                  ),
+                                )
                           : BitmapScoreView(
                               pages: _pages!,
                               // Convert user zoom to display scale:

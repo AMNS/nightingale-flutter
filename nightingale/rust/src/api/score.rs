@@ -488,7 +488,7 @@ pub struct PageBitmapDto {
 }
 
 /// Load music + text fonts into a BitmapRenderer from a font directory.
-fn load_fonts_for_bitmap(renderer: &mut BitmapRenderer, font_dir: &str) {
+pub(crate) fn load_fonts_for_bitmap(renderer: &mut BitmapRenderer, font_dir: &str) {
     let font_dir_path = std::path::Path::new(font_dir);
     let bravura_path = font_dir_path.join("Bravura.otf");
     if bravura_path.exists() {

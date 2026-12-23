@@ -1,0 +1,524 @@
+//! From a click on a page to the note there, or the place to enter one.
+//!
+//! Port of the parts of OG `InsertNote` (CFilesEditor/Insert.cp:264) and
+//! Utilities/InsUtils.cp that decide where a new note goes. OG works in screen
+//! pixels; here points on the page take their place, so zooming changes nothing.
+
+use super::{EditOp, NewNote, NoteRef};
+use crate::basic_types::{Ddist, Link, NILINK};
+use crate::context::ContextState;
+use crate::defs::{AC_DBLFLAT, AC_DBLSHARP, AC_FLAT, AC_NATURAL, AC_SHARP};
+use crate::draw::draw_nrgr::find_stem_down;
+use crate::ngl::interpret::{InterpretedObject, InterpretedScore, ObjData};
+use crate::obj_types::{ANote, Context};
+use crate::time_stamps::{calc_note_l_dur, measure_of, object_times};
+use std::collections::HashMap;
+
+/// `config.maxSyncTolerance` in the 5.6 application's CNFG resource: how near a
+/// click must be to a sync to add to it, in percent of a notehead's width.
+const MAX_SYNC_TOLERANCE: f32 = 40.0;
+/// `MAX_LEDGERS` (NLimits.h).
+const MAX_LEDGERS: i16 = 22;
+/// `ACC_STEP` (TrackVMove.cp): screen pixels dragged between accidentals.
+const ACC_STEP: f32 = 3.0;
+
+/// A place on a page, in points from its top left corner.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct PagePoint {
+    /// Counting from 0.
+    pub page: usize,
+    pub x: f32,
+    pub y: f32,
+}
+
+/// A rectangle on a page, in points.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct PageRect {
+    pub page: usize,
+    pub left: f32,
+    pub top: f32,
+    pub right: f32,
+    pub bottom: f32,
+}
+
+impl PageRect {
+    fn contains(&self, p: PagePoint) -> bool {
+        self.page == p.page
+            && (self.left..self.right).contains(&p.x)
+            && (self.top..self.bottom).contains(&p.y)
+    }
+}
+
+fn pt(d: Ddist) -> f32 {
+    d as f32 / 16.0
+}
+
+fn ln_space(ctx: &Context) -> f32 {
+    pt(ctx.staff_height) / (ctx.staff_lines as f32 - 1.0).max(1.0)
+}
+
+/// The system under a point, and what is needed to work in it.
+struct SystemHere {
+    link: Link,
+    /// Each staff's place on the page.
+    context: ContextState,
+    /// Absolute left edges of the objects from the first barline on, in order.
+    /// Those attached to others are left out (`J_D` objects in OG).
+    lefts: Vec<(Link, f32)>,
+    /// The object after the system.
+    end: Link,
+}
+
+impl SystemHere {
+    fn staves(&self) -> impl Iterator<Item = (i8, &Context)> {
+        let all =
+            (1..=self.context.num_staves() as i8).filter_map(|s| Some((s, self.context.get(s)?)));
+        all.filter(|(_, c)| c.staff_visible && c.staff_height > 0)
+    }
+
+    /// `FindSymRight`: the first object to the right of `x`, or the end.
+    fn sym_right(&self, x: f32) -> Link {
+        let found = self.lefts.iter().find(|(_, left)| *left > x);
+        found.map_or(self.end, |(l, _)| *l)
+    }
+}
+
+fn is_system_end(data: &ObjData) -> bool {
+    matches!(
+        data,
+        ObjData::System(_) | ObjData::Page(_) | ObjData::Tail(_)
+    )
+}
+
+/// `SetCurrentSystem`.
+fn system_at(score: &InterpretedScore, p: PagePoint) -> Option<SystemHere> {
+    let mut context = ContextState::new(crate::draw::helpers::count_staves(score));
+    let mut page = None;
+    let mut objects = score.walk();
+    let link = objects.by_ref().find_map(|obj| {
+        context.update_from_object(obj, score);
+        match &obj.data {
+            ObjData::Page(_) => page = Some(page.map_or(0, |n: usize| n + 1)),
+            ObjData::System(s) if page.unwrap_or(0) == p.page && obj.header.visible => {
+                let r = &s.system_rect;
+                let inside = (pt(r.left)..pt(r.right)).contains(&p.x)
+                    && (pt(r.top)..pt(r.bottom)).contains(&p.y);
+                return inside.then_some(obj.index);
+            }
+            _ => {}
+        }
+        None
+    })?;
+
+    let mut lefts = Vec::new();
+    let mut end = NILINK;
+    for obj in objects {
+        if is_system_end(&obj.data) {
+            end = obj.index;
+            break;
+        }
+        context.update_from_object(obj, score);
+        let started = !lefts.is_empty() || matches!(obj.data, ObjData::Measure(_));
+        if let Some(left) = object_left(score, &context, obj).filter(|_| started) {
+            lefts.push((obj.index, left));
+        }
+    }
+    Some(SystemHere {
+        link,
+        context,
+        lefts,
+        end,
+    })
+}
+
+/// Left edge of an object (`LinkOBJRECT(pL).left`), if it is not one that is
+/// attached to others.
+fn object_left(
+    score: &InterpretedScore,
+    context: &ContextState,
+    obj: &InterpretedObject,
+) -> Option<f32> {
+    let ctx = context.get(1)?;
+    match &obj.data {
+        ObjData::Sync(_) => {
+            let notes = score.get_notes(obj.header.first_sub_obj);
+            let lefts = notes.iter().filter(|n| n.header.visible).filter_map(|n| {
+                let ctx = context.get(n.header.staffn)?;
+                Some(head_rect(obj, n, &notes, ctx, 0).left)
+            });
+            let origin = pt(ctx.measure_left) + pt(obj.header.xd);
+            Some(lefts.reduce(f32::min).unwrap_or(origin))
+        }
+        ObjData::Measure(_) => Some(pt(ctx.measure_left)),
+        ObjData::GrSync(_)
+        | ObjData::Clef(_)
+        | ObjData::KeySig(_)
+        | ObjData::TimeSig(_)
+        | ObjData::PsMeas(_)
+        | ObjData::RptEnd(_)
+        | ObjData::Spacer(_) => Some(pt(ctx.measure_left) + pt(obj.header.xd)),
+        _ => None,
+    }
+}
+
+/// Where a notehead or rest is drawn; see `draw_sync`.
+fn head_rect(
+    sync: &InterpretedObject,
+    note: &ANote,
+    notes: &[ANote],
+    ctx: &Context,
+    page: usize,
+) -> PageRect {
+    let space = ln_space(ctx);
+    let width = 1.125 * space;
+    let mut left = pt(ctx.measure_left) + pt(sync.header.xd) + pt(note.xd);
+    if note.other_stem_side && !note.rest {
+        left += if find_stem_down(note, notes) {
+            -width
+        } else {
+            width
+        };
+    }
+    let y = pt(ctx.staff_top) + pt(note.yd);
+    let half_height = if note.rest { space } else { space / 2.0 };
+    PageRect {
+        page,
+        left,
+        top: y - half_height,
+        right: left + width,
+        bottom: y + half_height,
+    }
+}
+
+/// `FindStaffSetSys`: the staff whose half of the space between staves this is.
+fn staff_at(system: &SystemHere, score: &InterpretedScore, y: f32) -> Option<i8> {
+    let ObjData::System(s) = &score.get(system.link)?.data else {
+        return None;
+    };
+    let staves: Vec<_> = system.staves().collect();
+    let bottom = |c: &Context| pt(c.staff_top) + pt(c.staff_height);
+    staves.iter().enumerate().find_map(|(i, (staffn, ctx))| {
+        let above = i.checked_sub(1).and_then(|i| staves.get(i));
+        let top_limit = above.map_or(pt(s.system_rect.top), |(_, a)| {
+            (bottom(a) + pt(ctx.staff_top)) / 2.0
+        });
+        let bottom_limit = staves
+            .get(i + 1)
+            .map_or(pt(s.system_rect.bottom), |(_, b)| {
+                (pt(b.staff_top) + bottom(ctx)) / 2.0
+            });
+        (top_limit..bottom_limit).contains(&y).then_some(*staffn)
+    })
+}
+
+/// `CalcPitchLevel`: the half-line nearest to `y`, 0 for the staff's top line and
+/// increasing downwards, as far as `GetPitchLim` allows.
+///
+/// OG puts a note on a line only if the head of the cursor, whose size is fixed,
+/// touches it. Here the note goes to whichever line or space is nearest.
+fn pitch_level(system: &SystemHere, score: &InterpretedScore, staffn: i8, y: f32) -> Option<i16> {
+    let ctx = system.context.get(staffn)?;
+    let ObjData::System(s) = &score.get(system.link)?.data else {
+        return None;
+    };
+    let half_space = ln_space(ctx) / 2.0;
+    let staves: Vec<_> = system.staves().collect();
+    let at = staves.iter().position(|(n, _)| *n == staffn)?;
+    let limit = |away: f32| ((away / half_space) as i16 - 1).min(MAX_LEDGERS * 2);
+
+    let above = at.checked_sub(1).map(|i| staves[i].1.staff_top);
+    let top = above.unwrap_or(s.system_rect.top);
+    let highest = -limit(pt(ctx.staff_top) - pt(top));
+    let lowest = 2 * (ctx.staff_lines as i16 - 1)
+        + match staves.get(at + 1) {
+            Some((_, below)) => limit(pt(below.staff_top) - pt(ctx.staff_top)),
+            None => limit(pt(s.system_rect.bottom) - pt(ctx.staff_top) - pt(ctx.staff_height)),
+        };
+    let level = ((y - pt(ctx.staff_top)) / half_space).round() as i16;
+    Some(level.max(highest).min(lowest))
+}
+
+/// `CalcAccidental`: the accidental for a vertical drag of `dy` screen pixels (downwards
+/// positive) with the Shift key down.
+pub fn drag_accidental(dy: f32) -> u8 {
+    let center = (ACC_STEP / 2.0).floor();
+    if dy <= -2.0 * ACC_STEP + center {
+        AC_DBLSHARP
+    } else if dy <= -ACC_STEP + center {
+        AC_SHARP
+    } else if dy <= center {
+        AC_NATURAL
+    } else if dy < ACC_STEP + center {
+        AC_FLAT
+    } else {
+        AC_DBLFLAT
+    }
+}
+
+fn is_sync(score: &InterpretedScore, link: Link) -> bool {
+    matches!(score.get(link).map(|o| &o.data), Some(ObjData::Sync(_)))
+}
+
+fn notes_of(score: &InterpretedScore, sync: Link) -> &[ANote] {
+    let key = score.get(sync).map_or(NILINK, |o| o.header.first_sub_obj);
+    score.notes.get(&key).map_or(&[], |v| v)
+}
+
+/// `FindSync`: the existing sync a click is meant for, if it is close to one.
+fn find_sync(
+    system: &SystemHere,
+    score: &InterpretedScore,
+    x: f32,
+    staffn: i8,
+    by_position: bool,
+) -> Option<Link> {
+    let head_width = 1.125 * ln_space(system.context.get(staffn)?);
+    let has_note = |l: Link| notes_of(score, l).iter().any(|n| n.header.staffn == staffn);
+    let split = system
+        .lefts
+        .iter()
+        .position(|(_, left)| *left > x - head_width / 2.0)
+        .unwrap_or(system.lefts.len());
+    let sync = |&&(l, _): &&(Link, f32)| is_sync(score, l);
+
+    let distance = |left: f32| (x - (left + head_width / 2.0)).abs();
+    let right = system.lefts[split..]
+        .iter()
+        .find(sync)
+        .map(|&(l, left)| (l, distance(left)));
+    let left = system.lefts[..split]
+        .iter()
+        .rev()
+        .find(sync)
+        .map(|&(l, at)| {
+            // Heads on the other side of a stem count too.
+            let other_side = notes_of(score, l).iter().any(|n| n.other_stem_side);
+            let shifted = if other_side { at + head_width } else { at };
+            (l, distance(at).min(distance(shifted)))
+        });
+
+    let one_way = MAX_SYNC_TOLERANCE * head_width / 100.0;
+    let nearer = |l: (Link, f32), r: (Link, f32)| if l.1 <= r.1 { l.0 } else { r.0 };
+    let usable = |s: &(Link, f32)| by_position || has_note(s.0);
+    match (left.filter(usable), right.filter(usable)) {
+        (Some(l), Some(r)) => {
+            let limit = ((l.1 + r.1) / 3.0).min(one_way);
+            match (l.1 <= limit, r.1 <= limit) {
+                (false, false) => None,
+                (false, true) => Some(r.0),
+                (true, false) => Some(l.0),
+                (true, true) if by_position && !has_note(l.0) => Some(r.0),
+                (true, true) => Some(nearer(l, r)),
+            }
+        }
+        (Some(s), None) | (None, Some(s)) => (s.1 <= one_way).then_some(s.0),
+        (None, None) => None,
+    }
+}
+
+/// Whether an object has anything on this staff and, if it holds notes, in this
+/// voice. For `FindLPI`.
+fn is_on(score: &InterpretedScore, obj: &InterpretedObject, staffn: i8, voice: i8) -> bool {
+    let key = &obj.header.first_sub_obj;
+    match obj.data {
+        ObjData::Sync(_) => notes_of(score, obj.index)
+            .iter()
+            .any(|n| n.header.staffn == staffn && n.voice == voice),
+        ObjData::GrSync(_) => score.grnotes.get(key).is_some_and(|v| {
+            v.iter()
+                .any(|n| n.header.staffn == staffn && n.voice == voice)
+        }),
+        ObjData::Clef(_) => score
+            .clefs
+            .get(key)
+            .is_some_and(|v| v.iter().any(|s| s.header.staffn == staffn)),
+        ObjData::KeySig(_) => score
+            .keysigs
+            .get(key)
+            .is_some_and(|v| v.iter().any(|s| s.header.staffn == staffn)),
+        ObjData::TimeSig(_) => score
+            .timesigs
+            .get(key)
+            .is_some_and(|v| v.iter().any(|s| s.header.staffn == staffn)),
+        ObjData::Measure(_) | ObjData::PsMeas(_) | ObjData::RptEnd(_) | ObjData::Spacer(_) => true,
+        _ => false,
+    }
+}
+
+/// Where a new note goes: at an existing sync, or before an object.
+enum Place {
+    At(Link),
+    Before(Link),
+}
+
+/// The temporal half of `InsertNote`: the note starts when the last thing before
+/// it in its voice ends, so it joins any sync at that time.
+fn place_by_time(
+    system: &SystemHere,
+    score: &InterpretedScore,
+    x: f32,
+    staffn: i8,
+    voice: i8,
+) -> Option<Place> {
+    let next = system.sym_right(x);
+    let before = system.lefts.iter().take_while(|(l, _)| *l != next);
+    let last_here = before
+        .filter_map(|(l, _)| score.get(*l))
+        .filter(|o| is_on(score, o, staffn, voice))
+        .last()?;
+    let measure = measure_of(score, last_here.index)?;
+    let (times, _) = object_times(score, measure);
+    let start: HashMap<Link, i32> = times.iter().copied().collect();
+    let in_voice = notes_of(score, last_here.index)
+        .iter()
+        .filter(|n| n.voice == voice);
+    let dur = in_voice.map(|n| calc_note_l_dur(score, n, last_here.index));
+    // ObjAtEndTime. A barline is at time 0.
+    let time = start.get(&last_here.index).unwrap_or(&0) + dur.max().unwrap_or(0);
+
+    let after = match times.iter().position(|(l, _)| *l == last_here.index) {
+        Some(i) => &times[i + 1..],
+        None => &times[..],
+    };
+    let at_time = after
+        .iter()
+        .find(|(l, t)| is_sync(score, *l) && *t >= time)
+        .filter(|(_, t)| *t == time);
+    if let Some(&(sync, _)) = at_time {
+        // A clef, signature or grace note between the click and that sync: the
+        // note goes before it.
+        let between = after
+            .iter()
+            .skip_while(|(l, _)| *l != next)
+            .take_while(|(l, _)| *l != sync);
+        let blocked = between.map(|(l, _)| *l).find(|l| {
+            matches!(
+                score.get(*l).map(|o| &o.data),
+                Some(
+                    ObjData::Clef(_)
+                        | ObjData::KeySig(_)
+                        | ObjData::TimeSig(_)
+                        | ObjData::GrSync(_)
+                )
+            )
+        });
+        if let Some(link) = blocked {
+            return Some(Place::Before(link));
+        }
+        if notes_of(score, sync).iter().any(|n| n.voice == voice) {
+            return Some(Place::Before(sync));
+        }
+        return Some(Place::At(sync));
+    }
+    // TimeSearchRight, for the first object at this time or later.
+    let later = after.iter().find(|(_, t)| *t >= time).map(|(l, _)| *l);
+    let end = crate::time_stamps::end_meas_search(score, measure);
+    Some(Place::Before(later.unwrap_or(end)))
+}
+
+/// A note or rest being entered with the mouse.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct NoteClick {
+    /// Where the mouse went down. It decides the staff and the time.
+    pub down: PagePoint,
+    /// Height of the mouse when it was last moved without the Shift key. It
+    /// decides the pitch.
+    pub pitch_y: f32,
+    /// 0 for none; see [`drag_accidental`].
+    pub accident: u8,
+    pub l_dur: i8,
+    pub rest: bool,
+    /// OG's "Insert By Position" (`doc->insertMode`): place the note by where the
+    /// click is, not by when the voice's last note ends.
+    pub by_position: bool,
+}
+
+/// The line or space a note entered at `down` would get, for feedback: its staff
+/// number, half-line and height on the page.
+pub fn pitch_feedback(score: &InterpretedScore, down: PagePoint, y: f32) -> Option<(i8, i16, f32)> {
+    let system = system_at(score, down)?;
+    let staffn = staff_at(&system, score, down.y)?;
+    let level = pitch_level(&system, score, staffn, y)?;
+    let ctx = system.context.get(staffn)?;
+    let at = pt(ctx.staff_top) + level as f32 * ln_space(ctx) / 2.0;
+    Some((staffn, level, at))
+}
+
+/// `InsertNote`: the edit a click with a note or rest tool calls for. `None` if
+/// it is not in a system. With "Look at All Voices", OG's voice is the staff.
+pub fn note_entry(score: &InterpretedScore, click: &NoteClick) -> Option<EditOp> {
+    let system = system_at(score, click.down)?;
+    let staffn = staff_at(&system, score, click.down.y)?;
+    let voice = staffn;
+    // ForceInMeasure: not before the system's first, invisible barline.
+    let x = click.down.x.max(system.lefts.first()?.1 + 1.0);
+    let note = NewNote {
+        staffn,
+        voice,
+        half_ln: if click.rest {
+            0
+        } else {
+            pitch_level(&system, score, staffn, click.pitch_y)?
+        },
+        accident: if click.rest { 0 } else { click.accident },
+        l_dur: click.l_dur,
+        ndots: 0,
+        rest: click.rest,
+    };
+    let place = match find_sync(&system, score, x, staffn, click.by_position) {
+        Some(sync) => Place::At(sync),
+        None if click.by_position => Place::Before(system.sym_right(x)),
+        None => place_by_time(&system, score, x, staffn, voice)?,
+    };
+    Some(match place {
+        Place::At(sync) => EditOp::AddNoteToSync { sync, note },
+        Place::Before(before) => EditOp::InsertSync { before, note },
+    })
+}
+
+/// `CheckSYNC`: the note or rest at a point.
+pub fn note_at_point(score: &InterpretedScore, p: PagePoint) -> Option<NoteRef> {
+    let system = system_at(score, p)?;
+    let mut context = system.context;
+    let mut found = None;
+    let mut cur = score.get(system.link)?.header.right;
+    while let Some(obj) = score.get(cur).filter(|o| !is_system_end(&o.data)) {
+        context.update_from_object(obj, score);
+        if matches!(obj.data, ObjData::Sync(_)) {
+            let notes = notes_of(score, cur);
+            for (index, n) in notes.iter().enumerate().filter(|(_, n)| n.header.visible) {
+                let Some(ctx) = context.get(n.header.staffn) else {
+                    continue;
+                };
+                // OG makes noteheads a pixel wider on each side, to be easier to hit.
+                let mut r = head_rect(obj, n, notes, ctx, p.page);
+                r.left -= 1.0;
+                r.right += 1.0;
+                if found.is_none() && r.contains(p) {
+                    found = Some(NoteRef { sync: cur, index });
+                }
+            }
+        }
+        cur = obj.header.right;
+    }
+    found
+}
+
+/// Where a note or rest is on its page, to show it as selected.
+pub fn note_rect(score: &InterpretedScore, note: NoteRef) -> Option<PageRect> {
+    let mut context = ContextState::new(crate::draw::helpers::count_staves(score));
+    let mut page = None;
+    for obj in score.walk() {
+        context.update_from_object(obj, score);
+        if matches!(obj.data, ObjData::Page(_)) {
+            page = Some(page.map_or(0, |n: usize| n + 1));
+        }
+        if obj.index == note.sync {
+            let notes = notes_of(score, note.sync);
+            let n = notes.get(note.index)?;
+            let ctx = context.get(n.header.staffn)?;
+            return Some(head_rect(obj, n, notes, ctx, page.unwrap_or(0)));
+        }
+    }
+    None
+}
