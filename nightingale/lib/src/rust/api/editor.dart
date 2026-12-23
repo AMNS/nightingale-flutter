@@ -20,7 +20,8 @@ EditorPagesDto editorPages() =>
 /// Use a tool: `x` and `y` are where the mouse went down, `pitch_y` its height when
 /// last moved without the Shift key, and `accidental` from `drag_accidental`, or 0.
 /// `up_x` and `up_y` are where it came up.
-/// `extend` is whether the Shift key was down at first, to select on more staves.
+/// For selecting, `extend` is whether the Shift key was down at first, and `add` the
+/// Command key.
 Future<EditorStateDto> editorClick(
         {required int tool,
         required int page,
@@ -30,7 +31,8 @@ Future<EditorStateDto> editorClick(
         required int accidental,
         required double upX,
         required double upY,
-        required bool extend}) =>
+        required bool extend,
+        required bool add}) =>
     RustLib.instance.api.crateApiEditorEditorClick(
         tool: tool,
         page: page,
@@ -40,7 +42,27 @@ Future<EditorStateDto> editorClick(
         accidental: accidental,
         upX: upX,
         upY: upY,
-        extend: extend);
+        extend: extend,
+        add: add);
+
+/// Select everything in the score.
+Future<EditorStateDto> editorSelectAll() =>
+    RustLib.instance.api.crateApiEditorEditorSelectAll();
+
+/// Beam the selected notes, or unbeam them if any is beamed.
+Future<EditorStateDto> editorBeam() =>
+    RustLib.instance.api.crateApiEditorEditorBeam();
+
+/// What to show inverted while the arrow is dragged from one point to another, to
+/// select what is between them. `None` if it did not start in a system.
+PageRectDto? editorWipe(
+        {required int page,
+        required double x,
+        required double y,
+        required double toX,
+        required double toY}) =>
+    RustLib.instance.api
+        .crateApiEditorEditorWipe(page: page, x: x, y: y, toX: toX, toY: toY);
 
 /// Delete what is selected.
 Future<EditorStateDto> editorDelete() =>
@@ -291,7 +313,7 @@ class EditorStateDto {
   /// Text of an alert to show, or empty.
   final String alert;
 
-  /// What is selected: one note, or a clef, signature or bar on each of its staves.
+  /// Where each thing that is selected is.
   final List<PageRectDto> selection;
   final bool canUndo;
   final bool canRedo;

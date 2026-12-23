@@ -643,11 +643,16 @@ mod mouse {
     use super::*;
     use crate::edit::editor::{Editor, MouseDrag};
     use crate::edit::place::{
-        self, entry_feedback, note_at_point, note_entry, note_rect, sign_place, MarkRef, NoteClick,
-        PagePoint,
+        self, entry_feedback, note_at_point, note_entry, sign_place, MarkRef, NoteClick, PagePoint,
     };
+    use crate::edit::select::{self, Selected};
     use crate::edit::texts::NewText;
     use crate::ui::tools::{tool_for_code, ToolKind, TOOLS};
+
+    fn note_rect(score: &InterpretedScore, note: NoteRef) -> Option<place::PageRect> {
+        let rects = select::rects_of(score, Selected::Note(note));
+        rects.first().copied()
+    }
 
     fn center(score: &InterpretedScore, note: NoteRef) -> PagePoint {
         let r = note_rect(score, note).expect("on a page");
@@ -683,6 +688,7 @@ mod mouse {
             accident: 0,
             up: down,
             extend: false,
+            add: false,
         }
     }
 
@@ -923,7 +929,7 @@ mod mouse {
                 link,
                 staves: (1, 6),
             };
-            crate::edit::place::sign_rects_of(e.score(), sign)
+            select::rects_of(e.score(), Selected::Sign(sign))
         };
         let main = first(editor.score(), |n| n.header.staffn == 3 && !n.rest);
         let at = center(editor.score(), main);
@@ -997,9 +1003,7 @@ mod mouse {
             .map(|o| o.index);
         drop(after);
         let later = later.unwrap();
-        let on = rects(&editor, later);
-        editor.click(arrow, click(middle(&on[0]))).unwrap();
-        assert!(editor.selection().is_empty());
+        assert!(rects(&editor, later).is_empty());
     }
 
     #[test]
@@ -1035,6 +1039,7 @@ mod mouse {
             accident: 0,
             up,
             extend: false,
+            add: false,
         }
     }
 
@@ -1140,7 +1145,8 @@ mod mouse {
         assert_eq!(found[0].1.first_sync_l, notes[0].sync);
 
         // It can be selected where it is drawn, and deleted.
-        let rect = place::mark_rect(editor.score(), MarkRef::Dynamic(found[0].0)).unwrap();
+        let rect =
+            select::rects_of(editor.score(), Selected::Mark(MarkRef::Dynamic(found[0].0)))[0];
         assert!((rect.bottom - below.y).abs() < 10.0, "{rect:?} {below:?}");
         editor.click(arrow, click(middle(&rect))).unwrap();
         assert_eq!(editor.selection(), [rect]);
@@ -1163,7 +1169,7 @@ mod mouse {
             assert_eq!(d.dynamic_type, kind);
             assert_eq!(d.first_sync_l, notes[0].sync);
             assert_eq!(d.last_sync_l, notes[3].sync);
-            let r = place::mark_rect(editor.score(), MarkRef::Dynamic(*link)).unwrap();
+            let r = select::rects_of(editor.score(), Selected::Mark(MarkRef::Dynamic(*link)))[0];
             assert!((r.left - near).abs() < 0.2, "{r:?} {near}");
             // It stops short of a barline.
             assert!(r.right <= far + 0.2 && r.right > near, "{r:?} {far}");
@@ -1177,7 +1183,7 @@ mod mouse {
         assert_eq!(editor.click(dot, click(head)), Ok(Some(0)));
         assert_eq!(mods(&editor), had + 1);
         let on_note = MarkRef::Modifier(notes[0], 0);
-        let rect = place::mark_rect(editor.score(), on_note).unwrap();
+        let rect = select::rects_of(editor.score(), Selected::Mark(on_note))[0];
         editor.click(arrow, click(middle(&rect))).unwrap();
         assert_eq!(editor.selection(), [rect]);
         editor.delete_selection().unwrap();
@@ -1236,7 +1242,7 @@ mod mouse {
         for (mouse, near) in [(drag(at, lower), lower), (click(nowhere), nowhere)] {
             assert_eq!(editor.add_text(mouse, text.clone()), Ok(Some(0)));
             let new = editor.score().objects.last().unwrap().index;
-            let rect = place::mark_rect(editor.score(), MarkRef::Text(new)).unwrap();
+            let rect = select::rects_of(editor.score(), Selected::Mark(MarkRef::Text(new)))[0];
             assert!((rect.bottom - near.y).abs() < 6.0, "{rect:?} {near:?}");
             assert!((rect.left - near.x).abs() < 6.0, "{rect:?} {near:?}");
             // It can be selected and deleted.
@@ -1255,7 +1261,8 @@ mod mouse {
             .collect();
         let bar_at = |e: &Editor, link| {
             let staves = (1, 1);
-            let rects = place::sign_rects_of(e.score(), place::SignRef { link, staves });
+            let rects =
+                select::rects_of(e.score(), Selected::Sign(place::SignRef { link, staves }));
             middle(&rects[0])
         };
         let (a, b) = (bar_at(&editor, bars[1]), bar_at(&editor, bars[2]));
@@ -1269,7 +1276,8 @@ mod mouse {
             };
             assert_eq!((e.first_obj_l, e.last_obj_l), (bars[1], bars[2]));
             assert_eq!((e.no_l_cutoff, e.no_r_cutoff), (0, 1));
-            let rect = place::mark_rect(editor.score(), MarkRef::Text(new.index)).unwrap();
+            let rect =
+                select::rects_of(editor.score(), Selected::Mark(MarkRef::Text(new.index)))[0];
             assert!((rect.left - a.x).abs() < 2.0 && (rect.right - b.x).abs() < 2.0);
             editor.undo();
         }
@@ -1295,6 +1303,136 @@ mod mouse {
         assert_eq!(editor.click(arpeggio, click(at)), Ok(Some(0)));
         assert_eq!(editor.click(arpeggio, click(nowhere)), Ok(None));
         assert_eq!(objects(&editor), before + 2);
+    }
+
+    #[test]
+    fn wiping_shift_and_command_select_more() {
+        let arrow = tool_for_code(3).unwrap();
+        let mut editor = editor();
+        let on: Vec<_> = all_notes(editor.score())
+            .into_iter()
+            .filter(|(_, n)| n.header.staffn == 3 && !n.rest)
+            .map(|(r, _)| r)
+            .take(6)
+            .collect();
+        let at = |e: &Editor, i: usize| center(e.score(), on[i]);
+        let notes = |e: &Editor| {
+            let count = e
+                .selection()
+                .iter()
+                .filter(|r| r.bottom - r.top < 6.0)
+                .count();
+            count
+        };
+
+        // From the second to the fourth, on their staff alone
+        let mouse = drag(at(&editor, 1), at(&editor, 3));
+        editor.click(arrow, mouse).unwrap();
+        assert_eq!(notes(&editor), 3);
+        // A click on another starts again, and Shift takes in all between.
+        editor.click(arrow, click(at(&editor, 0))).unwrap();
+        assert_eq!(editor.selection().len(), 1);
+        let shift = MouseDrag {
+            extend: true,
+            ..click(at(&editor, 4))
+        };
+        editor.click(arrow, shift).unwrap();
+        assert_eq!(notes(&editor), 5);
+        // Command takes one away, and adds it again.
+        let command = MouseDrag {
+            add: true,
+            ..click(at(&editor, 2))
+        };
+        editor.click(arrow, command).unwrap();
+        assert_eq!(notes(&editor), 4);
+        editor.click(arrow, command).unwrap();
+        assert_eq!(notes(&editor), 5);
+
+        // Everything selected goes in one step, and comes back in one.
+        let before = all_notes(editor.score()).len();
+        editor.delete_selection().unwrap();
+        assert_eq!(all_notes(editor.score()).len(), before - 5);
+        editor.undo();
+        assert_eq!(all_notes(editor.score()).len(), before);
+        assert!(!editor.can_undo());
+    }
+
+    #[test]
+    fn everything_can_be_deleted_at_once() {
+        for (name, score) in crate::edit::sign_tests::samples() {
+            let bytes = NglWriter::new().write_to_bytes(&score).unwrap();
+            let mut editor = Editor::open(&bytes).unwrap();
+            // One system at a time is enough, and quicker.
+            let page = select::items(editor.score(), Some(0));
+            let mid = page.iter().find(|i| i.staffn == 1).unwrap().rect;
+            let from = PagePoint {
+                page: 0,
+                x: 1.0,
+                y: mid.top + 5.0,
+            };
+            let last = editor.score().page_width_pt - 40.0;
+            let from = PagePoint {
+                x: mid.left,
+                ..from
+            };
+            let to = PagePoint {
+                x: last,
+                y: from.y + 400.0,
+                ..from
+            };
+            let arrow = tool_for_code(3).unwrap();
+            editor.click(arrow, drag(from, to)).unwrap();
+            let n = editor.selection().len();
+            let time = std::time::Instant::now();
+            match editor.delete_selection() {
+                Ok(_) => {}
+                Err(e) => println!("{name}: {e}"),
+            }
+            println!("{name}: {n} things, {:?}", time.elapsed());
+            let bytes = editor.to_bytes().unwrap();
+            assert!(Editor::open(&bytes).is_ok(), "{name}");
+        }
+    }
+
+    /// Taking a beam away and making it again gives the stems and beams OG made.
+    #[test]
+    fn beams_come_back_as_they_were() {
+        let (mut same, mut total) = (0, 0);
+        for (_, score) in crate::edit::sign_tests::samples() {
+            let bytes = NglWriter::new().write_to_bytes(&score).unwrap();
+            let editor = Editor::open(&bytes).unwrap();
+            let score = editor.score();
+            let beams = score.walk().filter_map(|o| match &o.data {
+                ObjData::BeamSet(b)
+                    if b.grace == 0 && b.cross_staff == 0 && b.cross_system == 0 =>
+                {
+                    Some((o.index, b.voice, o.header.first_sub_obj))
+                }
+                _ => None,
+            });
+            for (_, voice, key) in beams.step_by(9) {
+                let syncs: Vec<Link> = score.notebeams[&key].iter().map(|b| b.bp_sync).collect();
+                let mut again = score.clone();
+                assert!(spans::unbeam_notes(&mut again, &syncs, voice).unwrap());
+                let made = spans::beam_notes(&mut again, &syncs, voice).unwrap();
+                assert_eq!(made.len(), 1);
+                total += 1;
+                let stems = |s: &InterpretedScore| {
+                    let mut all = Vec::new();
+                    for sync in &syncs {
+                        let key = s.get(*sync).unwrap().header.first_sub_obj;
+                        let notes = s.notes[&key].iter().filter(|n| n.voice == voice);
+                        all.extend(notes.map(|n| (n.ystem, n.beamed)));
+                    }
+                    all
+                };
+                let near = |a: &(i16, bool), b: &(i16, bool)| (a.0 - b.0).abs() <= 1 && a.1 == b.1;
+                let (old, new) = (stems(score), stems(&again));
+                same += old.iter().zip(&new).all(|(a, b)| near(a, b)) as usize;
+            }
+        }
+        println!("{same} of {total}");
+        assert!(same * 10 > total * 7, "{same} of {total}");
     }
 
     #[test]

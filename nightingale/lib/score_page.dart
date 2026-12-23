@@ -97,8 +97,9 @@ class ScorePage extends StatefulWidget {
   /// Screen pixels per point.
   final double zoom;
 
-  /// Where what is selected is.
+  /// Where what is selected is, and what the mouse is passing over to select it.
   final List<Rect> selection;
+  final Rect? wipe;
   final EntryMark? mark;
   final SlurMark? slur;
   final HairpinMark? hairpin;
@@ -120,6 +121,7 @@ class ScorePage extends StatefulWidget {
     required this.pageSize,
     required this.zoom,
     this.selection = const [],
+    this.wipe,
     this.mark,
     this.slur,
     this.hairpin,
@@ -179,6 +181,7 @@ class _ScorePageState extends State<ScorePage> {
             foregroundPainter: _OverlayPainter(
               zoom: widget.zoom,
               selection: widget.selection,
+              wipe: widget.wipe,
               mark: widget.mark,
               slur: widget.slur,
               hairpin: widget.hairpin,
@@ -205,6 +208,7 @@ class _ScorePageState extends State<ScorePage> {
 class _OverlayPainter extends CustomPainter {
   final double zoom;
   final List<Rect> selection;
+  final Rect? wipe;
   final EntryMark? mark;
   final SlurMark? slur;
   final HairpinMark? hairpin;
@@ -215,6 +219,7 @@ class _OverlayPainter extends CustomPainter {
   _OverlayPainter({
     required this.zoom,
     required this.selection,
+    required this.wipe,
     required this.mark,
     required this.slur,
     required this.hairpin,
@@ -238,6 +243,8 @@ class _OverlayPainter extends CustomPainter {
     for (final s in selection) {
       canvas.drawRect(_onScreen(s).inflate(1), _invert);
     }
+    final over = wipe;
+    if (over != null) canvas.drawRect(_onScreen(over), _invert);
     final m = mark;
     if (m != null) _paintMark(canvas, m);
     final curve = slur;
@@ -331,6 +338,7 @@ class _OverlayPainter extends CustomPainter {
   bool shouldRepaint(_OverlayPainter old) =>
       zoom != old.zoom ||
       !listEquals(selection, old.selection) ||
+      wipe != old.wipe ||
       mark != old.mark ||
       slur != old.slur ||
       hairpin != old.hairpin ||

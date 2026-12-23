@@ -4,7 +4,8 @@
 //! an edit that cannot be done shows an alert and changes nothing.
 
 use super::marks::{MOD_FERMATA, MOD_TREMOLO1};
-use super::place::{self, MarkRef, NoteClick, PagePoint, PageRect, SignRef};
+use super::place::{self, NoteClick, PagePoint, PageRect};
+use super::select::{self, Selected};
 use super::signs::SignPlace;
 use super::texts::{NewEnding, NewTempo, NewText, TextPlace};
 use super::{EditError, EditOp, EditSession, NoteRef};
@@ -14,6 +15,7 @@ use crate::ngl::{interpret_heap, NglFile};
 use crate::obj_types::{BarlineType, DynamicType, PsMeasType};
 use crate::time_stamps::{time_sig_dur, MAX_SAFE_MEASDUR};
 use crate::ui::tools::{Tool, ToolKind};
+use std::collections::HashSet;
 
 /// `MAX_L_DUR`: code of the shortest duration, a 128th.
 const MAX_L_DUR: i8 = 9;
@@ -41,19 +43,13 @@ pub struct MouseDrag {
     pub up: PagePoint,
     /// Whether the Shift key was down when the button went down.
     pub extend: bool,
-}
-
-/// What is selected.
-#[derive(Debug, Clone, Copy, PartialEq)]
-enum Selected {
-    Note(NoteRef),
-    Sign(SignRef),
-    Mark(MarkRef),
+    /// Whether the Command key was.
+    pub add: bool,
 }
 
 pub struct Editor {
     session: EditSession,
-    selected: Option<Selected>,
+    selected: Vec<Selected>,
     /// Page of each change that can be undone or redone, to redraw it.
     undo_pages: Vec<usize>,
     redo_pages: Vec<usize>,
@@ -69,7 +65,7 @@ impl Editor {
         let score = interpret_heap(&file).map_err(|e| e.to_string())?;
         Ok(Self {
             session: EditSession::new(score),
-            selected: None,
+            selected: Vec::new(),
             undo_pages: Vec::new(),
             redo_pages: Vec::new(),
             saved_at: Some(0),
@@ -103,34 +99,81 @@ impl Editor {
             .max(1)
     }
 
-    /// Where the selected note is, or the selected clef, signature or bar on each of
-    /// its staves.
+    /// Where what is selected is.
     pub fn selection(&self) -> Vec<PageRect> {
-        match self.selected {
-            Some(Selected::Note(n)) => place::note_rect(self.score(), n).into_iter().collect(),
-            Some(Selected::Sign(s)) => place::sign_rects_of(self.score(), s),
-            Some(Selected::Mark(m)) => place::mark_rect(self.score(), m).into_iter().collect(),
-            None => Vec::new(),
+        if self.selected.is_empty() {
+            return Vec::new();
+        }
+        let selected: HashSet<Selected> = self.selected.iter().copied().collect();
+        let all = select::items(self.score(), None).into_iter();
+        let all = all.filter(|i| selected.contains(&i.what));
+        all.map(|i| i.rect).collect()
+    }
+
+    /// `DoSelect`, for the arrow: a click selects what is there, and a drag sideways
+    /// everything it passes over. With the Shift key, everything between that and what
+    /// was selected is, too, and with the Command key, just both.
+    fn select(&mut self, mouse: MouseDrag) {
+        let score = self.score();
+        let all = select::items(
+            score,
+            if mouse.extend {
+                None
+            } else {
+                Some(mouse.down.page)
+            },
+        );
+        let new = if (mouse.up.x - mouse.down.x).abs() >= select::WIPE_SLOP {
+            select::wipe(score, &all, mouse.down, mouse.up)
+        } else {
+            select::at_point(&all, mouse.down).into_iter().collect()
+        };
+        if mouse.extend {
+            if !new.is_empty() {
+                let both = [&self.selected[..], &new[..]].concat();
+                self.selected = select::extend(score, &all, &both);
+            }
+        } else if mouse.add {
+            select::toggle(&mut self.selected, &new);
+        } else {
+            self.selected = new;
         }
     }
 
-    /// Click with the arrow. With `extend`, for the Shift key, a clef or signature
-    /// that is selected already is also selected on the staves as far as the click.
-    fn select(&mut self, at: PagePoint, extend: bool) {
-        let note = place::note_at_point(self.score(), at).map(Selected::Note);
-        let sign = || place::sign_at_point(self.score(), at).map(Selected::Sign);
-        let mark = || place::mark_at_point(self.score(), at).map(Selected::Mark);
-        let mut found = note.or_else(mark).or_else(sign);
-        if let (true, Some(Selected::Sign(old))) = (extend, self.selected) {
-            match &mut found {
-                Some(Selected::Sign(new)) if new.link == old.link => {
-                    let first = old.staves.0.min(new.staves.0);
-                    new.staves = (first, old.staves.1.max(new.staves.1));
-                }
-                _ => return,
-            }
+    /// `SelectAll`.
+    pub fn select_all(&mut self) {
+        let all = select::items(self.score(), None);
+        let mut seen = HashSet::new();
+        let all = all.iter().map(|i| i.what);
+        self.selected = all.filter(|s| seen.insert(*s)).collect();
+    }
+
+    fn selected_notes(&self) -> Vec<NoteRef> {
+        let notes = self.selected.iter().filter_map(|s| match s {
+            Selected::Note(n) => Some(*n),
+            _ => None,
+        });
+        notes.collect()
+    }
+
+    /// `DoBeam` and `DoUnbeam`. As in OG's menu, this unbeams if any of the notes is
+    /// beamed already.
+    pub fn beam_selection(&mut self) -> Result<Option<usize>, String> {
+        let notes = self.selected_notes();
+        if notes.is_empty() {
+            return Ok(None);
         }
-        self.selected = found;
+        let beamed = |n: &NoteRef| super::note_at(self.score(), *n).is_ok_and(|n| n.beamed);
+        let op = if notes.iter().any(beamed) {
+            EditOp::Unbeam(notes)
+        } else {
+            EditOp::Beam(notes)
+        };
+        let page = self.selection().first().map_or(0, |r| r.page);
+        let selected = self.selected.clone();
+        self.apply(op, page)?;
+        self.selected = selected;
+        Ok(Some(page))
     }
 
     /// Use a tool. Returns the page that changed, if any, or the text of an alert.
@@ -138,7 +181,7 @@ impl Editor {
         let page = mouse.down.page;
         let (l_dur, rest, grace) = match tool.kind {
             ToolKind::Arrow => {
-                self.select(mouse.down, mouse.extend);
+                self.select(mouse);
                 return Ok(None);
             }
             ToolKind::Clef(clef) => return self.add_clef(mouse.down, clef),
@@ -387,6 +430,7 @@ impl Editor {
             accident: 0,
             up: at,
             extend: false,
+            add: false,
         };
         self.add_modifier(mouse, MOD_TREMOLO1 - 1 + slashes.clamp(1, 6))
     }
@@ -495,7 +539,7 @@ impl Editor {
         let across = (mouse.up.x - mouse.down.x).abs();
         let down = (mouse.pitch_y - mouse.down.y).abs();
         if mouse.accident == 0 && (down < DRAG_SLOP || across > down) {
-            self.selected = Some(Selected::Note(note));
+            self.selected = vec![Selected::Note(note)];
             return Ok(None);
         }
         let half_ln = place::half_line_at(self.score(), mouse.down, staffn, mouse.pitch_y);
@@ -539,23 +583,17 @@ impl Editor {
 
     /// Delete what is selected. Returns the page that changed.
     pub fn delete_selection(&mut self) -> Result<Option<usize>, String> {
-        let op = match self.selected {
-            Some(Selected::Note(note)) => EditOp::RemoveNote { note },
-            Some(Selected::Sign(SignRef { link, staves })) => EditOp::RemoveSign { link, staves },
-            Some(Selected::Mark(MarkRef::Dynamic(link))) => EditOp::RemoveDynamic { link },
-            Some(Selected::Mark(MarkRef::Text(link))) => EditOp::RemoveText { link },
-            Some(Selected::Mark(MarkRef::Modifier(note, index))) => {
-                EditOp::RemoveModifier { note, index }
-            }
-            None => return Ok(None),
-        };
+        if self.selected.is_empty() {
+            return Ok(None);
+        }
+        let op = EditOp::RemoveAll(self.selected.clone());
         let page = self.selection().first().map_or(0, |r| r.page);
         self.apply(op, page).map(Some)
     }
 
     fn apply(&mut self, op: EditOp, page: usize) -> Result<usize, String> {
         let note = self.session.apply(op).map_err(|e| self.alert(e))?;
-        self.selected = note.map(Selected::Note);
+        self.selected = note.map(Selected::Note).into_iter().collect();
         if self.saved_at.is_some_and(|n| n > self.undo_pages.len()) {
             self.saved_at = None;
         }
@@ -568,7 +606,7 @@ impl Editor {
     pub fn undo(&mut self) -> Option<usize> {
         let page = self.undo_pages.pop().filter(|_| self.session.undo())?;
         self.redo_pages.push(page);
-        self.selected = None;
+        self.selected.clear();
         Some(page)
     }
 
@@ -576,7 +614,7 @@ impl Editor {
     pub fn redo(&mut self) -> Option<usize> {
         let page = self.redo_pages.pop().filter(|_| self.session.redo())?;
         self.undo_pages.push(page);
-        self.selected = None;
+        self.selected.clear();
         Some(page)
     }
 
@@ -628,6 +666,9 @@ impl Editor {
                 .into(),
             EditError::NoSlurHere => "You cannot insert a slur here.".into(),
             EditError::CrossStaff => "Slurs from one staff to another aren't ready yet.".into(),
+            EditError::NothingToBeam => {
+                "None of the selected notes can be beamed together.".into()
+            }
             EditError::NotMacRoman(c) => format!("Nightingale files can't hold the character \u{201c}{c}\u{201d}."),
             EditError::TooLong => "Text can't be longer than 255 characters.".into(),
             EditError::NoSuchPlace => "That page is no longer there.".into(),
