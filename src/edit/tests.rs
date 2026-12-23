@@ -1,0 +1,437 @@
+use super::*;
+use crate::defs::*;
+use crate::ngl::writer::NglWriter;
+use crate::ngl::{interpret_heap, NglFile};
+
+fn read(bytes: &[u8]) -> InterpretedScore {
+    interpret_heap(&NglFile::read_from_bytes(bytes).expect("parses")).expect("interprets")
+}
+
+/// Its staves are 18 points high.
+const STAFF_HEIGHT: i16 = 18 * 16;
+
+/// In "Me and Lucy", 4/4: staff 3 (bass clef) has rests and one eighth note, F2,
+/// in measure 1, and the other staves have whole-measure rests.
+fn lucy() -> InterpretedScore {
+    let path = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/tests/fixtures/01_me_and_lucy.ngl"
+    );
+    read(&std::fs::read(path).expect("fixture"))
+}
+
+fn first(score: &InterpretedScore, f: impl Fn(&ANote) -> bool) -> NoteRef {
+    score
+        .walk()
+        .filter(|o| matches!(o.data, ObjData::Sync(_)))
+        .find_map(|o| {
+            let notes = score.notes.get(&o.header.first_sub_obj)?;
+            Some(NoteRef {
+                sync: o.index,
+                index: notes.iter().position(&f)?,
+            })
+        })
+        .expect("such a note")
+}
+
+/// The object ending the measure that `at` is in.
+fn barline_after(score: &InterpretedScore, at: NoteRef) -> Link {
+    end_meas_search(score, at.sync)
+}
+
+fn time_of(score: &InterpretedScore, sync: Link) -> u16 {
+    match score.get(sync).map(|o| &o.data) {
+        Some(ObjData::Sync(s)) => s.time_stamp,
+        _ => panic!("not a sync"),
+    }
+}
+
+fn measure_start(score: &InterpretedScore, measure: Link) -> i32 {
+    match score.get(measure).map(|o| &o.data) {
+        Some(ObjData::Measure(m)) => m.l_time_stamp,
+        _ => panic!("not a measure"),
+    }
+}
+
+fn quarter(half_ln: i16) -> NewNote {
+    NewNote {
+        staffn: 3,
+        voice: 3,
+        half_ln,
+        accident: 0,
+        l_dur: QTR_L_DUR,
+        ndots: 0,
+        rest: false,
+    }
+}
+
+/// All notes in list order, with what a reader of the file would care about.
+fn contents(score: &InterpretedScore) -> Vec<String> {
+    score
+        .walk()
+        .filter(|o| matches!(o.data, ObjData::Sync(_)))
+        .flat_map(|o| {
+            let time = time_of(score, o.index);
+            let notes = score.get_notes(o.header.first_sub_obj);
+            notes.into_iter().map(move |mut n| {
+                n.header.next = 0;
+                n.xd = 0; // whole-measure rests are centered, so they move
+                format!("{time} {n:?}")
+            })
+        })
+        .collect()
+}
+
+#[test]
+fn an_inserted_note_has_the_pitch_and_place_asked_for() {
+    let score = lucy();
+    let old = first(&score, |n| !n.rest);
+    let before = barline_after(&score, old);
+    let mut session = EditSession::new(score);
+    // Bass clef: the middle line is D3, MIDI 50. Key of C.
+    let new = session.apply(EditOp::InsertSync {
+        before,
+        note: quarter(4),
+    });
+    let new = new.unwrap().unwrap();
+    let score = session.score();
+    let note = note_at(score, new).unwrap();
+    assert_eq!(note.note_num, 50);
+    // OG: D3 is 6 half-lines below middle C, and yqpit is in quarter-lines.
+    assert_eq!(note.yqpit, 12);
+    assert_eq!(note.yd, STAFF_HEIGHT / 2, "the middle line");
+    assert!(note.ystem > note.yd, "on the middle line, stems go down");
+    // After an eighth note that starts at 1680.
+    assert_eq!(time_of(score, new.sync), 1920);
+    let (old_xd, new_xd) = (old.sync, new.sync);
+    assert!(score.get(new_xd).unwrap().header.xd > score.get(old_xd).unwrap().header.xd);
+}
+
+#[test]
+fn inserting_mid_measure_moves_later_syncs_and_measures() {
+    let score = lucy();
+    let old = first(&score, |n| !n.rest);
+    let next_measure = barline_after(&score, old);
+    let start = measure_start(&score, next_measure);
+    let mut session = EditSession::new(score);
+    let op = EditOp::InsertSync {
+        before: old.sync,
+        note: quarter(4),
+    };
+    let new = session.apply(op).unwrap().unwrap();
+    assert_eq!(time_of(session.score(), new.sync), 1680);
+    assert_eq!(time_of(session.score(), old.sync), 1680 + 480);
+    assert_eq!(measure_start(session.score(), next_measure), start + 480);
+
+    // Taking it out again restores every time and note.
+    session.apply(EditOp::RemoveNote { note: new }).unwrap();
+    for (new, old) in contents(session.score()).iter().zip(contents(&lucy())) {
+        assert_eq!(*new, old);
+    }
+    assert_eq!(measure_start(session.score(), next_measure), start);
+}
+
+#[test]
+fn a_chord_has_one_stem_on_its_main_note() {
+    let score = lucy();
+    let old = first(&score, |n| !n.rest && !n.beamed);
+    let mut session = EditSession::new(score);
+    // F2 is at half-line 9. Add C3, a fifth above, and D3, a second above that.
+    for half_ln in [5, 4] {
+        let mut note = quarter(half_ln);
+        note.l_dur = WHOLE_L_DUR; // ignored: the chord is an eighth note
+        session
+            .apply(EditOp::AddNoteToSync {
+                sync: old.sync,
+                note,
+            })
+            .unwrap();
+    }
+    let score = session.score();
+    let mut chord = score.get_notes(sync_key(score, old.sync).unwrap());
+    chord.retain(|n| n.voice == 3);
+    assert_eq!(
+        chord.iter().map(|n| n.note_num).collect::<Vec<_>>(),
+        [41, 48, 50]
+    );
+    assert!(chord
+        .iter()
+        .all(|n| n.in_chord && n.header.sub_type == EIGHTH_L_DUR));
+    // Mostly low notes, so the stem goes up, from the lowest note.
+    let stems: Vec<bool> = chord.iter().map(|n| n.ystem != n.yd).collect();
+    assert_eq!(stems, [true, false, false]);
+    assert!(
+        chord[0].ystem < chord[2].yd,
+        "the stem goes past the top note"
+    );
+    let sides: Vec<bool> = chord.iter().map(|n| n.other_stem_side).collect();
+    assert_eq!(
+        sides,
+        [false, false, true],
+        "the second needs the other side"
+    );
+
+    let same = session.apply(EditOp::AddNoteToSync {
+        sync: old.sync,
+        note: quarter(4),
+    });
+    assert!(matches!(same, Err(EditError::Unison(_))));
+}
+
+#[test]
+fn a_sharp_does_not_change_later_notes() {
+    let score = lucy();
+    let old = first(&score, |n| !n.rest);
+    let before = barline_after(&score, old);
+    let mut session = EditSession::new(score);
+    let d1 = session
+        .apply(EditOp::InsertSync {
+            before,
+            note: quarter(4),
+        })
+        .unwrap()
+        .unwrap();
+    let d2 = session
+        .apply(EditOp::InsertSync {
+            before,
+            note: quarter(4),
+        })
+        .unwrap()
+        .unwrap();
+    let op = EditOp::SetNotePitch {
+        note: d1,
+        half_ln: 4,
+        accident: AC_SHARP,
+    };
+    session.apply(op).unwrap();
+    let s = session.score();
+    assert_eq!(note_at(s, d1).unwrap().note_num, 51);
+    let second = note_at(s, d2).unwrap();
+    assert_eq!(
+        (second.accident, second.acc_soft, second.note_num),
+        (AC_NATURAL, true, 50)
+    );
+
+    // A new D after both follows the natural now in effect.
+    let d3 = session
+        .apply(EditOp::InsertSync {
+            before,
+            note: quarter(4),
+        })
+        .unwrap()
+        .unwrap();
+    assert_eq!(note_at(session.score(), d3).unwrap().note_num, 50);
+}
+
+#[test]
+fn moving_a_note_moves_what_is_drawn() {
+    let score = lucy();
+    let note = first(&score, |n| !n.rest && !n.beamed);
+    let old = note_at(&score, note).unwrap().clone();
+    let mut session = EditSession::new(score);
+    // F2 at half-line 9, up an octave to F3 at 2.
+    session
+        .apply(EditOp::SetNotePitch {
+            note,
+            half_ln: 2,
+            accident: 0,
+        })
+        .unwrap();
+    let new = note_at(session.score(), note).unwrap();
+    assert_eq!((old.note_num, new.note_num), (41, 53));
+    assert_eq!(old.yd - new.yd, 7 * STAFF_HEIGHT / 8);
+    assert!(
+        old.ystem < old.yd && new.ystem > new.yd,
+        "the stem turns down"
+    );
+}
+
+#[test]
+fn a_whole_measure_rest_becomes_a_whole_rest_beside_a_note() {
+    let score = lucy();
+    let rest = first(&score, |n| {
+        n.voice == 1 && n.header.sub_type == WHOLEMR_L_DUR
+    });
+    let before = barline_after(&score, rest);
+    let mut session = EditSession::new(score);
+    let note = NewNote {
+        staffn: 1,
+        voice: 1,
+        ..quarter(4)
+    };
+    let new = session
+        .apply(EditOp::InsertSync { before, note })
+        .unwrap()
+        .unwrap();
+    let dur = |s: &EditSession| note_at(s.score(), rest).unwrap().header.sub_type;
+    assert_eq!(dur(&session), WHOLE_L_DUR);
+    session.apply(EditOp::RemoveNote { note: new }).unwrap();
+    assert_eq!(dur(&session), WHOLEMR_L_DUR);
+}
+
+#[test]
+fn duration_changes_move_later_syncs() {
+    let score = lucy();
+    let rest = first(&score, |n| n.rest && n.header.sub_type == QTR_L_DUR);
+    let next = first(&score, |n| n.rest && n.header.sub_type == EIGHTH_L_DUR);
+    let t = time_of(&score, next.sync);
+    let mut session = EditSession::new(score);
+    let op = EditOp::SetNoteDuration {
+        note: rest,
+        l_dur: QTR_L_DUR,
+        ndots: 1,
+    };
+    session.apply(op).unwrap();
+    assert_eq!(time_of(session.score(), next.sync), t + 240);
+}
+
+#[test]
+fn edits_inside_beams_are_refused_and_change_nothing() {
+    let score = lucy();
+    let beamed = first(&score, |n| n.beamed);
+    let n = note_at(&score, beamed).unwrap().clone();
+    let next = barline_after(&score, beamed);
+    // The sync after the first beamed one is inside the beam.
+    let mut inside = score.get(beamed.sync).unwrap().header.right;
+    while !matches!(score.get(inside).unwrap().data, ObjData::Sync(_)) {
+        inside = score.get(inside).unwrap().header.right;
+    }
+    let mut session = EditSession::new(score);
+    let note = NewNote {
+        staffn: n.header.staffn,
+        voice: n.voice,
+        ..quarter(4)
+    };
+    for op in [
+        EditOp::InsertSync {
+            before: inside,
+            note,
+        },
+        EditOp::RemoveNote { note: beamed },
+        EditOp::SetNoteDuration {
+            note: beamed,
+            l_dur: QTR_L_DUR,
+            ndots: 0,
+        },
+    ] {
+        assert!(
+            matches!(session.apply(op), Err(EditError::InSpan(_))),
+            "{op:?}"
+        );
+    }
+    assert!(!session.can_undo());
+    assert_eq!(contents(session.score()), contents(&lucy()));
+    // The place before the beam, and the end of the measure, are both free.
+    for before in [beamed.sync, next] {
+        session.apply(EditOp::InsertSync { before, note }).unwrap();
+        assert!(session.undo());
+    }
+}
+
+#[test]
+fn places_outside_a_measure_are_refused() {
+    let score = lucy();
+    let first_measure = score.walk().find(|o| matches!(o.data, ObjData::Measure(_)));
+    let before = first_measure.unwrap().index;
+    let mut session = EditSession::new(score);
+    let op = EditOp::InsertSync {
+        before,
+        note: quarter(4),
+    };
+    assert!(matches!(session.apply(op), Err(EditError::NotInMeasure(_))));
+}
+
+#[test]
+fn undo_and_redo_walk_through_the_history() {
+    let score = lucy();
+    let old = first(&score, |n| !n.rest);
+    let before = barline_after(&score, old);
+    let mut session = EditSession::new(score);
+    let original = contents(session.score());
+    session
+        .apply(EditOp::InsertSync {
+            before,
+            note: quarter(4),
+        })
+        .unwrap();
+    let edited = contents(session.score());
+    assert!(session.undo());
+    assert_eq!(contents(session.score()), original);
+    assert!(session.redo());
+    assert_eq!(contents(session.score()), edited);
+    assert!(!session.redo());
+    session.undo();
+    session
+        .apply(EditOp::InsertSync {
+            before,
+            note: quarter(5),
+        })
+        .unwrap();
+    assert!(!session.can_redo(), "a new edit ends the redo history");
+}
+
+#[test]
+fn an_edited_score_survives_saving() {
+    let score = lucy();
+    let old = first(&score, |n| !n.rest);
+    let before = barline_after(&score, old);
+    let mut session = EditSession::new(score);
+    let a = session.apply(EditOp::InsertSync {
+        before: old.sync,
+        note: quarter(4),
+    });
+    let chord = quarter(6);
+    let sync = a.unwrap().unwrap().sync;
+    session
+        .apply(EditOp::AddNoteToSync { sync, note: chord })
+        .unwrap();
+    let b = session.apply(EditOp::InsertSync {
+        before,
+        note: quarter(2),
+    });
+    session
+        .apply(EditOp::RemoveNote {
+            note: b.unwrap().unwrap(),
+        })
+        .unwrap();
+
+    let written = NglWriter::new().write_to_bytes(session.score()).unwrap();
+    let reread = read(&written);
+    assert_eq!(contents(&reread), contents(session.score()));
+    assert_eq!(reread.walk().count(), lucy().walk().count() + 1);
+}
+
+#[test]
+fn an_overfull_system_is_squeezed_to_its_right_edge() {
+    let score = lucy();
+    let old = first(&score, |n| !n.rest);
+    let before = barline_after(&score, old);
+    let barlines = |score: &InterpretedScore| {
+        let mut bars = Vec::new();
+        for obj in score
+            .walk()
+            .skip_while(|o| !matches!(o.data, ObjData::System(_)))
+        {
+            match obj.data {
+                ObjData::System(_) if !bars.is_empty() => break,
+                ObjData::Measure(_) => bars.push(obj.header.xd),
+                _ => {}
+            }
+        }
+        bars
+    };
+    let old_bars = barlines(&score);
+    let mut session = EditSession::new(score);
+    for _ in 0..4 {
+        let note = quarter(4);
+        session.apply(EditOp::InsertSync { before, note }).unwrap();
+    }
+    let bars = barlines(session.score());
+    assert!(bars[1] > old_bars[1], "the first measure needs more room");
+    assert!(bars.windows(2).all(|w| w[0] < w[1]), "in order: {bars:?}");
+    let edge = |bars: &[i16]| *bars.last().unwrap();
+    assert!(
+        (edge(&bars) - edge(&old_bars)).abs() <= 2,
+        "{bars:?}, was {old_bars:?}"
+    );
+}

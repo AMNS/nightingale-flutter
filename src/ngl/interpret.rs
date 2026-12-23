@@ -438,6 +438,15 @@ impl InterpretedScore {
         }
     }
 
+    /// Mutable version of `get`.
+    pub fn get_mut(&mut self, link: Link) -> Option<&mut InterpretedObject> {
+        let idx = (link as usize).checked_sub(1)?;
+        if self.objects.get(idx).is_some_and(|o| o.index == link) {
+            return self.objects.get_mut(idx);
+        }
+        self.objects.iter_mut().find(|o| o.index == link)
+    }
+
     /// Get notes for a Sync (or GrSync).
     ///
     /// Returns the notes starting at `first_sub` in the notes HashMap.

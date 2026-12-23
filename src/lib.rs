@@ -22,6 +22,7 @@ macro_rules! log_debug {
     }};
 }
 
+pub mod accidentals;
 pub mod basic_types;
 pub mod beam;
 pub mod comparison;
@@ -43,7 +44,9 @@ pub mod objects;
 pub mod og_render;
 pub mod pitch_utils;
 pub mod render;
+pub mod respace;
 pub mod smufl_metadata;
 pub mod space_time;
+pub mod time_stamps;
 pub mod ui;
 pub mod utility;

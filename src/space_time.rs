@@ -19,7 +19,7 @@ use crate::utility::{nflags, DFLT_XMOVEACC, STD_ACCWIDTH};
 pub const IDEAL_SPACE_MAP: [f32; 9] = [0.625, 1.0, 1.625, 2.50, 3.75, 5.50, 8.00, 11.5, 16.25];
 
 /// STD_LINEHT as float for spacing calculations.
-const STD_LINEHT_F: f32 = 8.0;
+pub const STD_LINEHT_F: f32 = 8.0;
 
 /// Convert l_dur to ideal space in STDIST (port of IdealSpace).
 ///
@@ -52,6 +52,12 @@ pub fn ideal_space_stdist(l_dur: i8) -> f32 {
 /// (e.g., dotted notes, tuplets). Uses the same Fibonacci/sqrt(2) progression
 /// as `ideal_space_stdist` but works from actual tick counts rather than l_dur codes.
 pub fn f_ideal_space(pdur_ticks: i32) -> f32 {
+    f_ideal_space_by_map(pdur_ticks, &IDEAL_SPACE_MAP.map(|s| s * STD_LINEHT_F))
+}
+
+/// `f_ideal_space` with a given spacing table (`doc->spaceMap`): the ideal space in
+/// STDIST for each basic duration, from 128th to breve.
+fn f_ideal_space_by_map(pdur_ticks: i32, map: &[f32; 9]) -> f32 {
     if pdur_ticks <= 0 {
         return 0.0;
     }
@@ -71,21 +77,21 @@ pub fn f_ideal_space(pdur_ticks: i32) -> f32 {
         if dur < two2i {
             // Interpolate between table[i-1] and table[i]
             if i > 0 && last_two2i < two2i {
-                let y0 = IDEAL_SPACE_MAP[i - 1] * STD_LINEHT_F;
-                let y1 = IDEAL_SPACE_MAP[i] * STD_LINEHT_F;
+                let y0 = map[i - 1];
+                let y1 = map[i];
                 let t = (dur - last_two2i) as f32 / (two2i - last_two2i) as f32;
                 return FIDEAL_RESOLVE * (y0 + t * (y1 - y0));
             }
-            return FIDEAL_RESOLVE * IDEAL_SPACE_MAP[i] * STD_LINEHT_F;
+            return FIDEAL_RESOLVE * map[i];
         } else if dur == two2i {
-            return FIDEAL_RESOLVE * IDEAL_SPACE_MAP[i] * STD_LINEHT_F;
+            return FIDEAL_RESOLVE * map[i];
         }
         last_two2i = two2i;
         two2i *= 2;
     }
 
     // Duration longer than breve — use breve space
-    FIDEAL_RESOLVE * IDEAL_SPACE_MAP[8] * STD_LINEHT_F
+    FIDEAL_RESOLVE * map[8]
 }
 
 /// Fine STDIST resolution factor (10 parts per STDIST).
@@ -145,7 +151,7 @@ const CONFIG_MIN_R_SPACE: i16 = 2;
 
 /// Empty measure width (STDIST).
 /// Port of EMPTYMEAS_WIDTH (SpaceHighLevel.cp).
-const EMPTY_MEAS_WIDTH: i16 = 40;
+pub const EMPTY_MEAS_WIDTH: i16 = 40;
 
 // --- Fine STDIST conversion (SpaceHighLevel.cp:290-291) ---
 
@@ -483,7 +489,7 @@ fn prev_it_sym(index: usize, info: &[SpaceTimeInfo]) -> Option<usize> {
 /// For each J_IT object, ensures that the previous object's right width +
 /// this object's left width + minimum spacing gap doesn't exceed the
 /// available space. If it does, increases fSpBefore to prevent overlap.
-fn consider_it_widths(info: &[SpaceTimeInfo], f_sp_before: &mut [i32]) {
+fn consider_it_widths(info: &[SpaceTimeInfo], f_sp_before: &mut [i32], config: &SpacingConfig) {
     let n = info.len();
     let mut prev_need_right: i16 = 0;
     // Accumulates fine-STDIST space available between consecutive J_IT objects.
@@ -502,11 +508,11 @@ fn consider_it_widths(info: &[SpaceTimeInfo], f_sp_before: &mut [i32]) {
 
             // Add minimum spacing requirement
             if i == 0 {
-                f_sp_needed += std2f(CONFIG_MIN_SP_AFTER_BAR);
+                f_sp_needed += std2f(config.min_sp_after_bar);
             } else if i == n - 1 {
-                f_sp_needed += std2f(CONFIG_MIN_SP_BEFORE_BAR);
+                f_sp_needed += std2f(config.min_sp_before_bar);
             } else {
-                f_sp_needed += std2f(CONFIG_MIN_R_SPACE);
+                f_sp_needed += std2f(config.min_r_space);
             }
 
             if f_sp_needed > 0 {
@@ -540,6 +546,51 @@ fn consider_it_widths(info: &[SpaceTimeInfo], f_sp_before: &mut [i32]) {
 ///   3. Convert accumulated spacing to position table
 ///   4. Convert fine STDIST to normal STDIST
 pub fn respace_1bar(info: &[SpaceTimeInfo], space_prop: i32, prev_bar_width: i16) -> Vec<i16> {
+    let map = IDEAL_SPACE_MAP.map(|s| s * STD_LINEHT_F);
+    respace_1bar_by_map(
+        info,
+        space_prop,
+        prev_bar_width,
+        &map,
+        &SpacingConfig::SOURCE,
+    )
+}
+
+/// Spacing preferences, in STDIST (OG `config`).
+pub struct SpacingConfig {
+    pub sp_after_bar: i16,
+    pub min_sp_after_bar: i16,
+    pub min_sp_before_bar: i16,
+    pub min_r_space: i16,
+}
+
+impl SpacingConfig {
+    /// Fallback values in OG Initialize.cp. Imported scores are laid out with these.
+    pub const SOURCE: Self = Self {
+        sp_after_bar: CONFIG_SP_AFTER_BAR,
+        min_sp_after_bar: CONFIG_MIN_SP_AFTER_BAR,
+        min_sp_before_bar: CONFIG_MIN_SP_BEFORE_BAR,
+        min_r_space: CONFIG_MIN_R_SPACE,
+    };
+    /// Values in the CNFG resource of the Nightingale 5.6 application, which
+    /// override those. Files made with it are spaced with these.
+    pub const SHIPPED: Self = Self {
+        sp_after_bar: 12,
+        min_sp_after_bar: 10,
+        min_sp_before_bar: 5,
+        min_r_space: 2,
+    };
+}
+
+/// `respace_1bar` with a given spacing table.
+pub fn respace_1bar_by_map(
+    info: &[SpaceTimeInfo],
+    space_prop: i32,
+    prev_bar_width: i16,
+    map: &[f32; 9],
+    config: &SpacingConfig,
+) -> Vec<i16> {
+    let h_scale = space_prop as f32 / (RESFACTOR as f32 * 100.0);
     let n = info.len();
     if n == 0 {
         return vec![];
@@ -553,16 +604,16 @@ pub fn respace_1bar(info: &[SpaceTimeInfo], space_prop: i32, prev_bar_width: i16
     // First object: space for barline right width + post-barline gap
     f_sp_before[0] = std2f(prev_bar_width);
     if info[0].is_sync {
-        f_sp_before[0] += std2f(CONFIG_SP_AFTER_BAR);
+        f_sp_before[0] += std2f(config.sp_after_bar);
     } else {
-        f_sp_before[0] += std2f(CONFIG_MIN_SP_AFTER_BAR);
+        f_sp_before[0] += std2f(config.min_sp_after_bar);
     }
 
     // Remaining objects: ideal space from controlling duration
     for i in 1..n {
         if info[i].just_type == J_IT || info[i].just_type == J_STRUC {
             if let Some(pi) = prev_it_sym(i, info) {
-                let f_ideal = f_ideal_space_scaled(info[pi].dur, space_prop);
+                let f_ideal = (h_scale * f_ideal_space_by_map(info[pi].dur, map)) as i32;
                 f_sp_before[i] = (info[pi].frac * f_ideal as f32) as i32;
             }
         }
@@ -570,7 +621,7 @@ pub fn respace_1bar(info: &[SpaceTimeInfo], space_prop: i32, prev_bar_width: i16
     }
 
     // --- Collision avoidance ---
-    consider_it_widths(info, &mut f_sp_before);
+    consider_it_widths(info, &mut f_sp_before, config);
 
     // --- Convert to position table ---
     let mut position: Vec<i32> = vec![0; n];
