@@ -6,8 +6,8 @@
 import '../frb_generated.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These functions are ignored because they are not marked as `pub`: `act`, `editor`, `look`, `point`, `rect_dto`, `take_fonts`, `tool_for`
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
+// These functions are ignored because they are not marked as `pub`: `act`, `drag`, `editor`, `look`, `point`, `rect_dto`, `take_fonts`, `tool_for`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
 
 /// Open the contents of an .ngl file, in place of any score open before.
 Future<EditorStateDto> editorOpen({required List<int> data}) =>
@@ -121,6 +121,60 @@ Future<EditorStateDto> editorAddTremolo(
         required int slashes}) =>
     RustLib.instance.api.crateApiEditorEditorAddTremolo(
         page: page, x: x, y: y, slashes: slashes);
+
+/// The score's regular text styles.
+List<TextStyleDto> editorTextStyles() =>
+    RustLib.instance.api.crateApiEditorEditorTextStyles();
+
+/// Names of the fonts in the score.
+List<String> editorFonts() => RustLib.instance.api.crateApiEditorEditorFonts();
+
+/// The labels that an ending can have. The first is empty.
+List<String> endingLabels() =>
+    RustLib.instance.api.crateApiEditorEndingLabels();
+
+/// Whether to ask for text, a tempo mark or an ending, after the mouse has been down and
+/// up with its tool: null if so, or the text of an alert, which is empty if there is
+/// nothing at that place.
+String? editorTextProblem({required int tool, required MouseDto mouse}) =>
+    RustLib.instance.api
+        .crateApiEditorEditorTextProblem(tool: tool, mouse: mouse);
+
+/// Enter text in one of the score's styles, or in a look of its own.
+Future<EditorStateDto> editorAddText(
+        {required MouseDto mouse,
+        required String text,
+        required TextStyleDto style,
+        required bool expanded}) =>
+    RustLib.instance.api.crateApiEditorEditorAddText(
+        mouse: mouse, text: text, style: style, expanded: expanded);
+
+/// Enter a rehearsal mark, or a chord symbol with its seven parts separated by DEL.
+/// `parentheses` is for a chord symbol's extensions.
+Future<EditorStateDto> editorAddLabel(
+        {required int tool,
+        required MouseDto mouse,
+        required String text,
+        required bool parentheses}) =>
+    RustLib.instance.api.crateApiEditorEditorAddLabel(
+        tool: tool, mouse: mouse, text: text, parentheses: parentheses);
+
+Future<EditorStateDto> editorAddTempo(
+        {required MouseDto mouse, required TempoDto tempo}) =>
+    RustLib.instance.api
+        .crateApiEditorEditorAddTempo(mouse: mouse, tempo: tempo);
+
+/// Enter an ending with one of `ending_labels`, by its place in them.
+Future<EditorStateDto> editorAddEnding(
+        {required MouseDto mouse,
+        required int label,
+        required bool closedLeft,
+        required bool closedRight}) =>
+    RustLib.instance.api.crateApiEditorEditorAddEnding(
+        mouse: mouse,
+        label: label,
+        closedLeft: closedLeft,
+        closedRight: closedRight);
 
 /// Feedback while the mouse button is down with a tool that enters something at a line
 /// or space. `down_x` and
@@ -323,6 +377,47 @@ class EntryFeedbackDto {
           inside == other.inside;
 }
 
+/// Where the mouse went down and up, and its height when last moved without a modifier
+/// key.
+class MouseDto {
+  final int page;
+  final double x;
+  final double y;
+  final double pitchY;
+  final double upX;
+  final double upY;
+
+  const MouseDto({
+    required this.page,
+    required this.x,
+    required this.y,
+    required this.pitchY,
+    required this.upX,
+    required this.upY,
+  });
+
+  @override
+  int get hashCode =>
+      page.hashCode ^
+      x.hashCode ^
+      y.hashCode ^
+      pitchY.hashCode ^
+      upX.hashCode ^
+      upY.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is MouseDto &&
+          runtimeType == other.runtimeType &&
+          page == other.page &&
+          x == other.x &&
+          y == other.y &&
+          pitchY == other.pitchY &&
+          upX == other.upX &&
+          upY == other.upY;
+}
+
 /// A rectangle on a page.
 class PageRectDto {
   final int page;
@@ -357,6 +452,108 @@ class PageRectDto {
           top == other.top &&
           right == other.right &&
           bottom == other.bottom;
+}
+
+/// A tempo mark. `beat` is the duration code of a beat.
+class TempoDto {
+  final String text;
+  final String metronome;
+  final int beat;
+  final bool dotted;
+
+  /// Whether it sets the speed of playback, and whether the metronome mark shows.
+  final bool useMm;
+  final bool showMm;
+  final bool expanded;
+
+  const TempoDto({
+    required this.text,
+    required this.metronome,
+    required this.beat,
+    required this.dotted,
+    required this.useMm,
+    required this.showMm,
+    required this.expanded,
+  });
+
+  @override
+  int get hashCode =>
+      text.hashCode ^
+      metronome.hashCode ^
+      beat.hashCode ^
+      dotted.hashCode ^
+      useMm.hashCode ^
+      showMm.hashCode ^
+      expanded.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is TempoDto &&
+          runtimeType == other.runtimeType &&
+          text == other.text &&
+          metronome == other.metronome &&
+          beat == other.beat &&
+          dotted == other.dotted &&
+          useMm == other.useMm &&
+          showMm == other.showMm &&
+          expanded == other.expanded;
+}
+
+/// A look for text. The sizes 1 to 9 are relative to the staff if `relative`, and in
+/// points otherwise.
+class TextStyleDto {
+  /// What to call it, or empty for the look of one text only.
+  final String name;
+
+  /// Number of the style in the score, or 0.
+  final int style;
+  final String font;
+  final bool relative;
+  final int size;
+  final bool bold;
+  final bool italic;
+  final bool lyric;
+  final bool boxed;
+
+  const TextStyleDto({
+    required this.name,
+    required this.style,
+    required this.font,
+    required this.relative,
+    required this.size,
+    required this.bold,
+    required this.italic,
+    required this.lyric,
+    required this.boxed,
+  });
+
+  @override
+  int get hashCode =>
+      name.hashCode ^
+      style.hashCode ^
+      font.hashCode ^
+      relative.hashCode ^
+      size.hashCode ^
+      bold.hashCode ^
+      italic.hashCode ^
+      lyric.hashCode ^
+      boxed.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is TextStyleDto &&
+          runtimeType == other.runtimeType &&
+          name == other.name &&
+          style == other.style &&
+          font == other.font &&
+          relative == other.relative &&
+          size == other.size &&
+          bold == other.bold &&
+          italic == other.italic &&
+          lyric == other.lyric &&
+          boxed == other.boxed;
 }
 
 /// One tool on the palette.
