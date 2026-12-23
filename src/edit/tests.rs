@@ -353,8 +353,8 @@ fn edits_inside_a_beam_make_it_again() {
         rest,
         ..quarter(3)
     };
-    let mut check = |op, sizes: &[usize]| {
-        session.apply(op).unwrap();
+    let mut check = |op: EditOp, sizes: &[usize]| {
+        session.apply(op.clone()).unwrap();
         assert_eq!(beam_sizes(session.score(), beamed.sync, 2), sizes, "{op:?}");
         let saved = NglWriter::new().write_to_bytes(session.score()).unwrap();
         assert_eq!(contents(&read(&saved)), contents(session.score()));
@@ -646,6 +646,7 @@ mod mouse {
         self, entry_feedback, note_at_point, note_entry, note_rect, sign_place, MarkRef, NoteClick,
         PagePoint,
     };
+    use crate::edit::texts::NewText;
     use crate::ui::tools::{tool_for_code, ToolKind, TOOLS};
 
     fn center(score: &InterpretedScore, note: NoteRef) -> PagePoint {
@@ -1188,6 +1189,112 @@ mod mouse {
         assert_eq!(editor.add_tremolo(head, 3), Ok(Some(0)));
         let first = note_at(editor.score(), notes[0]).unwrap().first_mod;
         assert_eq!(editor.score().modnrs[&first][0].mod_code, 26);
+    }
+
+    #[test]
+    fn text_tools_attach_to_what_is_clicked() {
+        let use_tool = |kind| TOOLS.iter().find(|t| t.kind == kind).unwrap();
+        let arrow = use_tool(ToolKind::Arrow);
+        let mut editor = editor();
+        let middle = |r: &place::PageRect| PagePoint {
+            page: r.page,
+            x: (r.left + r.right) / 2.0,
+            y: (r.top + r.bottom) / 2.0,
+        };
+        let objects = |e: &Editor| e.score().walk().count();
+        let before = objects(&editor);
+        let sung = first(editor.score(), |n| n.header.staffn == 3 && !n.rest);
+        let at = center(editor.score(), sung);
+        let nowhere = PagePoint {
+            page: 0,
+            x: 20.0,
+            y: 580.0,
+        };
+
+        // What may go where.
+        let check = |e: &Editor, kind, p| e.check_text(use_tool(kind), click(p));
+        for kind in [ToolKind::Text, ToolKind::ChordSymbol, ToolKind::Tempo] {
+            assert_eq!(check(&editor, kind, at), Ok(true));
+        }
+        assert_eq!(check(&editor, ToolKind::Text, nowhere), Ok(true));
+        assert!(check(&editor, ToolKind::ChordSymbol, nowhere).is_err());
+        assert!(check(&editor, ToolKind::Rehearsal, nowhere).is_err());
+        assert!(check(&editor, ToolKind::Tempo, nowhere).is_err());
+
+        // Text at a note, at the height the mouse was dragged to, and on the page.
+        let text = NewText {
+            kind: crate::obj_types::GraphicType::GrString,
+            text: "dolce".into(),
+            style: 5,
+            look: editor.score().text_styles[4].clone(),
+            expanded: false,
+        };
+        let lower = PagePoint {
+            y: at.y + 30.0,
+            ..at
+        };
+        for (mouse, near) in [(drag(at, lower), lower), (click(nowhere), nowhere)] {
+            assert_eq!(editor.add_text(mouse, text.clone()), Ok(Some(0)));
+            let new = editor.score().objects.last().unwrap().index;
+            let rect = place::mark_rect(editor.score(), MarkRef::Text(new)).unwrap();
+            assert!((rect.bottom - near.y).abs() < 6.0, "{rect:?} {near:?}");
+            assert!((rect.left - near.x).abs() < 6.0, "{rect:?} {near:?}");
+            // It can be selected and deleted.
+            editor.click(arrow, click(middle(&rect))).unwrap();
+            assert_eq!(editor.selection(), [rect]);
+            editor.delete_selection().unwrap();
+            assert_eq!(objects(&editor), before);
+        }
+
+        // An ending from one barline to the next, drawn either way.
+        let bars: Vec<Link> = editor
+            .score()
+            .walk()
+            .filter(|o| matches!(o.data, ObjData::Measure(_)))
+            .map(|o| o.index)
+            .collect();
+        let bar_at = |e: &Editor, link| {
+            let staves = (1, 1);
+            let rects = place::sign_rects_of(e.score(), place::SignRef { link, staves });
+            middle(&rects[0])
+        };
+        let (a, b) = (bar_at(&editor, bars[1]), bar_at(&editor, bars[2]));
+        for mouse in [drag(a, b), drag(b, a)] {
+            let ending = use_tool(ToolKind::Ending);
+            assert_eq!(editor.check_text(ending, mouse), Ok(true));
+            assert_eq!(editor.add_ending(mouse, 1, true, false), Ok(Some(0)));
+            let new = editor.score().objects.last().unwrap().clone();
+            let ObjData::Ending(e) = &new.data else {
+                panic!("{new:?}")
+            };
+            assert_eq!((e.first_obj_l, e.last_obj_l), (bars[1], bars[2]));
+            assert_eq!((e.no_l_cutoff, e.no_r_cutoff), (0, 1));
+            let rect = place::mark_rect(editor.score(), MarkRef::Text(new.index)).unwrap();
+            assert!((rect.left - a.x).abs() < 2.0 && (rect.right - b.x).abs() < 2.0);
+            editor.undo();
+        }
+        let from_nowhere = editor.check_text(use_tool(ToolKind::Ending), drag(lower, a));
+        assert!(from_nowhere.is_err());
+
+        // A line between two notes, and an arpeggio sign.
+        let next = first(editor.score(), |n| {
+            n.header.staffn == 3 && !n.rest && n.yd != 0
+        });
+        let notes = all_notes(editor.score());
+        let after = notes.iter().position(|(r, _)| *r == next).unwrap();
+        let other = notes[after + 1..]
+            .iter()
+            .find(|(_, n)| n.header.staffn == 3 && !n.rest)
+            .unwrap()
+            .0;
+        let to = center(editor.score(), other);
+        let line = use_tool(ToolKind::Line);
+        assert_eq!(editor.click(line, drag(at, to)), Ok(Some(0)));
+        assert!(editor.click(line, drag(at, lower)).is_err());
+        let arpeggio = use_tool(ToolKind::Arpeggio(false));
+        assert_eq!(editor.click(arpeggio, click(at)), Ok(Some(0)));
+        assert_eq!(editor.click(arpeggio, click(nowhere)), Ok(None));
+        assert_eq!(objects(&editor), before + 2);
     }
 
     #[test]

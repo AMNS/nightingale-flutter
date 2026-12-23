@@ -26,6 +26,7 @@ pub mod bitmap_renderer;
 pub mod command;
 pub mod command_renderer;
 pub mod pdf_renderer;
+pub mod text_width;
 pub mod types;
 
 pub use bitmap_renderer::{BitmapRenderer, Fonts};

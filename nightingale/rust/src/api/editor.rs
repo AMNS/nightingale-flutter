@@ -4,9 +4,12 @@
 // this converts types. Positions are in points from a page's top left corner.
 
 use nightingale_core::draw::draw_high_level::render_score;
+use nightingale_core::draw::draw_object::ENDING_LABELS;
 use nightingale_core::edit::editor::{Editor, MouseDrag};
 use nightingale_core::edit::place::{self, PagePoint, PageRect};
-use nightingale_core::ngl::interpret::InterpretedScore;
+use nightingale_core::edit::texts::{self, NewTempo, NewText, TextPlace};
+use nightingale_core::ngl::interpret::{InterpretedScore, TextStyle};
+use nightingale_core::obj_types::GraphicType;
 use nightingale_core::render::{BitmapRenderer, CommandRenderer, Fonts, MusicRenderer};
 use nightingale_core::ui::tools::{self, Tool, ToolKind};
 use std::collections::hash_map::DefaultHasher;
@@ -340,6 +343,192 @@ pub fn editor_add_tremolo(page: i32, x: f64, y: f64, slashes: i32) -> EditorStat
     act(|e| e.add_tremolo(point(page, x, y), slashes as u8))
 }
 
+/// A look for text. The sizes 1 to 9 are relative to the staff if `relative`, and in
+/// points otherwise.
+#[derive(Debug, Clone)]
+pub struct TextStyleDto {
+    /// What to call it, or empty for the look of one text only.
+    pub name: String,
+    /// Number of the style in the score, or 0.
+    pub style: i32,
+    pub font: String,
+    pub relative: bool,
+    pub size: i32,
+    pub bold: bool,
+    pub italic: bool,
+    pub lyric: bool,
+    pub boxed: bool,
+}
+
+/// The score's regular text styles.
+#[flutter_rust_bridge::frb(sync)]
+pub fn editor_text_styles() -> Vec<TextStyleDto> {
+    let guard = editor();
+    let Some(open) = guard.as_ref() else {
+        return Vec::new();
+    };
+    let styles = texts::regular_styles()
+        .enumerate()
+        .filter_map(|(i, style)| {
+            let s = open.score().text_styles.get(style as usize - 1)?;
+            Some(TextStyleDto {
+                name: format!("Regular {}", i + 1),
+                style: style as i32,
+                font: s.font_name.clone(),
+                relative: s.rel_f_size,
+                size: s.font_size as i32,
+                bold: s.font_style & 1 != 0,
+                italic: s.font_style & 2 != 0,
+                lyric: s.lyric,
+                boxed: s.enclosure == 1,
+            })
+        });
+    styles.collect()
+}
+
+/// Names of the fonts in the score.
+#[flutter_rust_bridge::frb(sync)]
+pub fn editor_fonts() -> Vec<String> {
+    let guard = editor();
+    let names = guard.as_ref().map(|e| e.score().font_names.iter());
+    let names = names.into_iter().flatten();
+    // Some old files have garbage in the table.
+    let names = names.filter(|n| !n.is_empty() && !n.contains(|c: char| c.is_control()));
+    names.cloned().collect()
+}
+
+/// The labels that an ending can have. The first is empty.
+#[flutter_rust_bridge::frb(sync)]
+pub fn ending_labels() -> Vec<String> {
+    ENDING_LABELS.iter().map(|l| l.to_string()).collect()
+}
+
+/// Whether to ask for text, a tempo mark or an ending, after the mouse has been down and
+/// up with its tool: null if so, or the text of an alert, which is empty if there is
+/// nothing at that place.
+#[flutter_rust_bridge::frb(sync)]
+pub fn editor_text_problem(tool: i32, mouse: MouseDto) -> Option<String> {
+    let guard = editor();
+    let problem = guard.as_ref()?.check_text(tool_for(tool)?, mouse.drag());
+    match problem {
+        Ok(true) => None,
+        Ok(false) => Some(String::new()),
+        Err(alert) => Some(alert),
+    }
+}
+
+/// Where the mouse went down and up, and its height when last moved without a modifier
+/// key.
+#[derive(Debug, Clone)]
+pub struct MouseDto {
+    pub page: i32,
+    pub x: f64,
+    pub y: f64,
+    pub pitch_y: f64,
+    pub up_x: f64,
+    pub up_y: f64,
+}
+
+impl MouseDto {
+    fn drag(&self) -> MouseDrag {
+        MouseDrag {
+            down: point(self.page, self.x, self.y),
+            pitch_y: self.pitch_y as f32,
+            accident: 0,
+            up: point(self.page, self.up_x, self.up_y),
+            extend: false,
+        }
+    }
+}
+
+/// Enter text in one of the score's styles, or in a look of its own.
+pub fn editor_add_text(
+    mouse: MouseDto,
+    text: String,
+    style: TextStyleDto,
+    expanded: bool,
+) -> EditorStateDto {
+    let look = TextStyle {
+        font_name: style.font,
+        rel_f_size: style.relative,
+        font_size: style.size.clamp(1, 127) as u8,
+        font_style: style.bold as i16 + 2 * style.italic as i16,
+        lyric: style.lyric,
+        enclosure: style.boxed as u8,
+    };
+    let text = NewText {
+        kind: GraphicType::GrString,
+        text,
+        style: style.style as u8,
+        look,
+        expanded,
+    };
+    act(|e| e.add_text(mouse.drag(), text))
+}
+
+/// Enter a rehearsal mark, or a chord symbol with its seven parts separated by DEL.
+/// `parentheses` is for a chord symbol's extensions.
+pub fn editor_add_label(
+    tool: i32,
+    mouse: MouseDto,
+    text: String,
+    parentheses: bool,
+) -> EditorStateDto {
+    act(|e| {
+        let kind = match tool_for(tool).map(|t| t.kind) {
+            Some(ToolKind::Rehearsal) => GraphicType::GrRehearsal,
+            Some(ToolKind::ChordSymbol) => GraphicType::GrChordSym,
+            _ => return Err("That tool does not enter labels.".to_string()),
+        };
+        // These always have the score's style for them.
+        let look = texts::style_for(e.score(), kind).ok_or("This score has no text styles.")?;
+        let text = NewText {
+            kind,
+            text,
+            style: 0,
+            look,
+            expanded: parentheses,
+        };
+        e.add_text(mouse.drag(), text)
+    })
+}
+
+/// A tempo mark. `beat` is the duration code of a beat.
+#[derive(Debug, Clone)]
+pub struct TempoDto {
+    pub text: String,
+    pub metronome: String,
+    pub beat: i32,
+    pub dotted: bool,
+    /// Whether it sets the speed of playback, and whether the metronome mark shows.
+    pub use_mm: bool,
+    pub show_mm: bool,
+    pub expanded: bool,
+}
+
+pub fn editor_add_tempo(mouse: MouseDto, tempo: TempoDto) -> EditorStateDto {
+    let tempo = NewTempo {
+        text: tempo.text,
+        metronome: tempo.metronome,
+        beat: tempo.beat as i8,
+        dotted: tempo.dotted,
+        use_mm: tempo.use_mm,
+        show_mm: tempo.show_mm,
+        expanded: tempo.expanded,
+    };
+    act(|e| e.add_tempo(mouse.drag(), tempo))
+}
+
+/// Enter an ending with one of `ending_labels`, by its place in them.
+pub fn editor_add_ending(
+    mouse: MouseDto,
+    label: i32,
+    closed_left: bool,
+    closed_right: bool,
+) -> EditorStateDto {
+    act(|e| e.add_ending(mouse.drag(), label as u8, closed_left, closed_right))
+}
+
 /// Feedback while the mouse button is down with a tool that enters something at a line
 /// or space. `down_x` and
 /// `down_y` are where it went down, `x` and `y` where it is now, and `pitch_y` its
@@ -365,6 +554,12 @@ pub fn editor_entry_feedback(
         ToolKind::Dynamic(_) => (false, Some(place::dynamic_staff(score, down)?)),
         ToolKind::Modifier(_) | ToolKind::Tremolo => {
             (false, Some(place::modifiable(score, down)?.1))
+        }
+        ToolKind::Text | ToolKind::Rehearsal | ToolKind::ChordSymbol | ToolKind::Tempo => {
+            match place::text_place(score, down, pitch_y as f32) {
+                TextPlace::Object { staffn, .. } => (false, Some(staffn)),
+                TextPlace::Page { .. } => return None,
+            }
         }
         _ => return None,
     };
