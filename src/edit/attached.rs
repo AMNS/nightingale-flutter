@@ -239,3 +239,43 @@ fn fix_dynamic_context(score: &mut InterpretedScore, link: Link) {
         cur = next;
     }
 }
+
+/// `DSRemoveGraphic`, `DSObjRemGraphic` and their like: take away the text, tempo
+/// marks and endings attached to a clef, signature or barline that goes from these
+/// staves, or from all with `whole`.
+pub(super) fn remove_from_sign(
+    score: &mut InterpretedScore,
+    link: Link,
+    staves: &[i8],
+    whole: bool,
+) {
+    let gone = |staffn: i8| whole || staves.contains(&staffn);
+    let found: Vec<Link> = score
+        .walk()
+        .filter(|o| match &o.data {
+            ObjData::Graphic(g) => {
+                let here = g.first_obj == link || g.graphic_type == GR_DRAW && g.last_obj == link;
+                here && gone(g.ext_header.staffn)
+            }
+            ObjData::Tempo(t) => t.first_obj_l == link && gone(t.ext_header.staffn),
+            ObjData::Ending(e) => {
+                let here = e.first_obj_l == link || e.last_obj_l == link;
+                here && gone(e.ext_header.staffn)
+            }
+            _ => false,
+        })
+        .map(|o| o.index)
+        .collect();
+    for attached in found {
+        let key = score
+            .get(attached)
+            .map_or(NILINK, |o| o.header.first_sub_obj);
+        if matches!(
+            score.get(attached).map(|o| &o.data),
+            Some(ObjData::Graphic(_))
+        ) {
+            score.graphics.remove(&key);
+        }
+        unlink(score, attached);
+    }
+}

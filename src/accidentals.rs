@@ -199,13 +199,14 @@ fn written_before(score: &InterpretedScore, target: Link, staffn: i8) -> AccTabl
 
 /// `FixAllAccidentals`: give the first note on each line or space of a measure the
 /// accidental `keep` has for it, if it has none. Goes from `from` as far as `end`,
-/// or the end of the measure.
+/// or the end of the measure. With `skip_tied`, notes tied to the one before are left alone.
 fn show_accidentals(
     score: &mut InterpretedScore,
     from: Link,
     end: Link,
     staffn: i8,
     mut keep: AccTable,
+    skip_tied: bool,
 ) {
     let mut cur = from;
     while let Some(obj) = score.get(cur).filter(|_| cur != end) {
@@ -219,7 +220,7 @@ fn show_accidentals(
             _ => None,
         };
         for note in notes.into_iter().flatten() {
-            if note.header.staffn != staffn || note.rest {
+            if note.header.staffn != staffn || note.rest || skip_tied && note.tied_l {
                 continue;
             }
             if let Some(slot) = keep.slot(qd2half_ln(note.yqpit)) {
@@ -247,7 +248,7 @@ pub fn keep_pitches_after_barline(score: &mut InterpretedScore, measure: Link, s
             *slot = 0;
         }
     }
-    show_accidentals(score, from, NILINK, staffn, keep);
+    show_accidentals(score, from, NILINK, staffn, keep, false);
 }
 
 /// `EFixAccsForKeySig`: the key signature on `staffn` changes from `old` to `new`
@@ -292,6 +293,22 @@ pub fn keep_pitches_in_key(
         {
             *slot = 0;
         }
-        show_accidentals(score, start, end, staffn, AccTable(keep));
+        show_accidentals(score, start, end, staffn, AccTable(keep), false);
     }
+}
+
+/// `FixDelAccidentals`, for a barline that is about to go: accidentals before it will
+/// apply to the notes after it, so show what those need to sound the same. A note
+/// tied across it is left alone.
+pub fn keep_pitches_without_barline(score: &mut InterpretedScore, measure: Link, staffn: i8) {
+    let Some(from) = score.get(measure).map(|o| o.header.right) else {
+        return;
+    };
+    let mut keep = written_before(score, measure, staffn);
+    let key_sig = get_context_at(score, measure, staffn).ks_info;
+    for (slot, key) in keep.0.iter_mut().zip(AccTable::from_key_sig(&key_sig).0) {
+        let now = if key == 0 { AC_NATURAL } else { key };
+        *slot = if *slot == 0 || *slot == now { 0 } else { now };
+    }
+    show_accidentals(score, from, NILINK, staffn, keep, true);
 }

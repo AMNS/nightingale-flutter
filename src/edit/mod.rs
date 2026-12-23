@@ -104,6 +104,9 @@ pub enum EditOp {
     /// Put a repeat bar that is not a barline before an object. `kind` is from
     /// `RptEndType`.
     InsertRepeat { before: Link, kind: i8 },
+    /// Delete a clef, signature or bar. A clef or signature goes from the staves
+    /// given, the first and last of a range; a bar goes from all.
+    RemoveSign { link: Link, staves: (i8, i8) },
     /// Remove a note or rest. If it is the only one in its sync, that goes too.
     RemoveNote { note: NoteRef },
 }
@@ -239,6 +242,16 @@ fn apply_to(score: &mut InterpretedScore, op: EditOp) -> Result<Option<NoteRef>,
             slurs::add_slur(score, note, to.ok_or(EditError::NoSlurEnd)?).map(|_| Some(note))
         }
         EditOp::RemoveNote { note } => remove_note(score, note).map(|_| None),
+        EditOp::RemoveSign { link, staves } => match score.get(link).map(|o| &o.data) {
+            Some(ObjData::Measure(_)) => barlines::remove_barline(score, link).map(|_| None),
+            Some(ObjData::PsMeas(_) | ObjData::RptEnd(_)) => {
+                barlines::remove_bar(score, link).map(|_| None)
+            }
+            _ => {
+                let on: Vec<i8> = (staves.0..=staves.1).collect();
+                signs::remove(score, link, &on).map(|_| None)
+            }
+        },
         EditOp::InsertClef {
             place,
             staffn,

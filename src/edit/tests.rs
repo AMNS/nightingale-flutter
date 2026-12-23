@@ -680,6 +680,7 @@ mod mouse {
             pitch_y: down.y,
             accident: 0,
             up: down,
+            extend: false,
         }
     }
 
@@ -760,7 +761,7 @@ mod mouse {
         // Take out the whole-measure rest first, as one would.
         let arrow = tool_for_code(crate::ui::tools::ARROW).unwrap();
         assert_eq!(editor.click(arrow, click(at)), Ok(None));
-        assert!(editor.selection().is_some());
+        assert!(!editor.selection().is_empty());
         assert_eq!(editor.delete_selection(), Ok(Some(0)));
         assert_eq!(editor.delete_selection(), Ok(None), "nothing is selected");
 
@@ -903,6 +904,103 @@ mod mouse {
     }
 
     #[test]
+    fn signs_and_barlines_can_be_selected_and_deleted() {
+        let mut editor = editor();
+        let arrow = tool_for_code(crate::ui::tools::ARROW).unwrap();
+        let find = |e: &Editor, f: fn(&ObjData) -> bool| {
+            let mut objects = e.score().walk();
+            objects.find(|o| f(&o.data)).map(|o| o.index)
+        };
+        let middle = |r: &crate::edit::place::PageRect| PagePoint {
+            page: r.page,
+            x: (r.left + r.right) / 2.0,
+            y: r.top + 3.0,
+        };
+        let rects = |e: &Editor, link: Link| {
+            let sign = crate::edit::place::SignRef {
+                link,
+                staves: (1, 6),
+            };
+            crate::edit::place::sign_rects_of(e.score(), sign)
+        };
+        let main = first(editor.score(), |n| n.header.staffn == 3 && !n.rest);
+        let at = center(editor.score(), main);
+        let before = PagePoint {
+            x: at.x - 8.0,
+            ..at
+        };
+
+        // A key signature: a click takes one staff, and Shift extends it.
+        editor.add_key_sig(before, 2, true).unwrap();
+        let is_key = |d: &ObjData| matches!(d, ObjData::KeySig(k) if k.in_measure);
+        let key = find(&editor, is_key).unwrap();
+        let on = rects(&editor, key);
+        assert_eq!(on.len(), 6);
+        assert_eq!(editor.click(arrow, click(middle(&on[1]))), Ok(None));
+        assert_eq!(editor.selection().len(), 1);
+        let shift = MouseDrag {
+            extend: true,
+            ..click(middle(&on[3]))
+        };
+        editor.click(arrow, shift).unwrap();
+        assert_eq!(editor.selection().len(), 3);
+        assert_eq!(editor.delete_selection(), Ok(Some(0)));
+        assert_eq!(rects(&editor, key).len(), 3, "still on the others");
+        editor.undo();
+        editor.click(arrow, click(middle(&on[0]))).unwrap();
+        let shift = MouseDrag {
+            extend: true,
+            ..click(middle(&on[5]))
+        };
+        editor.click(arrow, shift).unwrap();
+        editor.delete_selection().unwrap();
+        assert_eq!(find(&editor, is_key), None);
+
+        // The barline after measure 1 goes from all staves.
+        let bar = end_meas_search(editor.score(), main.sync);
+        let bars = |e: &Editor| {
+            let bars = e
+                .score()
+                .walk()
+                .filter(|o| matches!(o.data, ObjData::Measure(_)));
+            bars.count()
+        };
+        let n_bars = bars(&editor);
+        let on = rects(&editor, bar);
+        editor.click(arrow, click(middle(&on[0]))).unwrap();
+        assert_eq!(editor.selection().len(), on.len());
+        assert_eq!(editor.delete_selection(), Ok(Some(0)));
+        assert_eq!(bars(&editor), n_bars - 1);
+        editor.undo();
+
+        // An opening clef is hidden.
+        let clef = find(&editor, |d| matches!(d, ObjData::Clef(_))).unwrap();
+        let on = rects(&editor, clef);
+        editor.click(arrow, click(middle(&on[2]))).unwrap();
+        assert_eq!(editor.delete_selection(), Ok(Some(0)));
+        assert_eq!(rects(&editor, clef).len(), 5);
+        assert!(editor.to_bytes().is_ok());
+
+        // The clefs of later systems and the invisible first barlines stay.
+        let system = find(
+            &editor,
+            |d| matches!(d, ObjData::System(s) if s.system_num == 2),
+        );
+        let mut after = editor
+            .score()
+            .walk()
+            .skip_while(|o| Some(o.index) != system);
+        let later = after
+            .find(|o| matches!(o.data, ObjData::Clef(_)))
+            .map(|o| o.index);
+        drop(after);
+        let later = later.unwrap();
+        let on = rects(&editor, later);
+        editor.click(arrow, click(middle(&on[0]))).unwrap();
+        assert!(editor.selection().is_empty());
+    }
+
+    #[test]
     fn dots_undo_and_saving() {
         let mut editor = editor();
         let at = center(
@@ -934,6 +1032,7 @@ mod mouse {
             pitch_y: up.y,
             accident: 0,
             up,
+            extend: false,
         }
     }
 

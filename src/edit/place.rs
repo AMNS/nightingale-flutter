@@ -788,3 +788,173 @@ pub fn note_rect(score: &InterpretedScore, note: NoteRef) -> Option<PageRect> {
     }
     None
 }
+
+/// A clef, signature or bar, on some of its staves.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SignRef {
+    pub link: Link,
+    /// The first and last staves.
+    pub staves: (i8, i8),
+}
+
+/// Where a clef, signature or bar can be clicked, as staves and rectangles.
+/// `context` must be up to date with `obj`.
+fn sign_rects(
+    score: &InterpretedScore,
+    obj: &InterpretedObject,
+    context: &ContextState,
+    page: usize,
+) -> Vec<(i8, PageRect)> {
+    let key = &obj.header.first_sub_obj;
+    let xd = pt(obj.header.xd);
+    // How wide things are, in staff spaces, and how far to the left they reach.
+    let on_staff = |staffn: i8, last: i8, xd: f32, left: f32, width: f32| {
+        let (ctx, below) = (context.get(staffn)?, context.get(last)?);
+        let space = ln_space(ctx);
+        let origin = match obj.data {
+            ObjData::Measure(_) => pt(ctx.measure_left),
+            _ if ctx.measure_left > 0 => pt(ctx.measure_left) + xd,
+            _ => pt(ctx.staff_left) + xd,
+        };
+        let rect = PageRect {
+            page,
+            left: origin - left * space,
+            top: pt(ctx.staff_top),
+            right: origin + width * space,
+            bottom: pt(below.staff_top) + pt(below.staff_height),
+        };
+        (ctx.staff_visible && ctx.staff_height > 0).then_some((staffn, rect))
+    };
+    // Bars reach down to the last staff they are connected to.
+    let bar = |staffn: i8, above: bool, connected: i8, width: f32| {
+        let last = if connected > 0 { connected } else { staffn };
+        on_staff(staffn, last, xd, 0.4, width).filter(|_| !above)
+    };
+    match &obj.data {
+        ObjData::Clef(_) => {
+            let subs = score.clefs.get(key).into_iter().flatten();
+            let subs = subs.filter(|c| c.header.visible);
+            subs.filter_map(|c| {
+                let width = if c.small != 0 { 2.1 } else { 2.8 };
+                on_staff(c.header.staffn, c.header.staffn, xd + pt(c.xd), 0.0, width)
+            })
+            .collect()
+        }
+        ObjData::KeySig(_) => {
+            let subs = score.keysigs.get(key).into_iter().flatten();
+            let subs = subs.filter(|k| k.header.visible);
+            subs.filter_map(|k| {
+                let n = match k.ks_info.n_ks_items {
+                    n if n > 0 => n,
+                    _ => k.header.sub_type.max(1),
+                };
+                let width = 9.0 / 8.0 * n as f32;
+                on_staff(k.header.staffn, k.header.staffn, xd + pt(k.xd), 0.0, width)
+            })
+            .collect()
+        }
+        ObjData::TimeSig(_) => {
+            let subs = score.timesigs.get(key).into_iter().flatten();
+            let subs = subs.filter(|t| t.header.visible);
+            subs.filter_map(|t| {
+                let wide = t.numerator >= 10 || t.denominator >= 10;
+                let width = if wide { 3.2 } else { 1.8 };
+                on_staff(t.header.staffn, t.header.staffn, xd + pt(t.xd), 0.0, width)
+            })
+            .collect()
+        }
+        ObjData::Measure(_) => {
+            let subs = score.measures.get(key).into_iter().flatten();
+            let width = |kind: i8| if kind == 1 { 0.4 } else { 1.2 };
+            subs.filter_map(|m| {
+                let kind = m.header.sub_type;
+                bar(m.header.staffn, m.conn_above, m.conn_staff, width(kind))
+            })
+            .collect()
+        }
+        ObjData::PsMeas(_) => {
+            let subs = score.psmeas_subs.get(key).into_iter().flatten();
+            subs.filter_map(|m| bar(m.header.staffn, m.conn_above, m.conn_staff, 0.8))
+                .collect()
+        }
+        ObjData::RptEnd(_) => {
+            let subs = score.rptend_subs.get(key).into_iter().flatten();
+            subs.filter_map(|m| bar(m.header.staffn, m.conn_above != 0, m.conn_staff, 1.2))
+                .collect()
+        }
+        _ => Vec::new(),
+    }
+}
+
+/// Whether an object is a bar, which goes for all staves at once.
+fn is_bar(data: &ObjData) -> bool {
+    matches!(
+        data,
+        ObjData::Measure(_) | ObjData::PsMeas(_) | ObjData::RptEnd(_)
+    )
+}
+
+/// `CheckCLEF`, `CheckKEYSIG`, `CheckMEASURE` and their like: the clef, signature or
+/// bar at a point. Those that only show what is in effect at the start of a system
+/// can't be selected, nor can a system's first, invisible barline.
+pub fn sign_at_point(score: &InterpretedScore, p: PagePoint) -> Option<SignRef> {
+    let system = system_at(score, p)?;
+    let ObjData::System(s) = &score.get(system.link)?.data else {
+        return None;
+    };
+    let first_system = s.system_num == 1;
+    // As it is at the system, not at its end.
+    let mut context = ContextState::new(crate::draw::helpers::count_staves(score));
+    let mut inside = false;
+    let mut started = false;
+    for obj in score.walk() {
+        context.update_from_object(obj, score);
+        if obj.index == system.link {
+            inside = true;
+            continue;
+        }
+        if !inside {
+            continue;
+        }
+        if is_system_end(&obj.data) {
+            break;
+        }
+        let first_bar = !started && matches!(obj.data, ObjData::Measure(_));
+        started |= first_bar;
+        if first_bar || !started && !first_system {
+            continue;
+        }
+        let rects = sign_rects(score, obj, &context, p.page);
+        if let Some((staffn, _)) = rects.iter().find(|(_, r)| r.contains(p)) {
+            let staves = if is_bar(&obj.data) {
+                (1, context.num_staves() as i8)
+            } else {
+                (*staffn, *staffn)
+            };
+            return Some(SignRef {
+                link: obj.index,
+                staves,
+            });
+        }
+    }
+    None
+}
+
+/// Where a clef, signature or bar is on its page, to show it as selected.
+pub fn sign_rects_of(score: &InterpretedScore, sign: SignRef) -> Vec<PageRect> {
+    let mut context = ContextState::new(crate::draw::helpers::count_staves(score));
+    let mut page = None;
+    for obj in score.walk() {
+        context.update_from_object(obj, score);
+        if matches!(obj.data, ObjData::Page(_)) {
+            page = Some(page.map_or(0, |n: usize| n + 1));
+        }
+        if obj.index == sign.link {
+            let (first, last) = sign.staves;
+            let rects = sign_rects(score, obj, &context, page.unwrap_or(0)).into_iter();
+            let rects = rects.filter(|(s, _)| (first..=last).contains(s));
+            return rects.map(|(_, r)| r).collect();
+        }
+    }
+    Vec::new()
+}

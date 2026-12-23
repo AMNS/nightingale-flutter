@@ -1,6 +1,6 @@
 import 'dart:ui' as ui;
 
-import 'package:flutter/foundation.dart' show ValueListenable;
+import 'package:flutter/foundation.dart' show ValueListenable, listEquals;
 import 'package:flutter/gestures.dart' show PointerHoverEvent, kPrimaryButton;
 import 'package:material_ui/material_ui.dart';
 
@@ -82,8 +82,8 @@ class ScorePage extends StatefulWidget {
   /// Screen pixels per point.
   final double zoom;
 
-  /// The selected note.
-  final Rect? selection;
+  /// Where what is selected is.
+  final List<Rect> selection;
   final EntryMark? mark;
   final SlurMark? slur;
 
@@ -100,7 +100,7 @@ class ScorePage extends StatefulWidget {
     required this.image,
     required this.pageSize,
     required this.zoom,
-    this.selection,
+    this.selection = const [],
     this.mark,
     this.slur,
     this.cursor,
@@ -181,7 +181,7 @@ class _ScorePageState extends State<ScorePage> {
 /// The selection, the feedback for a note being entered, and the cursor.
 class _OverlayPainter extends CustomPainter {
   final double zoom;
-  final Rect? selection;
+  final List<Rect> selection;
   final EntryMark? mark;
   final SlurMark? slur;
   final DrawnCursor? cursor;
@@ -208,8 +208,9 @@ class _OverlayPainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
-    final s = selection;
-    if (s != null) canvas.drawRect(_onScreen(s).inflate(1), _invert);
+    for (final s in selection) {
+      canvas.drawRect(_onScreen(s).inflate(1), _invert);
+    }
     final m = mark;
     if (m != null) _paintMark(canvas, m);
     final curve = slur;
@@ -283,7 +284,7 @@ class _OverlayPainter extends CustomPainter {
   @override
   bool shouldRepaint(_OverlayPainter old) =>
       zoom != old.zoom ||
-      selection != old.selection ||
+      !listEquals(selection, old.selection) ||
       mark != old.mark ||
       slur != old.slur ||
       cursor != old.cursor;

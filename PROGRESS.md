@@ -18,7 +18,7 @@
 - [x] Deleting notes with ties, slurs or other symbols attached (`src/edit/attached.rs`)
 - [x] Tie and slur tool; dragging a note up or down (`src/edit/slurs.rs`, `editor.rs`)
 - [x] Grace notes; clefs, key and time signatures, barlines (`grace.rs`, `signs.rs`, `barlines.rs`)
-- [ ] Selecting and deleting clefs, signatures and barlines
+- [x] Selecting and deleting clefs, signatures and barlines
 - [ ] The other tools: dynamics, note modifiers, text, chord slash
 - [ ] Dragging notes sideways, selecting ranges, cut and paste
 

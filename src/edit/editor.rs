@@ -3,7 +3,7 @@
 //! The front end passes mouse positions here and shows what comes back. As in OG,
 //! an edit that cannot be done shows an alert and changes nothing.
 
-use super::place::{self, NoteClick, PagePoint, PageRect};
+use super::place::{self, NoteClick, PagePoint, PageRect, SignRef};
 use super::signs::SignPlace;
 use super::{EditError, EditOp, EditSession, NoteRef};
 use crate::ngl::interpret::{InterpretedScore, ObjData};
@@ -31,11 +31,20 @@ pub struct MouseDrag {
     pub accident: u8,
     /// Where the button came up.
     pub up: PagePoint,
+    /// Whether the Shift key was down when the button went down.
+    pub extend: bool,
+}
+
+/// What is selected.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Selected {
+    Note(NoteRef),
+    Sign(SignRef),
 }
 
 pub struct Editor {
     session: EditSession,
-    selected: Option<NoteRef>,
+    selected: Option<Selected>,
     /// Page of each change that can be undone or redone, to redraw it.
     undo_pages: Vec<usize>,
     redo_pages: Vec<usize>,
@@ -85,9 +94,32 @@ impl Editor {
             .max(1)
     }
 
-    /// Where the selected note is.
-    pub fn selection(&self) -> Option<PageRect> {
-        place::note_rect(self.score(), self.selected?)
+    /// Where the selected note is, or the selected clef, signature or bar on each of
+    /// its staves.
+    pub fn selection(&self) -> Vec<PageRect> {
+        match self.selected {
+            Some(Selected::Note(n)) => place::note_rect(self.score(), n).into_iter().collect(),
+            Some(Selected::Sign(s)) => place::sign_rects_of(self.score(), s),
+            None => Vec::new(),
+        }
+    }
+
+    /// Click with the arrow. With `extend`, for the Shift key, a clef or signature
+    /// that is selected already is also selected on the staves as far as the click.
+    fn select(&mut self, at: PagePoint, extend: bool) {
+        let note = place::note_at_point(self.score(), at).map(Selected::Note);
+        let sign = || place::sign_at_point(self.score(), at).map(Selected::Sign);
+        let mut found = note.or_else(sign);
+        if let (true, Some(Selected::Sign(old))) = (extend, self.selected) {
+            match &mut found {
+                Some(Selected::Sign(new)) if new.link == old.link => {
+                    let first = old.staves.0.min(new.staves.0);
+                    new.staves = (first, old.staves.1.max(new.staves.1));
+                }
+                _ => return,
+            }
+        }
+        self.selected = found;
     }
 
     /// Use a tool. Returns the page that changed, if any, or the text of an alert.
@@ -95,7 +127,7 @@ impl Editor {
         let page = mouse.down.page;
         let (l_dur, rest, grace) = match tool.kind {
             ToolKind::Arrow => {
-                self.selected = place::note_at_point(self.score(), mouse.down);
+                self.select(mouse.down, mouse.extend);
                 return Ok(None);
             }
             ToolKind::Clef(clef) => return self.add_clef(mouse.down, clef),
@@ -245,7 +277,7 @@ impl Editor {
         let across = (mouse.up.x - mouse.down.x).abs();
         let down = (mouse.pitch_y - mouse.down.y).abs();
         if mouse.accident == 0 && (down < DRAG_SLOP || across > down) {
-            self.selected = Some(note);
+            self.selected = Some(Selected::Note(note));
             return Ok(None);
         }
         let half_ln = place::half_line_at(self.score(), mouse.down, staffn, mouse.pitch_y);
@@ -287,17 +319,20 @@ impl Editor {
         self.apply(op, at.page).map(Some)
     }
 
-    /// Delete the selected note or rest. Returns the page that changed.
+    /// Delete what is selected. Returns the page that changed.
     pub fn delete_selection(&mut self) -> Result<Option<usize>, String> {
-        let Some(note) = self.selected else {
-            return Ok(None);
+        let op = match self.selected {
+            Some(Selected::Note(note)) => EditOp::RemoveNote { note },
+            Some(Selected::Sign(SignRef { link, staves })) => EditOp::RemoveSign { link, staves },
+            None => return Ok(None),
         };
-        let page = self.selection().map_or(0, |r| r.page);
-        self.apply(EditOp::RemoveNote { note }, page).map(Some)
+        let page = self.selection().first().map_or(0, |r| r.page);
+        self.apply(op, page).map(Some)
     }
 
     fn apply(&mut self, op: EditOp, page: usize) -> Result<usize, String> {
-        self.selected = self.session.apply(op).map_err(|e| self.alert(e))?;
+        let note = self.session.apply(op).map_err(|e| self.alert(e))?;
+        self.selected = note.map(Selected::Note);
         if self.saved_at.is_some_and(|n| n > self.undo_pages.len()) {
             self.saved_at = None;
         }

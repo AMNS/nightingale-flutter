@@ -36,8 +36,8 @@ pub struct EditorStateDto {
     pub changed_page: i32,
     /// Text of an alert to show, or empty.
     pub alert: String,
-    /// The selected note or rest.
-    pub selection: Option<PageRectDto>,
+    /// What is selected: one note, or a clef, signature or bar on each of its staves.
+    pub selection: Vec<PageRectDto>,
     pub can_undo: bool,
     pub can_redo: bool,
     /// There are changes that have not been saved.
@@ -98,7 +98,9 @@ fn act(action: impl FnOnce(&mut Editor) -> Result<Option<usize>, String>) -> Edi
             _ => -1,
         },
         alert: result.err().unwrap_or_default(),
-        selection: open.and_then(|e| e.selection()).map(rect_dto),
+        selection: open.map_or(Vec::new(), |e| {
+            e.selection().into_iter().map(rect_dto).collect()
+        }),
         can_undo: open.is_some_and(|e| e.can_undo()),
         can_redo: open.is_some_and(|e| e.can_redo()),
         unsaved: open.is_some_and(|e| e.is_changed()),
@@ -144,6 +146,7 @@ pub fn editor_pages() -> EditorPagesDto {
 /// Use a tool: `x` and `y` are where the mouse went down, `pitch_y` its height when
 /// last moved without the Shift key, and `accidental` from `drag_accidental`, or 0.
 /// `up_x` and `up_y` are where it came up.
+/// `extend` is whether the Shift key was down at first, to select on more staves.
 pub fn editor_click(
     tool: i32,
     page: i32,
@@ -153,6 +156,7 @@ pub fn editor_click(
     accidental: i32,
     up_x: f64,
     up_y: f64,
+    extend: bool,
 ) -> EditorStateDto {
     act(|e| {
         let tool = tool_for(tool).ok_or("There is no such tool.")?;
@@ -161,12 +165,13 @@ pub fn editor_click(
             pitch_y: pitch_y as f32,
             accident: accidental as u8,
             up: point(page, up_x, up_y),
+            extend,
         };
         e.click(tool, mouse)
     })
 }
 
-/// Delete the selected note or rest.
+/// Delete what is selected.
 pub fn editor_delete() -> EditorStateDto {
     act(|e| e.delete_selection())
 }

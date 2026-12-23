@@ -56,6 +56,9 @@ class _Drag {
   double pitchY;
   int accidental = 0;
 
+  /// Whether the Shift key was down at first.
+  final bool extend = HardwareKeyboard.instance.isShiftPressed;
+
   /// For a slur: whether it curves up, or null if it does not start at a note.
   bool? curvesUp;
 
@@ -125,6 +128,7 @@ class _ScoreEditorState extends State<ScoreEditor> {
   EditorStateDto _state = const EditorStateDto(
     changedPage: -1,
     alert: '',
+    selection: [],
     canUndo: false,
     canRedo: false,
     unsaved: false,
@@ -418,6 +422,7 @@ class _ScoreEditorState extends State<ScoreEditor> {
         accidental: drag.accidental,
         upX: at.dx,
         upY: at.dy,
+        extend: drag.extend,
       ),
     );
   }
@@ -614,19 +619,14 @@ class _ScoreEditorState extends State<ScoreEditor> {
   }
 
   Widget _page(int index) {
-    final selection = _state.selection;
     return ScorePage(
       image: _images[index]?.image,
       pageSize: Size(widget.pages.width, widget.pages.height),
       zoom: widget.zoom,
-      selection: selection == null || selection.page != index
-          ? null
-          : Rect.fromLTRB(
-              selection.left,
-              selection.top,
-              selection.right,
-              selection.bottom,
-            ),
+      selection: [
+        for (final r in _state.selection)
+          if (r.page == index) Rect.fromLTRB(r.left, r.top, r.right, r.bottom),
+      ],
       mark: _drag?.page == index ? _mark : null,
       slur: _drag?.page == index ? _slur(_drag!) : null,
       cursor: _cursor(_drag?.tool ?? _tool),

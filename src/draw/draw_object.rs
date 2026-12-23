@@ -533,33 +533,20 @@ pub fn draw_measure(
                 // Reference: DrawObject.cp:2885-2911
                 if should_draw_meas_num(
                     score,
+                    obj,
                     ameasure,
                     top_vis_staff,
                     bot_vis_staff,
                     first_meas_in_system,
                 ) {
-                    // Suppress measure numbers at the system's closing barline
-                    // and at the score's final barline.
-                    // NGL files repeat the boundary measure as both the closing
-                    // barline of system N and the opening barline of system N+1.
-                    // System-end barlines have dist=1; the score's final barline
-                    // has dist=72 (N103) or 64 (N105). Mid-system measures have
-                    // dist >= 595 across all fixtures. Threshold of 80 DDIST
-                    // (5 points) covers both cases with wide safety margin.
-                    // Reference: DrawObject.cp:2885-2911
-                    let dist_to_right =
-                        (measure_ctx.measure_left - measure_ctx.staff_right).unsigned_abs();
-                    let at_system_end = dist_to_right <= 80;
-                    if !at_system_end {
-                        draw_meas_num(
-                            score,
-                            obj,
-                            ameasure,
-                            measure_ctx,
-                            renderer,
-                            first_meas_in_system,
-                        );
-                    }
+                    draw_meas_num(
+                        score,
+                        obj,
+                        ameasure,
+                        measure_ctx,
+                        renderer,
+                        first_meas_in_system,
+                    );
                 }
             }
         }
@@ -573,6 +560,7 @@ pub fn draw_measure(
 /// Reference: DrawUtils.cp:2132-2161
 fn should_draw_meas_num(
     score: &InterpretedScore,
+    obj: &InterpretedObject,
     ameasure: &crate::obj_types::AMeasure,
     top_vis_staff: i8,
     bot_vis_staff: i8,
@@ -583,9 +571,9 @@ fn should_draw_meas_num(
         return false;
     }
 
-    // Check if this is a fake measure (high bit of reserved_m was oldFakeMeas)
-    // Reference: DrawUtils.cp:2141 — MeasISFAKE
-    if ameasure.reserved_m < 0 {
+    // Check if this is a fake measure
+    // Reference: DrawUtils.cp:2144 — MeasISFAKE
+    if matches!(&obj.data, crate::ngl::interpret::ObjData::Measure(m) if m.fake_meas != 0) {
         return false;
     }
 
