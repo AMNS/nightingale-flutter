@@ -8,6 +8,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'compare_screen.dart' show rgbaToImage;
 import 'score_page.dart';
+import 'sign_dialogs.dart';
 import 'src/rust/api/editor.dart';
 import 'tool_palette.dart';
 
@@ -132,6 +133,17 @@ class _ScoreEditorState extends State<ScoreEditor> {
 
   /// What Enter switches back to from the arrow.
   int _oldTool = 0x71; // quarter note
+
+  // The last answers, to begin with the next time.
+  static bool _keyOnAllStaves = true;
+  static TimeSigChoice _timeSig = (
+    kind: 1,
+    numerator: 4,
+    denominator: 4,
+    allStaves: true,
+  );
+  static bool _barline = true;
+  static bool _alwaysBarline = false;
   bool _byPosition = false;
 
   /// The last action asked for. The next one starts when it is done.
@@ -390,6 +402,12 @@ class _ScoreEditorState extends State<ScoreEditor> {
     // Letting go of a note away from the system cancels it.
     if (feedback != null && !feedback.inside) return;
     if (drag.tool != _tool && drag.tool != dragTool) _pickTool(drag.tool);
+    if (drag.tool == keySigTool ||
+        drag.tool == timeSigTool ||
+        maybeBarlineTools.contains(drag.tool)) {
+      unawaited(_askAndAdd(drag));
+      return;
+    }
     _act(
       () => editorClick(
         tool: drag.tool,
@@ -402,6 +420,57 @@ class _ScoreEditorState extends State<ScoreEditor> {
         upY: at.dy,
       ),
     );
+  }
+
+  /// Enter what the original asks about first.
+  Future<void> _askAndAdd(_Drag drag) async {
+    final (page, x, y) = (drag.page, drag.down.dx, drag.down.dy);
+    if (drag.tool == keySigTool) {
+      final choice = await askKeySig(context, allStaves: _keyOnAllStaves);
+      if (choice == null) return;
+      _keyOnAllStaves = choice.allStaves;
+      await _act(
+        () => editorAddKeySig(
+          page: page,
+          x: x,
+          y: y,
+          sharps: choice.sharps,
+          allStaves: choice.allStaves,
+        ),
+      );
+    } else if (drag.tool == timeSigTool) {
+      final choice = await askTimeSig(context, _timeSig);
+      if (choice == null) return;
+      _timeSig = choice;
+      await _act(
+        () => editorAddTimeSig(
+          page: page,
+          x: x,
+          y: y,
+          kind: choice.kind,
+          numerator: choice.numerator,
+          denominator: choice.denominator,
+          allStaves: choice.allStaves,
+        ),
+      );
+    } else {
+      if (!_alwaysBarline) {
+        final choice = await askBarline(context, barline: _barline);
+        if (choice == null) return;
+        _barline = choice.barline;
+        _alwaysBarline = choice.always;
+      }
+      final barline = _barline;
+      await _act(
+        () => editorAddBar(
+          tool: drag.tool,
+          page: page,
+          x: x,
+          y: y,
+          barline: barline,
+        ),
+      );
+    }
   }
 
   void _cancelDrag() {
