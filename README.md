@@ -77,7 +77,6 @@ All implement the `MusicRenderer` trait:
 
 - Rust stable (1.75+): https://rustup.rs
 - Flutter 3.x: https://flutter.dev/docs/get-started/install (for the UI app only)
-- `flutter_rust_bridge_codegen` (if modifying the FFI bridge): `cargo install flutter_rust_bridge_codegen`
 
 ### Build & test
 
@@ -98,26 +97,16 @@ REGENERATE_REFS=1 cargo test --features visual-regression test_all_notelists_bit
 
 ### Running the Flutter app
 
-The Flutter app (`nightingale/`) provides a live score viewer with a file browser sidebar.
-It discovers `.ngl` and `.nl` fixture files relative to the working directory and renders
-them on-demand via the Rust FFI bridge.
-
 ```sh
-cd nightingale
-flutter pub get
-flutter run -d macos      # macOS
-flutter run -d linux      # Linux
-flutter run -d windows    # Windows
+make run
 ```
 
-The app requires the Rust bridge to be built first (done automatically by `flutter run`
-via the `flutter_rust_bridge` build script). If you modify the Rust FFI API in
-`nightingale/rust/src/api/`, regenerate the Dart bindings:
+This installs `flutter_rust_bridge_codegen` if it is missing, gets the Dart packages,
+generates the Dart side of the Rust API when it is out of date, and starts the app
+(`nightingale/`). `make help` lists the other commands.
 
-```sh
-cd nightingale
-flutter_rust_bridge_codegen generate
-```
+After changing `nightingale/rust/src/api/`, commit what `make bindings` changes in
+`nightingale/lib/src/rust/api/`. The `frb_generated` files are not committed.
 
 ### OG comparison renders
 
@@ -270,7 +259,8 @@ with the import pipeline is a future goal.
 
 ## UI / Editing Roadmap
 
-The current Flutter app is a **read-only viewer**. The editing layer is the long-term goal.
+The app can enter, select and delete notes and rests in `.ngl` scores. See
+`PROGRESS.md` for what is done.
 The OG Nightingale editor (in `CFilesEditor/`, ~76K lines) covers:
 
 - **Tool palette**: select, insert (note/rest/grace note), duration, pitch, articulation,

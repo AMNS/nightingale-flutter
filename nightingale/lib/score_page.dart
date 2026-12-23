@@ -1,0 +1,251 @@
+import 'dart:ui' as ui;
+
+import 'package:flutter/foundation.dart' show ValueListenable;
+import 'package:flutter/gestures.dart' show PointerHoverEvent, kPrimaryButton;
+import 'package:material_ui/material_ui.dart';
+
+/// A mouse cursor that is drawn, since Flutter has no way to give the system one.
+class DrawnCursor {
+  /// Row of 16-pixel cells.
+  final ui.Image cells;
+  final int cell;
+
+  /// The pixel in the cell that is at the mouse position.
+  final Offset hotSpot;
+
+  const DrawnCursor({
+    required this.cells,
+    required this.cell,
+    required this.hotSpot,
+  });
+
+  static const double size = 16;
+
+  /// Draw it the same size at any zoom, like a system cursor.
+  void paint(Canvas canvas, Offset at) {
+    canvas.drawImageRect(
+      cells,
+      Rect.fromLTWH(cell * size, 0, size, size),
+      (at - hotSpot) & const Size.square(size),
+      Paint()..filterQuality = FilterQuality.none,
+    );
+  }
+}
+
+/// Where a note being entered would go, as the original shows it. In points on the
+/// page, like all positions here.
+class EntryMark {
+  /// Shown inverted, across the line or space.
+  final Rect bar;
+
+  /// Heights of the ledger lines.
+  final List<double> ledgerLines;
+  final double ledgerLength;
+
+  /// Middle of the staff, where the accidental is shown.
+  final double staffMiddle;
+
+  /// Accidental code, 0 for none.
+  final int accidental;
+
+  const EntryMark({
+    required this.bar,
+    required this.ledgerLines,
+    required this.ledgerLength,
+    required this.staffMiddle,
+    required this.accidental,
+  });
+}
+
+/// One page of a score. Tells where on the page the mouse is, in points from the
+/// top left corner, whatever the zoom.
+class ScorePage extends StatefulWidget {
+  final ui.Image image;
+
+  /// Resolution of [image].
+  final double dpi;
+
+  /// Screen pixels per point.
+  final double zoom;
+
+  /// The selected note.
+  final Rect? selection;
+  final EntryMark? mark;
+
+  /// The cursor over the page, or null for the system's arrow.
+  final DrawnCursor? cursor;
+
+  final ValueChanged<Offset>? onDown;
+  final ValueChanged<Offset>? onMove;
+  final ValueChanged<Offset>? onUp;
+  final VoidCallback? onCancel;
+
+  const ScorePage({
+    super.key,
+    required this.image,
+    required this.dpi,
+    required this.zoom,
+    this.selection,
+    this.mark,
+    this.cursor,
+    this.onDown,
+    this.onMove,
+    this.onUp,
+    this.onCancel,
+  });
+
+  @override
+  State<ScorePage> createState() => _ScorePageState();
+}
+
+class _ScorePageState extends State<ScorePage> {
+  /// Where the mouse is, in screen pixels, if it is over the page.
+  final ValueNotifier<Offset?> _mouse = ValueNotifier(null);
+
+  @override
+  void dispose() {
+    _mouse.dispose();
+    super.dispose();
+  }
+
+  void _hover(PointerHoverEvent event) => _mouse.value = event.localPosition;
+
+  @override
+  Widget build(BuildContext context) {
+    final scale = widget.zoom * 72 / widget.dpi;
+    final width = widget.image.width * scale;
+    final height = widget.image.height * scale;
+    Offset toPage(Offset local) => local / widget.zoom;
+    return MouseRegion(
+      cursor: widget.cursor == null
+          ? SystemMouseCursors.basic
+          : SystemMouseCursors.none,
+      onHover: _hover,
+      onExit: (_) => _mouse.value = null,
+      child: Listener(
+        onPointerDown: (event) {
+          _mouse.value = event.localPosition;
+          if (event.buttons == kPrimaryButton) {
+            widget.onDown?.call(toPage(event.localPosition));
+          }
+        },
+        onPointerMove: (event) {
+          _mouse.value = event.localPosition;
+          widget.onMove?.call(toPage(event.localPosition));
+        },
+        onPointerUp: (event) => widget.onUp?.call(toPage(event.localPosition)),
+        onPointerCancel: (_) => widget.onCancel?.call(),
+        child: Container(
+          width: width,
+          height: height,
+          color: Colors.white,
+          child: CustomPaint(
+            foregroundPainter: _OverlayPainter(
+              zoom: widget.zoom,
+              selection: widget.selection,
+              mark: widget.mark,
+              cursor: widget.cursor,
+              mouse: _mouse,
+            ),
+            child: RawImage(
+              image: widget.image,
+              width: width,
+              height: height,
+              filterQuality: FilterQuality.medium,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// The selection, the feedback for a note being entered, and the cursor.
+class _OverlayPainter extends CustomPainter {
+  final double zoom;
+  final Rect? selection;
+  final EntryMark? mark;
+  final DrawnCursor? cursor;
+  final ValueListenable<Offset?> mouse;
+
+  _OverlayPainter({
+    required this.zoom,
+    required this.selection,
+    required this.mark,
+    required this.cursor,
+    required this.mouse,
+  }) : super(repaint: mouse);
+
+  static final Paint _invert = Paint()
+    ..color = Colors.white
+    ..blendMode = BlendMode.difference;
+
+  // Bravura glyphs for accidental codes 1 to 5.
+  static const _accidentals = ['\uE264', '\uE260', '\uE261', '\uE262', '\uE263'];
+
+  Rect _onScreen(Rect r) =>
+      Rect.fromPoints(r.topLeft * zoom, r.bottomRight * zoom);
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final s = selection;
+    if (s != null) canvas.drawRect(_onScreen(s).inflate(1), _invert);
+    final m = mark;
+    if (m != null) _paintMark(canvas, m);
+    final at = mouse.value;
+    if (at != null) cursor?.paint(canvas, at);
+  }
+
+  void _paintMark(Canvas canvas, EntryMark m) {
+    final bar = _onScreen(m.bar);
+    final line = Paint()..strokeWidth = 1;
+    final half = m.ledgerLength * zoom / 2;
+    for (final y in m.ledgerLines) {
+      canvas.drawLine(
+        Offset(bar.center.dx - half, y * zoom),
+        Offset(bar.center.dx + half, y * zoom),
+        line,
+      );
+    }
+    canvas.drawRect(bar, _invert);
+
+    // The accidental, in a box beside the bar. Sizes are the original's, in screen
+    // pixels at any zoom.
+    if (m.accidental < 1 || m.accidental > _accidentals.length) return;
+    final base = m.staffMiddle * zoom;
+    final box = Rect.fromLTRB(
+      bar.left - 16,
+      base - 11,
+      bar.left - 2,
+      base + 8,
+    );
+    canvas.drawRect(box, Paint()..color = Colors.white);
+    canvas.drawRect(box, Paint()..style = PaintingStyle.stroke);
+    final text = TextPainter(
+      text: TextSpan(
+        text: _accidentals[m.accidental - 1],
+        style: const TextStyle(
+          fontFamily: 'Bravura',
+          fontSize: 18,
+          color: Colors.black,
+        ),
+      ),
+      textDirection: TextDirection.ltr,
+    )..layout();
+    final baseline = text.computeDistanceToActualBaseline(
+      TextBaseline.alphabetic,
+    );
+    text.paint(
+      canvas,
+      Offset(box.center.dx - text.width / 2, base - baseline),
+    );
+    text.dispose();
+  }
+
+  @override
+  bool shouldRepaint(_OverlayPainter old) =>
+      zoom != old.zoom ||
+      selection != old.selection ||
+      mark != old.mark ||
+      cursor != old.cursor;
+}

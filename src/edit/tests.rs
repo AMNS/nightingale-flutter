@@ -439,7 +439,9 @@ fn an_overfull_system_is_squeezed_to_its_right_edge() {
 mod mouse {
     use super::*;
     use crate::edit::editor::{Editor, MouseDrag};
-    use crate::edit::place::{note_at_point, note_entry, note_rect, NoteClick, PagePoint};
+    use crate::edit::place::{
+        entry_feedback, note_at_point, note_entry, note_rect, NoteClick, PagePoint,
+    };
     use crate::ui::tools::tool_for_code;
 
     fn center(score: &InterpretedScore, note: NoteRef) -> PagePoint {
@@ -449,6 +451,24 @@ mod mouse {
             x: (r.left + r.right) / 2.0,
             y: (r.top + r.bottom) / 2.0,
         }
+    }
+
+    #[test]
+    fn feedback_shows_where_the_note_would_go() {
+        let score = lucy();
+        let note = first(&score, |n| !n.rest);
+        let n = note_at(&score, note).unwrap().clone();
+        let head = note_rect(&score, note).unwrap();
+        let at = center(&score, note);
+        let shown = |mouse, rest| entry_feedback(&score, at, mouse, at.y, rest).unwrap();
+        let f = shown(at, false);
+        assert_eq!(f.half_ln, n.yd / (STAFF_HEIGHT / 8));
+        // The bar covers the notehead's line or space, and is wider.
+        assert!((f.bar.top - head.top).abs() < 0.1 && (f.bar.bottom - head.bottom).abs() < 0.1);
+        assert!(f.bar.left < head.left && head.right < f.bar.right);
+        assert!(f.inside);
+        assert_eq!(shown(at, true).half_ln, 3, "rests stay on the second space");
+        assert!(!shown(PagePoint { y: 5000.0, ..at }, false).inside);
     }
 
     fn click(down: PagePoint) -> MouseDrag {

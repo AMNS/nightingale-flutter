@@ -1,11 +1,12 @@
 import 'dart:io' show File, Platform;
+import 'dart:math' as math;
 import 'dart:ui' as ui;
 
-import 'package:flutter/gestures.dart' show kPrimaryButton;
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'compare_screen.dart' show rgbaToImage;
+import 'score_page.dart';
 import 'src/rust/api/editor.dart';
 import 'src/rust/api/score.dart';
 import 'tool_palette.dart';
@@ -43,16 +44,28 @@ class ScoreEditor extends StatefulWidget {
   State<ScoreEditor> createState() => _ScoreEditorState();
 }
 
-/// The mouse button is down on a page with a note tool.
+/// The mouse button is down on a page. Positions are in points on the page.
 class _Drag {
   final int page;
   final Offset down;
 
-  /// Height when last moved without the Shift key, which decides the pitch.
+  /// The tool to use when the button comes up. Dragging with the Command key
+  /// changes it.
+  int tool;
+
+  /// Where the mouse is now.
+  Offset at;
+
+  /// Height when last moved without a modifier key, which decides the pitch.
   double pitchY;
   int accidental = 0;
 
-  _Drag(this.page, this.down) : pitchY = down.dy;
+  /// Highest and lowest place so far. As in the original, ledger lines stay once
+  /// they have been shown.
+  int highest = 0;
+  int lowest = 0;
+
+  _Drag(this.page, this.down, this.tool) : at = down, pitchY = down.dy;
 }
 
 class _ScoreEditorState extends State<ScoreEditor> {
@@ -75,18 +88,34 @@ class _ScoreEditorState extends State<ScoreEditor> {
   /// The last action asked for. The next one starts when it is done.
   Future<void> _last = Future.value();
   _Drag? _drag;
+  EntryMark? _mark;
+  ui.Image? _cursors;
 
   @override
   void initState() {
     super.initState();
+    _loadCursors();
     _images = List.filled(widget.pages.length, null);
     for (var i = 0; i < widget.pages.length; i++) {
       _showPage(i, widget.pages[i]);
     }
   }
 
+  Future<void> _loadCursors() async {
+    final data = await rootBundle.load('assets/tool_cursors.png');
+    final codec = await ui.instantiateImageCodec(data.buffer.asUint8List());
+    final image = (await codec.getNextFrame()).image;
+    codec.dispose();
+    if (mounted) {
+      setState(() => _cursors = image);
+    } else {
+      image.dispose();
+    }
+  }
+
   @override
   void dispose() {
+    _cursors?.dispose();
     for (final image in _images) {
       image?.dispose();
     }
@@ -203,38 +232,49 @@ class _ScoreEditorState extends State<ScoreEditor> {
 
   // ── Mouse ─────────────────────────────────────────────────
 
-  void _onDown(int page, PointerDownEvent event) {
+  void _onDown(int page, Offset at) {
     _focus.requestFocus();
-    if (event.buttons != kPrimaryButton) return;
-    setState(() => _drag = _Drag(page, event.localPosition / widget.zoom));
-  }
-
-  void _onMove(PointerMoveEvent event) {
-    final drag = _drag;
-    if (drag == null) return;
-    final y = event.localPosition.dy / widget.zoom;
+    final drag = _Drag(page, at, _tool);
     setState(() {
-      if (HardwareKeyboard.instance.isShiftPressed) {
-        drag.accidental = dragAccidental(dy: (y - drag.pitchY) * widget.zoom);
-      } else {
-        drag.pitchY = y;
-        drag.accidental = 0;
-      }
+      _drag = drag;
+      _mark = _feedback(drag)?.mark;
     });
   }
 
-  void _onUp(PointerUpEvent event) {
+  void _onMove(Offset at) {
     final drag = _drag;
     if (drag == null) return;
-    setState(() => _drag = null);
-    // Let go outside the page: cancel.
-    final box = _images[drag.page];
-    if (box == null) return;
-    final size = _displaySize(box);
-    if (!(Offset.zero & size).contains(event.localPosition)) return;
+    drag.at = at;
+    final keyboard = HardwareKeyboard.instance;
+    // Drags with a modifier key are measured in screen pixels.
+    if (keyboard.isShiftPressed) {
+      drag.accidental = dragAccidental(dy: (at.dy - drag.pitchY) * widget.zoom);
+    } else if (keyboard.isMetaPressed || keyboard.isControlPressed) {
+      drag.tool = dragDuration(
+        tool: _tool,
+        dx: (at.dx - drag.down.dx) * widget.zoom,
+      );
+    } else {
+      drag.pitchY = at.dy;
+      drag.accidental = 0;
+      drag.tool = _tool;
+    }
+    final mark = _feedback(drag)?.mark;
+    setState(() => _mark = mark);
+  }
+
+  void _onUp(Offset at) {
+    final drag = _drag;
+    if (drag == null) return;
+    drag.at = at;
+    final feedback = _feedback(drag);
+    _cancelDrag();
+    // Letting go of a note away from the system cancels it.
+    if (feedback != null && !feedback.inside) return;
+    if (drag.tool != _tool) _pickTool(drag.tool);
     _act(
       () => editorClick(
-        tool: _tool,
+        tool: drag.tool,
         page: drag.page,
         x: drag.down.dx,
         y: drag.down.dy,
@@ -244,12 +284,44 @@ class _ScoreEditorState extends State<ScoreEditor> {
     );
   }
 
-  // ── Layout ────────────────────────────────────────────────
-
-  Size _displaySize(ui.Image image) {
-    final scale = widget.zoom * 72 / widget.dpi;
-    return Size(image.width * scale, image.height * scale);
+  void _cancelDrag() {
+    setState(() {
+      _drag = null;
+      _mark = null;
+    });
   }
+
+  /// What to show for a note or rest being entered. The mark is null when the
+  /// mouse is away from the system.
+  ({EntryMark? mark, bool inside})? _feedback(_Drag drag) {
+    final f = editorEntryFeedback(
+      tool: drag.tool,
+      page: drag.page,
+      downX: drag.down.dx,
+      downY: drag.down.dy,
+      x: drag.at.dx,
+      y: drag.at.dy,
+      pitchY: drag.pitchY,
+    );
+    if (f == null) return null;
+    if (!f.inside) return (mark: null, inside: false);
+    drag.highest = math.min(drag.highest, f.halfLine);
+    drag.lowest = math.max(drag.lowest, f.halfLine);
+    double height(int halfLine) => f.staffTop + halfLine * f.lineSpace / 2;
+    final mark = EntryMark(
+      bar: Rect.fromLTRB(f.bar.left, f.bar.top, f.bar.right, f.bar.bottom),
+      ledgerLines: [
+        for (var l = -2; l >= drag.highest; l -= 2) height(l),
+        for (var l = 2 * f.staffLines; l <= drag.lowest; l += 2) height(l),
+      ],
+      ledgerLength: f.lineSpace,
+      staffMiddle: height(f.staffLines - 1),
+      accidental: drag.accidental,
+    );
+    return (mark: mark, inside: true);
+  }
+
+  // ── Layout ────────────────────────────────────────────────
 
   @override
   Widget build(BuildContext context) {
@@ -294,7 +366,7 @@ class _ScoreEditorState extends State<ScoreEditor> {
           ),
           ToolPalette(
             tools: _tools,
-            selected: _tool,
+            selected: _drag?.tool ?? _tool,
             onSelected: (tool) {
               _pickTool(tool.code);
               _focus.requestFocus();
@@ -344,121 +416,38 @@ class _ScoreEditorState extends State<ScoreEditor> {
   Widget _page(int index) {
     final image = _images[index];
     if (image == null) return const SizedBox(width: 100, height: 100);
-    final size = _displaySize(image);
-    final drag = _drag?.page == index ? _drag : null;
-    return MouseRegion(
-      cursor: _tool == arrowTool
-          ? SystemMouseCursors.basic
-          : SystemMouseCursors.precise,
-      child: Listener(
-        onPointerDown: (event) => _onDown(index, event),
-        onPointerMove: _onMove,
-        onPointerUp: _onUp,
-        onPointerCancel: (_) => setState(() => _drag = null),
-        child: Container(
-          width: size.width,
-          height: size.height,
-          color: Colors.white,
-          child: CustomPaint(
-            foregroundPainter: _FeedbackPainter(
-              zoom: widget.zoom,
-              selection: _state.selection?.page == index
-                  ? _state.selection
-                  : null,
-              crossbar: drag == null || _tool == arrowTool
-                  ? null
-                  : _crossbar(drag),
-              accidental: drag?.accidental ?? 0,
+    final selection = _state.selection;
+    return ScorePage(
+      image: image,
+      dpi: widget.dpi,
+      zoom: widget.zoom,
+      selection: selection == null || selection.page != index
+          ? null
+          : Rect.fromLTRB(
+              selection.left,
+              selection.top,
+              selection.right,
+              selection.bottom,
             ),
-            child: RawImage(
-              image: image,
-              width: size.width,
-              height: size.height,
-              filterQuality: FilterQuality.medium,
-            ),
-          ),
-        ),
-      ),
+      mark: _drag?.page == index ? _mark : null,
+      cursor: _cursor(_drag?.tool ?? _tool),
+      onDown: (at) => _onDown(index, at),
+      onMove: _onMove,
+      onUp: _onUp,
+      onCancel: _cancelDrag,
     );
   }
 
-  /// Where the note being entered would go, in points.
-  Offset? _crossbar(_Drag drag) {
-    final y = editorPitchFeedback(
-      page: drag.page,
-      x: drag.down.dx,
-      y: drag.down.dy,
-      mouseY: drag.pitchY,
+  DrawnCursor? _cursor(int code) {
+    final cells = _cursors;
+    final tool = _tools.where((t) => t.code == code).firstOrNull;
+    if (cells == null || tool == null || tool.cursorCell < 0) return null;
+    return DrawnCursor(
+      cells: cells,
+      cell: tool.cursorCell,
+      hotSpot: Offset(tool.hotX.toDouble(), tool.hotY.toDouble()),
     );
-    return y == null ? null : Offset(drag.down.dx, y);
   }
-}
-
-/// Shows the selected note, and the line or space a new note would go on.
-class _FeedbackPainter extends CustomPainter {
-  final double zoom;
-  final PageRectDto? selection;
-  final Offset? crossbar;
-  final int accidental;
-
-  const _FeedbackPainter({
-    required this.zoom,
-    this.selection,
-    this.crossbar,
-    this.accidental = 0,
-  });
-
-  // Bravura glyphs for accidental codes 1 to 5.
-  static const _accidentals = ['\uE264', '\uE260', '\uE261', '\uE262', '\uE263'];
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final s = selection;
-    if (s != null) {
-      final rect = Rect.fromLTRB(s.left, s.top, s.right, s.bottom);
-      canvas.drawRect(
-        Rect.fromPoints(rect.topLeft * zoom, rect.bottomRight * zoom).inflate(1),
-        Paint()
-          ..color = Colors.white
-          ..blendMode = BlendMode.difference,
-      );
-    }
-    final at = crossbar;
-    if (at == null) return;
-    final center = at * zoom;
-    canvas.drawLine(
-      center.translate(-8 * zoom, 0),
-      center.translate(8 * zoom, 0),
-      Paint()..strokeWidth = 1,
-    );
-    if (accidental < 1 || accidental > _accidentals.length) return;
-    final text = TextPainter(
-      text: TextSpan(
-        text: _accidentals[accidental - 1],
-        style: TextStyle(
-          fontFamily: 'Bravura',
-          fontSize: 20 * zoom,
-          color: Colors.black,
-        ),
-      ),
-      textDirection: TextDirection.ltr,
-    )..layout();
-    final baseline = text.computeDistanceToActualBaseline(
-      TextBaseline.alphabetic,
-    );
-    text.paint(
-      canvas,
-      center.translate(-10 * zoom - text.width, -baseline),
-    );
-    text.dispose();
-  }
-
-  @override
-  bool shouldRepaint(_FeedbackPainter old) =>
-      zoom != old.zoom ||
-      selection != old.selection ||
-      crossbar != old.crossbar ||
-      accidental != old.accidental;
 }
 
 /// Asks where to save, and whether to replace a file that is there.

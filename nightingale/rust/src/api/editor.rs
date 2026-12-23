@@ -5,9 +5,9 @@
 
 use nightingale_core::draw::draw_high_level::render_score;
 use nightingale_core::edit::editor::{Editor, MouseDrag};
-use nightingale_core::edit::place::{self, PagePoint};
+use nightingale_core::edit::place::{self, PagePoint, PageRect};
 use nightingale_core::render::{BitmapRenderer, MusicRenderer};
-use nightingale_core::ui::tools::{self, ToolKind};
+use nightingale_core::ui::tools::{self, Tool, ToolKind};
 use std::sync::{Mutex, MutexGuard};
 
 use super::score::{load_fonts_for_bitmap, PageBitmapDto};
@@ -53,6 +53,36 @@ pub struct ToolDto {
     pub column: i32,
     /// Whether using it does anything yet.
     pub ready: bool,
+    /// Cell of its mouse cursor in tool_cursors.png, or -1 for the system's arrow.
+    pub cursor_cell: i32,
+    /// The pixel of the cursor that is at the mouse position.
+    pub hot_x: i32,
+    pub hot_y: i32,
+}
+
+/// What to show while a note or rest is being entered. In points on the page.
+#[derive(Debug, Clone)]
+pub struct EntryFeedbackDto {
+    /// The line or space: 0 for the top line, 1 for the space below it, and so on.
+    pub half_line: i32,
+    /// The bar across it, to be shown inverted.
+    pub bar: PageRectDto,
+    pub staff_top: f64,
+    /// Distance between staff lines.
+    pub line_space: f64,
+    pub staff_lines: i32,
+    /// Whether letting go here enters the note.
+    pub inside: bool,
+}
+
+fn rect_dto(r: PageRect) -> PageRectDto {
+    PageRectDto {
+        page: r.page as i32,
+        left: r.left as f64,
+        top: r.top as f64,
+        right: r.right as f64,
+        bottom: r.bottom as f64,
+    }
 }
 
 /// Do something to the open score, and report the result.
@@ -68,13 +98,7 @@ fn act(action: impl FnOnce(&mut Editor) -> Result<Option<usize>, String>) -> Edi
             _ => -1,
         },
         alert: result.err().unwrap_or_default(),
-        selection: open.and_then(|e| e.selection()).map(|r| PageRectDto {
-            page: r.page as i32,
-            left: r.left as f64,
-            top: r.top as f64,
-            right: r.right as f64,
-            bottom: r.bottom as f64,
-        }),
+        selection: open.and_then(|e| e.selection()).map(rect_dto),
         can_undo: open.is_some_and(|e| e.can_undo()),
         can_redo: open.is_some_and(|e| e.can_redo()),
         unsaved: open.is_some_and(|e| e.is_changed()),
@@ -107,8 +131,7 @@ pub fn editor_click(
     accidental: i32,
 ) -> EditorStateDto {
     act(|e| {
-        let tool = u8::try_from(tool).ok().and_then(tools::tool_for_code);
-        let tool = tool.ok_or("There is no such tool.")?;
+        let tool = tool_for(tool).ok_or("There is no such tool.")?;
         let mouse = MouseDrag {
             down: point(page, x, y),
             pitch_y: pitch_y as f32,
@@ -177,14 +200,43 @@ pub fn editor_render_page(page: i32, font_dir: String, dpi: f64) -> PageBitmapDt
     }
 }
 
-/// Height of the line or space a note would go on, for feedback while the mouse
-/// button is down. `None` outside the systems.
+/// Feedback while the mouse button is down with a note or rest tool. `down_x` and
+/// `down_y` are where it went down, `x` and `y` where it is now, and `pitch_y` its
+/// height when last moved without a modifier key. `None` outside the systems.
 #[flutter_rust_bridge::frb(sync)]
-pub fn editor_pitch_feedback(page: i32, x: f64, y: f64, mouse_y: f64) -> Option<f64> {
+pub fn editor_entry_feedback(
+    tool: i32,
+    page: i32,
+    down_x: f64,
+    down_y: f64,
+    x: f64,
+    y: f64,
+    pitch_y: f64,
+) -> Option<EntryFeedbackDto> {
+    let rest = match tool_for(tool)?.kind {
+        ToolKind::Note(_) => false,
+        ToolKind::Rest(_) => true,
+        _ => return None,
+    };
     let guard = editor();
     let score = guard.as_ref()?.score();
-    let (_, _, at) = place::pitch_feedback(score, point(page, x, y), mouse_y as f32)?;
-    Some(at as f64)
+    let (down, mouse) = (point(page, down_x, down_y), point(page, x, y));
+    let f = place::entry_feedback(score, down, mouse, pitch_y as f32, rest)?;
+    Some(EntryFeedbackDto {
+        half_line: f.half_ln as i32,
+        bar: rect_dto(f.bar),
+        staff_top: f.staff_top as f64,
+        line_space: f.line_space as f64,
+        staff_lines: f.staff_lines as i32,
+        inside: f.inside,
+    })
+}
+
+/// Code of the note tool that a drag of `dx` screen pixels with the Command key
+/// down changes this one to.
+#[flutter_rust_bridge::frb(sync)]
+pub fn drag_duration(tool: i32, dx: f64) -> i32 {
+    tool_for(tool).map_or(tool, |t| tools::drag_duration(t, dx as f32).code as i32)
 }
 
 /// The accidental for a drag of `dy` screen pixels with the Shift key down: 1 to 5,
@@ -200,13 +252,18 @@ pub fn palette_tools() -> Vec<ToolDto> {
     let mut found = Vec::new();
     for (row, cells) in tools::palette().into_iter().enumerate() {
         for (column, tool) in cells.into_iter().enumerate() {
-            found.extend(tool.map(|t| ToolDto {
+            let Some(t) = tool else { continue };
+            let cursor = tools::cursor(t);
+            found.push(ToolDto {
                 code: t.code as i32,
                 name: t.name.to_string(),
                 row: row as i32,
                 column: column as i32,
                 ready: t.kind != ToolKind::NotYet,
-            }));
+                cursor_cell: cursor.map_or(-1, |c| c.cell as i32),
+                hot_x: cursor.map_or(0, |c| c.hot_x as i32),
+                hot_y: cursor.map_or(0, |c| c.hot_y as i32),
+            });
         }
     }
     found
@@ -222,6 +279,10 @@ pub fn tool_code_for_key(character: String) -> i32 {
         Ok([key]) => tools::tool_for_key(*key).map_or(-1, |t| t.code as i32),
         _ => -1,
     }
+}
+
+fn tool_for(code: i32) -> Option<&'static Tool> {
+    u8::try_from(code).ok().and_then(tools::tool_for_code)
 }
 
 fn point(page: i32, x: f64, y: f64) -> PagePoint {

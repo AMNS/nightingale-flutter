@@ -66,6 +66,7 @@ flutter:
   assets:
     - assets/scores/
     - assets/fonts/
+    - assets/tool_cursors.png
     - assets/tool_palette.png
 
   # Bravura SMuFL font for music notation glyphs.

@@ -144,6 +144,7 @@ pub fn tool_for_code(code: u8) -> Option<&'static Tool> {
 struct PaletteData {
     grid: Vec<Vec<u8>>,
     keys: Vec<(u8, u8)>,
+    cursors: Vec<(u8, u8, u8, u8)>,
 }
 
 fn data() -> &'static PaletteData {
@@ -166,6 +167,37 @@ pub fn tool_for_key(key: u8) -> Option<&'static Tool> {
     let mapped = data().keys.iter().find(|(from, _)| *from == key);
     let code = mapped.map_or(key, |(_, to)| *to);
     tool_for_code(code).filter(|t| t.code != NO_TOOL)
+}
+
+/// A tool's mouse cursor.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Cursor {
+    /// Its cell in `tool_cursors.png`.
+    pub cell: u8,
+    /// The pixel in it that is at the mouse position.
+    pub hot_x: u8,
+    pub hot_y: u8,
+}
+
+/// `cursorList`: the cursor for a tool. The arrow has none here, since it uses the
+/// system's.
+pub fn cursor(tool: &Tool) -> Option<Cursor> {
+    let mut cursors = data().cursors.iter();
+    let found = cursors.find(|c| c.0 == tool.code);
+    found.map(|&(_, cell, hot_x, hot_y)| Cursor { cell, hot_x, hot_y })
+}
+
+/// `DUR_STEP` (TrackVMove.cp): screen pixels dragged between durations.
+const DUR_STEP: f32 = 4.0;
+
+/// `CalcNewDurIndex`: the note tool that a drag of `dx` screen pixels with the
+/// Command key down changes this one to. To the right is longer.
+pub fn drag_duration(tool: &'static Tool, dx: f32) -> &'static Tool {
+    let Note(l_dur) = tool.kind else {
+        return tool;
+    };
+    let dragged = Note((l_dur - (dx / DUR_STEP) as i8).clamp(1, 9));
+    TOOLS.iter().find(|t| t.kind == dragged).unwrap_or(tool)
 }
 
 #[cfg(test)]
@@ -191,6 +223,27 @@ mod tests {
             let n = codes.iter().filter(|c| **c == t.code).count();
             assert_eq!(n, 1, "{} ({:#x})", t.name, t.code);
         }
+    }
+
+    #[test]
+    fn every_tool_but_the_arrow_has_a_cursor() {
+        for t in TOOLS {
+            assert_eq!(cursor(t).is_none(), t.code == ARROW, "{}", t.name);
+        }
+        let quarter = cursor(tool_for_code(b'q').unwrap()).unwrap();
+        assert_eq!((quarter.hot_x, quarter.hot_y), (6, 14), "on the notehead");
+    }
+
+    #[test]
+    fn dragging_changes_the_duration() {
+        let quarter = tool_for_code(b'q').unwrap();
+        let after = |dx| drag_duration(quarter, dx).name;
+        assert_eq!(after(3.0), "Quarter note");
+        assert_eq!(after(4.0), "Half note");
+        assert_eq!(after(-8.0), "16th note");
+        assert_eq!(after(500.0), "Double whole note");
+        let rest = tool_for_code(b'Q').unwrap();
+        assert_eq!(drag_duration(rest, 8.0), rest);
     }
 
     #[test]
