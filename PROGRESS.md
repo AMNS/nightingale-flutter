@@ -83,7 +83,7 @@
 - Multi-system layout (CreateSystem/NewSysNums port)
 - OG Gourlay spacing pipeline (SymWidthRight/Left, FIdealSpace, Respace1Bar)
 - Multiple voices per staff, preamble layout, continuation preamble
-- Anacrusis measure width, SMuFL-based line widths
+- Anacrusis measure width, OG line widths
 
 ### Phase 3: Engraving Engine — COMPLETE
 - Beam.cp → beam.rs (GetBeamEndYStems, cross-staff beams)
