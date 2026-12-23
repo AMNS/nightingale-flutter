@@ -151,6 +151,8 @@ class _ScorePageState extends State<ScorePage> {
               image: widget.image,
               width: width,
               height: height,
+              // Without this, an image is never drawn larger than it is.
+              fit: BoxFit.fill,
               filterQuality: FilterQuality.medium,
             ),
           ),

@@ -10,12 +10,12 @@ import 'package:nightingale/score_page.dart';
 const _dpi = 144.0;
 const _pageSize = Size(120, 100); // points
 
-/// A white page with a thin black square on it, centered at [mark].
+/// A white page with a black square on it, centered at [mark].
 Future<ui.Image> _pageWithMark(Offset mark) {
   final recorder = ui.PictureRecorder();
   final canvas = Canvas(recorder)..scale(_dpi / 72);
   canvas.drawRect(Offset.zero & _pageSize, Paint()..color = Colors.white);
-  canvas.drawRect(Rect.fromCenter(center: mark, width: 2, height: 2), Paint());
+  canvas.drawRect(Rect.fromCenter(center: mark, width: 6, height: 6), Paint());
   final size = _pageSize * (_dpi / 72);
   return recorder.endRecording().toImage(size.width.round(), size.height.round());
 }
