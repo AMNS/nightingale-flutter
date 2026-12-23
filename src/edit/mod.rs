@@ -11,6 +11,7 @@
 
 pub mod attached;
 pub mod barlines;
+pub mod clipboard;
 pub mod editor;
 pub mod grace;
 pub mod marks;
@@ -265,6 +266,20 @@ pub enum EditError {
     TooLong,
     /// There is no such page, or nothing on it.
     NoSuchPlace,
+    /// There is nothing to copy but things attached to what would not be.
+    NothingToCopy,
+    /// There is no insertion point to paste at.
+    NoInsertionPoint,
+    /// The clipboard has more staves than there are from the insertion point down.
+    StavesDontFit { clip: i8, below: i8 },
+    /// The clipboard has more staves than the score.
+    TooManyStaves { clip: i8, score: i8 },
+    /// Notes would be pasted in the middle of a tuplet of this voice.
+    InTuplet(i8),
+    /// A beam, slur or tuplet would go from one part to another.
+    CrossPart,
+    /// Slurs or ties would be inside others.
+    NestedSlurs,
     /// There is no key signature on this staff to cancel.
     NoKeyToCancel(i8),
 }
@@ -302,8 +317,16 @@ impl EditSession {
     /// Apply one operation. Returns the note entered or changed, or `None` if it
     /// was removed. On error the score and the undo history are unchanged.
     pub fn apply(&mut self, op: EditOp) -> Result<Option<NoteRef>, EditError> {
+        self.change(|score| apply_to(score, op))
+    }
+
+    /// Make any change to the score, as one step for undo.
+    fn change<T>(
+        &mut self,
+        change: impl FnOnce(&mut InterpretedScore) -> Result<T, EditError>,
+    ) -> Result<T, EditError> {
         let mut score = self.score.clone();
-        let result = apply_to(&mut score, op)?;
+        let result = change(&mut score)?;
         // The raw heap bytes from the file no longer match the objects. Without
         // them the writer rebuilds the heaps.
         score.heaps_raw = None;
@@ -946,6 +969,8 @@ fn repeat_at(score: &InterpretedScore, link: Link) -> Option<Link> {
 #[cfg(test)]
 mod tests;
 
+#[cfg(test)]
+mod clipboard_tests;
 #[cfg(test)]
 mod mark_tests;
 #[cfg(test)]

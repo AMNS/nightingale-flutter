@@ -102,7 +102,7 @@ pub fn insert_dynamic(
     score.dynamics.insert(key, vec![sub]);
     // FixContextForDynamic. Hairpins don't affect velocities.
     if kind < FIRSTHAIRPIN_DYNAM as i8 && kind != ctx.dynamic_type {
-        carry_dynamic(score, sync, staffn, kind);
+        carry_dynamic(score, (sync, NILINK), staffn, kind);
     }
     Ok(())
 }

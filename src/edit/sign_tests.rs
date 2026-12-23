@@ -39,7 +39,7 @@ type InEffect = (i8, Vec<(i8, bool)>, (i8, i8));
 
 /// Where a Staff or Measure object says something else is in effect than the signs
 /// before it do, or a note is not where its clef puts it.
-fn contradictions(score: &InterpretedScore) -> Vec<String> {
+pub(super) fn contradictions(score: &InterpretedScore) -> Vec<String> {
     let mut wrong = Vec::new();
     let mut now: std::collections::HashMap<i8, InEffect> = Default::default();
     let mut context = ContextState::new(crate::draw::helpers::count_staves(score));
@@ -96,7 +96,7 @@ fn contradictions(score: &InterpretedScore) -> Vec<String> {
 
 /// Each note's line or space from middle C, and the accidental in effect on it. A
 /// note tied to the one before sounds as that does.
-fn pitches(score: &InterpretedScore) -> Vec<(Link, i8, Option<u8>)> {
+pub(super) fn pitches(score: &InterpretedScore) -> Vec<(Link, i8, Option<u8>)> {
     let mut all = Vec::new();
     for obj in score.walk() {
         let notes = match obj.data {

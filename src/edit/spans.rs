@@ -123,7 +123,7 @@ pub(super) fn for_voice(
 /// A beam that has been taken away, and what is needed to make it again.
 #[derive(Debug, Clone)]
 pub struct RemovedBeam {
-    syncs: Vec<Link>,
+    pub(super) syncs: Vec<Link>,
     voice: i8,
     beam_rests: u8,
     thin: u8,

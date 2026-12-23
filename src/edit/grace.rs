@@ -28,7 +28,7 @@ pub fn is_grace(score: &InterpretedScore, link: Link) -> bool {
     matches!(score.get(link).map(|o| &o.data), Some(ObjData::GrSync(_)))
 }
 
-fn key_of(score: &InterpretedScore, link: Link) -> Link {
+pub(super) fn key_of(score: &InterpretedScore, link: Link) -> Link {
     score.get(link).map_or(NILINK, |o| o.header.first_sub_obj)
 }
 
@@ -67,7 +67,7 @@ pub(super) fn fix_grace_voice(score: &mut InterpretedScore, link: Link, voice: i
 }
 
 /// The beams over this voice's grace notes, with the grace syncs each includes.
-fn grace_beams(score: &InterpretedScore, voice: i8) -> Vec<(Link, Vec<Link>)> {
+pub(super) fn grace_beams(score: &InterpretedScore, voice: i8) -> Vec<(Link, Vec<Link>)> {
     let beams = score.walk().filter_map(|o| match &o.data {
         ObjData::BeamSet(b) if b.grace != 0 && b.voice == voice => {
             let subs = score.notebeams.get(&o.header.first_sub_obj)?;
@@ -79,7 +79,11 @@ fn grace_beams(score: &InterpretedScore, voice: i8) -> Vec<(Link, Vec<Link>)> {
 }
 
 /// The beam that includes `link`, or that goes across it.
-fn beam_across(score: &InterpretedScore, link: Link, voice: i8) -> Option<(Link, Vec<Link>)> {
+pub(super) fn beam_across(
+    score: &InterpretedScore,
+    link: Link,
+    voice: i8,
+) -> Option<(Link, Vec<Link>)> {
     let order: Vec<Link> = score.walk().map(|o| o.index).collect();
     let at = |l: Link| order.iter().position(|&o| o == l);
     let here = at(link)?;
@@ -91,7 +95,11 @@ fn beam_across(score: &InterpretedScore, link: Link, voice: i8) -> Option<(Link,
 }
 
 /// `RemoveGRBeam`, then `RecomputeGRNoteStems`.
-fn remove_beam(score: &mut InterpretedScore, (beam, syncs): (Link, Vec<Link>), voice: i8) {
+pub(super) fn remove_beam(
+    score: &mut InterpretedScore,
+    (beam, syncs): (Link, Vec<Link>),
+    voice: i8,
+) {
     let key = key_of(score, beam);
     unlink(score, beam);
     score.notebeams.remove(&key);

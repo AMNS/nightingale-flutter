@@ -25,6 +25,10 @@
 - [ ] The other tools: pedal, chord slash, spacer, chord frame, MIDI patch and pan
 - [x] Selecting many things at once; deleting them; beaming notes (`select.rs`)
 - [x] Making and removing tuplets (`tuplets.rs`)
+- [x] Insertion point; cut, copy and paste (`clipboard.rs`)
+- [ ] Paste Merge; Reformat (a system that gets too much pasted into it is squeezed)
+- [ ] Menu bar from the original's menus
+- [ ] Sound: notes as they are entered, then playback
 - [ ] Dragging notes sideways, cut and paste
 
 ### Priority 2: MusicXML Import Polish

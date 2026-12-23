@@ -32,11 +32,48 @@ pub fn insert_barline(
     if let Some(staffn) = spans::tuplet_across(score, before) {
         return Err(EditError::TupletAcross(staffn));
     }
+    let link = create_measure(score, before, previous, kind)?;
+    let staves = score
+        .get(link)
+        .and_then(|o| score.measures.get(&o.header.first_sub_obj));
+    let staves: Vec<i8> = staves
+        .into_iter()
+        .flatten()
+        .map(|m| m.header.staffn)
+        .collect();
+    for staffn in staves {
+        keep_pitches_after_barline(score, link, staffn);
+    }
+
+    let start = measure_time(score, previous);
+    let (_, duration) = object_times(score, previous);
+    if let Some(ObjData::Measure(m)) = score.get_mut(link).map(|o| &mut o.data) {
+        m.l_time_stamp = start + duration;
+    }
+    fix_time_stamps(score, link);
+    number_measures(score, Some(previous));
+    respace_measures(score, previous, link);
+    Ok(())
+}
+
+fn measure_time(score: &InterpretedScore, measure: Link) -> i32 {
+    match score.get(measure).map(|o| &o.data) {
+        Some(ObjData::Measure(m)) => m.l_time_stamp,
+        _ => 0,
+    }
+}
+
+/// `CreateMeasure`: a Measure before `before`, like `previous`, the one it is in, with
+/// what is in effect there. It begins when `previous` does.
+pub(super) fn create_measure(
+    score: &mut InterpretedScore,
+    before: Link,
+    previous: Link,
+    kind: i8,
+) -> Result<Link, EditError> {
     let Some(ObjData::Measure(old)) = score.get(previous).map(|o| o.data.clone()) else {
         return Err(EditError::NotInMeasure(before));
     };
-
-    // CreateMeasure
     let old_key = old.header.first_sub_obj;
     let mut subs = score.measures.get(&old_key).cloned().unwrap_or_default();
     let next = old.r_measure;
@@ -79,20 +116,8 @@ pub fn insert_barline(
         sub.x_mn_std_offset = 0;
         sub.y_mn_std_offset = 0;
     }
-    let staves: Vec<i8> = subs.iter().map(|m| m.header.staffn).collect();
     score.measures.insert(key, subs);
-    for staffn in staves {
-        keep_pitches_after_barline(score, link, staffn);
-    }
-
-    let (_, duration) = object_times(score, previous);
-    if let Some(ObjData::Measure(m)) = score.get_mut(link).map(|o| &mut o.data) {
-        m.l_time_stamp = old.l_time_stamp + duration;
-    }
-    fix_time_stamps(score, link);
-    number_measures(score, Some(previous));
-    respace_measures(score, previous, link);
-    Ok(())
+    Ok(link)
 }
 
 /// `NewPseudoMeas`: a dotted or double bar that is not a barline. `kind` is from
@@ -104,15 +129,7 @@ pub fn insert_pseudo_barline(
 ) -> Result<(), EditError> {
     let before = insert_point(score, before)?;
     let measure = left_measure(score, before)?;
-    let subs = score.measures.get(&measure).into_iter().flatten();
-    let subs: Vec<APsMeas> = subs
-        .map(|m| APsMeas {
-            header: plain_header(m.header.staffn, kind),
-            conn_above: m.conn_above,
-            filler1: 0,
-            conn_staff: m.conn_staff,
-        })
-        .collect();
+    let subs = pseudo_subs(score, measure, kind);
     let key = score.psmeas_subs.keys().max().map_or(1, |k| k + 1);
     let link = insert_object(score, before, PSMEAS_TYPE, key, subs.len(), |header| {
         ObjData::PsMeas(PsMeas { header, filler: 0 })
@@ -130,15 +147,7 @@ pub fn insert_repeat(
 ) -> Result<(), EditError> {
     let before = insert_point(score, before)?;
     let measure = left_measure(score, before)?;
-    let subs = score.measures.get(&measure).into_iter().flatten();
-    let subs: Vec<ARptEnd> = subs
-        .map(|m| ARptEnd {
-            header: plain_header(m.header.staffn, 0),
-            conn_above: m.conn_above as u8,
-            filler: 0,
-            conn_staff: m.conn_staff,
-        })
-        .collect();
+    let subs = repeat_subs(score, measure);
     let repeat =
         |o: &&crate::ngl::interpret::InterpretedObject| matches!(o.data, ObjData::RptEnd(_));
     let up_to = |o: &&crate::ngl::interpret::InterpretedObject| o.index != before;
@@ -164,6 +173,31 @@ pub fn insert_repeat(
     Ok(())
 }
 
+/// The parts of a pseudo-measure on each staff, joined as the barline with the subobject
+/// key `measure` is.
+pub(super) fn pseudo_subs(score: &InterpretedScore, measure: Link, kind: i8) -> Vec<APsMeas> {
+    let subs = score.measures.get(&measure).into_iter().flatten();
+    subs.map(|m| APsMeas {
+        header: plain_header(m.header.staffn, kind),
+        conn_above: m.conn_above,
+        filler1: 0,
+        conn_staff: m.conn_staff,
+    })
+    .collect()
+}
+
+/// The same for a repeat bar.
+pub(super) fn repeat_subs(score: &InterpretedScore, measure: Link) -> Vec<ARptEnd> {
+    let subs = score.measures.get(&measure).into_iter().flatten();
+    subs.map(|m| ARptEnd {
+        header: plain_header(m.header.staffn, 0),
+        conn_above: m.conn_above as u8,
+        filler: 0,
+        conn_staff: m.conn_staff,
+    })
+    .collect()
+}
+
 fn plain_header(staffn: i8, sub_type: i8) -> SubObjHeader {
     SubObjHeader {
         next: NILINK,
@@ -176,7 +210,7 @@ fn plain_header(staffn: i8, sub_type: i8) -> SubObjHeader {
 }
 
 /// Key of the subobjects of the Measure before `link`.
-fn left_measure(score: &InterpretedScore, link: Link) -> Result<Link, EditError> {
+pub(super) fn left_measure(score: &InterpretedScore, link: Link) -> Result<Link, EditError> {
     let left = score.get(link).map_or(NILINK, |o| o.header.left);
     let measure = measure_of(score, left).and_then(|m| score.get(m));
     measure
@@ -186,7 +220,7 @@ fn left_measure(score: &InterpretedScore, link: Link) -> Result<Link, EditError>
 
 /// `IsFakeMeasure`: whether a Measure only ends the one before, or goes on from the
 /// last one of the system before.
-fn is_fake(score: &InterpretedScore, measure: Link) -> bool {
+pub(super) fn is_fake(score: &InterpretedScore, measure: Link) -> bool {
     let first_in_system = |m: Link| starts_system(score, m);
     let is_empty = |m: Link| {
         let end = end_meas_search(score, m);

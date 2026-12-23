@@ -78,7 +78,7 @@ pub(super) fn other_half(score: &InterpretedScore, slur: Link) -> Option<Link> {
 }
 
 /// Take away one slur object, and the flags of the notes at its ends.
-fn remove_slur(score: &mut InterpretedScore, slur: Link) {
+pub(super) fn remove_slur(score: &mut InterpretedScore, slur: Link) {
     let Some(obj) = score.get(slur) else { return };
     let key = obj.header.first_sub_obj;
     let ObjData::Slur(s) = &obj.data else { return };
@@ -202,15 +202,20 @@ pub(super) fn fix_dynamic_context(score: &mut InterpretedScore, link: Link) {
     if new == old || !(1..FIRSTHAIRPIN_DYNAM as i8).contains(&new) {
         return;
     }
-    carry_dynamic(score, after, staffn, new);
+    carry_dynamic(score, (after, NILINK), staffn, new);
 }
 
 /// `EFixContForDynamic`: a dynamic mark applies from `from` as far as the next one on
 /// the staff.
-pub(super) fn carry_dynamic(score: &mut InterpretedScore, from: Link, staffn: i8, new: i8) {
+pub(super) fn carry_dynamic(
+    score: &mut InterpretedScore,
+    (from, end): (Link, Link),
+    staffn: i8,
+    new: i8,
+) {
     let is_mark = |data: &ObjData| matches!(data, ObjData::Dynamic(d) if d.dynamic_type < FIRSTHAIRPIN_DYNAM as i8);
     let mut cur = from;
-    while let Some(obj) = score.get(cur) {
+    while let Some(obj) = score.get(cur).filter(|_| cur != end) {
         let key = obj.header.first_sub_obj;
         let next = obj.header.right;
         match &obj.data {

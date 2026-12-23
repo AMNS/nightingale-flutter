@@ -100,6 +100,9 @@ class ScorePage extends StatefulWidget {
   /// Where what is selected is, and what the mouse is passing over to select it.
   final List<Rect> selection;
   final Rect? wipe;
+
+  /// Where the insertion point is, when nothing is selected.
+  final Rect? caret;
   final EntryMark? mark;
   final SlurMark? slur;
   final HairpinMark? hairpin;
@@ -122,6 +125,7 @@ class ScorePage extends StatefulWidget {
     required this.zoom,
     this.selection = const [],
     this.wipe,
+    this.caret,
     this.mark,
     this.slur,
     this.hairpin,
@@ -182,6 +186,7 @@ class _ScorePageState extends State<ScorePage> {
               zoom: widget.zoom,
               selection: widget.selection,
               wipe: widget.wipe,
+              caret: widget.caret,
               mark: widget.mark,
               slur: widget.slur,
               hairpin: widget.hairpin,
@@ -209,6 +214,7 @@ class _OverlayPainter extends CustomPainter {
   final double zoom;
   final List<Rect> selection;
   final Rect? wipe;
+  final Rect? caret;
   final EntryMark? mark;
   final SlurMark? slur;
   final HairpinMark? hairpin;
@@ -220,6 +226,7 @@ class _OverlayPainter extends CustomPainter {
     required this.zoom,
     required this.selection,
     required this.wipe,
+    required this.caret,
     required this.mark,
     required this.slur,
     required this.hairpin,
@@ -245,6 +252,15 @@ class _OverlayPainter extends CustomPainter {
     }
     final over = wipe;
     if (over != null) canvas.drawRect(_onScreen(over), _invert);
+    final point = caret;
+    if (point != null) {
+      // One screen pixel wide at any zoom.
+      final line = _onScreen(point);
+      canvas.drawRect(
+        Rect.fromLTWH(line.left.roundToDouble(), line.top, 1, line.height),
+        Paint(),
+      );
+    }
     final m = mark;
     if (m != null) _paintMark(canvas, m);
     final curve = slur;
@@ -339,6 +355,7 @@ class _OverlayPainter extends CustomPainter {
       zoom != old.zoom ||
       !listEquals(selection, old.selection) ||
       wipe != old.wipe ||
+      caret != old.caret ||
       mark != old.mark ||
       slur != old.slur ||
       hairpin != old.hairpin ||
