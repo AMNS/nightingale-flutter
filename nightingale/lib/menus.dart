@@ -1,0 +1,163 @@
+import 'dart:io' show Platform;
+
+import 'package:flutter/services.dart';
+import 'package:material_ui/material_ui.dart';
+
+import 'src/rust/api/editor.dart';
+
+/// Codes of the original's menu commands that do something here: 100 times the menu,
+/// plus the place in it.
+abstract final class Command {
+  static const open = 202;
+  static const save = 207;
+  static const saveAs = 208;
+  static const revert = 209;
+  static const exportMidi = 212;
+  static const openNotelist = 215;
+  static const quit = 227;
+  static const undo = 301;
+  static const cut = 303;
+  static const copy = 304;
+  static const paste = 305;
+  static const clear = 307;
+  static const selectAll = 316;
+  static const insertByPosition = 603;
+  static const beam = 1102;
+  static const tuplet = 1106;
+  static const goTo = 701;
+  static const goToSelection = 702;
+  static const reduce = 704;
+  static const enlarge = 705;
+  static const redraw = 717;
+
+  /// The first of the sizes, and what they are.
+  static const firstSize = 2501;
+  static const sizes = [0.25, 0.38, 0.5, 0.75, 1.0, 1.5, 2.0, 3.0, 4.0, 6.0];
+}
+
+/// What a menu command does now.
+class MenuCommand {
+  /// Null if it can't be used now.
+  final VoidCallback? run;
+
+  /// Shown in place of the usual text.
+  final String? text;
+
+  /// For something that is on or off.
+  final bool checked;
+
+  const MenuCommand(this.run, {this.text, this.checked = false});
+}
+
+/// The keys for a menu item, or null if it has none.
+SingleActivator? shortcutFor(MenuItemDto item) {
+  if (item.key.isEmpty) return null;
+  // Keys that give a character are known by it.
+  final key = LogicalKeyboardKey(item.key.toLowerCase().codeUnitAt(0));
+  final isMac = Platform.isMacOS;
+  return SingleActivator(
+    key,
+    meta: isMac,
+    control: !isMac,
+    shift: item.shift,
+    alt: item.option,
+  );
+}
+
+/// The code of the first command with these keys that can be used now, or null.
+int? commandForKey(
+  List<MenuDto> menus,
+  Map<int, MenuCommand> commands, {
+  required LogicalKeyboardKey key,
+  required bool shift,
+  required bool option,
+}) {
+  for (final menu in menus) {
+    for (final item in [...menu.items, ...menu.submenuItems]) {
+      if (item.key.toLowerCase() != key.keyLabel.toLowerCase()) continue;
+      if (item.key.isEmpty || item.shift != shift || item.option != option) continue;
+      if (commands[item.code]?.run != null) return item.code;
+    }
+  }
+  return null;
+}
+
+/// The original's menus, for the Mac's menu bar. What isn't in [commands] is there, but
+/// can't be chosen.
+List<PlatformMenuItem> platformMenus(
+  List<MenuDto> menus,
+  Map<int, MenuCommand> commands,
+) {
+  PlatformMenuItem item(MenuDto menu, MenuItemDto i) {
+    if (i.submenu.isNotEmpty) {
+      return PlatformMenu(
+        label: i.text,
+        menus: [
+          for (final s in menu.submenuItems)
+            if (i.submenu.contains(s.code)) item(menu, s),
+        ],
+      );
+    }
+    final command = commands[i.code];
+    final text = command?.text ?? i.text;
+    return PlatformMenuItem(
+      // Flutter's menus have no check marks of their own.
+      label: command?.checked ?? false ? '✓ $text' : text,
+      shortcut: shortcutFor(i),
+      onSelected: command?.run,
+    );
+  }
+
+  return [
+    const PlatformMenu(
+      label: 'Nightingale',
+      menus: [
+        PlatformMenuItemGroup(
+          members: [
+            PlatformProvidedMenuItem(type: PlatformProvidedMenuItemType.about),
+          ],
+        ),
+        PlatformMenuItemGroup(
+          members: [
+            PlatformProvidedMenuItem(type: PlatformProvidedMenuItemType.hide),
+            PlatformProvidedMenuItem(
+              type: PlatformProvidedMenuItemType.hideOtherApplications,
+            ),
+          ],
+        ),
+        PlatformProvidedMenuItem(type: PlatformProvidedMenuItemType.quit),
+      ],
+    ),
+    for (final menu in menus)
+      PlatformMenu(
+        label: menu.title,
+        menus: [
+          for (final group in _groups(menu.items))
+            PlatformMenuItemGroup(
+              members: [for (final i in group) item(menu, i)],
+            ),
+        ],
+      ),
+  ];
+}
+
+/// The items between separators. Quit is in the application's own menu on a Mac.
+List<List<MenuItemDto>> _groups(List<MenuItemDto> items) {
+  final groups = [<MenuItemDto>[]];
+  for (final item in items) {
+    if (item.text.isEmpty) {
+      groups.add([]);
+    } else if (item.code != Command.quit) {
+      groups.last.add(item);
+    }
+  }
+  return groups.where((g) => g.isNotEmpty).toList();
+}
+
+/// The size before or after [now] in the original's list, or null at the end of it.
+double? nextSize(double now, {required bool larger}) {
+  if (larger) {
+    return Command.sizes.where((s) => s > now + 0.001).firstOrNull;
+  }
+  return Command.sizes.where((s) => s < now - 0.001).lastOrNull;
+}

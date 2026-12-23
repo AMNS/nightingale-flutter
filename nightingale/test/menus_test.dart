@@ -1,0 +1,103 @@
+// The menus: which commands the keys choose, and what is shown. No Rust bridge calls.
+
+import 'dart:typed_data' show Int32List;
+
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:nightingale/menus.dart';
+import 'package:nightingale/src/rust/api/editor.dart';
+
+MenuItemDto _item(
+  int code,
+  String text, {
+  String key = '',
+  bool shift = false,
+  bool option = false,
+  List<int> submenu = const [],
+}) => MenuItemDto(
+  code: code,
+  text: text,
+  key: key,
+  shift: shift,
+  option: option,
+  submenu: Int32List.fromList(submenu),
+);
+
+final _menus = [
+  MenuDto(
+    title: 'File',
+    items: [
+      _item(207, 'Save', key: 'S'),
+      _item(208, 'Save As…', key: 'S', shift: true),
+      _item(217, ''),
+      _item(227, 'Quit', key: 'Q'),
+    ],
+    submenuItems: const [],
+  ),
+  MenuDto(
+    title: 'View',
+    items: [
+      _item(705, 'Enlarge', key: ']'),
+      _item(706, 'Reduce/Enlarge to', submenu: [2501, 2502]),
+    ],
+    submenuItems: [
+      _item(2501, '25%', key: '1', option: true),
+      _item(2502, '38%', key: '2', option: true),
+    ],
+  ),
+];
+
+void main() {
+  final commands = {
+    207: MenuCommand(() {}),
+    208: MenuCommand(() {}),
+    705: const MenuCommand(null),
+    2501: MenuCommand(() {}, checked: true),
+  };
+
+  int? pressed(LogicalKeyboardKey key, {bool shift = false, bool option = false}) =>
+      commandForKey(_menus, commands, key: key, shift: shift, option: option);
+
+  test('keys choose the command with the same modifiers', () {
+    expect(pressed(LogicalKeyboardKey.keyS), 207);
+    expect(pressed(LogicalKeyboardKey.keyS, shift: true), 208);
+    expect(pressed(LogicalKeyboardKey.keyS, option: true), isNull);
+    expect(pressed(LogicalKeyboardKey.digit1, option: true), 2501);
+  });
+
+  test('a command that can not be used now is not chosen', () {
+    expect(pressed(LogicalKeyboardKey.bracketRight), isNull);
+    expect(pressed(LogicalKeyboardKey.keyQ), isNull);
+  });
+
+  test('all of the items are there, but only some can be chosen', () {
+    final bar = platformMenus(_menus, commands).cast<PlatformMenu>();
+    expect(bar.map((m) => m.label), ['Nightingale', 'File', 'View']);
+    final items = <String, bool>{};
+    void visit(PlatformMenuItem item) {
+      if (item is PlatformMenuItemGroup) {
+        item.members.forEach(visit);
+      } else if (item is PlatformMenu) {
+        item.menus.forEach(visit);
+      } else {
+        items[item.label] = item.onSelected != null;
+      }
+    }
+
+    bar.skip(1).forEach(visit);
+    expect(items['Save'], isTrue);
+    expect(items['Enlarge'], isFalse);
+    expect(items['✓ 25%'], isTrue);
+    expect(items['38%'], isFalse);
+    expect(items.containsKey('Quit'), isFalse);
+  });
+
+  test('sizes go up and down the original list', () {
+    expect(nextSize(1.5, larger: true), 2.0);
+    expect(nextSize(1.5, larger: false), 1.0);
+    expect(nextSize(1.7, larger: false), 1.5);
+    expect(nextSize(6, larger: true), isNull);
+    expect(nextSize(0.25, larger: false), isNull);
+  });
+}

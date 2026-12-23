@@ -6,8 +6,8 @@
 import '../frb_generated.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These functions are ignored because they are not marked as `pub`: `act`, `drag`, `editor`, `look`, `point`, `rect_dto`, `take_fonts`, `tool_for`
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
+// These functions are ignored because they are not marked as `pub`: `act`, `drag`, `editor`, `look`, `point`, `rect_dto`, `take_fonts`, `tool_for`, `write_file`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
 
 /// Open the contents of an .ngl file, in place of any score open before.
 Future<EditorStateDto> editorOpen({required List<int> data}) =>
@@ -99,6 +99,13 @@ Future<EditorStateDto> editorSetInsertByPosition({required bool byPosition}) =>
 /// Save the open score as an .ngl file, replacing any file at that path.
 Future<EditorStateDto> editorSave({required String path}) =>
     RustLib.instance.api.crateApiEditorEditorSave(path: path);
+
+/// Save the open score as a MIDI file.
+Future<EditorStateDto> editorExportMidi({required String path}) =>
+    RustLib.instance.api.crateApiEditorEditorExportMidi(path: path);
+
+/// The original's menu bar.
+List<MenuDto> menuBar() => RustLib.instance.api.crateApiEditorMenuBar();
 
 /// Draw one page of the open score, counting from 0. `shown` is the `look` of the page
 /// shown now at this resolution, if any. If that is still right, nothing is drawn.
@@ -337,6 +344,11 @@ class EditorStateDto {
 
   /// Whether anything has been cut or copied.
   final bool canPaste;
+
+  /// Whether any note is selected, any that is beamed, and any in a tuplet.
+  final bool hasNotes;
+  final bool hasBeamed;
+  final bool hasTupled;
   final bool canUndo;
   final bool canRedo;
 
@@ -349,6 +361,9 @@ class EditorStateDto {
     required this.selection,
     this.caret,
     required this.canPaste,
+    required this.hasNotes,
+    required this.hasBeamed,
+    required this.hasTupled,
     required this.canUndo,
     required this.canRedo,
     required this.unsaved,
@@ -361,6 +376,9 @@ class EditorStateDto {
       selection.hashCode ^
       caret.hashCode ^
       canPaste.hashCode ^
+      hasNotes.hashCode ^
+      hasBeamed.hashCode ^
+      hasTupled.hashCode ^
       canUndo.hashCode ^
       canRedo.hashCode ^
       unsaved.hashCode;
@@ -375,6 +393,9 @@ class EditorStateDto {
           selection == other.selection &&
           caret == other.caret &&
           canPaste == other.canPaste &&
+          hasNotes == other.hasNotes &&
+          hasBeamed == other.hasBeamed &&
+          hasTupled == other.hasTupled &&
           canUndo == other.canUndo &&
           canRedo == other.canRedo &&
           unsaved == other.unsaved;
@@ -425,6 +446,77 @@ class EntryFeedbackDto {
           lineSpace == other.lineSpace &&
           staffLines == other.staffLines &&
           inside == other.inside;
+}
+
+class MenuDto {
+  final String title;
+  final List<MenuItemDto> items;
+  final List<MenuItemDto> submenuItems;
+
+  const MenuDto({
+    required this.title,
+    required this.items,
+    required this.submenuItems,
+  });
+
+  @override
+  int get hashCode => title.hashCode ^ items.hashCode ^ submenuItems.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is MenuDto &&
+          runtimeType == other.runtimeType &&
+          title == other.title &&
+          items == other.items &&
+          submenuItems == other.submenuItems;
+}
+
+/// One line of a menu. See `menu_bar::Item`.
+class MenuItemDto {
+  /// 100 times the menu's ID, plus the place of the item, from 1.
+  final int code;
+
+  /// Empty for a separator.
+  final String text;
+
+  /// The key to press with the Command key, or empty.
+  final String key;
+  final bool shift;
+  final bool option;
+
+  /// Codes of the items it opens, in `submenu_items` of its menu.
+  final Int32List submenu;
+
+  const MenuItemDto({
+    required this.code,
+    required this.text,
+    required this.key,
+    required this.shift,
+    required this.option,
+    required this.submenu,
+  });
+
+  @override
+  int get hashCode =>
+      code.hashCode ^
+      text.hashCode ^
+      key.hashCode ^
+      shift.hashCode ^
+      option.hashCode ^
+      submenu.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is MenuItemDto &&
+          runtimeType == other.runtimeType &&
+          code == other.code &&
+          text == other.text &&
+          key == other.key &&
+          shift == other.shift &&
+          option == other.option &&
+          submenu == other.submenu;
 }
 
 /// Where the mouse went down and up, and its height when last moved without a modifier

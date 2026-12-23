@@ -9,6 +9,7 @@ pub mod format_menu;
 pub mod groups_commands;
 pub mod groups_menu;
 pub mod master_page_menu;
+pub mod menu_bar;
 pub mod menus;
 pub mod move_meas_sys;
 pub mod notes_menu;
