@@ -5,10 +5,9 @@
 
 import '../frb_generated.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
-import 'score.dart';
 
-// These functions are ignored because they are not marked as `pub`: `act`, `editor`, `point`, `rect_dto`, `tool_for`
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `clone`, `clone`, `clone`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
+// These functions are ignored because they are not marked as `pub`: `act`, `editor`, `look`, `point`, `rect_dto`, `take_fonts`, `tool_for`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
 
 /// Open the contents of an .ngl file, in place of any score open before.
 Future<EditorStateDto> editorOpen({required List<int> data}) =>
@@ -63,12 +62,15 @@ Future<EditorStateDto> editorSetInsertByPosition({required bool byPosition}) =>
 Future<EditorStateDto> editorSave({required String path}) =>
     RustLib.instance.api.crateApiEditorEditorSave(path: path);
 
-/// Draw one page of the open score, counting from 0. The bitmap is empty if there
-/// is no such page.
-Future<PageBitmapDto> editorRenderPage(
-        {required int page, required String fontDir, required double dpi}) =>
-    RustLib.instance.api
-        .crateApiEditorEditorRenderPage(page: page, fontDir: fontDir, dpi: dpi);
+/// Draw one page of the open score, counting from 0. `shown` is the `look` of the page
+/// shown now at this resolution, if any. If that is still right, nothing is drawn.
+Future<EditorPageDto> editorRenderPage(
+        {required int page,
+        required String fontDir,
+        required double dpi,
+        PlatformInt64? shown}) =>
+    RustLib.instance.api.crateApiEditorEditorRenderPage(
+        page: page, fontDir: fontDir, dpi: dpi, shown: shown);
 
 /// Enter a key signature at a point: more than 0 for sharps, less for flats, or 0 to
 /// cancel the one before. On all staves, or on the one at the point.
@@ -165,6 +167,40 @@ List<ToolDto> paletteTools() =>
 /// Code of the tool that typing `character` picks, or -1.
 int toolCodeForKey({required String character}) =>
     RustLib.instance.api.crateApiEditorToolCodeForKey(character: character);
+
+/// A page of the open score, as drawn.
+class EditorPageDto {
+  /// Stands for what is on the page, whatever the resolution.
+  final PlatformInt64 look;
+
+  /// Size in pixels, or 0 if there is no such page or it looks as before.
+  final int width;
+  final int height;
+
+  /// Premultiplied RGBA, width * height * 4 bytes.
+  final Uint8List rgba;
+
+  const EditorPageDto({
+    required this.look,
+    required this.width,
+    required this.height,
+    required this.rgba,
+  });
+
+  @override
+  int get hashCode =>
+      look.hashCode ^ width.hashCode ^ height.hashCode ^ rgba.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is EditorPageDto &&
+          runtimeType == other.runtimeType &&
+          look == other.look &&
+          width == other.width &&
+          height == other.height &&
+          rgba == other.rgba;
+}
 
 /// The pages of the open score.
 class EditorPagesDto {
