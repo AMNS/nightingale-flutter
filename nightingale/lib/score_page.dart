@@ -103,6 +103,9 @@ class ScorePage extends StatefulWidget {
   final SlurMark? slur;
   final HairpinMark? hairpin;
 
+  /// A line being drawn, from point to point.
+  final List<Offset> lines;
+
   /// The cursor over the page, or null for the system's arrow.
   final DrawnCursor? cursor;
 
@@ -120,6 +123,7 @@ class ScorePage extends StatefulWidget {
     this.mark,
     this.slur,
     this.hairpin,
+    this.lines = const [],
     this.cursor,
     this.onDown,
     this.onMove,
@@ -178,6 +182,7 @@ class _ScorePageState extends State<ScorePage> {
               mark: widget.mark,
               slur: widget.slur,
               hairpin: widget.hairpin,
+              lines: widget.lines,
               cursor: widget.cursor,
               mouse: _mouse,
             ),
@@ -203,6 +208,7 @@ class _OverlayPainter extends CustomPainter {
   final EntryMark? mark;
   final SlurMark? slur;
   final HairpinMark? hairpin;
+  final List<Offset> lines;
   final DrawnCursor? cursor;
   final ValueListenable<Offset?> mouse;
 
@@ -212,6 +218,7 @@ class _OverlayPainter extends CustomPainter {
     required this.mark,
     required this.slur,
     required this.hairpin,
+    required this.lines,
     required this.cursor,
     required this.mouse,
   }) : super(repaint: mouse);
@@ -237,6 +244,13 @@ class _OverlayPainter extends CustomPainter {
     if (curve != null) _paintSlur(canvas, curve);
     final wedge = hairpin;
     if (wedge != null) _paintHairpin(canvas, wedge);
+    for (var i = 1; i < lines.length; i++) {
+      canvas.drawLine(
+        lines[i - 1] * zoom,
+        lines[i] * zoom,
+        Paint()..strokeWidth = 1,
+      );
+    }
     final at = mouse.value;
     if (at != null) cursor?.paint(canvas, at);
   }
@@ -320,5 +334,6 @@ class _OverlayPainter extends CustomPainter {
       mark != old.mark ||
       slur != old.slur ||
       hairpin != old.hairpin ||
+      !listEquals(lines, old.lines) ||
       cursor != old.cursor;
 }

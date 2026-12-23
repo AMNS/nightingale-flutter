@@ -21,7 +21,8 @@
 - [x] Selecting and deleting clefs, signatures and barlines
 - [x] Dynamics, hairpins, articulations, ornaments, fingerings, tremolo (`marks.rs`)
 - [x] Quick redraws: optimized debug builds, fonts kept, unchanged pages skipped
-- [ ] The other tools: text, tempo, chord symbols, endings, lines, pedal, chord slash
+- [x] Text, rehearsal marks, chord symbols, tempo marks, endings, lines, arpeggios (`texts.rs`)
+- [ ] The other tools: pedal, chord slash, spacer, chord frame, MIDI patch and pan
 - [ ] Dragging notes sideways, selecting ranges, cut and paste
 
 ### Priority 2: MusicXML Import Polish

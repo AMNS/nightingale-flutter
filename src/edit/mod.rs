@@ -19,6 +19,7 @@ pub mod place;
 pub mod signs;
 pub mod slurs;
 pub mod spans;
+pub mod texts;
 
 use crate::accidentals::del_note_fix_accs;
 use crate::basic_types::{Ddist, Link, NILINK};
@@ -30,6 +31,7 @@ use crate::respace::respace_measure;
 use crate::time_stamps::{end_meas_search, fix_time_stamps, measure_of};
 use marks::HairpinEnd;
 use signs::SignPlace;
+use texts::{NewEnding, NewTempo, NewText, TextPlace};
 
 /// Address of one note or grace note: its Sync's or grace Sync's link, and its index among the sync's notes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -55,18 +57,30 @@ pub struct NewNote {
 }
 
 /// One change to the score.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub enum EditOp {
     /// Enter a note or rest at a new time, before the object `before`, which is
     /// any object in a measure or the one that ends it.
-    InsertSync { before: Link, note: NewNote },
+    InsertSync {
+        before: Link,
+        note: NewNote,
+    },
     /// Enter a note or rest at the time of an existing sync. If its voice is there
     /// already it joins the chord, and takes the chord's duration.
-    AddNoteToSync { sync: Link, note: NewNote },
+    AddNoteToSync {
+        sync: Link,
+        note: NewNote,
+    },
     /// Enter a grace note as a new grace sync before the object `before`.
-    InsertGrace { before: Link, note: NewNote },
+    InsertGrace {
+        before: Link,
+        note: NewNote,
+    },
     /// Enter a grace note at an existing grace sync.
-    AddToGrace { sync: Link, note: NewNote },
+    AddToGrace {
+        sync: Link,
+        note: NewNote,
+    },
     /// Move a note to another line or space, with accidental `accident`.
     SetNotePitch {
         note: NoteRef,
@@ -74,9 +88,16 @@ pub enum EditOp {
         accident: u8,
     },
     /// Change the duration of a note or rest, and of the rest of its chord.
-    SetNoteDuration { note: NoteRef, l_dur: i8, ndots: u8 },
+    SetNoteDuration {
+        note: NoteRef,
+        l_dur: i8,
+        ndots: u8,
+    },
     /// Tie or slur a note to the sync `to`, or to the next in its voice.
-    AddSlur { note: NoteRef, to: Option<Link> },
+    AddSlur {
+        note: NoteRef,
+        to: Option<Link>,
+    },
     /// Enter a clef on a staff.
     InsertClef {
         place: SignPlace,
@@ -99,13 +120,22 @@ pub enum EditOp {
         denominator: i8,
     },
     /// Put a barline before an object. `kind` is from `BarlineType`.
-    InsertBarline { before: Link, kind: i8 },
+    InsertBarline {
+        before: Link,
+        kind: i8,
+    },
     /// Put a dotted or double bar that is not a barline before an object. `kind` is
     /// from `PsMeasType`.
-    InsertPseudoBarline { before: Link, kind: i8 },
+    InsertPseudoBarline {
+        before: Link,
+        kind: i8,
+    },
     /// Put a repeat bar that is not a barline before an object. `kind` is from
     /// `RptEndType`.
-    InsertRepeat { before: Link, kind: i8 },
+    InsertRepeat {
+        before: Link,
+        kind: i8,
+    },
     /// Enter a dynamic mark at a sync, or a hairpin that starts there. `kind` is from
     /// `DynamicType`. `x` is from the left edge of the staff, `half_ln` from its top.
     InsertDynamic {
@@ -123,15 +153,53 @@ pub enum EditOp {
         code: u8,
         q_level: Option<i16>,
     },
+    /// Enter text, a rehearsal mark or a chord symbol.
+    InsertText {
+        place: TextPlace,
+        text: NewText,
+    },
+    /// Enter a tempo mark at an object, at a height in half-lines from the top of the
+    /// staff.
+    InsertTempo {
+        at: Link,
+        staffn: i8,
+        half_ln: i16,
+        tempo: NewTempo,
+    },
+    InsertEnding(NewEnding),
+    /// Draw a line between two notes.
+    InsertLine {
+        from: NoteRef,
+        to: NoteRef,
+    },
+    /// Put an arpeggio sign before the chord of a note, or a bracket.
+    InsertArpeggio {
+        note: NoteRef,
+        bracket: bool,
+    },
+    /// Delete anything of the kinds above.
+    RemoveText {
+        link: Link,
+    },
     /// Delete a dynamic mark or hairpin.
-    RemoveDynamic { link: Link },
+    RemoveDynamic {
+        link: Link,
+    },
     /// Delete one of a note's modifiers.
-    RemoveModifier { note: NoteRef, index: usize },
+    RemoveModifier {
+        note: NoteRef,
+        index: usize,
+    },
     /// Delete a clef, signature or bar. A clef or signature goes from the staves
     /// given, the first and last of a range; a bar goes from all.
-    RemoveSign { link: Link, staves: (i8, i8) },
+    RemoveSign {
+        link: Link,
+        staves: (i8, i8),
+    },
     /// Remove a note or rest. If it is the only one in its sync, that goes too.
-    RemoveNote { note: NoteRef },
+    RemoveNote {
+        note: NoteRef,
+    },
 }
 
 /// Why an edit could not be applied. The score is left unchanged.
@@ -171,6 +239,12 @@ pub enum EditError {
     TupletAcross(i8),
     /// A hairpin would start in another measure than the note it is attached to.
     HairpinStart,
+    /// A Nightingale file can't hold this character.
+    NotMacRoman(char),
+    /// Text can be 255 characters long at most.
+    TooLong,
+    /// There is no such page, or nothing on it.
+    NoSuchPlace,
     /// There is no key signature on this staff to cancel.
     NoKeyToCancel(i8),
 }
@@ -280,6 +354,22 @@ fn apply_to(score: &mut InterpretedScore, op: EditOp) -> Result<Option<NoteRef>,
             code,
             q_level,
         } => marks::add_modifier(score, note, code, q_level).map(|_| Some(note)),
+        EditOp::InsertText { place, text } => texts::insert_text(score, place, &text).map(|_| None),
+        EditOp::InsertTempo {
+            at,
+            staffn,
+            half_ln,
+            tempo,
+        } => texts::insert_tempo(score, at, staffn, half_ln, &tempo).map(|_| None),
+        EditOp::InsertEnding(ending) => texts::insert_ending(score, ending).map(|_| None),
+        EditOp::InsertLine { from, to } => texts::insert_line(score, from, to).map(|_| None),
+        EditOp::InsertArpeggio { note, bracket } => {
+            texts::insert_arpeggio(score, note, bracket).map(|_| Some(note))
+        }
+        EditOp::RemoveText { link } => {
+            texts::remove(score, link);
+            Ok(None)
+        }
         EditOp::RemoveDynamic { link } => {
             marks::remove_dynamic(score, link);
             Ok(None)
@@ -748,3 +838,5 @@ mod tests;
 mod mark_tests;
 #[cfg(test)]
 mod sign_tests;
+#[cfg(test)]
+mod text_tests;

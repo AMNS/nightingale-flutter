@@ -5,13 +5,15 @@
 //! pixels; here points on the page take their place, so zooming changes nothing.
 
 use super::signs::SignPlace;
+use super::texts::{NewEnding, TextPlace};
 use super::{EditOp, NewNote, NoteRef};
 use crate::basic_types::{Ddist, Link, NILINK};
 use crate::context::ContextState;
-use crate::defs::{AC_DBLFLAT, AC_DBLSHARP, AC_FLAT, AC_NATURAL, AC_SHARP};
+use crate::defs::{AC_DBLFLAT, AC_DBLSHARP, AC_FLAT, AC_NATURAL, AC_SHARP, NOONE};
 use crate::draw::draw_nrgr::find_stem_down;
 use crate::ngl::interpret::{InterpretedObject, InterpretedScore, ObjData};
 use crate::obj_types::{ANote, Context};
+use crate::render::{CommandRenderer, RenderCommand};
 use crate::time_stamps::{calc_note_l_dur, measure_of, object_times};
 use std::collections::HashMap;
 
@@ -1109,6 +1111,8 @@ pub enum MarkRef {
     Dynamic(Link),
     /// A note, and which of its modifiers.
     Modifier(NoteRef, usize),
+    /// Text, a tempo mark, an ending, a line or an arpeggio sign.
+    Text(Link),
 }
 
 /// About where the marks of an object are.
@@ -1204,22 +1208,29 @@ fn mark_rects(
             }
             found
         }
-        _ => Vec::new(),
+        _ => {
+            let rect = text_rect(score, obj, context, page);
+            rect.map(|r| (MarkRef::Text(obj.index), r))
+                .into_iter()
+                .collect()
+        }
     }
 }
 
-/// The dynamic, or the modifier of a note, at a point.
+/// The dynamic, modifier or text at a point.
 pub fn mark_at_point(score: &InterpretedScore, p: PagePoint) -> Option<MarkRef> {
-    find_mark(score, |_, r| r.contains(p)).map(|(m, _)| m)
+    find_mark(score, Some(p.page), |_, r| r.contains(p)).map(|(m, _)| m)
 }
 
 /// Where a dynamic or modifier is on its page.
 pub fn mark_rect(score: &InterpretedScore, mark: MarkRef) -> Option<PageRect> {
-    find_mark(score, |m, _| m == mark).map(|(_, r)| r)
+    find_mark(score, None, |m, _| m == mark).map(|(_, r)| r)
 }
 
+/// `only_page` leaves out the other pages.
 fn find_mark(
     score: &InterpretedScore,
+    only_page: Option<usize>,
     wanted: impl Fn(MarkRef, PageRect) -> bool,
 ) -> Option<(MarkRef, PageRect)> {
     let mut context = ContextState::new(crate::draw::helpers::count_staves(score));
@@ -1229,6 +1240,9 @@ fn find_mark(
         if matches!(obj.data, ObjData::Page(_)) {
             page = Some(page.map_or(0, |n: usize| n + 1));
         }
+        if only_page.is_some_and(|p| p != page.unwrap_or(0)) {
+            continue;
+        }
         let rects = mark_rects(score, obj, &context, page.unwrap_or(0));
         let found = rects.into_iter().find(|(m, r)| wanted(*m, *r));
         if found.is_some() {
@@ -1236,4 +1250,152 @@ fn find_mark(
         }
     }
     None
+}
+
+/// `FindRelObject`: what text entered at `p` would be attached to. If nothing is right
+/// there, that is the measure or, outside them, the page. `y` is where the mouse is now.
+pub fn text_place(score: &InterpretedScore, p: PagePoint, y: f32) -> TextPlace {
+    let page = TextPlace::Page {
+        page: p.page,
+        x: ddist(p.x),
+        y: ddist(p.y),
+    };
+    let Some(system) = system_at(score, p) else {
+        return page;
+    };
+    let on = |link: Link, staffn: i8, voice: i8| {
+        let half_ln = pitch_level(&system, score, staffn, y)?;
+        Some(TextPlace::Object {
+            link,
+            staffn,
+            voice,
+            half_ln,
+        })
+    };
+    let found = note_at_point(score, p).and_then(|at| {
+        let note = notes_of(score, at.sync).get(at.index)?;
+        on(at.sync, note.header.staffn, note.voice)
+    });
+    let sign = || {
+        let sign = sign_at_point(score, p)?;
+        let bar = is_bar(&score.get(sign.link)?.data);
+        let staffn = if bar {
+            staff_at(&system, score, p.y)?
+        } else {
+            sign.staves.0
+        };
+        on(sign.link, staffn, NOONE)
+    };
+    let measure = || {
+        let is_measure =
+            |l: Link| matches!(score.get(l).map(|o| &o.data), Some(ObjData::Measure(_)));
+        let lefts = system.lefts.iter().take_while(|(_, left)| *left <= p.x);
+        let (link, _) = lefts.filter(|(l, _)| is_measure(*l)).last()?;
+        on(*link, staff_at(&system, score, p.y)?, NOONE)
+    };
+    found.or_else(sign).or_else(measure).unwrap_or(page)
+}
+
+/// `FindEndingObject` and `TrackAndAddEnding`: an ending from `down`, which must be at a
+/// note or bar, to `up`, on either side of it, as far as the last thing before that.
+/// `None` if there is nothing to attach it to.
+pub fn ending_place(score: &InterpretedScore, down: PagePoint, up: PagePoint) -> Option<NewEnding> {
+    let system = system_at(score, down)?;
+    let note = note_at_point(score, down).filter(|n| is_sync(score, n.sync));
+    let note = note.and_then(|n| {
+        let staffn = notes_of(score, n.sync).get(n.index)?.header.staffn;
+        Some((n.sync, staffn))
+    });
+    let bar = || {
+        let sign = sign_at_point(score, down)?;
+        let data = &score.get(sign.link)?.data;
+        let ok = matches!(data, ObjData::Measure(_) | ObjData::PsMeas(_));
+        let staffn = staff_at(&system, score, down.y)?;
+        ok.then_some((sign.link, staffn))
+    };
+    let (here, staffn) = note.or_else(bar)?;
+    let left = system.context.get(staffn)?.staff_left;
+    let last_before = |x: f32| {
+        let before = system.lefts.iter().take_while(|(_, l)| *l <= x);
+        let on_staff = |l: Link| score.get(l).is_some_and(|o| is_on(score, o, staffn, None));
+        before.filter(|(l, _)| on_staff(*l)).last().map(|(l, _)| *l)
+    };
+    let there = last_before(up.x).unwrap_or(here);
+    let position = |l: Link| system.lefts.iter().position(|(o, _)| *o == l);
+    let (first, last, x1, x2) = if up.x > down.x {
+        // It can't end before it begins.
+        let last = if position(there) < position(here) {
+            here
+        } else {
+            there
+        };
+        (here, last, down.x, up.x)
+    } else {
+        (there, here, up.x, down.x)
+    };
+    Some(NewEnding {
+        first,
+        first_x: ddist(x1) - left,
+        last,
+        last_x: ddist(x2) - left,
+        staffn,
+        label: 1,
+        closed_left: true,
+        closed_right: true,
+    })
+}
+
+/// Whether two points are in the same system.
+pub fn same_system(score: &InterpretedScore, a: PagePoint, b: PagePoint) -> bool {
+    let system = |p| system_at(score, p).map(|s| s.link);
+    system(a).is_some() && system(a) == system(b)
+}
+
+/// Where text, a tempo mark, an ending, a line or an arpeggio sign is, by drawing it.
+/// `context` must be up to date with `obj`.
+fn text_rect(
+    score: &InterpretedScore,
+    obj: &InterpretedObject,
+    context: &ContextState,
+    page: usize,
+) -> Option<PageRect> {
+    use crate::draw::draw_object::{draw_ending, draw_graphic, draw_tempo};
+    if !obj.header.visible {
+        return None;
+    }
+    let mut drawing = CommandRenderer::measuring();
+    match obj.data {
+        ObjData::Graphic(_) => draw_graphic(score, obj, context, &mut drawing),
+        ObjData::Tempo(_) => draw_tempo(score, obj, context, &mut drawing),
+        ObjData::Ending(_) => draw_ending(score, obj, context, &mut drawing),
+        _ => return None,
+    }
+    let space = ln_space(context.get(1)?).max(1.0);
+    let boxes = drawing.commands().iter().filter_map(|c| {
+        Some(match c {
+            RenderCommand::TextString { x, y, text, font } => {
+                let width = crate::render::text_width::text_width(text, font);
+                (*x, y - 0.75 * font.size, x + width, y + 0.2 * font.size)
+            }
+            RenderCommand::MusicChar { x, y, .. } => {
+                (*x, y - 1.5 * space, x + 1.5 * space, y + 0.5 * space)
+            }
+            RenderCommand::Line { x0, y0, x1, y1, .. } => (
+                x0.min(*x1) - 1.0,
+                y0.min(*y1) - 1.0,
+                x0.max(*x1) + 1.0,
+                y0.max(*y1) + 1.0,
+            ),
+            _ => return None,
+        })
+    });
+    let (left, top, right, bottom) =
+        boxes.reduce(|a, b| (a.0.min(b.0), a.1.min(b.1), a.2.max(b.2), a.3.max(b.3)))?;
+    Some(PageRect {
+        page,
+        left,
+        top,
+        right,
+        bottom,
+    })
 }

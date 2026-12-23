@@ -344,8 +344,21 @@ impl BitmapRenderer {
     /// Role keys: "sans", "sans-bold", "sans-italic", "sans-bold-italic",
     ///            "serif", "serif-bold", "serif-italic", "serif-bold-italic"
     pub fn load_text_font(&mut self, data: Vec<u8>, role: &str) -> bool {
-        // Scan Basic Latin + Latin-1 Supplement + Latin Extended-A
-        let ranges = [0x20..=0x7E, 0xA0..=0xFF, 0x100..=0x17F];
+        // Basic Latin, Latin-1 Supplement, Latin Extended-A, and what else Mac Roman has:
+        // curly quotes, dashes, some Greek and mathematical signs
+        let ranges = [
+            0x20..=0x7E,
+            0xA0..=0x192,
+            0x2C6..=0x2DD,
+            0x391..=0x3C9,
+            0x2010..=0x2044,
+            0x20AC..=0x20AC,
+            0x2122..=0x2126,
+            0x2200..=0x2265,
+            0x25CA..=0x25CA,
+            0x266D..=0x266F,
+            0xFB01..=0xFB02,
+        ];
         if let Some(font) = LoadedFont::load(data, &ranges) {
             self.fonts.text.insert(role.to_string(), font);
             true
@@ -1341,7 +1354,7 @@ impl MusicRenderer for BitmapRenderer {
 // ── Font classification (shared with pdf_renderer) ──────────────────────
 
 /// Classify a font name as serif or sans-serif.
-fn is_serif_font(name: &str) -> bool {
+pub(super) fn is_serif_font(name: &str) -> bool {
     let lower = name.to_ascii_lowercase();
     const SANS_FONTS: [&str; 9] = [
         "helvetica",

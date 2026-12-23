@@ -42,6 +42,16 @@ pub enum ToolKind {
     Modifier(u8),
     /// Attach tremolo slashes to a note, after asking how many.
     Tremolo,
+    /// Text of any kind, at the object clicked on or on the page.
+    Text,
+    Rehearsal,
+    ChordSymbol,
+    /// An arpeggio sign, or a bracket for no arpeggio.
+    Arpeggio(bool),
+    /// A line between two notes.
+    Line,
+    Tempo,
+    Ending,
     /// Nothing happens yet.
     NotYet,
 }
@@ -142,20 +152,20 @@ pub const TOOLS: &[Tool] = &[
     tool(b'3', "Fingering 3", Modifier(3)),
     tool(b'4', "Fingering 4", Modifier(4)),
     tool(b'5', "Fingering 5", Modifier(5)),
-    tool(b'A', "Text", NotYet),
-    tool(b'c', "Rehearsal mark", NotYet),
+    tool(b'A', "Text", ToolKind::Text),
+    tool(b'c', "Rehearsal mark", ToolKind::Rehearsal),
     tool(b'z', "MIDI patch change", NotYet),
-    tool(b'7', "Chord symbol", NotYet),
-    tool(b'g', "Arpeggio sign", NotYet),
-    tool(b'G', "Non-arpeggio sign", NotYet),
-    tool(b'_', "Line", NotYet),
+    tool(b'7', "Chord symbol", ToolKind::ChordSymbol),
+    tool(b'g', "Arpeggio sign", ToolKind::Arpeggio(false)),
+    tool(b'G', "Non-arpeggio sign", ToolKind::Arpeggio(true)),
+    tool(b'_', "Line", ToolKind::Line),
     tool(0xB6, "Pedal down", NotYet),
     tool(0xFA, "Pedal up", NotYet),
     tool(0x7C, "MIDI pan", NotYet),
     tool(0xB1, "Chord frame", NotYet),
-    tool(b'M', "Tempo mark", NotYet),
+    tool(b'M', "Tempo mark", ToolKind::Tempo),
     tool(b'O', "Space", NotYet),
-    tool(b'!', "Ending", NotYet),
+    tool(b'!', "Ending", ToolKind::Ending),
     tool(b'd', "Threader", NotYet),
     tool(b'j', "Drag", Drag),
 ];

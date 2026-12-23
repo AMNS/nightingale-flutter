@@ -11,6 +11,7 @@ import 'compare_screen.dart' show rgbaToImage;
 import 'score_page.dart';
 import 'sign_dialogs.dart';
 import 'src/rust/api/editor.dart';
+import 'text_dialogs.dart';
 import 'tool_palette.dart';
 
 /// The open score, with the tool palette beside it.
@@ -152,6 +153,21 @@ class _ScoreEditorState extends State<ScoreEditor> {
     allStaves: true,
   );
   static int _slashes = 2;
+  static String _rehearsalMark = 'A';
+  static bool _parentheses = true;
+  static TempoDto _tempo = const TempoDto(
+    text: '',
+    metronome: '100',
+    beat: 4,
+    dotted: false,
+    useMm: true,
+    showMm: true,
+    expanded: false,
+  );
+  static EndingChoice _ending = (label: 1, closedLeft: true, closedRight: true);
+
+  /// The style of the last text. It is this score's, so it is not kept for others.
+  TextStyleDto? _textStyle;
   static bool _barline = true;
   static bool _alwaysBarline = false;
   bool _byPosition = false;
@@ -427,6 +443,10 @@ class _ScoreEditorState extends State<ScoreEditor> {
     // Letting go of a note away from the system cancels it.
     if (feedback != null && !feedback.inside) return;
     if (drag.tool != _tool && drag.tool != dragTool) _pickTool(drag.tool);
+    if (textTools.contains(drag.tool)) {
+      unawaited(_askAndAddText(drag));
+      return;
+    }
     final asksSlashes = drag.tool == tremoloTool && feedback != null;
     if (asksSlashes ||
         drag.tool == keySigTool ||
@@ -505,6 +525,95 @@ class _ScoreEditorState extends State<ScoreEditor> {
           barline: barline,
         ),
       );
+    }
+  }
+
+  /// Enter text, a tempo mark or an ending, after asking what.
+  Future<void> _askAndAddText(_Drag drag) async {
+    final mouse = MouseDto(
+      page: drag.page,
+      x: drag.down.dx,
+      y: drag.down.dy,
+      pitchY: drag.pitchY,
+      upX: drag.at.dx,
+      upY: drag.at.dy,
+    );
+    // Not until what was done before is there.
+    await _last;
+    if (!mounted) return;
+    final problem = editorTextProblem(tool: drag.tool, mouse: mouse);
+    if (problem != null) {
+      if (problem.isNotEmpty) await _alert(problem);
+      return;
+    }
+    switch (drag.tool) {
+      case textTool:
+        final styles = editorTextStyles();
+        if (styles.isEmpty) return;
+        final choice = await askText(
+          context,
+          styles: styles,
+          fonts: editorFonts(),
+          last: _textStyle ?? styles.first,
+        );
+        if (choice == null) return;
+        _textStyle = choice.style;
+        await _act(
+          () => editorAddText(
+            mouse: mouse,
+            text: choice.text,
+            style: choice.style,
+            expanded: choice.expanded,
+          ),
+        );
+      case rehearsalTool:
+        final text = await askRehearsalMark(context, _rehearsalMark);
+        if (text == null) return;
+        _rehearsalMark = text;
+        await _act(
+          () => editorAddLabel(
+            tool: drag.tool,
+            mouse: mouse,
+            text: text,
+            parentheses: false,
+          ),
+        );
+      case chordSymbolTool:
+        final choice = await askChordSymbol(
+          context,
+          parentheses: _parentheses,
+        );
+        if (choice == null) return;
+        _parentheses = choice.parentheses;
+        await _act(
+          () => editorAddLabel(
+            tool: drag.tool,
+            mouse: mouse,
+            text: choice.text,
+            parentheses: choice.parentheses,
+          ),
+        );
+      case tempoTool:
+        final tempo = await askTempo(context, _tempo);
+        if (tempo == null) return;
+        _tempo = tempo;
+        await _act(() => editorAddTempo(mouse: mouse, tempo: tempo));
+      case endingTool:
+        final choice = await askEnding(
+          context,
+          labels: endingLabels(),
+          last: _ending,
+        );
+        if (choice == null) return;
+        _ending = choice;
+        await _act(
+          () => editorAddEnding(
+            mouse: mouse,
+            label: choice.label,
+            closedLeft: choice.closedLeft,
+            closedRight: choice.closedRight,
+          ),
+        );
     }
   }
 
@@ -660,6 +769,7 @@ class _ScoreEditorState extends State<ScoreEditor> {
       mark: _drag?.page == index ? _mark : null,
       slur: _drag?.page == index ? _slur(_drag!) : null,
       hairpin: _drag?.page == index ? _hairpin(_drag!) : null,
+      lines: _drag?.page == index ? _lines(_drag!) : const [],
       cursor: _cursor(_drag?.tool ?? _tool),
       onDown: (at) => _onDown(index, at),
       onMove: _onMove,
@@ -673,6 +783,23 @@ class _ScoreEditorState extends State<ScoreEditor> {
     final up = drag.curvesUp;
     if (up == null || (drag.at.dx - drag.down.dx).abs() < 2) return null;
     return SlurMark(from: drag.down, to: drag.at, curvesUp: up);
+  }
+
+  /// The line or ending being drawn, once it is long enough to be entered.
+  List<Offset> _lines(_Drag drag) {
+    final (from, to) = (drag.down, drag.at);
+    if (drag.tool == lineTool && (to - from).distance >= 2) return [from, to];
+    if (drag.tool == endingTool && (to.dx - from.dx).abs() >= 2) {
+      // Two staff spaces up, at the usual size.
+      final top = from.dy - 12;
+      return [
+        from,
+        Offset(from.dx, top),
+        Offset(to.dx, top),
+        Offset(to.dx, from.dy),
+      ];
+    }
+    return const [];
   }
 
   /// The hairpin being drawn, once it is long enough to be entered.

@@ -6,6 +6,7 @@
 use super::marks::{MOD_FERMATA, MOD_TREMOLO1};
 use super::place::{self, MarkRef, NoteClick, PagePoint, PageRect, SignRef};
 use super::signs::SignPlace;
+use super::texts::{NewEnding, NewTempo, NewText, TextPlace};
 use super::{EditError, EditOp, EditSession, NoteRef};
 use crate::ngl::interpret::{InterpretedScore, ObjData};
 use crate::ngl::writer::NglWriter;
@@ -21,6 +22,8 @@ const MAX_L_DUR: i8 = 9;
 const HAIRPINS: i8 = DynamicType::DimDynam as i8;
 /// `HAIRPIN_MINLEN`.
 const HAIRPIN_MIN_LENGTH: f32 = 5.0;
+/// `LINE_MINLEN` and `ENDING_MINLEN`.
+const LINE_MIN_LENGTH: f32 = 2.0;
 const DOTTED: i8 = PsMeasType::PsmDotted as i8;
 
 /// `SLOP` (NewSlur.cp): a slur shorter than this goes to the next note.
@@ -149,6 +152,11 @@ impl Editor {
             // The front end asks how many slashes, then calls `add_tremolo`. This is OG's
             // first suggestion.
             ToolKind::Tremolo => return self.add_modifier(mouse, MOD_TREMOLO1 + 1),
+            ToolKind::Arpeggio(bracket) => return self.add_arpeggio(mouse, bracket),
+            ToolKind::Line => return self.add_line(mouse),
+            // The front end asks for the text first, then calls the functions below.
+            ToolKind::Text | ToolKind::Rehearsal | ToolKind::ChordSymbol => return Ok(None),
+            ToolKind::Tempo | ToolKind::Ending => return Ok(None),
             ToolKind::NotYet => return Err(format!("The {} tool isn't ready yet.", tool.name)),
             ToolKind::AugmentationDot => return self.add_dot(mouse.down),
             ToolKind::Slur => return self.add_slur(mouse),
@@ -247,6 +255,128 @@ impl Editor {
             q_level: moved.map(|half_ln| 2 * half_ln),
         };
         self.apply(op, mouse.down.page).map(Some)
+    }
+
+    /// `InsertArpSign`: only at a note.
+    fn add_arpeggio(&mut self, mouse: MouseDrag, bracket: bool) -> Result<Option<usize>, String> {
+        let note = place::modifiable(self.score(), mouse.down).map(|(n, _)| n);
+        let note = note.filter(|n| super::note_at(self.score(), *n).is_ok_and(|n| !n.rest));
+        let op = note.map(|note| EditOp::InsertArpeggio { note, bracket });
+        self.apply_if(op, mouse.down.page)
+    }
+
+    /// `InsertLine` and `TrackAndAddLine`.
+    fn add_line(&mut self, mouse: MouseDrag) -> Result<Option<usize>, String> {
+        let (dx, dy) = (mouse.up.x - mouse.down.x, mouse.up.y - mouse.down.y);
+        if dx.abs() < LINE_MIN_LENGTH && dy.abs() < LINE_MIN_LENGTH {
+            return Ok(None);
+        }
+        if !place::same_system(self.score(), mouse.down, mouse.up) {
+            return Err("A line cannot start and end on different systems.".into());
+        }
+        let ends = [mouse.down, mouse.up].map(|p| place::note_at_point(self.score(), p));
+        let [Some(from), Some(to)] = ends else {
+            return Err("Lines can be attached only to notes, rests, or grace notes.".into());
+        };
+        self.apply(EditOp::InsertLine { from, to }, mouse.down.page)
+            .map(Some)
+    }
+
+    /// Whether something can be entered here with a tool that asks for text: `Ok(true)`,
+    /// `Ok(false)` if there is nothing here, or the text of an alert.
+    pub fn check_text(&self, tool: &Tool, mouse: MouseDrag) -> Result<bool, String> {
+        use ToolKind::{ChordSymbol, Ending, Rehearsal, Tempo};
+        let score = self.score();
+        if tool.kind == Ending {
+            if (mouse.up.x - mouse.down.x).abs() < LINE_MIN_LENGTH {
+                return Ok(false);
+            }
+            if !place::same_system(score, mouse.down, mouse.up) {
+                return Err("An ending cannot start and end on different systems.".into());
+            }
+            return match place::ending_place(score, mouse.down, mouse.up) {
+                Some(_) => Ok(true),
+                None => Err(
+                    "An ending must be attached to a barline, pseudo-measure, or \
+                             note/rest."
+                        .into(),
+                ),
+            };
+        }
+        let at = place::text_place(score, mouse.down, mouse.pitch_y);
+        let on = match at {
+            TextPlace::Object { link, .. } => score.get(link).map(|o| &o.data),
+            TextPlace::Page { .. } => None,
+        };
+        match (tool.kind, on) {
+            (ChordSymbol, Some(ObjData::Sync(_))) => Ok(true),
+            (ChordSymbol, _) => Err("A chord symbol must be attached to a note or rest.".into()),
+            (Rehearsal, None) => Err(
+                "A rehearsal mark must be attached to a barline, note/rest, \
+                                      clef, key signature, time signature, or spacer."
+                    .into(),
+            ),
+            (Tempo, None | Some(ObjData::GrSync(_))) => Err(
+                "A tempo mark must be attached to a barline, note/rest, clef, key sig., \
+                     or time sig."
+                    .into(),
+            ),
+            (_, Some(ObjData::GrSync(_))) => Err(
+                "A Graphic within a system must be attached to a barline, note/rest, clef, key \
+                 signature, time signature, or spacer."
+                    .into(),
+            ),
+            _ => Ok(true),
+        }
+    }
+
+    /// Enter text, a rehearsal mark or a chord symbol.
+    pub fn add_text(&mut self, mouse: MouseDrag, text: NewText) -> Result<Option<usize>, String> {
+        let place = place::text_place(self.score(), mouse.down, mouse.pitch_y);
+        self.apply(EditOp::InsertText { place, text }, mouse.down.page)
+            .map(Some)
+    }
+
+    pub fn add_tempo(
+        &mut self,
+        mouse: MouseDrag,
+        tempo: NewTempo,
+    ) -> Result<Option<usize>, String> {
+        let op = match place::text_place(self.score(), mouse.down, mouse.pitch_y) {
+            TextPlace::Object {
+                link,
+                staffn,
+                half_ln,
+                ..
+            } => Some(EditOp::InsertTempo {
+                at: link,
+                staffn,
+                half_ln,
+                tempo,
+            }),
+            TextPlace::Page { .. } => None,
+        };
+        self.apply_if(op, mouse.down.page)
+    }
+
+    /// Enter an ending with a label from `ENDING_LABELS`.
+    pub fn add_ending(
+        &mut self,
+        mouse: MouseDrag,
+        label: u8,
+        closed_left: bool,
+        closed_right: bool,
+    ) -> Result<Option<usize>, String> {
+        let place = place::ending_place(self.score(), mouse.down, mouse.up);
+        let op = place.map(|p| {
+            EditOp::InsertEnding(NewEnding {
+                label,
+                closed_left,
+                closed_right,
+                ..p
+            })
+        });
+        self.apply_if(op, mouse.down.page)
     }
 
     /// Put 1 to 6 slashes on the stem of the note at a point.
@@ -413,6 +543,7 @@ impl Editor {
             Some(Selected::Note(note)) => EditOp::RemoveNote { note },
             Some(Selected::Sign(SignRef { link, staves })) => EditOp::RemoveSign { link, staves },
             Some(Selected::Mark(MarkRef::Dynamic(link))) => EditOp::RemoveDynamic { link },
+            Some(Selected::Mark(MarkRef::Text(link))) => EditOp::RemoveText { link },
             Some(Selected::Mark(MarkRef::Modifier(note, index))) => {
                 EditOp::RemoveModifier { note, index }
             }
@@ -497,6 +628,9 @@ impl Editor {
                 .into(),
             EditError::NoSlurHere => "You cannot insert a slur here.".into(),
             EditError::CrossStaff => "Slurs from one staff to another aren't ready yet.".into(),
+            EditError::NotMacRoman(c) => format!("Nightingale files can't hold the character \u{201c}{c}\u{201d}."),
+            EditError::TooLong => "Text can't be longer than 255 characters.".into(),
+            EditError::NoSuchPlace => "That page is no longer there.".into(),
             EditError::HairpinStart => {
                 "Hairpin cannot start in a different measure from its first note.".into()
             }

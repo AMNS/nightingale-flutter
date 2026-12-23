@@ -261,7 +261,7 @@ pub struct InterpretedScore {
 /// Indexed by FONT_THISITEMONLY=0, FONT_MN=1, FONT_PN=2, FONT_RM=3, FONT_R1=4, etc.
 ///
 /// Source: NBasicTypesN105.h lines 53-61
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct TextStyle {
     /// Font name (Pascal string, up to 31 chars)
     pub font_name: String,

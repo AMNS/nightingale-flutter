@@ -1939,7 +1939,7 @@ fn draw_arp_sign(
     renderer: &mut dyn MusicRenderer,
 ) {
     use crate::obj_types::arpinfo;
-    use crate::render::types::{ddist_wide_to_render, MusicGlyph};
+    use crate::render::types::ddist_wide_to_render;
 
     let staffn = if gfx.ext_header.staffn > 0 {
         gfx.ext_header.staffn
@@ -1966,7 +1966,7 @@ fn draw_arp_sign(
         let anchor_staff_left = score
             .staff_left_at(gfx.first_obj, staffn)
             .unwrap_or(staff_ctx.staff_left);
-        let first_obj_sys_xd = score.sys_rel_xd(gfx.first_obj);
+        let first_obj_sys_xd = graphic_rel_xd(score, gfx, gfx.first_obj);
         let xd = anchor_staff_left as i32 + first_obj_sys_xd + obj.header.xd as i32;
         let yd = y_base as i32 + obj.header.yd as i32;
         (xd, yd)
@@ -2016,26 +2016,25 @@ fn draw_arp_sign(
         // Bottom horizontal line
         renderer.line(x, y + height, x + cutoff, y + height, thickness);
     } else {
-        // ARP: tile the arpeggio glyph vertically
-        // Reference: PS_Stdio.cp PS_ArpSign() lines 1741-1751
-        // Sonata 'g' (0x67) = MCH_arpeggioSign -> SMuFL U+E63C (arpeggiato)
-        let glyph = MusicGlyph::smufl(0xE63C);
-
-        // charHeight = pt2d(musicPtSize)/2 — Sonata arpeggio char is 2 spaces high
-        // In practice, charHeight ≈ lnSpace (one interline space per tile)
-        let char_height = ln_space;
+        // ARP. OG stacks Sonata's 'g', two spaces of wavy line. Bravura's arpeggio
+        // sign is over five spaces tall, so draw the wave: one to a space.
+        // Reference: PS_Stdio.cp PS_ArpSign()
+        const STEPS: i32 = 8;
         let height = ddist_wide_to_render(d_height);
-
-        if char_height <= 0.0 {
+        if ln_space <= 0.0 {
             return;
         }
-
-        // Tile the glyph from top to bottom
-        // PS_ArpSign passes sizePercent=100 (full size)
-        let mut y_here = 0.0;
-        while y_here < height {
-            renderer.music_char(x, y + y_here + char_height, glyph, 100.0);
-            y_here += char_height;
+        let n = ((height / ln_space).round() as i32).max(1) * STEPS;
+        let at = |i: i32| {
+            let phase = i as f32 / STEPS as f32 * std::f32::consts::TAU;
+            let across = 0.25 + 0.17 * phase.sin();
+            (x + across * ln_space, y + height * i as f32 / n as f32)
+        };
+        for i in 0..n {
+            let ((x0, y0), (x1, y1)) = (at(i), at(i + 1));
+            // Thicker on the way down to the right, like the engraved sign
+            let width = if x1 > x0 { 0.2 } else { 0.12 };
+            renderer.line(x0, y0, x1, y1, width * ln_space);
         }
     }
 }
@@ -2085,7 +2084,7 @@ fn draw_gr_draw(
         let anchor_staff_left = score
             .staff_left_at(gfx.first_obj, staffn)
             .unwrap_or(staff_ctx.staff_left);
-        let first_obj_sys_xd = score.sys_rel_xd(gfx.first_obj);
+        let first_obj_sys_xd = graphic_rel_xd(score, gfx, gfx.first_obj);
         let xd = anchor_staff_left as i32 + first_obj_sys_xd + obj.header.xd as i32;
         let yd = y_base as i32 + obj.header.yd as i32;
         (xd, yd)
@@ -2103,9 +2102,9 @@ fn draw_gr_draw(
         let last_staff_left = score
             .staff_left_at(gfx.last_obj, staffn)
             .unwrap_or(staff_ctx.staff_left);
-        let last_sys_xd = score.sys_rel_xd(gfx.last_obj);
-        // GraphicPageRelxd = staffLeft + SysRelxd(lastObj) + graphic.xd
-        let xd = last_staff_left as i32 + last_sys_xd + obj.header.xd as i32 + gfx.info as i32;
+        let last_sys_xd = graphic_rel_xd(score, gfx, gfx.last_obj);
+        // graphic.xd is only for the first endpoint, like graphic.yd.
+        let xd = last_staff_left as i32 + last_sys_xd + gfx.info as i32;
         // PageRelyd(lastObj) + info2 (no graphic.yd — that's only for the first endpoint)
         let yd = y_base as i32 + gfx.info2 as i32;
         (xd, yd)
@@ -2242,7 +2241,7 @@ pub fn draw_graphic(
         let anchor_staff_left = score
             .staff_left_at(gfx.first_obj, staffn)
             .unwrap_or(staff_ctx.staff_left);
-        let first_obj_sys_xd = score.sys_rel_xd(gfx.first_obj);
+        let first_obj_sys_xd = graphic_rel_xd(score, gfx, gfx.first_obj);
         let xd = anchor_staff_left as i32 + first_obj_sys_xd + obj.header.xd as i32;
         // Use staff_top when measure_top is 0: GRAPHIC objects can appear before
         // any MEASURE in the object list (e.g. title text attached to preamble clef),
@@ -2382,6 +2381,42 @@ pub fn draw_graphic(
     }
 }
 
+/// `GraphicPageRelxd`, from the left edge of the staff: where the object that a GRAPHIC is
+/// attached to is, or in it, the voice's note or the staff's sign.
+fn graphic_rel_xd(
+    score: &InterpretedScore,
+    gfx: &crate::obj_types::Graphic,
+    rel: crate::basic_types::Link,
+) -> i32 {
+    use crate::ngl::interpret::ObjData;
+    let Some(obj) = score.get(rel) else { return 0 };
+    let key = &obj.header.first_sub_obj;
+    let staffn = gfx.ext_header.staffn;
+    let main_note = |notes: Option<&Vec<crate::obj_types::ANote>>| {
+        let in_voice = || notes.into_iter().flatten().filter(|n| n.voice == gfx.voice);
+        let stemmed = in_voice().find(|n| n.ystem != n.yd);
+        stemmed.or_else(|| in_voice().next()).map(|n| n.xd)
+    };
+    let sub_xd = match &obj.data {
+        ObjData::Sync(_) => main_note(score.notes.get(key)),
+        ObjData::GrSync(_) => main_note(score.grnotes.get(key)),
+        ObjData::Clef(_) => {
+            let mut subs = score.clefs.get(key).into_iter().flatten();
+            subs.find(|s| s.header.staffn == staffn).map(|s| s.xd)
+        }
+        ObjData::KeySig(_) => {
+            let mut subs = score.keysigs.get(key).into_iter().flatten();
+            subs.find(|s| s.header.staffn == staffn).map(|s| s.xd)
+        }
+        ObjData::TimeSig(_) => {
+            let mut subs = score.timesigs.get(key).into_iter().flatten();
+            subs.find(|s| s.header.staffn == staffn).map(|s| s.xd)
+        }
+        _ => None,
+    };
+    score.sys_rel_xd(rel) + sub_xd.unwrap_or(0) as i32
+}
+
 /// Adjust x-position based on GRAPHIC text justification.
 ///
 /// For left-justified text (default), x is the left edge.
@@ -2443,6 +2478,18 @@ fn rel_size_to_pt(code: u8, line_space: i16) -> f32 {
     let ddist = multiplier * line_space as f32;
     let pt = (ddist + 8.0) / 16.0;
     pt.max(4.0) // MIN_TEXT_SIZE
+}
+
+/// The font that a text style is drawn in, on a staff with this space between lines.
+pub fn style_font(style: &crate::ngl::interpret::TextStyle, line_space: i16) -> TextFont {
+    let size = if style.rel_f_size {
+        rel_size_to_pt(style.font_size, line_space)
+    } else {
+        (style.font_size as f32).max(4.0)
+    };
+    TextFont::new(map_mac_font_name(&style.font_name), size)
+        .bold(style.font_style & 1 != 0)
+        .italic(style.font_style & 2 != 0)
 }
 
 /// Resolve font parameters for a GRAPHIC object.
@@ -2813,9 +2860,9 @@ pub fn draw_tempo(
         // OG: xdMM = dEnclBox.right + lnSpace + extraHorizGap (when verbal string present)
         // Reference: DrawObject.cp:2354-2362
         let xd_mm = if !verbal.is_empty() {
-            // Estimate width of verbal string: ~0.55 * font.size * char_count
-            // This is approximate; OG used GetNPtStringBBox for exact width.
-            let approx_width = verbal.len() as f32 * font.size * 0.55;
+            let approx_width = renderer
+                .measure_text_width(verbal, &font)
+                .unwrap_or(verbal.len() as f32 * font.size * 0.55);
             let gap = line_space as f32 / 16.0; // DDIST to points
             x + approx_width + gap
         } else {
@@ -3180,7 +3227,7 @@ pub fn draw_ending(
         let font_size = ((2 * ln_space as i32 - 1 + 8) / 16) as f32;
         let font_size = font_size.max(6.0);
         let font = TextFont::new("Times New Roman", font_size);
-        renderer.text_string(x_num, y_num, &label, &font);
+        renderer.text_string(x_num, y_num, label, &font);
     }
 }
 
@@ -3410,15 +3457,18 @@ fn sonata_italic_digit(digit: u8) -> u8 {
 /// 1 = "1.", 2 = "2.", 3 = "1. 2.", etc.
 ///
 /// Reference: InitNightingale.cp:133-161
-fn ending_label(end_num: u8) -> String {
-    match end_num {
-        1 => "1.".to_string(),
-        2 => "2.".to_string(),
-        3 => "1. 2.".to_string(),
-        4 => "1. 2. 3.".to_string(),
-        n => format!("{}.", n),
-    }
+pub fn ending_label(end_num: u8) -> &'static str {
+    ENDING_LABELS
+        .get(end_num as usize)
+        .copied()
+        .unwrap_or_default()
 }
+
+/// STR# 360 in OG's resources. The first is for an ending without a label.
+pub const ENDING_LABELS: [&str; 18] = [
+    "", "1.", "2.", "3.", "4.", "1.2.", "1.2.3.", "1.2.3.4.", "2.3.", "2.3.4.", "3.4.", "Fine",
+    "5.", "6.", "7.", "8.", "9.", "10.",
+];
 
 /// Resolve the tempo mark font from the FONT_TM text style (index 8).
 ///

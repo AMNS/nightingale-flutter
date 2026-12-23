@@ -30,6 +30,7 @@ use super::MusicRenderer;
 pub struct CommandRenderer {
     commands: Vec<RenderCommand>,
     only_page: Option<u32>,
+    measures_text: bool,
 }
 
 impl CommandRenderer {
@@ -38,6 +39,16 @@ impl CommandRenderer {
         Self {
             commands: Vec::new(),
             only_page: None,
+            measures_text: false,
+        }
+    }
+
+    /// One that knows how wide text is, as those that draw do, so what depends on that
+    /// is in its place.
+    pub fn measuring() -> Self {
+        Self {
+            measures_text: true,
+            ..Self::new()
         }
     }
 
@@ -297,6 +308,11 @@ impl MusicRenderer for CommandRenderer {
 
     fn begin_page(&mut self, page_num: u32) {
         self.commands.push(RenderCommand::BeginPage(page_num));
+    }
+
+    fn measure_text_width(&self, text: &str, font: &TextFont) -> Option<f32> {
+        self.measures_text
+            .then(|| super::text_width::text_width(text, font))
     }
 
     fn draws_page(&self, page_num: u32) -> bool {
