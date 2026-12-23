@@ -45,7 +45,6 @@ pub mod og_render;
 pub mod pitch_utils;
 pub mod render;
 pub mod respace;
-pub mod smufl_metadata;
 pub mod space_time;
 pub mod time_stamps;
 pub mod ui;

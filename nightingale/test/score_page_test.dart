@@ -72,4 +72,27 @@ void main() {
       expect((downs.single - mark).distance, lessThan(1), reason: '$downs');
     });
   }
+
+  testWidgets('the insertion point is a thin line at its place', (tester) async {
+    await tester.runAsync(() async {
+      await tester.pumpWidget(
+        const MaterialApp(
+          home: Align(
+            alignment: Alignment.topLeft,
+            child: RepaintBoundary(
+              key: ValueKey('boundary'),
+              child: ScorePage(
+                image: null,
+                pageSize: _pageSize,
+                zoom: 2,
+                caret: Rect.fromLTRB(30, 10, 31, 40),
+              ),
+            ),
+          ),
+        ),
+      );
+      final seen = await _findMark(tester, find.byKey(const ValueKey('boundary')));
+      expect((seen - const Offset(60.5, 50)).distance, lessThan(1));
+    });
+  });
 }

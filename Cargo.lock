@@ -748,7 +748,6 @@ dependencies = [
  "pdf-writer",
  "quick-xml",
  "serde",
- "serde_json",
  "thiserror",
  "tiny-skia",
  "toml",

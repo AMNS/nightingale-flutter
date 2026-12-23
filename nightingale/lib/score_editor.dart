@@ -140,6 +140,7 @@ class _ScoreEditorState extends State<ScoreEditor> {
     changedPage: -1,
     alert: '',
     selection: [],
+    canPaste: false,
     canUndo: false,
     canRedo: false,
     unsaved: false,
@@ -343,6 +344,37 @@ class _ScoreEditorState extends State<ScoreEditor> {
     );
   }
 
+  /// Paste, after asking if there are too few staves below the insertion point.
+  Future<void> _paste() async {
+    var question = '';
+    Future<EditorStateDto> paste({required bool pin}) async {
+      final result = await editorPaste(pin: pin);
+      question = result.question;
+      return result.state;
+    }
+
+    await _act(() => paste(pin: false));
+    if (question.isEmpty || !mounted) return;
+    final yes = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        content: Text(question),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(false),
+            child: const Text('Cancel'),
+          ),
+          TextButton(
+            autofocus: true,
+            onPressed: () => Navigator.of(context).pop(true),
+            child: const Text('OK'),
+          ),
+        ],
+      ),
+    );
+    if (yes ?? false) await _act(() => paste(pin: true));
+  }
+
   Future<void> _save() async {
     final home = Platform.environment['HOME'] ?? '';
     final path = await showDialog<String>(
@@ -370,6 +402,12 @@ class _ScoreEditorState extends State<ScoreEditor> {
         _act(keyboard.isShiftPressed ? editorRedo : editorUndo);
       } else if (key == LogicalKeyboardKey.keyA) {
         _act(editorSelectAll);
+      } else if (key == LogicalKeyboardKey.keyX) {
+        _act(editorCut);
+      } else if (key == LogicalKeyboardKey.keyC) {
+        _act(editorCopy);
+      } else if (key == LogicalKeyboardKey.keyV) {
+        _paste();
       } else if (key == LogicalKeyboardKey.keyB) {
         _act(editorBeam);
       } else if (key == LogicalKeyboardKey.digit3) {
@@ -703,6 +741,29 @@ class _ScoreEditorState extends State<ScoreEditor> {
                 onPressed: _state.canRedo ? () => _act(editorRedo) : null,
               ),
               IconButton(
+                tooltip: 'Cut (⌘X)',
+                icon: const Icon(Icons.content_cut),
+                onPressed: _state.selection.isEmpty
+                    ? null
+                    : () => _act(editorCut),
+              ),
+              IconButton(
+                tooltip: 'Copy (⌘C)',
+                icon: const Icon(Icons.content_copy),
+                onPressed: _state.selection.isEmpty
+                    ? null
+                    : () => _act(editorCopy),
+              ),
+              IconButton(
+                tooltip: 'Paste (⌘V)',
+                icon: const Icon(Icons.content_paste),
+                onPressed: _state.canPaste ? _paste : null,
+              ),
+            ],
+          ),
+          Row(
+            children: [
+              IconButton(
                 tooltip: 'Beam or unbeam (⌘B)',
                 icon: const Icon(Icons.music_note),
                 onPressed: _state.selection.isEmpty
@@ -792,6 +853,7 @@ class _ScoreEditorState extends State<ScoreEditor> {
         for (final r in _state.selection)
           if (r.page == index) Rect.fromLTRB(r.left, r.top, r.right, r.bottom),
       ],
+      caret: _caret(index),
       wipe: _drag?.page == index ? _wipe(_drag!) : null,
       mark: _drag?.page == index ? _mark : null,
       slur: _drag?.page == index ? _slur(_drag!) : null,
@@ -803,6 +865,12 @@ class _ScoreEditorState extends State<ScoreEditor> {
       onUp: _onUp,
       onCancel: _cancelDrag,
     );
+  }
+
+  Rect? _caret(int page) {
+    final r = _state.caret;
+    if (r == null || r.page != page) return null;
+    return Rect.fromLTRB(r.left, r.top, r.right, r.bottom);
   }
 
   /// The slur being drawn, once it is long enough not to mean the next note.

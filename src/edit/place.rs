@@ -6,7 +6,7 @@
 
 use super::signs::SignPlace;
 use super::texts::{NewEnding, TextPlace};
-use super::{EditOp, NewNote, NoteRef};
+use super::{find_insert_pt, EditOp, NewNote, NoteRef};
 use crate::basic_types::{Ddist, Link, NILINK};
 use crate::context::ContextState;
 use crate::defs::{AC_DBLFLAT, AC_DBLSHARP, AC_FLAT, AC_NATURAL, AC_SHARP, NOONE};
@@ -1336,4 +1336,58 @@ fn text_rect(
         right,
         bottom,
     })
+}
+
+/// `FixEmptySelection`: the insertion point for a click on nothing, as the object that is
+/// after it and the staff. It is never before the system's first barline.
+pub fn insertion_place(score: &InterpretedScore, p: PagePoint) -> Option<(Link, i8)> {
+    let system = system_at(score, p)?;
+    let staffn = staff_at(&system, score, p.y)?;
+    let mut at = system.sym_right(p.x);
+    if system.lefts.first().is_some_and(|(l, _)| *l == at) {
+        at = score.get(at)?.header.right;
+    }
+    Some((find_insert_pt(score, at), staffn))
+}
+
+/// `MEAdjustCaret`: where to show the insertion point before an object. It goes from half
+/// a staff above the staff to half a staff below it.
+pub fn caret_rect(score: &InterpretedScore, before: Link, staffn: i8) -> Option<PageRect> {
+    /// `CARET_WIDTH`.
+    const WIDTH: f32 = 1.0;
+    let rect = |ctx: &Context, page: Option<usize>, x: f32| {
+        let (top, height) = (pt(ctx.staff_top), pt(ctx.staff_height));
+        PageRect {
+            page: page.unwrap_or(0),
+            left: x,
+            top: top - 0.5 * height,
+            right: x + WIDTH,
+            bottom: top + 1.5 * height,
+        }
+    };
+    let mut context = ContextState::new(crate::draw::helpers::count_staves(score));
+    let mut page = None;
+    // Left edge of the last object, and whether the insertion point is behind us
+    let mut last = 0.0;
+    let mut passed = false;
+    for obj in score.walk() {
+        passed |= obj.index == before;
+        if passed && is_system_end(&obj.data) {
+            // OG puts it a fixed distance after the last object.
+            let ctx = context.get(staffn)?;
+            return Some(rect(ctx, page, last + 2.0 * ln_space(ctx)));
+        }
+        context.update_from_object(obj, score);
+        if matches!(obj.data, ObjData::Page(_)) {
+            page = Some(page.map_or(0, |n: usize| n + 1));
+        }
+        if let Some(left) = object_left(score, &context, obj) {
+            if passed {
+                let ctx = context.get(staffn)?;
+                return Some(rect(ctx, page, left - ln_space(ctx)));
+            }
+            last = left;
+        }
+    }
+    None
 }

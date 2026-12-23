@@ -5,7 +5,7 @@
 
 use nightingale_core::draw::draw_high_level::render_score;
 use nightingale_core::draw::draw_object::ENDING_LABELS;
-use nightingale_core::edit::editor::{Editor, MouseDrag};
+use nightingale_core::edit::editor::{Editor, MouseDrag, PasteProblem};
 use nightingale_core::edit::place::{self, PagePoint, PageRect};
 use nightingale_core::edit::select;
 use nightingale_core::edit::texts::{self, NewTempo, NewText, TextPlace};
@@ -49,6 +49,10 @@ pub struct EditorStateDto {
     pub alert: String,
     /// Where each thing that is selected is.
     pub selection: Vec<PageRectDto>,
+    /// Where the insertion point is, if nothing is selected.
+    pub caret: Option<PageRectDto>,
+    /// Whether anything has been cut or copied.
+    pub can_paste: bool,
     pub can_undo: bool,
     pub can_redo: bool,
     /// There are changes that have not been saved.
@@ -112,6 +116,8 @@ fn act(action: impl FnOnce(&mut Editor) -> Result<Option<usize>, String>) -> Edi
         selection: open.map_or(Vec::new(), |e| {
             e.selection().into_iter().map(rect_dto).collect()
         }),
+        caret: open.and_then(|e| e.caret()).map(rect_dto),
+        can_paste: open.is_some_and(|e| e.can_paste()),
         can_undo: open.is_some_and(|e| e.can_undo()),
         can_redo: open.is_some_and(|e| e.can_redo()),
         unsaved: open.is_some_and(|e| e.is_changed()),
@@ -122,7 +128,14 @@ fn act(action: impl FnOnce(&mut Editor) -> Result<Option<usize>, String>) -> Edi
 pub fn editor_open(data: Vec<u8>) -> EditorStateDto {
     let opened = Editor::open(&data);
     let alert = opened.as_ref().err().cloned();
-    *editor() = opened.ok();
+    {
+        let mut open = editor();
+        let before = open.take();
+        *open = opened.ok();
+        if let (Some(new), Some(before)) = (open.as_mut(), before) {
+            new.keep_clipboard(before);
+        }
+    }
     match alert {
         Some(e) => {
             let mut state = act(|_| Ok(None));
@@ -215,6 +228,40 @@ pub fn editor_wipe(page: i32, x: f64, y: f64, to_x: f64, to_y: f64) -> Option<Pa
 /// Delete what is selected.
 pub fn editor_delete() -> EditorStateDto {
     act(|e| e.delete_selection())
+}
+
+/// Copy what is selected, for `editor_paste`.
+pub fn editor_copy() -> EditorStateDto {
+    act(|e| e.copy().map(|_| None))
+}
+
+pub fn editor_cut() -> EditorStateDto {
+    act(|e| e.cut())
+}
+
+/// What came of pasting.
+#[derive(Debug, Clone)]
+pub struct PasteResultDto {
+    pub state: EditorStateDto,
+    /// Nothing was pasted yet: ask this, and if the answer is yes, paste with `pin`. Or
+    /// empty.
+    pub question: String,
+}
+
+/// Paste what was last cut or copied in place of what is selected, or at the insertion
+/// point. With `pin`, if there are not staves enough below that, as low as it fits.
+pub fn editor_paste(pin: bool) -> PasteResultDto {
+    let mut question = String::new();
+    let state = act(|e| {
+        e.paste(pin).or_else(|problem| match problem {
+            PasteProblem::Alert(alert) => Err(alert),
+            PasteProblem::Ask(ask) => {
+                question = ask;
+                Ok(None)
+            }
+        })
+    });
+    PasteResultDto { state, question }
 }
 
 pub fn editor_undo() -> EditorStateDto {

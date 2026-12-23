@@ -74,7 +74,7 @@ fn opening(score: &InterpretedScore, kind: impl Fn(&ObjData) -> bool) -> Option<
     before.filter(|o| kind(&o.data)).last().map(|o| o.index)
 }
 
-fn right_of(score: &InterpretedScore, link: Link) -> Link {
+pub(super) fn right_of(score: &InterpretedScore, link: Link) -> Link {
     score.get(link).map_or(NILINK, |o| o.header.right)
 }
 
@@ -94,7 +94,7 @@ fn next_after(
     None
 }
 
-fn left_of(score: &InterpretedScore, link: Link) -> Link {
+pub(super) fn left_of(score: &InterpretedScore, link: Link) -> Link {
     score.get(link).map_or(NILINK, |o| o.header.left)
 }
 
@@ -193,7 +193,7 @@ pub fn insert_clef(
             (link, old)
         }
     };
-    let beams = clef_changed(score, link, staffn, old, clef)?;
+    let beams = clef_changed(score, (link, NILINK), staffn, old, clef)?;
     if place != SignPlace::Opening {
         make_space(score, link);
     }
@@ -224,9 +224,9 @@ fn set_clef_context(score: &mut InterpretedScore, link: Link, staffn: i8, clef: 
 /// `FixContextForClef`: carry a new clef on as far as the next one on the staff.
 /// Notes move so as to keep their pitches. Returns the beams that were made again,
 /// for `slant_beam`.
-fn clef_changed(
+pub(super) fn clef_changed(
     score: &mut InterpretedScore,
-    from: Link,
+    (from, end): (Link, Link),
     staffn: i8,
     old: i8,
     new: i8,
@@ -238,7 +238,7 @@ fn clef_changed(
     let half_lines = clef_middle_c_half_ln(new as u8) - clef_middle_c_half_ln(old as u8);
     let mut range = Vec::new();
     let mut cur = right_of(score, from);
-    while let Some(obj) = score.get(cur) {
+    while let Some(obj) = score.get(cur).filter(|_| cur != end) {
         let (right, key) = (obj.header.right, obj.header.first_sub_obj);
         if let ObjData::Clef(c) = &obj.data {
             let in_measure = c.in_measure;
@@ -454,8 +454,14 @@ pub fn insert_key_sig(
         let stop = key_changed(score, link, s, old, &new);
         end = later(score, end, stop);
     }
-    // The key signatures at the start of the following systems have a new width.
-    let next = next_after(score, link, |d| matches!(d, ObjData::KeySig(_)));
+    fit_following_keys(score, link, end);
+    make_space(score, link);
+    Ok(())
+}
+
+/// The key signatures at the start of the systems after `from` have a new width.
+pub(super) fn fit_following_keys(score: &mut InterpretedScore, from: Link, end: Link) {
+    let next = next_after(score, from, |d| matches!(d, ObjData::KeySig(_)));
     let next = next.and_then(|l| score.get(l));
     if let Some(ObjData::KeySig(KeySig {
         in_measure: false, ..
@@ -464,12 +470,10 @@ pub fn insert_key_sig(
         let next = next.map_or(NILINK, |o| o.index);
         fit_opening_key(score, next, end);
     }
-    make_space(score, link);
-    Ok(())
 }
 
 /// Whichever comes later in the score.
-fn later(score: &InterpretedScore, a: Link, b: Link) -> Link {
+pub(super) fn later(score: &InterpretedScore, a: Link, b: Link) -> Link {
     let mut objects = score.walk();
     match objects.find(|o| o.index == a || o.index == b) {
         Some(first) if first.index == a => b,
@@ -497,7 +501,7 @@ fn set_key_context(score: &mut InterpretedScore, link: Link, staffn: i8, ks: &Ks
 /// `FixContextForKeySig` and `FixAccsForKeySig`: carry a new key signature on as far
 /// as the next one on the staff, and show the accidentals that keep notes' pitches.
 /// Returns the object it stops at, or `from` if nothing changes.
-fn key_changed(
+pub(super) fn key_changed(
     score: &mut InterpretedScore,
     from: Link,
     staffn: i8,
@@ -648,7 +652,7 @@ pub fn insert_time_sig(
         link
     };
     for s in on {
-        time_changed(score, link, s, (kind, numerator, denominator));
+        time_changed(score, (link, NILINK), s, (kind, numerator, denominator));
     }
     fix_times_from(score, link);
     if place != SignPlace::Opening {
@@ -680,9 +684,14 @@ fn set_time_context(score: &mut InterpretedScore, link: Link, staffn: i8, time: 
 
 /// `FixContextForTimeSig`: carry a new time signature on as far as the next one on
 /// the staff, and give whole-measure rests their new length.
-fn time_changed(score: &mut InterpretedScore, from: Link, staffn: i8, time: (i8, i8, i8)) {
+pub(super) fn time_changed(
+    score: &mut InterpretedScore,
+    (from, end): (Link, Link),
+    staffn: i8,
+    time: (i8, i8, i8),
+) {
     let mut cur = right_of(score, from);
-    while let Some(obj) = score.get(cur) {
+    while let Some(obj) = score.get(cur).filter(|_| cur != end) {
         let (right, key) = (obj.header.right, obj.header.first_sub_obj);
         match &obj.data {
             ObjData::TimeSig(t) => {
@@ -809,7 +818,7 @@ pub fn remove(score: &mut InterpretedScore, link: Link, on: &[i8]) -> Result<(),
                 if is_opening {
                     set_clef_context(score, staff, *staffn, *clef);
                 }
-                beams.extend(clef_changed(score, from, *staffn, *old, *clef)?);
+                beams.extend(clef_changed(score, (from, NILINK), *staffn, *old, *clef)?);
             }
             Sign::Key(old) => {
                 if is_opening {
@@ -822,7 +831,7 @@ pub fn remove(score: &mut InterpretedScore, link: Link, on: &[i8]) -> Result<(),
                 if is_opening {
                     set_time_context(score, staff, *staffn, *time);
                 }
-                time_changed(score, from, *staffn, *time);
+                time_changed(score, (from, NILINK), *staffn, *time);
             }
         }
     }
@@ -922,7 +931,7 @@ fn hide_opening(score: &mut InterpretedScore, link: Link, on: &[i8]) -> bool {
 }
 
 /// `FixTimeStamps` from here to the end of the score.
-fn fix_times_from(score: &mut InterpretedScore, link: Link) {
+pub(super) fn fix_times_from(score: &mut InterpretedScore, link: Link) {
     // Whole-measure rests may last longer or shorter now.
     let is_measure = |d: &ObjData| matches!(d, ObjData::Measure(_));
     let mut measure = measure_of(score, link).or_else(|| next_after(score, link, is_measure));

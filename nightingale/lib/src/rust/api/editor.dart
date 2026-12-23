@@ -7,7 +7,7 @@ import '../frb_generated.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
 // These functions are ignored because they are not marked as `pub`: `act`, `drag`, `editor`, `look`, `point`, `rect_dto`, `take_fonts`, `tool_for`
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
 
 /// Open the contents of an .ngl file, in place of any score open before.
 Future<EditorStateDto> editorOpen({required List<int> data}) =>
@@ -71,6 +71,18 @@ PageRectDto? editorWipe(
 /// Delete what is selected.
 Future<EditorStateDto> editorDelete() =>
     RustLib.instance.api.crateApiEditorEditorDelete();
+
+/// Copy what is selected, for `editor_paste`.
+Future<EditorStateDto> editorCopy() =>
+    RustLib.instance.api.crateApiEditorEditorCopy();
+
+Future<EditorStateDto> editorCut() =>
+    RustLib.instance.api.crateApiEditorEditorCut();
+
+/// Paste what was last cut or copied in place of what is selected, or at the insertion
+/// point. With `pin`, if there are not staves enough below that, as low as it fits.
+Future<PasteResultDto> editorPaste({required bool pin}) =>
+    RustLib.instance.api.crateApiEditorEditorPaste(pin: pin);
 
 Future<EditorStateDto> editorUndo() =>
     RustLib.instance.api.crateApiEditorEditorUndo();
@@ -319,6 +331,12 @@ class EditorStateDto {
 
   /// Where each thing that is selected is.
   final List<PageRectDto> selection;
+
+  /// Where the insertion point is, if nothing is selected.
+  final PageRectDto? caret;
+
+  /// Whether anything has been cut or copied.
+  final bool canPaste;
   final bool canUndo;
   final bool canRedo;
 
@@ -329,6 +347,8 @@ class EditorStateDto {
     required this.changedPage,
     required this.alert,
     required this.selection,
+    this.caret,
+    required this.canPaste,
     required this.canUndo,
     required this.canRedo,
     required this.unsaved,
@@ -339,6 +359,8 @@ class EditorStateDto {
       changedPage.hashCode ^
       alert.hashCode ^
       selection.hashCode ^
+      caret.hashCode ^
+      canPaste.hashCode ^
       canUndo.hashCode ^
       canRedo.hashCode ^
       unsaved.hashCode;
@@ -351,6 +373,8 @@ class EditorStateDto {
           changedPage == other.changedPage &&
           alert == other.alert &&
           selection == other.selection &&
+          caret == other.caret &&
+          canPaste == other.canPaste &&
           canUndo == other.canUndo &&
           canRedo == other.canRedo &&
           unsaved == other.unsaved;
@@ -478,6 +502,31 @@ class PageRectDto {
           top == other.top &&
           right == other.right &&
           bottom == other.bottom;
+}
+
+/// What came of pasting.
+class PasteResultDto {
+  final EditorStateDto state;
+
+  /// Nothing was pasted yet: ask this, and if the answer is yes, paste with `pin`. Or
+  /// empty.
+  final String question;
+
+  const PasteResultDto({
+    required this.state,
+    required this.question,
+  });
+
+  @override
+  int get hashCode => state.hashCode ^ question.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is PasteResultDto &&
+          runtimeType == other.runtimeType &&
+          state == other.state &&
+          question == other.question;
 }
 
 /// A tempo mark. `beat` is the duration code of a beat.

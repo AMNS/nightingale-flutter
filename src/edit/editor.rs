@@ -3,12 +3,14 @@
 //! The front end passes mouse positions here and shows what comes back. As in OG,
 //! an edit that cannot be done shows an alert and changes nothing.
 
+use super::clipboard::{self, Clip};
 use super::marks::{MOD_FERMATA, MOD_TREMOLO1};
 use super::place::{self, NoteClick, PagePoint, PageRect};
 use super::select::{self, Selected};
 use super::signs::SignPlace;
 use super::texts::{NewEnding, NewTempo, NewText, TextPlace};
-use super::{EditError, EditOp, EditSession, NoteRef};
+use super::{remove_all, EditError, EditOp, EditSession, NoteRef};
+use crate::basic_types::Link;
 use crate::ngl::interpret::{InterpretedScore, ObjData};
 use crate::ngl::writer::NglWriter;
 use crate::ngl::{interpret_heap, NglFile};
@@ -47,9 +49,27 @@ pub struct MouseDrag {
     pub add: bool,
 }
 
+/// Why something was not pasted: the text of an alert, or a question.
+#[derive(Debug, Clone, PartialEq)]
+pub enum PasteProblem {
+    Alert(String),
+    Ask(String),
+}
+
+/// The insertion point: before an object, on a staff.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct Caret {
+    before: Link,
+    staffn: i8,
+}
+
 pub struct Editor {
     session: EditSession,
     selected: Vec<Selected>,
+    /// Where the insertion point is, when nothing is selected.
+    caret: Option<Caret>,
+    /// What was last cut or copied.
+    clip: Option<Clip>,
     /// Page of each change that can be undone or redone, to redraw it.
     undo_pages: Vec<usize>,
     redo_pages: Vec<usize>,
@@ -66,6 +86,8 @@ impl Editor {
         Ok(Self {
             session: EditSession::new(score),
             selected: Vec::new(),
+            caret: None,
+            clip: None,
             undo_pages: Vec::new(),
             redo_pages: Vec::new(),
             saved_at: Some(0),
@@ -137,6 +159,12 @@ impl Editor {
             select::toggle(&mut self.selected, &new);
         } else {
             self.selected = new;
+        }
+        // FixEmptySelection
+        if self.selected.is_empty() {
+            if let Some((before, staffn)) = place::insertion_place(self.score(), mouse.down) {
+                self.caret = Some(Caret { before, staffn });
+            }
         }
     }
 
@@ -598,25 +626,128 @@ impl Editor {
         self.apply(op, at.page).map(Some)
     }
 
-    /// Delete what is selected. Returns the page that changed.
+    /// `Clear`: delete what is selected. Returns the page that changed.
     pub fn delete_selection(&mut self) -> Result<Option<usize>, String> {
         if self.selected.is_empty() {
             return Ok(None);
         }
+        let (after, staffn) = self.after_selection();
         let op = EditOp::RemoveAll(self.selected.clone());
         let page = self.selection().first().map_or(0, |r| r.page);
-        self.apply(op, page).map(Some)
+        self.apply(op, page)?;
+        self.caret = still_there(self.score(), &after).map(|before| Caret { before, staffn });
+        Ok(Some(page))
+    }
+
+    /// What comes after everything that is selected, and the staff of the first
+    /// (`GetStaffFromSel`).
+    fn after_selection(&self) -> (Vec<Link>, i8) {
+        let selected: HashSet<Selected> = self.selected.iter().copied().collect();
+        let all = select::items(self.score(), None);
+        let mut chosen = all.iter().filter(|i| selected.contains(&i.what));
+        let staffn = chosen.clone().next().map_or(1, |i| i.staffn.max(1));
+        let last = chosen.next_back().map(|i| i.link);
+        let after = self.score().walk().map(|o| o.index);
+        let after = after.skip_while(|l| Some(*l) != last).skip(1).collect();
+        (after, staffn)
+    }
+
+    /// Where the insertion point is, if there is one to show.
+    pub fn caret(&self) -> Option<PageRect> {
+        let caret = self.caret.filter(|_| self.selected.is_empty())?;
+        place::caret_rect(self.score(), caret.before, caret.staffn)
+    }
+
+    pub fn can_paste(&self) -> bool {
+        self.clip.is_some()
+    }
+
+    /// Take over what was cut or copied from the score that was open before.
+    pub fn keep_clipboard(&mut self, before: Editor) {
+        self.clip = before.clip;
+    }
+
+    /// `DoCopy`.
+    pub fn copy(&mut self) -> Result<(), String> {
+        self.copy_to_clip("Copy")
+    }
+
+    fn copy_to_clip(&mut self, what: &str) -> Result<(), String> {
+        if !self.selected.is_empty() {
+            let clip = clipboard::copy(self.score(), &self.selected).map_err(|_| {
+                format!(
+                    "You can't {what}: the only symbols selected are attached to unselected \
+                     symbols."
+                )
+            })?;
+            self.clip = Some(clip);
+        }
+        Ok(())
+    }
+
+    /// `DoCut`.
+    pub fn cut(&mut self) -> Result<Option<usize>, String> {
+        self.copy_to_clip("Cut")?;
+        self.delete_selection()
+    }
+
+    /// `DoPaste`: paste in place of what is selected, or at the insertion point. If there
+    /// are too few staves below that, the problem is a question; if the answer is yes, call
+    /// this again with `pin`.
+    pub fn paste(&mut self, pin: bool) -> Result<Option<usize>, PasteProblem> {
+        let Some(clip) = self.clip.take() else {
+            return Ok(None);
+        };
+        let result = self.paste_clip(&clip, pin);
+        self.clip = Some(clip);
+        result
+    }
+
+    fn paste_clip(&mut self, clip: &Clip, pin: bool) -> Result<Option<usize>, PasteProblem> {
+        let (after, staffn) = match self.caret {
+            _ if !self.selected.is_empty() => self.after_selection(),
+            Some(c) => (vec![c.before], c.staffn),
+            None => (Vec::new(), 1),
+        };
+        let old = std::mem::take(&mut self.selected);
+        let pasted = self.session.change(|score| {
+            remove_all(score, old.clone())?;
+            let before = still_there(score, &after).ok_or(EditError::NoInsertionPoint)?;
+            clipboard::paste(score, clip, before, staffn, pin)?;
+            Ok(before)
+        });
+        let before = pasted.map_err(|e| {
+            self.selected = old;
+            match e {
+                EditError::StavesDontFit { clip, below } => PasteProblem::Ask(format!(
+                    "There are {clip} staves in the clipboard but only {below} stave(s) from the \
+                     insertion point down in the score. Do you want to paste at the lowest level \
+                     where all staves fit?"
+                )),
+                e => PasteProblem::Alert(self.alert(e)),
+            }
+        })?;
+        // The insertion point is after what was pasted.
+        self.caret = Some(Caret { before, staffn });
+        let page = self.caret().map_or(0, |r| r.page);
+        self.changed(page);
+        Ok(Some(page))
     }
 
     fn apply(&mut self, op: EditOp, page: usize) -> Result<usize, String> {
         let note = self.session.apply(op).map_err(|e| self.alert(e))?;
         self.selected = note.map(Selected::Note).into_iter().collect();
+        self.changed(page);
+        Ok(page)
+    }
+
+    /// Note a change that can be undone.
+    fn changed(&mut self, page: usize) {
         if self.saved_at.is_some_and(|n| n > self.undo_pages.len()) {
             self.saved_at = None;
         }
         self.undo_pages.push(page);
         self.redo_pages.clear();
-        Ok(page)
     }
 
     /// Undo the last change. Returns the page that changed.
@@ -702,6 +833,23 @@ impl Editor {
             EditError::TupletAcross(staffn) => {
                 format!("Can't insert a barline in the middle of a tuplet (staff {staffn}).")
             }
+            EditError::NothingToCopy | EditError::NoInsertionPoint => {
+                "Click with the arrow where you want to paste first.".into()
+            }
+            EditError::StavesDontFit { clip, .. } | EditError::TooManyStaves { clip, .. } => {
+                let there = crate::draw::helpers::count_staves(self.score());
+                format!("There are {clip} staves in the clipboard but only {there} in the score.")
+            }
+            EditError::InTuplet(voice) => format!(
+                "You can't paste notes in the middle of a tuplet (in voice {}).",
+                voice_name(voice)
+            ),
+            EditError::CrossPart => "You can't paste a cross-staff beam, slur, or tuplet so it \
+                                     ends up in two different parts."
+                .into(),
+            EditError::NestedSlurs => "You can't paste here: the clipboard contains slurs or ties \
+                                       that would be illegally nested."
+                .into(),
             EditError::NoKeyToCancel(staffn) => {
                 format!("Staff {staffn} has no key signature to cancel.")
             }
@@ -712,4 +860,10 @@ impl Editor {
             }
         }
     }
+}
+
+/// The first of these objects that is still in the score.
+fn still_there(score: &InterpretedScore, links: &[Link]) -> Option<Link> {
+    let all: HashSet<Link> = score.walk().map(|o| o.index).collect();
+    links.iter().copied().find(|l| all.contains(l))
 }
