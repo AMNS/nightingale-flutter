@@ -198,6 +198,11 @@ pub fn editor_beam() -> EditorStateDto {
     act(|e| e.beam_selection())
 }
 
+/// Make a tuplet of the selected notes, or if any is in one, plain notes.
+pub fn editor_tuplet() -> EditorStateDto {
+    act(|e| e.tuple_selection())
+}
+
 /// What to show inverted while the arrow is dragged from one point to another, to
 /// select what is between them. `None` if it did not start in a system.
 #[flutter_rust_bridge::frb(sync)]

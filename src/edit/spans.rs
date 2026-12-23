@@ -32,7 +32,7 @@ pub struct Spans {
 }
 
 /// The syncs a beam, tuplet or octave sign includes.
-fn members(score: &InterpretedScore, link: Link) -> Vec<Link> {
+pub(super) fn members(score: &InterpretedScore, link: Link) -> Vec<Link> {
     let Some(obj) = score.get(link) else {
         return Vec::new();
     };
@@ -88,7 +88,7 @@ pub fn spans_at(
     found
 }
 
-fn voice_notes(score: &InterpretedScore, sync: Link, voice: i8) -> Vec<&ANote> {
+pub(super) fn voice_notes(score: &InterpretedScore, sync: Link, voice: i8) -> Vec<&ANote> {
     let Some(obj) = score.get(sync) else {
         return Vec::new();
     };
@@ -103,13 +103,18 @@ fn voice_notes(score: &InterpretedScore, sync: Link, voice: i8) -> Vec<&ANote> {
 }
 
 /// `FindMainNote`: the note with the stem, or the only one.
-fn main_note(score: &InterpretedScore, sync: Link, voice: i8) -> Option<&ANote> {
+pub(super) fn main_note(score: &InterpretedScore, sync: Link, voice: i8) -> Option<&ANote> {
     let notes = voice_notes(score, sync, voice);
     let stemmed = notes.iter().find(|n| n.ystem != n.yd);
     stemmed.or(notes.first()).copied()
 }
 
-fn for_voice(score: &mut InterpretedScore, sync: Link, voice: i8, f: impl Fn(&mut ANote)) {
+pub(super) fn for_voice(
+    score: &mut InterpretedScore,
+    sync: Link,
+    voice: i8,
+    f: impl Fn(&mut ANote),
+) {
     let key = score.get(sync).map_or(NILINK, |o| o.header.first_sub_obj);
     let notes = score.notes.get_mut(&key).into_iter().flatten();
     notes.filter(|n| n.voice == voice).for_each(f);

@@ -53,6 +53,10 @@ Future<EditorStateDto> editorSelectAll() =>
 Future<EditorStateDto> editorBeam() =>
     RustLib.instance.api.crateApiEditorEditorBeam();
 
+/// Make a tuplet of the selected notes, or if any is in one, plain notes.
+Future<EditorStateDto> editorTuplet() =>
+    RustLib.instance.api.crateApiEditorEditorTuplet();
+
 /// What to show inverted while the arrow is dragged from one point to another, to
 /// select what is between them. `None` if it did not start in a system.
 PageRectDto? editorWipe(

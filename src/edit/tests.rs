@@ -1358,6 +1358,33 @@ mod mouse {
     }
 
     #[test]
+    fn three_quarters_become_a_triplet_and_back() {
+        let arrow = tool_for_code(3).unwrap();
+        let mut editor = editor();
+        // The eighths of the guitar's second measure
+        let on: Vec<_> = all_notes(editor.score())
+            .into_iter()
+            .filter(|(_, n)| n.header.staffn == 2 && !n.rest)
+            .map(|(r, _)| r)
+            .take(4)
+            .collect();
+        let at = |e: &Editor, i: usize| center(e.score(), on[i]);
+        let mouse = drag(at(&editor, 0), at(&editor, 2));
+        editor.click(arrow, mouse).unwrap();
+        assert_eq!(editor.tuple_selection(), Ok(Some(0)));
+        let is_in = |e: &Editor, n: NoteRef| note_at(e.score(), n).unwrap().in_tuplet;
+        assert!(is_in(&editor, on[0]));
+        assert!(editor.to_bytes().is_ok());
+        // One of its notes is enough to take it apart.
+        editor.click(arrow, click(at(&editor, 0))).unwrap();
+        assert_eq!(editor.tuple_selection(), Ok(Some(0)));
+        assert!(!is_in(&editor, on[0]));
+        // One note alone can't be one.
+        editor.click(arrow, click(at(&editor, 0))).unwrap();
+        assert!(editor.tuple_selection().is_err());
+    }
+
+    #[test]
     fn everything_can_be_deleted_at_once() {
         for (name, score) in crate::edit::sign_tests::samples() {
             let bytes = NglWriter::new().write_to_bytes(&score).unwrap();

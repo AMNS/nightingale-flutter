@@ -372,6 +372,8 @@ class _ScoreEditorState extends State<ScoreEditor> {
         _act(editorSelectAll);
       } else if (key == LogicalKeyboardKey.keyB) {
         _act(editorBeam);
+      } else if (key == LogicalKeyboardKey.digit3) {
+        _act(editorTuplet);
       } else if (key == LogicalKeyboardKey.keyS) {
         _save();
       } else {
@@ -706,6 +708,13 @@ class _ScoreEditorState extends State<ScoreEditor> {
                 onPressed: _state.selection.isEmpty
                     ? null
                     : () => _act(editorBeam),
+              ),
+              IconButton(
+                tooltip: 'Make or remove a tuplet (⌘3)',
+                icon: const Icon(Icons.looks_3_outlined),
+                onPressed: _state.selection.isEmpty
+                    ? null
+                    : () => _act(editorTuplet),
               ),
               IconButton(
                 tooltip: 'Save As',

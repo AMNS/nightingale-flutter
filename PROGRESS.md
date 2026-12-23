@@ -24,7 +24,8 @@
 - [x] Text, rehearsal marks, chord symbols, tempo marks, endings, lines, arpeggios (`texts.rs`)
 - [ ] The other tools: pedal, chord slash, spacer, chord frame, MIDI patch and pan
 - [x] Selecting many things at once; deleting them; beaming notes (`select.rs`)
-- [ ] Tuplets, dragging notes sideways, cut and paste
+- [x] Making and removing tuplets (`tuplets.rs`)
+- [ ] Dragging notes sideways, cut and paste
 
 ### Priority 2: MusicXML Import Polish
 **Status**: IN PROGRESS (parsing complete, rendering issues remain)

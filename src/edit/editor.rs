@@ -156,6 +156,23 @@ impl Editor {
         notes.collect()
     }
 
+    /// `DoTuple` and `DoUntuple`. As in OG's menu, this takes tuplets apart if any of the
+    /// notes is in one.
+    pub fn tuple_selection(&mut self) -> Result<Option<usize>, String> {
+        let notes = self.selected_notes();
+        if notes.is_empty() {
+            return Ok(None);
+        }
+        let tupled = |n: &NoteRef| super::note_at(self.score(), *n).is_ok_and(|n| n.in_tuplet);
+        let op = if notes.iter().any(tupled) {
+            EditOp::Untuple(notes)
+        } else {
+            EditOp::Tuple(notes)
+        };
+        let page = self.selection().first().map_or(0, |r| r.page);
+        self.apply(op, page).map(Some)
+    }
+
     /// `DoBeam` and `DoUnbeam`. As in OG's menu, this unbeams if any of the notes is
     /// beamed already.
     pub fn beam_selection(&mut self) -> Result<Option<usize>, String> {
@@ -666,6 +683,13 @@ impl Editor {
                 .into(),
             EditError::NoSlurHere => "You cannot insert a slur here.".into(),
             EditError::CrossStaff => "Slurs from one staff to another aren't ready yet.".into(),
+            EditError::NoTuplet => "A tuplet must be two or more notes or rests, one after \
+                                    another in the same voice and measure, that are not in a \
+                                    tuplet already."
+                .into(),
+            EditError::TupletTooBig => {
+                "The numbers of a tuplet can't be more than 255.".into()
+            }
             EditError::NothingToBeam => {
                 "None of the selected notes can be beamed together.".into()
             }
