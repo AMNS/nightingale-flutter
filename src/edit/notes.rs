@@ -3,8 +3,8 @@
 //! Ports `SetupNote`, `FixSyncForChord`, `FixSyncNote` and `FixWholeRests`
 //! (OG `CFilesBoth/Objects.cp`, `Utilities/InsUtils.cp`).
 
-use super::NewNote;
-use crate::accidentals::ins_note_fix_accs;
+use super::{spans, NewNote};
+use crate::accidentals::{acc_before, ins_note_fix_accs};
 use crate::basic_types::{Ddist, Link, NILINK};
 use crate::context::get_context_at;
 use crate::defs::{BREVE_L_DUR, WHOLEMR_L_DUR, WHOLE_L_DUR};
@@ -140,6 +140,24 @@ pub(super) fn set_pitch(
     note.note_num = pitch_to_midi(octave - below_mid_c, acc).clamp(0, 127) as u8;
     note.ystem = note_ystem(note, role, &ctx);
     note.y_move_dots = y_move_dots(half_ln, role, note.ystem > note.yd);
+}
+
+/// MIDI number of a note at `half_ln` on a staff, if it is entered before the object
+/// `at`, or if that `is_there` already, in it.
+pub(super) fn pitch_at(score: &InterpretedScore, at: Link, is_there: bool, note: &NewNote) -> i16 {
+    let ctx = get_context_at(score, at, note.staffn);
+    let below_mid_c = note.half_ln - clef_middle_c_half_ln(ctx.clef_type as u8);
+    let acc = match note.accident {
+        0 => acc_before(score, at, note.staffn, below_mid_c),
+        accident => accident,
+    };
+    let ottava = spans::spans_at(score, at, note.voice, note.staffn, is_there).ottava;
+    let octave = match ottava.and_then(|l| score.get(l)).map(|o| &o.data) {
+        Some(ObjData::Ottava(o)) => NOTE_OFFSET.get((o.oct_sign_type as usize).wrapping_sub(1)),
+        _ => None,
+    };
+    let octave = octave.copied().unwrap_or(0);
+    pitch_to_midi(octave - below_mid_c, acc).clamp(0, 127)
 }
 
 /// Half-lines added by an octave sign that covers `sync` on this staff.

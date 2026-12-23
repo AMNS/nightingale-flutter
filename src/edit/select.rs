@@ -34,7 +34,7 @@ pub struct Item {
     pub rect: PageRect,
     /// The object it is, or is part of or attached to in the list.
     pub link: Link,
-    system: Link,
+    pub(super) system: Link,
 }
 
 /// Everything that can be selected, in the order of the score, on one page or all.
@@ -170,7 +170,7 @@ fn wiped(score: &InterpretedScore, down: PagePoint, up: PagePoint) -> Option<Wip
 }
 
 struct Wipe {
-    system: Link,
+    pub(super) system: Link,
     staves: (i8, i8),
     all_staves: bool,
     rect: PageRect,

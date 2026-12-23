@@ -10,7 +10,8 @@ use super::select::{self, Selected};
 use super::signs::SignPlace;
 use super::texts::{NewEnding, NewTempo, NewText, TextPlace};
 use super::{remove_all, EditError, EditOp, EditSession, NoteRef};
-use crate::basic_types::Link;
+use crate::basic_types::{Link, NILINK};
+use crate::midi::performance::{self, Performance};
 use crate::ngl::interpret::{InterpretedScore, ObjData};
 use crate::ngl::writer::NglWriter;
 use crate::ngl::{interpret_heap, NglFile};
@@ -54,6 +55,14 @@ pub struct MouseDrag {
 pub enum PasteProblem {
     Alert(String),
     Ask(String),
+}
+
+/// What to play: `PL_PlayEntire`, `PL_PlayFromSelection` or `PL_PlaySelection`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PlayWhat {
+    Entire,
+    FromSelection,
+    Selection,
 }
 
 /// The insertion point: before an object, on a staff.
@@ -654,6 +663,77 @@ impl Editor {
     pub fn caret(&self) -> Option<PageRect> {
         let caret = self.caret.filter(|_| self.selected.is_empty())?;
         place::caret_rect(self.score(), caret.before, caret.staffn)
+    }
+
+    /// The key to play while the mouse button is down with a tool that enters or moves a
+    /// note. `None` for others, and if the score is set to be silent.
+    pub fn feedback_key(&self, tool: &Tool, mouse: MouseDrag) -> Option<u8> {
+        let score = self.score();
+        let (l_dur, grace) = match tool.kind {
+            ToolKind::Note(l_dur) => (l_dur, false),
+            ToolKind::Grace(l_dur) => (l_dur, true),
+            ToolKind::Drag => {
+                let to = place::dragged_pitch(score, mouse.down, mouse.pitch_y, mouse.accident);
+                return to.and_then(|(staffn, n)| performance::feedback_key(score, staffn, n));
+            }
+            _ => return None,
+        };
+        let click = NoteClick {
+            down: mouse.down,
+            pitch_y: mouse.pitch_y,
+            accident: mouse.accident,
+            l_dur,
+            rest: false,
+            grace,
+            by_position: self.by_position,
+        };
+        let (staffn, note_num) = place::entry_pitch(score, &click)?;
+        performance::feedback_key(score, staffn, note_num)
+    }
+
+    /// `PlayEntire`, `PlaySelection` or, from the selection or insertion point on,
+    /// `PlaySequence`. What is selected stays so.
+    pub fn perform(&self, what: PlayWhat) -> Performance {
+        let score = self.score();
+        let start = score.walk().next().map_or(NILINK, |o| o.index);
+        if what == PlayWhat::Entire {
+            return performance::perform(score, start, None);
+        }
+        let selected: HashSet<Selected> = self.selected.iter().copied().collect();
+        let all = select::items(score, None);
+        // In the order of the list, `doc->selStartL`
+        let links: HashSet<Link> = all
+            .iter()
+            .filter(|i| selected.contains(&i.what))
+            .map(|i| i.link)
+            .collect();
+        let first = score.walk().map(|o| o.index).find(|l| links.contains(l));
+        if what == PlayWhat::Selection {
+            let notes = self.selected_notes().into_iter().collect();
+            return performance::perform(score, first.unwrap_or(NILINK), Some(&notes));
+        }
+        let from = first.or(self.caret.map(|c| c.before));
+        performance::perform(score, from.unwrap_or(start), None)
+    }
+
+    /// After stopping while `sync` was playing: select that. If only what was selected was
+    /// being played, just what is selected of it.
+    pub fn select_played(&mut self, sync: Link, selected_only: bool) {
+        let notes = place::notes_of(self.score(), sync).len();
+        let notes = (0..notes).map(|index| Selected::Note(NoteRef { sync, index }));
+        let old = &self.selected;
+        self.selected = notes
+            .filter(|n| !selected_only || old.contains(n))
+            .collect();
+    }
+
+    /// The note that is selected, if it is only one.
+    #[cfg(test)]
+    pub(crate) fn selected_note(&self) -> Option<NoteRef> {
+        match self.selected[..] {
+            [Selected::Note(n)] => Some(n),
+            _ => None,
+        }
     }
 
     /// Whether any of the selected notes satisfies `is_it`.
