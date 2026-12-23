@@ -20,20 +20,25 @@ EditorPagesDto editorPages() =>
 
 /// Use a tool: `x` and `y` are where the mouse went down, `pitch_y` its height when
 /// last moved without the Shift key, and `accidental` from `drag_accidental`, or 0.
+/// `up_x` and `up_y` are where it came up.
 Future<EditorStateDto> editorClick(
         {required int tool,
         required int page,
         required double x,
         required double y,
         required double pitchY,
-        required int accidental}) =>
+        required int accidental,
+        required double upX,
+        required double upY}) =>
     RustLib.instance.api.crateApiEditorEditorClick(
         tool: tool,
         page: page,
         x: x,
         y: y,
         pitchY: pitchY,
-        accidental: accidental);
+        accidental: accidental,
+        upX: upX,
+        upY: upY);
 
 /// Delete the selected note or rest.
 Future<EditorStateDto> editorDelete() =>
@@ -81,6 +86,13 @@ EntryFeedbackDto? editorEntryFeedback(
         x: x,
         y: y,
         pitchY: pitchY);
+
+/// Whether a tie or slur drawn from here would curve up. `None` if there is no note
+/// here to draw it from.
+bool? editorSlurCurvesUp(
+        {required int page, required double x, required double y}) =>
+    RustLib.instance.api
+        .crateApiEditorEditorSlurCurvesUp(page: page, x: x, y: y);
 
 /// Code of the note tool that a drag of `dx` screen pixels with the Command key
 /// down changes this one to.
