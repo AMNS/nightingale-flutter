@@ -486,7 +486,9 @@ pub fn pack_ameasure_n105(measure: &AMeasure, link_map: &SubobjLinkMap) -> Vec<u
     buf[5] = measure.filler2 as u8;
 
     // Offset 6-7: reserved_m (short, big-endian)
-    buf[6..8].copy_from_slice(&measure.reserved_m.to_be_bytes());
+    let old_fake = measure.reserved_m as u16 & 0x8000;
+    let number = old_fake | (measure.measure_num as u16 & 0x7FFF);
+    buf[6..8].copy_from_slice(&number.to_be_bytes());
 
     // Offset 8-15: measSizeRect (DRect: 4 x DDIST, big-endian)
     buf[8..10].copy_from_slice(&measure.meas_size_rect.top.to_be_bytes());

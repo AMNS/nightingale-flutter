@@ -11,7 +11,8 @@ use crate::obj_types::ANote;
 use std::collections::HashMap;
 
 /// `MAX_SAFE_MEASDUR` (NLimits.h), in PDUR ticks.
-const MAX_SAFE_MEASDUR: i32 = 65500;
+/// `MAX_SAFE_MEASDUR` (NLimits.h): the longest a measure can last.
+pub const MAX_SAFE_MEASDUR: i32 = 65500;
 
 /// `TimeSigDur`: nominal length of a measure in PDUR ticks.
 pub fn time_sig_dur(numerator: i8, denominator: i8) -> i32 {

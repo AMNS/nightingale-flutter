@@ -1,0 +1,709 @@
+//! Clefs, key signatures and time signatures.
+//!
+//! Port of `NewClef`, `NewKeySig`, `NewTimeSig`, `ClefBeforeBar` and its like (OG
+//! CFilesEditor/InsNew.cp), `ReplaceClef` and its like (Utilities/InsNewUtils.cp),
+//! and the routines in CFilesBoth/Context.cp that carry a change on to where the
+//! next one is. Notes keep their pitches: a new clef moves them, and a new key
+//! signature gives them accidentals.
+
+use super::notes::{calc_play_dur, fix_sync_voice};
+use super::{find_insert_pt, grace, insert_object, spans, EditError};
+use crate::accidentals::keep_pitches_in_key;
+use crate::basic_types::{Ddist, KsInfo, Link, NILINK};
+use crate::context::get_context_at;
+use crate::defs::{CLEF_TYPE, KEYSIG_TYPE, TIMESIG_TYPE, WHOLEMR_L_DUR};
+use crate::ngl::interpret::{InterpretedScore, ObjData};
+use crate::obj_types::{AClef, AKeySig, ATimeSig, Clef, KeySig, SubObjHeader, TimeSig};
+use crate::objects::{setup_ks_info, VoiceRole};
+use crate::pitch_utils::clef_middle_c_half_ln;
+use crate::respace::{move_system_start, respace_measure, respace_measures};
+use crate::space_time::{stdist_to_ddist, timesig_width_right};
+use crate::time_stamps::{end_meas_search, fix_time_stamps, measure_of};
+use std::collections::HashSet;
+
+/// Where a clef or signature goes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SignPlace {
+    /// Before the first barline of the score, in place of the one there.
+    Opening,
+    /// Before this object.
+    Before(Link),
+    /// With the clefs of other staves in this object.
+    With(Link),
+}
+
+/// A key signature: more than 0 for sharps, less for flats.
+pub fn key_signature(sharps: i8) -> KsInfo {
+    setup_ks_info(sharps.unsigned_abs().min(7), sharps > 0)
+}
+
+fn same_key(a: &KsInfo, b: &KsInfo) -> bool {
+    let items = |k: &KsInfo| -> Vec<_> {
+        let n = k.n_ks_items.clamp(0, 7) as usize;
+        let items = k.ks_item[..n].iter();
+        items.map(|i| (i.letcode, i.sharp != 0)).collect()
+    };
+    items(a) == items(b)
+}
+
+/// Marks notes whose dots `set_line_dots` is to place.
+const UNSET_DOTS: u8 = u8::MAX;
+
+fn header(staffn: i8, sub_type: i8) -> SubObjHeader {
+    SubObjHeader {
+        next: NILINK,
+        staffn,
+        sub_type,
+        selected: false,
+        visible: true,
+        soft: false,
+    }
+}
+
+/// The staves for `staffn`, or all of them.
+fn staves(score: &InterpretedScore, staffn: Option<i8>) -> Vec<i8> {
+    let all = crate::draw::helpers::count_staves(score) as i8;
+    staffn.map_or_else(|| (1..=all).collect(), |s| vec![s])
+}
+
+/// The last object of a kind before the first barline of the score.
+fn opening(score: &InterpretedScore, kind: impl Fn(&ObjData) -> bool) -> Option<Link> {
+    let before = score
+        .walk()
+        .take_while(|o| !matches!(o.data, ObjData::Measure(_)));
+    before.filter(|o| kind(&o.data)).last().map(|o| o.index)
+}
+
+fn right_of(score: &InterpretedScore, link: Link) -> Link {
+    score.get(link).map_or(NILINK, |o| o.header.right)
+}
+
+/// The next object of a kind after `link`.
+fn next_after(
+    score: &InterpretedScore,
+    link: Link,
+    kind: impl Fn(&ObjData) -> bool,
+) -> Option<Link> {
+    let mut cur = right_of(score, link);
+    while let Some(obj) = score.get(cur) {
+        if kind(&obj.data) {
+            return Some(cur);
+        }
+        cur = obj.header.right;
+    }
+    None
+}
+
+fn left_of(score: &InterpretedScore, link: Link) -> Link {
+    score.get(link).map_or(NILINK, |o| o.header.left)
+}
+
+/// Check that new objects can go before `before`, and give the exact place.
+pub(super) fn insert_point(score: &InterpretedScore, before: Link) -> Result<Link, EditError> {
+    let before = find_insert_pt(score, before);
+    let measure = measure_of(score, left_of(score, before));
+    let measure = measure.ok_or(EditError::NotInMeasure(before))?;
+    if end_meas_search(score, measure) != before && measure_of(score, before) != Some(measure) {
+        return Err(EditError::NotInMeasure(before));
+    }
+    Ok(before)
+}
+
+/// `NewObjCleanup`: make space in the measure for a new object. If it comes first in
+/// the measure, or the system had to be squeezed, OG respaces the rest of the system
+/// too.
+pub(super) fn make_space(score: &mut InterpretedScore, new: Link) {
+    let Some(measure) = measure_of(score, new) else {
+        return;
+    };
+    let place = |score: &InterpretedScore| score.get(measure).map(|o| o.header.xd);
+    let before = place(score);
+    respace_measure(score, measure);
+    if place(score) != before || left_of(score, new) == measure {
+        let mut last = measure;
+        loop {
+            let next = end_meas_search(score, last);
+            if !matches!(score.get(next).map(|o| &o.data), Some(ObjData::Measure(_))) {
+                break;
+            }
+            last = next;
+        }
+        respace_measures(score, measure, last);
+    }
+}
+
+/// Enter a clef on one staff.
+pub fn insert_clef(
+    score: &mut InterpretedScore,
+    place: SignPlace,
+    staffn: i8,
+    clef: i8,
+) -> Result<(), EditError> {
+    let new = |small: bool| AClef {
+        header: header(staffn, clef),
+        filler1: 0,
+        small: small as u8,
+        filler2: 0,
+        xd: 0,
+        yd: 0,
+    };
+    let (link, old) = match place {
+        SignPlace::Opening => {
+            let first = opening(score, |d| matches!(d, ObjData::Clef(_)));
+            let link = first.ok_or(EditError::NotInMeasure(NILINK))?;
+            let key = score.get(link).map_or(NILINK, |o| o.header.first_sub_obj);
+            let subs = score.clefs.get_mut(&key).into_iter().flatten();
+            let sub = subs.into_iter().find(|c| c.header.staffn == staffn);
+            let sub = sub.ok_or(EditError::NotInMeasure(link))?;
+            let old = sub.header.sub_type;
+            *sub = new(false);
+            let staff = opening(score, |d| matches!(d, ObjData::Staff(_)));
+            set_clef_context(score, staff.unwrap_or(NILINK), staffn, clef);
+            (link, old)
+        }
+        SignPlace::With(link) => {
+            let old = get_context_at(score, link, staffn).clef_type;
+            let key = score.get(link).map_or(NILINK, |o| o.header.first_sub_obj);
+            let subs = score.clefs.entry(key).or_default();
+            subs.push(new(true));
+            let n = subs.len();
+            super::set_n_entries(score, link, n);
+            (link, old)
+        }
+        SignPlace::Before(before) => {
+            let before = insert_point(score, before)?;
+            let old = get_context_at(score, before, staffn).clef_type;
+            let key = score.clefs.keys().max().map_or(1, |k| k + 1);
+            let link = insert_object(score, before, CLEF_TYPE, key, 1, |header| {
+                ObjData::Clef(Clef {
+                    header,
+                    in_measure: true,
+                })
+            });
+            score.clefs.insert(key, vec![new(true)]);
+            (link, old)
+        }
+    };
+    let beams = clef_changed(score, link, staffn, old, clef)?;
+    if place != SignPlace::Opening {
+        make_space(score, link);
+    }
+    for (beam, role) in beams {
+        spans::slant_beam(score, beam, role);
+    }
+    Ok(())
+}
+
+/// Set the clef a Staff or Measure object says is in effect.
+fn set_clef_context(score: &mut InterpretedScore, link: Link, staffn: i8, clef: i8) {
+    let key = score.get(link).map_or(NILINK, |o| o.header.first_sub_obj);
+    match score.get(link).map(|o| &o.data) {
+        Some(ObjData::Staff(_)) => {
+            let subs = score.staffs.get_mut(&key).into_iter().flatten();
+            subs.filter(|s| s.staffn == staffn)
+                .for_each(|s| s.clef_type = clef);
+        }
+        Some(ObjData::Measure(_)) => {
+            let subs = score.measures.get_mut(&key).into_iter().flatten();
+            subs.filter(|m| m.header.staffn == staffn)
+                .for_each(|m| m.clef_type = clef);
+        }
+        _ => {}
+    }
+}
+
+/// `FixContextForClef`: carry a new clef on as far as the next one on the staff.
+/// Notes move so as to keep their pitches. Returns the beams that were made again,
+/// for `slant_beam`.
+fn clef_changed(
+    score: &mut InterpretedScore,
+    from: Link,
+    staffn: i8,
+    old: i8,
+    new: i8,
+) -> Result<Vec<(Link, Option<VoiceRole>)>, EditError> {
+    if old == new {
+        return Ok(Vec::new());
+    }
+    // EFixContForClef
+    let half_lines = clef_middle_c_half_ln(new as u8) - clef_middle_c_half_ln(old as u8);
+    let mut range = Vec::new();
+    let mut cur = right_of(score, from);
+    while let Some(obj) = score.get(cur) {
+        let (right, key) = (obj.header.right, obj.header.first_sub_obj);
+        if let ObjData::Clef(c) = &obj.data {
+            let in_measure = c.in_measure;
+            let subs = score.clefs.get_mut(&key).into_iter().flatten();
+            let mut subs = subs.filter(|c| c.header.staffn == staffn);
+            if let Some(sub) = subs.next() {
+                if in_measure {
+                    break;
+                }
+                sub.header.sub_type = new;
+            }
+        }
+        set_clef_context(score, cur, staffn, new);
+        range.push(cur);
+        cur = right;
+    }
+
+    let ctx = get_context_at(score, from, staffn);
+    let down = (half_lines as i32 * ctx.staff_height as i32
+        / (2 * (ctx.staff_lines as i32 - 1)).max(1)) as Ddist;
+    // Beams that can't be made again keep their shape and move with the notes.
+    let here: HashSet<Link> = range.iter().copied().collect();
+    let mut beams = Vec::new();
+    let mut kept: HashSet<(Link, i8)> = HashSet::new();
+    let mut cross_staff: HashSet<(Link, i8)> = HashSet::new();
+    for obj in score.walk() {
+        let ObjData::BeamSet(b) = &obj.data else {
+            continue;
+        };
+        let subs = score.notebeams.get(&obj.header.first_sub_obj);
+        let syncs: Vec<Link> = subs.into_iter().flatten().map(|s| s.bp_sync).collect();
+        if !syncs.iter().any(|s| here.contains(s)) {
+            continue;
+        }
+        let members = syncs.iter().map(|&s| (s, b.voice));
+        if b.cross_staff != 0 {
+            cross_staff.extend(members);
+        } else if b.grace != 0 || spans::check_beam(score, obj.index).is_err() {
+            kept.extend(members);
+        } else if b.ext_header.staffn == staffn {
+            beams.push((obj.index, syncs[0]));
+        }
+    }
+
+    for link in range {
+        let key = score.get(link).map_or(NILINK, |o| o.header.first_sub_obj);
+        let is_grace = grace::is_grace(score, link);
+        let notes = match score.get(link).map(|o| &o.data) {
+            Some(ObjData::Sync(_)) => score.notes.get_mut(&key),
+            Some(ObjData::GrSync(_)) => score.grnotes.get_mut(&key),
+            _ => None,
+        };
+        let mut voices = Vec::new();
+        let mut mods = Vec::new();
+        for n in notes.into_iter().flatten() {
+            if n.header.staffn != staffn || n.rest {
+                continue;
+            }
+            // Rhythm slashes have no stem, and get none.
+            let no_stem = n.ystem == n.yd;
+            n.yd += down;
+            if !cross_staff.contains(&(link, n.voice)) {
+                n.ystem += down;
+            }
+            if half_lines % 2 != 0 && !is_grace {
+                // ToggleAugDotPos
+                n.y_move_dots = match n.y_move_dots {
+                    1 | 3 => 2,
+                    2 => UNSET_DOTS,
+                    other => other,
+                };
+            }
+            if n.first_mod != NILINK && !is_grace {
+                mods.push(n.first_mod);
+            }
+            let fixed = n.beamed || no_stem && !n.in_chord;
+            let by_beam = kept.contains(&(link, n.voice)) || cross_staff.contains(&(link, n.voice));
+            if !fixed && !by_beam && !voices.contains(&n.voice) {
+                voices.push(n.voice);
+            }
+        }
+        for voice in voices {
+            if is_grace {
+                grace::fix_grace_voice(score, link, voice);
+            } else {
+                fix_sync_voice(score, link, voice);
+            }
+        }
+        for first in mods {
+            move_mods(score, first, half_lines);
+        }
+        if half_lines % 2 != 0 && !is_grace {
+            set_line_dots(score, link, staffn);
+        }
+    }
+
+    let mut again = Vec::new();
+    for (beam, first) in beams {
+        let role = spans::role_for_moved(score, beam);
+        if let Some(removed) = spans::remove_beam(score, beam) {
+            let new = spans::beam_again(score, &removed, first)?;
+            again.extend(new.into_iter().map(|b| (b, role)));
+        }
+    }
+    Ok(again)
+}
+
+/// `MoveModNRs`: move what is attached to a note, but for tremolo slashes.
+fn move_mods(score: &mut InterpretedScore, first: Link, half_lines: i16) {
+    const MOD_TREMOLO1: u8 = 24;
+    const MOD_TREMOLO6: u8 = 29;
+    for m in score.modnrs.get_mut(&first).into_iter().flatten() {
+        if !(MOD_TREMOLO1..=MOD_TREMOLO6).contains(&m.mod_code) {
+            // halfLn2std
+            let moved = m.ystdpit as i16 + 4 * half_lines;
+            m.ystdpit = moved.clamp(i8::MIN as i16, i8::MAX as i16) as i8;
+        }
+    }
+}
+
+/// `GetLineAugDotPos`, for the notes marked in `clef_changed`.
+fn set_line_dots(score: &mut InterpretedScore, link: Link, staffn: i8) {
+    let key = score.get(link).map_or(NILINK, |o| o.header.first_sub_obj);
+    let notes = score.notes.get(&key).map_or(&[][..], |v| v);
+    let places: Vec<Option<u8>> = notes
+        .iter()
+        .map(|n| {
+            let marked = n.header.staffn == staffn && !n.rest && n.y_move_dots == UNSET_DOTS;
+            marked.then(|| {
+                let role = super::notes::voice_role(score, n.voice, staffn);
+                let mut chord = notes.iter().filter(|m| m.voice == n.voice);
+                let stem_down = chord.any(|m| m.ystem > m.yd);
+                super::notes::line_dot_pos(role, stem_down)
+            })
+        })
+        .collect();
+    for (n, place) in score.notes.get_mut(&key).into_iter().flatten().zip(places) {
+        n.y_move_dots = place.unwrap_or(n.y_move_dots);
+    }
+}
+
+/// Enter a key signature on one staff or on all. With no sharps or flats, it cancels
+/// the one before.
+pub fn insert_key_sig(
+    score: &mut InterpretedScore,
+    place: SignPlace,
+    staffn: Option<i8>,
+    sharps: i8,
+) -> Result<(), EditError> {
+    let new = key_signature(sharps);
+    let on = staves(score, staffn);
+    if place == SignPlace::Opening {
+        // ReplaceKeySig
+        let first = opening(score, |d| matches!(d, ObjData::KeySig(_)));
+        let link = first.ok_or(EditError::NotInMeasure(NILINK))?;
+        let staff = opening(score, |d| matches!(d, ObjData::Staff(_))).unwrap_or(NILINK);
+        let key = score.get(link).map_or(NILINK, |o| o.header.first_sub_obj);
+        let mut end = link;
+        for s in on {
+            let subs = score.keysigs.get_mut(&key).into_iter().flatten();
+            let Some(sub) = subs.into_iter().find(|k| k.header.staffn == s) else {
+                continue;
+            };
+            let old = sub.ks_info;
+            sub.ks_info = new;
+            sub.header.sub_type = 0;
+            sub.header.visible = sharps != 0;
+            sub.xd = 0;
+            set_key_context(score, staff, s, &new);
+            let stop = key_changed(score, link, s, &old, &new);
+            end = later(score, end, stop);
+        }
+        fit_opening_key(score, link, end);
+        return Ok(());
+    }
+
+    let SignPlace::Before(before) = place else {
+        return Err(EditError::NotInMeasure(NILINK));
+    };
+    let before = insert_point(score, before)?;
+    let olds: Vec<KsInfo> = on
+        .iter()
+        .map(|&s| get_context_at(score, before, s).ks_info)
+        .collect();
+    // ChkInsKSCancel
+    if sharps == 0 {
+        let none = olds.iter().position(|k| k.n_ks_items <= 0);
+        if let Some(i) = none {
+            return Err(EditError::NoKeyToCancel(on[i]));
+        }
+    }
+    let subs = on.iter().zip(&olds).map(|(&s, old)| AKeySig {
+        // How many naturals to show
+        header: header(s, if sharps == 0 { old.n_ks_items } else { 0 }),
+        nonstandard: 0,
+        filler1: 0,
+        small: 0,
+        filler2: 0,
+        xd: 0,
+        ks_info: new,
+    });
+    let subs: Vec<AKeySig> = subs.collect();
+    let key = score.keysigs.keys().max().map_or(1, |k| k + 1);
+    let link = insert_object(score, before, KEYSIG_TYPE, key, subs.len(), |header| {
+        ObjData::KeySig(KeySig {
+            header,
+            in_measure: true,
+        })
+    });
+    score.keysigs.insert(key, subs);
+    let mut end = link;
+    for (&s, old) in on.iter().zip(&olds) {
+        let stop = key_changed(score, link, s, old, &new);
+        end = later(score, end, stop);
+    }
+    // The key signatures at the start of the following systems have a new width.
+    let next = next_after(score, link, |d| matches!(d, ObjData::KeySig(_)));
+    let next = next.and_then(|l| score.get(l));
+    if let Some(ObjData::KeySig(KeySig {
+        in_measure: false, ..
+    })) = next.map(|o| &o.data)
+    {
+        let next = next.map_or(NILINK, |o| o.index);
+        fit_opening_key(score, next, end);
+    }
+    make_space(score, link);
+    Ok(())
+}
+
+/// Whichever comes later in the score.
+fn later(score: &InterpretedScore, a: Link, b: Link) -> Link {
+    let mut objects = score.walk();
+    match objects.find(|o| o.index == a || o.index == b) {
+        Some(first) if first.index == a => b,
+        _ => a,
+    }
+}
+
+fn set_key_context(score: &mut InterpretedScore, link: Link, staffn: i8, ks: &KsInfo) {
+    let key = score.get(link).map_or(NILINK, |o| o.header.first_sub_obj);
+    match score.get(link).map(|o| &o.data) {
+        Some(ObjData::Staff(_)) => {
+            let subs = score.staffs.get_mut(&key).into_iter().flatten();
+            subs.filter(|s| s.staffn == staffn)
+                .for_each(|s| s.ks_info = *ks);
+        }
+        Some(ObjData::Measure(_)) => {
+            let subs = score.measures.get_mut(&key).into_iter().flatten();
+            subs.filter(|m| m.header.staffn == staffn)
+                .for_each(|m| m.ks_info = *ks);
+        }
+        _ => {}
+    }
+}
+
+/// `FixContextForKeySig` and `FixAccsForKeySig`: carry a new key signature on as far
+/// as the next one on the staff, and show the accidentals that keep notes' pitches.
+/// Returns the object it stops at, or `from` if nothing changes.
+fn key_changed(
+    score: &mut InterpretedScore,
+    from: Link,
+    staffn: i8,
+    old: &KsInfo,
+    new: &KsInfo,
+) -> Link {
+    if same_key(old, new) {
+        return from;
+    }
+    let start = right_of(score, from);
+    let mut cur = start;
+    let mut last = from;
+    while let Some(obj) = score.get(cur) {
+        let (right, key) = (obj.header.right, obj.header.first_sub_obj);
+        if let ObjData::KeySig(k) = &obj.data {
+            let in_measure = k.in_measure;
+            let subs = score.keysigs.get_mut(&key).into_iter().flatten();
+            let mut subs = subs.filter(|k| k.header.staffn == staffn);
+            if let Some(sub) = subs.next() {
+                if in_measure {
+                    break;
+                }
+                sub.ks_info = *new;
+                sub.header.visible = new.n_ks_items != 0;
+            }
+        }
+        set_key_context(score, cur, staffn, new);
+        last = cur;
+        cur = right;
+    }
+    keep_pitches_in_key(score, start, cur, staffn, old, new);
+    if score.get(cur).is_some() {
+        cur
+    } else {
+        last
+    }
+}
+
+/// `FixInitialKSxds`: move what follows the key signature at the start of a system,
+/// there and in the systems after it as far as `end`, to fit its new width.
+fn fit_opening_key(score: &mut InterpretedScore, key_sig: Link, end: Link) {
+    // GetKeySigWidth
+    let subs = score
+        .get(key_sig)
+        .and_then(|o| score.keysigs.get(&o.header.first_sub_obj));
+    let widths = subs.into_iter().flatten().map(|k| {
+        let width = (0.4 * k.ks_info.n_ks_items.max(0) as f32 * 32.0) as i16;
+        let ctx = get_context_at(score, key_sig, k.header.staffn);
+        stdist_to_ddist(width as f32, ctx.staff_height)
+    });
+    let needed = widths.max().unwrap_or(0);
+    let xd = |l: Link| score.get(l).map_or(0, |o| o.header.xd);
+    let next = next_after(score, key_sig, |d| {
+        matches!(
+            d,
+            ObjData::TimeSig(_) | ObjData::Measure(_) | ObjData::Clef(_)
+        )
+    });
+    let change = needed - next.map_or(0, |n| xd(n) - xd(key_sig));
+    widen_openings(score, right_of(score, key_sig), end, change);
+}
+
+/// `EnlargeResAreas`: move what comes before the first barline, from `from` on, and
+/// the start of every system from there to the one that holds `end`.
+fn widen_openings(score: &mut InterpretedScore, from: Link, end: Link, shift: Ddist) {
+    if shift == 0 {
+        return;
+    }
+    let mut cur = from;
+    let (mut in_first, mut reached, mut at_start) = (true, false, true);
+    while let Some(obj) = score.get_mut(cur) {
+        let right = obj.header.right;
+        match obj.data {
+            ObjData::System(_) | ObjData::Page(_) if reached => return,
+            ObjData::System(_) => (in_first, at_start) = (false, true),
+            ObjData::Measure(_) if at_start => {
+                (in_first, at_start) = (false, false);
+                move_system_start(score, cur, shift);
+            }
+            ObjData::TimeSig(_) | ObjData::KeySig(_) | ObjData::Clef(_) if in_first => {
+                obj.header.xd += shift;
+            }
+            _ => {}
+        }
+        reached |= cur == end;
+        cur = right;
+    }
+}
+
+/// Enter a time signature on one staff or on all. `kind` is from `TimeSigType`.
+pub fn insert_time_sig(
+    score: &mut InterpretedScore,
+    place: SignPlace,
+    staffn: Option<i8>,
+    kind: i8,
+    numerator: i8,
+    denominator: i8,
+) -> Result<(), EditError> {
+    let on = staves(score, staffn);
+    let new = |s: i8| ATimeSig {
+        header: header(s, kind),
+        filler: 0,
+        small: 0,
+        conn_staff: 0,
+        xd: 0,
+        yd: 0,
+        numerator,
+        denominator,
+    };
+    let link = if place == SignPlace::Opening {
+        // ReplaceTimeSig
+        let first = opening(score, |d| matches!(d, ObjData::TimeSig(_)));
+        let link = first.ok_or(EditError::NotInMeasure(NILINK))?;
+        let staff = opening(score, |d| matches!(d, ObjData::Staff(_))).unwrap_or(NILINK);
+        let key = score.get(link).map_or(NILINK, |o| o.header.first_sub_obj);
+        let mut was_visible = false;
+        for sub in score.timesigs.get_mut(&key).into_iter().flatten() {
+            was_visible |= sub.header.visible;
+            if on.contains(&sub.header.staffn) {
+                *sub = new(sub.header.staffn);
+            }
+        }
+        for &s in &on {
+            set_time_context(score, staff, s, (kind, numerator, denominator));
+        }
+        if !was_visible {
+            // FixInitialxds, in this system only
+            let height = get_context_at(score, link, 1).staff_height;
+            let width = timesig_width_right(numerator as u8, denominator as u8);
+            let after = right_of(score, link);
+            widen_openings(score, after, after, stdist_to_ddist(width as f32, height));
+        }
+        link
+    } else {
+        let SignPlace::Before(before) = place else {
+            return Err(EditError::NotInMeasure(NILINK));
+        };
+        let before = insert_point(score, before)?;
+        let key = score.timesigs.keys().max().map_or(1, |k| k + 1);
+        let link = insert_object(score, before, TIMESIG_TYPE, key, on.len(), |header| {
+            ObjData::TimeSig(TimeSig {
+                header,
+                in_measure: true,
+            })
+        });
+        let subs = on.iter().map(|&s| new(s)).collect();
+        score.timesigs.insert(key, subs);
+        link
+    };
+    for s in on {
+        time_changed(score, link, s, (kind, numerator, denominator));
+    }
+    // Whole-measure rests may last longer or shorter now.
+    let mut measure = measure_of(score, link).or_else(|| {
+        let mut objects = score.walk();
+        let first = objects.find(|o| matches!(o.data, ObjData::Measure(_)));
+        first.map(|o| o.index)
+    });
+    while let Some(m) = measure {
+        fix_time_stamps(score, m);
+        measure = next_after(score, m, |d| matches!(d, ObjData::Measure(_)));
+    }
+    if place != SignPlace::Opening {
+        make_space(score, link);
+    }
+    Ok(())
+}
+
+fn set_time_context(score: &mut InterpretedScore, link: Link, staffn: i8, time: (i8, i8, i8)) {
+    let key = score.get(link).map_or(NILINK, |o| o.header.first_sub_obj);
+    match score.get(link).map(|o| &o.data) {
+        Some(ObjData::Staff(_)) => {
+            for s in score.staffs.get_mut(&key).into_iter().flatten() {
+                if s.staffn == staffn {
+                    (s.time_sig_type, s.numerator, s.denominator) = time;
+                }
+            }
+        }
+        Some(ObjData::Measure(_)) => {
+            for m in score.measures.get_mut(&key).into_iter().flatten() {
+                if m.header.staffn == staffn {
+                    (m.time_sig_type, m.numerator, m.denominator) = time;
+                }
+            }
+        }
+        _ => {}
+    }
+}
+
+/// `FixContextForTimeSig`: carry a new time signature on as far as the next one on
+/// the staff, and give whole-measure rests their new length.
+fn time_changed(score: &mut InterpretedScore, from: Link, staffn: i8, time: (i8, i8, i8)) {
+    let mut cur = right_of(score, from);
+    while let Some(obj) = score.get(cur) {
+        let (right, key) = (obj.header.right, obj.header.first_sub_obj);
+        match &obj.data {
+            ObjData::TimeSig(t) => {
+                let subs = score.timesigs.get(&key);
+                let on_staff = subs.is_some_and(|v| v.iter().any(|t| t.header.staffn == staffn));
+                if on_staff && t.in_measure {
+                    return;
+                }
+            }
+            ObjData::Sync(_) => {
+                let rest = |n: &crate::obj_types::ANote| {
+                    n.rest && n.header.staffn == staffn && n.header.sub_type == WHOLEMR_L_DUR
+                };
+                if score.notes.get(&key).is_some_and(|v| v.iter().any(rest)) {
+                    let dur = calc_play_dur(score, cur, staffn, WHOLEMR_L_DUR, 0);
+                    let notes = score.notes.get_mut(&key).into_iter().flatten();
+                    notes.filter(|n| rest(n)).for_each(|n| n.play_dur = dur);
+                }
+            }
+            _ => set_time_context(score, cur, staffn, time),
+        }
+        cur = right;
+    }
+}

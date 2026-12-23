@@ -592,10 +592,7 @@ fn fit_system(score: &mut InterpretedScore, widths: &[(Link, i32)], staff_height
     for (i, &m) in measures.iter().enumerate() {
         let right = measures.get(i + 1).map_or(sys_width, |&n| xd_of(score, n));
         let width = right - xd_of(score, m);
-        let key = score.get(m).map_or(NILINK, |o| o.header.first_sub_obj);
-        for sub in score.measures.get_mut(&key).into_iter().flatten() {
-            sub.meas_size_rect.right = sub.meas_size_rect.left + width as Ddist;
-        }
+        set_width(score, m, width);
     }
 }
 
@@ -640,5 +637,63 @@ fn center_whole_meas_rests(
             }
             _ => {}
         }
+    }
+}
+
+/// Move the first barline of a system by `shift`, and fit the measures between there
+/// and the right edge.
+///
+/// OG moves all the system's measures instead (`MoveAllMeasures`), so that they stick
+/// out at the right until something in the system is respaced.
+pub fn move_system_start(score: &mut InterpretedScore, first: Link, shift: Ddist) {
+    let mut measures = vec![first];
+    let end = loop {
+        let last = measures[measures.len() - 1];
+        let next = end_meas_search(score, last);
+        if !matches!(score.get(next).map(|o| &o.data), Some(ObjData::Measure(_))) {
+            break next;
+        }
+        measures.push(next);
+    };
+    let last = measures[measures.len() - 1];
+    let context = get_context_at(score, end, 1);
+    let edge = if end_meas_search(score, last) == score.get(last).map_or(end, |o| o.header.right) {
+        // The last barline ends the system.
+        xd_of(score, last)
+    } else {
+        (context.staff_right - context.staff_left) as i32
+    };
+    let old = xd_of(score, first);
+    let new = old + shift as i32;
+    if edge <= old || edge <= new {
+        return;
+    }
+    let fit = |x: i32| (x as i64 * (edge - new) as i64 / (edge - old) as i64) as i32;
+    for (i, &m) in measures.iter().enumerate() {
+        set_xd(score, m, new + fit(xd_of(score, m) - old));
+        let inside = score.get(m).map_or(NILINK, |o| o.header.right);
+        for link in range(score, inside, end_meas_search(score, m)) {
+            set_xd(score, link, fit(xd_of(score, link)));
+        }
+        if let Some(ObjData::Measure(d)) = score.get_mut(m).map(|o| &mut o.data) {
+            d.space_percent = fit(d.space_percent as i32) as i16;
+        }
+        if i > 0 {
+            set_width(
+                score,
+                measures[i - 1],
+                xd_of(score, m) - xd_of(score, measures[i - 1]),
+            );
+        }
+    }
+}
+
+/// `SetMeasWidth`.
+fn set_width(score: &mut InterpretedScore, measure: Link, width: i32) {
+    let key = score
+        .get(measure)
+        .map_or(NILINK, |o| o.header.first_sub_obj);
+    for sub in score.measures.get_mut(&key).into_iter().flatten() {
+        sub.meas_size_rect.right = sub.meas_size_rect.left + width as Ddist;
     }
 }

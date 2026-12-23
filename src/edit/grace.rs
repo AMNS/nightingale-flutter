@@ -39,7 +39,7 @@ fn grace_ystem(yd: Ddist, l_dur: i8, ctx: &Context, no_extend: bool) -> Ddist {
 }
 
 /// `FixGRSyncForChord`, or `FixGRSyncNote` if the voice has a single note.
-fn fix_grace_voice(score: &mut InterpretedScore, link: Link, voice: i8) {
+pub(super) fn fix_grace_voice(score: &mut InterpretedScore, link: Link, voice: i8) {
     let key = key_of(score, link);
     let notes = score.grnotes.get(&key).map_or(&[][..], |v| v);
     let mut members: Vec<usize> = (0..notes.len())
@@ -183,6 +183,7 @@ pub fn insert(
     if let Some(beam) = beam_across(score, link, new.voice) {
         remove_beam(score, beam, new.voice);
     }
+    super::barlines::note_entered(score, link);
     finish(score, link);
     Ok(NoteRef {
         sync: link,

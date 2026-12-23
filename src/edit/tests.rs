@@ -643,7 +643,7 @@ mod mouse {
     use super::*;
     use crate::edit::editor::{Editor, MouseDrag};
     use crate::edit::place::{
-        entry_feedback, note_at_point, note_entry, note_rect, NoteClick, PagePoint,
+        entry_feedback, note_at_point, note_entry, note_rect, sign_place, NoteClick, PagePoint,
     };
     use crate::ui::tools::tool_for_code;
 
@@ -850,6 +850,59 @@ mod mouse {
     }
 
     #[test]
+    fn clefs_signatures_and_barlines_go_where_the_click_is() {
+        let mut editor = editor();
+        let count =
+            |e: &Editor, f: fn(&ObjData) -> bool| e.score().walk().filter(|o| f(&o.data)).count();
+        let clefs = |e: &Editor| count(e, |d| matches!(d, ObjData::Clef(_)));
+        let bars = |e: &Editor| count(e, |d| matches!(d, ObjData::Measure(_)));
+        let main = first(editor.score(), |n| n.header.staffn == 3 && !n.rest);
+        let at = center(editor.score(), main);
+        let before = PagePoint {
+            x: at.x - 8.0,
+            ..at
+        };
+
+        let (n_clefs, n_bars) = (clefs(&editor), bars(&editor));
+        let treble = tool_for_code(b'&').unwrap();
+        assert_eq!(editor.click(treble, click(before)), Ok(Some(0)));
+        assert_eq!(clefs(&editor), n_clefs + 1);
+        let moved = center(editor.score(), main);
+        assert!(moved.y > at.y + 18.0, "F2 is far below the treble staff");
+        assert!(editor.undo().is_some());
+
+        assert_eq!(editor.add_key_sig(before, -3, true), Ok(Some(0)));
+        assert!(editor.add_key_sig(at, 0, true).is_ok(), "cancels it");
+        assert!(editor.add_time_sig(at, 1, 3, 5, true).is_err());
+        assert!(editor.add_time_sig(at, 1, 99, 1, true).is_err());
+        assert_eq!(editor.add_time_sig(before, 1, 3, 4, true), Ok(Some(0)));
+
+        let barline = tool_for_code(b'l').unwrap();
+        assert_eq!(editor.click(barline, click(before)), Ok(Some(0)));
+        assert_eq!(bars(&editor), n_bars + 1);
+        assert_eq!(editor.add_barline(before, 2, false), Ok(Some(0)));
+        assert_eq!(editor.add_barline(before, 6, false), Ok(Some(0)));
+        let dotted = tool_for_code(0xF1).unwrap();
+        assert_eq!(editor.click(dotted, click(before)), Ok(Some(0)));
+        assert_eq!(bars(&editor), n_bars + 1, "these are not barlines");
+        assert_eq!(count(&editor, |d| matches!(d, ObjData::PsMeas(_))), 2);
+        assert_eq!(count(&editor, |d| matches!(d, ObjData::RptEnd(_))), 1);
+        assert!(editor.to_bytes().is_ok());
+
+        // Before the first barline, they take the place of what is there.
+        let n_clefs = clefs(&editor);
+        let mut left = at;
+        left.x = 0.0;
+        while sign_place(editor.score(), left, None, false) != Some(signs::SignPlace::Opening) {
+            left.x += 5.0;
+            assert!(left.x < at.x);
+        }
+        assert_eq!(editor.click(treble, click(left)), Ok(Some(0)));
+        assert_eq!(editor.add_key_sig(left, 2, true), Ok(Some(0)));
+        assert_eq!(clefs(&editor), n_clefs);
+    }
+
+    #[test]
     fn dots_undo_and_saving() {
         let mut editor = editor();
         let at = center(
@@ -985,8 +1038,8 @@ mod mouse {
         let quarter = tool_for_code(b'q').unwrap();
         let alert = editor.click(quarter, on_rest).unwrap_err();
         assert!(alert.ends_with("that voice already has a rest."), "{alert}");
-        let clef = tool_for_code(b'&').unwrap();
-        assert!(editor.click(clef, on_rest).is_err());
+        let piano = tool_for_code(b'p').unwrap();
+        assert!(editor.click(piano, on_rest).is_err());
         assert!(!editor.can_undo());
     }
 }

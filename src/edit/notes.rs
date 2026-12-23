@@ -104,14 +104,15 @@ pub fn note_ystem(note: &ANote, role: VoiceRole, ctx: &Context) -> Ddist {
 fn y_move_dots(half_ln: i16, role: VoiceRole, stem_down: bool) -> u8 {
     match (half_ln % 2 == 0, role) {
         (false, _) => 2,
-        (true, VoiceRole::Single) => 1,
-        (true, _) => {
-            if stem_down {
-                3
-            } else {
-                1
-            }
-        }
+        (true, _) => line_dot_pos(role, stem_down),
+    }
+}
+
+/// `GetLineAugDotPos`: above the line, but below for a lower voice.
+pub(super) fn line_dot_pos(role: VoiceRole, stem_down: bool) -> u8 {
+    match role {
+        VoiceRole::Upper | VoiceRole::Lower if stem_down => 3,
+        _ => 1,
     }
 }
 

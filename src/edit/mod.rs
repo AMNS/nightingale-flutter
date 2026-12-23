@@ -10,10 +10,12 @@
 //! it was. Undo keeps a snapshot of the whole score before each change.
 
 pub mod attached;
+pub mod barlines;
 pub mod editor;
 pub mod grace;
 pub mod notes;
 pub mod place;
+pub mod signs;
 pub mod slurs;
 pub mod spans;
 
@@ -25,6 +27,7 @@ use crate::obj_types::{ANote, ObjectHeader, Sync};
 use crate::pitch_utils::qd2half_ln;
 use crate::respace::respace_measure;
 use crate::time_stamps::{end_meas_search, fix_time_stamps, measure_of};
+use signs::SignPlace;
 
 /// Address of one note or grace note: its Sync's or grace Sync's link, and its index among the sync's notes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -72,6 +75,35 @@ pub enum EditOp {
     SetNoteDuration { note: NoteRef, l_dur: i8, ndots: u8 },
     /// Tie or slur a note to the sync `to`, or to the next in its voice.
     AddSlur { note: NoteRef, to: Option<Link> },
+    /// Enter a clef on a staff.
+    InsertClef {
+        place: SignPlace,
+        staffn: i8,
+        clef: i8,
+    },
+    /// Enter a key signature on a staff, or on all: more than 0 for sharps, less for
+    /// flats, or 0 to cancel the one before.
+    InsertKeySig {
+        place: SignPlace,
+        staffn: Option<i8>,
+        sharps: i8,
+    },
+    /// Enter a time signature on a staff, or on all. `kind` is from `TimeSigType`.
+    InsertTimeSig {
+        place: SignPlace,
+        staffn: Option<i8>,
+        kind: i8,
+        numerator: i8,
+        denominator: i8,
+    },
+    /// Put a barline before an object. `kind` is from `BarlineType`.
+    InsertBarline { before: Link, kind: i8 },
+    /// Put a dotted or double bar that is not a barline before an object. `kind` is
+    /// from `PsMeasType`.
+    InsertPseudoBarline { before: Link, kind: i8 },
+    /// Put a repeat bar that is not a barline before an object. `kind` is from
+    /// `RptEndType`.
+    InsertRepeat { before: Link, kind: i8 },
     /// Remove a note or rest. If it is the only one in its sync, that goes too.
     RemoveNote { note: NoteRef },
 }
@@ -109,6 +141,10 @@ pub enum EditError {
     NoSlurHere,
     /// The voice is on another staff there.
     CrossStaff,
+    /// A barline would divide a tuplet on this staff.
+    TupletAcross(i8),
+    /// There is no key signature on this staff to cancel.
+    NoKeyToCancel(i8),
 }
 
 /// An editing session over one score, with undo and redo.
@@ -203,6 +239,34 @@ fn apply_to(score: &mut InterpretedScore, op: EditOp) -> Result<Option<NoteRef>,
             slurs::add_slur(score, note, to.ok_or(EditError::NoSlurEnd)?).map(|_| Some(note))
         }
         EditOp::RemoveNote { note } => remove_note(score, note).map(|_| None),
+        EditOp::InsertClef {
+            place,
+            staffn,
+            clef,
+        } => signs::insert_clef(score, place, staffn, clef).map(|_| None),
+        EditOp::InsertKeySig {
+            place,
+            staffn,
+            sharps,
+        } => signs::insert_key_sig(score, place, staffn, sharps).map(|_| None),
+        EditOp::InsertTimeSig {
+            place,
+            staffn,
+            kind,
+            numerator,
+            denominator,
+        } => {
+            signs::insert_time_sig(score, place, staffn, kind, numerator, denominator).map(|_| None)
+        }
+        EditOp::InsertBarline { before, kind } => {
+            barlines::insert_barline(score, before, kind).map(|_| None)
+        }
+        EditOp::InsertPseudoBarline { before, kind } => {
+            barlines::insert_pseudo_barline(score, before, kind).map(|_| None)
+        }
+        EditOp::InsertRepeat { before, kind } => {
+            barlines::insert_repeat(score, before, kind).map(|_| None)
+        }
     }
 }
 
@@ -383,6 +447,7 @@ fn insert_sync(
         spans::remove_tuplet(score, tuplet, true);
     }
     let removed = around.beam.and_then(|b| spans::remove_beam(score, b));
+    barlines::note_entered(score, link);
     finish_with_beam(score, link, link, removed)?;
     Ok(NoteRef {
         sync: link,
@@ -620,3 +685,6 @@ fn repeat_at(score: &InterpretedScore, link: Link) -> Option<Link> {
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod sign_tests;

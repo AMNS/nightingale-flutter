@@ -471,3 +471,23 @@ pub fn remove_from_ottava(score: &mut InterpretedScore, ottava: Link, sync: Link
         super::set_n_entries(score, ottava, n);
     }
 }
+
+/// `HasTupleAcross`: the staff of a tuplet with notes on both sides of the place just
+/// before `at`.
+pub fn tuplet_across(score: &InterpretedScore, at: Link) -> Option<i8> {
+    let before: HashSet<Link> = score
+        .walk()
+        .map(|o| o.index)
+        .take_while(|&l| l != at)
+        .collect();
+    let across = score.walk().find_map(|o| match &o.data {
+        ObjData::Tuplet(t) => {
+            let syncs = members(score, o.index);
+            let some = syncs.iter().any(|s| before.contains(s));
+            let all = syncs.iter().all(|s| before.contains(s));
+            (some && !all).then_some(t.ext_header.staffn)
+        }
+        _ => None,
+    });
+    across
+}
