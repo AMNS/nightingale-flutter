@@ -10,15 +10,17 @@ APP := nightingale
 API := $(wildcard $(APP)/rust/src/api/*.rs) $(APP)/flutter_rust_bridge.yaml
 BINDINGS := $(APP)/lib/src/rust/frb_generated.dart
 PACKAGES := $(APP)/.dart_tool/package_config.json
+PODSPEC := $(APP)/rust_builder/macos/rust_lib_nightingale.podspec
+PODS := $(APP)/macos/Pods/Manifest.lock
 # The version that pubspec.yaml pins.
 FRB := $(shell sed -n 's/^  flutter_rust_bridge: *//p' $(APP)/pubspec.yaml)
 
-.PHONY: run build bindings codegen-tool test check clean help
+.PHONY: run build fresh-pods bindings codegen-tool test check clean help
 
-run: $(BINDINGS)  ## Run the app
+run: $(BINDINGS) fresh-pods  ## Run the app
 	cd $(APP) && flutter run -d $(DEVICE)
 
-build: $(BINDINGS)  ## Build a release of the app
+build: $(BINDINGS) fresh-pods  ## Build a release of the app
 	cd $(APP) && flutter build $(DEVICE) --release
 
 bindings: $(BINDINGS)  ## Generate the Dart side of the Rust API, if it is out of date
@@ -32,6 +34,11 @@ $(BINDINGS): $(API) $(PACKAGES) | codegen-tool
 $(PACKAGES): $(APP)/pubspec.yaml
 	cd $(APP) && flutter pub get
 	@touch $@
+
+# Flutter doesn't notice when a podspec changes, such as the frameworks it links. Without
+# this file it sets up the pods again.
+fresh-pods:
+	@test ! $(PODSPEC) -nt $(PODS) || rm -f $(PODS)
 
 codegen-tool:
 	@flutter_rust_bridge_codegen --version 2>/dev/null | grep -qF ' $(FRB)' || \
