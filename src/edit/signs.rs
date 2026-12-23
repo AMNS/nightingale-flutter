@@ -766,9 +766,8 @@ pub fn remove(score: &mut InterpretedScore, link: Link, on: &[i8]) -> Result<(),
         })
         .collect();
 
-    let whole;
-    if is_opening {
-        whole = hide_opening(score, link, on);
+    let whole = if is_opening {
+        hide_opening(score, link, on)
     } else {
         let keep = |staffn: i8| !on.contains(&staffn);
         let mut left_here = 0;
@@ -783,8 +782,8 @@ pub fn remove(score: &mut InterpretedScore, link: Link, on: &[i8]) -> Result<(),
             left_here = v.len();
         }
         super::set_n_entries(score, link, left_here);
-        whole = left_here == 0;
-    }
+        left_here == 0
+    };
     super::attached::remove_from_sign(score, link, on, whole);
     let mut from = link;
     if whole && !is_opening {
