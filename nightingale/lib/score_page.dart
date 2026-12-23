@@ -60,10 +60,11 @@ class EntryMark {
 /// One page of a score. Tells where on the page the mouse is, in points from the
 /// top left corner, whatever the zoom.
 class ScorePage extends StatefulWidget {
-  final ui.Image image;
+  /// The page as drawn, at any resolution; null while there is none yet.
+  final ui.Image? image;
 
-  /// Resolution of [image].
-  final double dpi;
+  /// In points.
+  final Size pageSize;
 
   /// Screen pixels per point.
   final double zoom;
@@ -83,7 +84,7 @@ class ScorePage extends StatefulWidget {
   const ScorePage({
     super.key,
     required this.image,
-    required this.dpi,
+    required this.pageSize,
     required this.zoom,
     this.selection,
     this.mark,
@@ -112,9 +113,8 @@ class _ScorePageState extends State<ScorePage> {
 
   @override
   Widget build(BuildContext context) {
-    final scale = widget.zoom * 72 / widget.dpi;
-    final width = widget.image.width * scale;
-    final height = widget.image.height * scale;
+    final width = widget.pageSize.width * widget.zoom;
+    final height = widget.pageSize.height * widget.zoom;
     Offset toPage(Offset local) => local / widget.zoom;
     return MouseRegion(
       cursor: widget.cursor == null

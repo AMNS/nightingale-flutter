@@ -55,7 +55,7 @@ void main() {
                 key: const ValueKey('boundary'),
                 child: ScorePage(
                   image: image,
-                  dpi: _dpi,
+                  pageSize: _pageSize,
                   zoom: zoom,
                   onDown: downs.add,
                 ),

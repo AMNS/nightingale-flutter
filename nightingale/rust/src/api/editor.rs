@@ -120,6 +120,27 @@ pub fn editor_open(data: Vec<u8>) -> EditorStateDto {
     }
 }
 
+/// The pages of the open score.
+#[derive(Debug, Clone)]
+pub struct EditorPagesDto {
+    pub count: i32,
+    /// Size of each page in points.
+    pub width: f64,
+    pub height: f64,
+}
+
+/// The pages of the open score. The count is 0 if none is open.
+#[flutter_rust_bridge::frb(sync)]
+pub fn editor_pages() -> EditorPagesDto {
+    let guard = editor();
+    let open = guard.as_ref();
+    EditorPagesDto {
+        count: open.map_or(0, |e| e.page_count() as i32),
+        width: open.map_or(0.0, |e| e.score().page_width_pt as f64),
+        height: open.map_or(0.0, |e| e.score().page_height_pt as f64),
+    }
+}
+
 /// Use a tool: `x` and `y` are where the mouse went down, `pitch_y` its height when
 /// last moved without the Shift key, and `accidental` from `drag_accidental`, or 0.
 pub fn editor_click(
