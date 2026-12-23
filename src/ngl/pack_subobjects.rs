@@ -204,10 +204,10 @@ pub fn pack_anote_n105(note: &ANote, link_map: &SubobjLinkMap) -> Vec<u8> {
     // Byte 28: slurredL(2)|slurredR(2)|inTuplet(1)|inOttava(1)|small(1)|tempFlag(1)
     let mut b28: u8 = 0;
     if note.slurred_l {
-        b28 |= 0x80; // bit 7 (2-bit field, using only bit 7 for now)
+        b28 |= 0x40; // 2-bit field at bits 7-6, value 1 as OG writes it
     }
     if note.slurred_r {
-        b28 |= 0x20; // bit 5 (2-bit field at bits 5-4, using only bit 5)
+        b28 |= 0x10; // 2-bit field at bits 5-4, value 1 as OG writes it
     }
     if note.in_tuplet {
         b28 |= 0x08; // bit 3
@@ -869,7 +869,7 @@ pub fn pack_aslur_n105(slur: &ASlur) -> Vec<u8> {
         b2 |= 0x20; // bit 5
     }
     if slur.dashed {
-        b2 |= 0x18; // bits 4-3 (2-bit field)
+        b2 |= 0x08; // 2-bit field at bits 4-3, value 1 as OG writes it
     }
     // filler occupies bits 2-0, but stored as bool (unpack treats any non-zero as true)
     // Leave bits 2-0 as 0 for now (filler is just padding)
@@ -991,22 +991,20 @@ pub fn pack_partinfo(part_info: &PartInfo) -> Vec<u8> {
     buf
 }
 
-/// Pack N105 ARPTEND_5 to raw bytes (8 bytes total).
+/// Pack N105 ARPTEND_5 to raw bytes (6 bytes total).
 ///
 /// Layout (matching unpack_arptend_n105):
 /// ```text
 /// 0-1   next (LINK, big-endian)
 /// 2     staffn (SignedByte)
 /// 3     subType (SignedByte)
-/// 4     selected:1|visible:1|soft:1|spare:5
-/// 5     connAbove (Byte)
-/// 6     filler (Byte)
-/// 7     connStaff (SignedByte)
+/// 4     selected:1|visible:1|soft:1|connAbove:1|filler:4
+/// 5     connStaff (SignedByte)
 /// ```
 ///
 /// Source: NObjTypes.h:142-147, unpack_stubs.rs:337-373
 pub fn pack_arptend_n105(rptend: &ARptEnd, link_map: &SubobjLinkMap) -> Vec<u8> {
-    let mut buf = vec![0u8; 8];
+    let mut buf = vec![0u8; 6];
 
     // Bytes 0-1: next (LINK, big-endian)
     // Convert in-memory LINK to sequential file index before packing
@@ -1019,7 +1017,7 @@ pub fn pack_arptend_n105(rptend: &ARptEnd, link_map: &SubobjLinkMap) -> Vec<u8> 
     // Byte 3: subType
     buf[3] = rptend.header.sub_type as u8;
 
-    // Byte 4: selected:1|visible:1|soft:1|spare:5
+    // Byte 4: selected:1|visible:1|soft:1|connAbove:1|filler:4
     let mut b4: u8 = 0;
     if rptend.header.selected {
         b4 |= 0x80; // bit 7
@@ -1030,37 +1028,30 @@ pub fn pack_arptend_n105(rptend: &ARptEnd, link_map: &SubobjLinkMap) -> Vec<u8> 
     if rptend.header.soft {
         b4 |= 0x20; // bit 5
     }
-    // bits 4-0 are spare (leave as 0)
+    b4 |= (rptend.conn_above & 0x01) << 4;
+    b4 |= rptend.filler & 0x0F;
     buf[4] = b4;
 
-    // Byte 5: connAbove
-    buf[5] = rptend.conn_above;
-
-    // Byte 6: filler
-    buf[6] = rptend.filler;
-
-    // Byte 7: connStaff
-    buf[7] = rptend.conn_staff as u8;
+    // Byte 5: connStaff
+    buf[5] = rptend.conn_staff as u8;
 
     buf
 }
 
-/// Pack N105 APSMEAS_5 to raw bytes (8 bytes total).
+/// Pack N105 APSMEAS_5 to raw bytes (6 bytes total).
 ///
 /// Layout (matching unpack_apsmeas_n105):
 /// ```text
 /// 0-1   next (LINK, big-endian)
 /// 2     staffn (SignedByte)
 /// 3     subType (SignedByte) — barline type
-/// 4     selected:1|visible:1|soft:1|spare:5
-/// 5     connAbove (Boolean)
-/// 6     filler1 (char)
-/// 7     connStaff (SignedByte)
+/// 4     selected:1|visible:1|soft:1|connAbove:1|filler:4
+/// 5     connStaff (SignedByte)
 /// ```
 ///
 /// Source: NObjTypesN105.h, unpack_stubs.rs:384-420
 pub fn pack_apsmeas_n105(psmeas: &APsMeas, link_map: &SubobjLinkMap) -> Vec<u8> {
-    let mut buf = vec![0u8; 8];
+    let mut buf = vec![0u8; 6];
 
     // Bytes 0-1: next (LINK, big-endian)
     // Convert in-memory LINK to sequential file index before packing
@@ -1073,7 +1064,7 @@ pub fn pack_apsmeas_n105(psmeas: &APsMeas, link_map: &SubobjLinkMap) -> Vec<u8> 
     // Byte 3: subType (barline type: PSM_DOTTED=8, PSM_DOUBLE=9, PSM_FINALDBL=10)
     buf[3] = psmeas.header.sub_type as u8;
 
-    // Byte 4: selected:1|visible:1|soft:1|spare:5
+    // Byte 4: selected:1|visible:1|soft:1|connAbove:1|filler1:4
     let mut b4: u8 = 0;
     if psmeas.header.selected {
         b4 |= 0x80; // bit 7
@@ -1084,17 +1075,14 @@ pub fn pack_apsmeas_n105(psmeas: &APsMeas, link_map: &SubobjLinkMap) -> Vec<u8> 
     if psmeas.header.soft {
         b4 |= 0x20; // bit 5
     }
-    // bits 4-0 are spare (leave as 0)
+    if psmeas.conn_above {
+        b4 |= 0x10; // bit 4
+    }
+    b4 |= psmeas.filler1 & 0x0F;
     buf[4] = b4;
 
-    // Byte 5: connAbove (Boolean: 0 or 1)
-    buf[5] = if psmeas.conn_above { 1 } else { 0 };
-
-    // Byte 6: filler1
-    buf[6] = psmeas.filler1;
-
-    // Byte 7: connStaff
-    buf[7] = psmeas.conn_staff as u8;
+    // Byte 5: connStaff
+    buf[5] = psmeas.conn_staff as u8;
 
     buf
 }

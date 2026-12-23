@@ -794,11 +794,30 @@ mod roundtrip_tests {
             .expect("writer succeeds");
         let reread = interpret_heap(&NglFile::read_from_bytes(&written).expect("re-parses"))
             .expect("re-interprets");
-        assert_eq!(
-            reread.walk().count(),
-            before + 1,
-            "the appended sync must be in the written file"
-        );
+        assert_eq!(reread.walk().count(), before + 1);
+        // Every note, in order, must come back unchanged, not just the object count.
+        let notes = |s: &InterpretedScore| -> Vec<_> {
+            s.walk()
+                .filter_map(|o| match &o.data {
+                    ObjData::Sync(sync) => Some((sync, s.get_notes(o.header.first_sub_obj))),
+                    _ => None,
+                })
+                .flat_map(|(sync, notes)| {
+                    let time = sync.time_stamp;
+                    notes.into_iter().map(move |n| {
+                        (
+                            time,
+                            n.header.staffn,
+                            n.voice,
+                            n.yqpit,
+                            n.header.sub_type,
+                            n.yd,
+                        )
+                    })
+                })
+                .collect()
+        };
+        assert_eq!(notes(session.score()), notes(&reread));
     }
 }
 

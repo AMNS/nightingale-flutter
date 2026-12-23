@@ -11,6 +11,7 @@ Bracket: 72
 ConnectorLine: 36
 EndPage: 36
 LedgerLine: 515
+Line: 36
 MusicChar: 8144
 NoteStem: 2113
 SetMusicSize: 360
@@ -18,7 +19,7 @@ SetWidths: 1
 Slur: 506
 Staff: 360
 TextString: 400
-TOTAL: 14078
+TOTAL: 14114
 
 === STAVES ===
 y=250.0 x=[131.0..749.0] lines=5 spacing=4.00

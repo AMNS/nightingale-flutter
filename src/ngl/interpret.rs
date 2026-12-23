@@ -135,6 +135,8 @@ pub struct InterpretedScore {
     // Subobject storage by type
     /// Type 0 subobjects: decoded PARTINFO structs
     pub part_infos: Vec<crate::obj_types::PartInfo>,
+    /// PARTINFO structs of the Master Page header, kept so they can be written back.
+    pub master_part_infos: Vec<crate::obj_types::PartInfo>,
     /// Type 2 subobjects: ANOTE (30 bytes)
     pub notes: HashMap<Link, Vec<ANote>>,
     /// Type 3 subobjects: ARPTEND (6 bytes)
@@ -342,6 +344,7 @@ impl InterpretedScore {
             page_height_pt: 792.0,
             first_page_number: 1,
             part_infos: Vec::new(),
+            master_part_infos: Vec::new(),
             notes: HashMap::new(),
             rptend_subs: HashMap::new(),
             staffs: HashMap::new(),
@@ -1239,7 +1242,7 @@ pub fn interpret_heap(ngl: &NglFile) -> Result<InterpretedScore, String> {
 
             CLEF_TYPE => {
                 let in_measure = if obj_bytes.len() > 23 {
-                    obj_bytes[23] != 0
+                    obj_bytes[23] & 0x80 != 0 // inMeasure:1, the rest is padding
                 } else {
                     false
                 };
@@ -1251,7 +1254,7 @@ pub fn interpret_heap(ngl: &NglFile) -> Result<InterpretedScore, String> {
 
             KEYSIG_TYPE => {
                 let in_measure = if obj_bytes.len() > 23 {
-                    obj_bytes[23] != 0
+                    obj_bytes[23] & 0x80 != 0 // inMeasure:1, the rest is padding
                 } else {
                     false
                 };
@@ -1263,7 +1266,7 @@ pub fn interpret_heap(ngl: &NglFile) -> Result<InterpretedScore, String> {
 
             TIMESIG_TYPE => {
                 let in_measure = if obj_bytes.len() > 23 {
-                    obj_bytes[23] != 0
+                    obj_bytes[23] & 0x80 != 0 // inMeasure:1, the rest is padding
                 } else {
                     false
                 };
@@ -1308,13 +1311,14 @@ pub fn interpret_heap(ngl: &NglFile) -> Result<InterpretedScore, String> {
                             } else {
                                 1
                             },
-                            thin: bitfield & 0x01,                // bit 0
-                            beam_rests: (bitfield >> 1) & 0x01,   // bit 1
-                            feather: (bitfield >> 2) & 0x03,      // bits 2-3 (2 bits)
-                            grace: (bitfield >> 4) & 0x01,        // bit 4
-                            first_system: (bitfield >> 5) & 0x01, // bit 5
-                            cross_staff: (bitfield >> 6) & 0x01,  // bit 6
-                            cross_system: (bitfield >> 7) & 0x01, // bit 7
+                            // Bitfields are packed from the high bit down (68k and PowerPC order).
+                            thin: (bitfield >> 7) & 0x01,
+                            beam_rests: (bitfield >> 6) & 0x01,
+                            feather: (bitfield >> 4) & 0x03,
+                            grace: (bitfield >> 3) & 0x01,
+                            first_system: (bitfield >> 2) & 0x01,
+                            cross_staff: (bitfield >> 1) & 0x01,
+                            cross_system: bitfield & 0x01,
                         })
                     }
                     SLUR_TYPE => {
@@ -1364,7 +1368,7 @@ pub fn interpret_heap(ngl: &NglFile) -> Result<InterpretedScore, String> {
                             header: header.clone(),
                             ext_header,
                             voice,
-                            philler: 0,
+                            philler: (b25 >> 6) & 0x03,
                             cross_staff,
                             cross_stf_back,
                             cross_system,
@@ -1382,16 +1386,12 @@ pub fn interpret_heap(ngl: &NglFile) -> Result<InterpretedScore, String> {
                         // 24:   accNum
                         // 25:   accDenom
                         // 26:   voice (SignedByte)
-                        // 27:   numVis
-                        // 28:   denomVis
-                        // 29:   brackVis
-                        // 30:   small
-                        // 31:   filler
+                        // 27:   numVis:1|denomVis:1|brackVis:1|small:2|filler:3
+                        // 28-31: acnxd, acnyd (now unused)
                         // 32-33: xdFirst (DDIST)
                         // 34-35: ydFirst (DDIST)
                         // 36-37: xdLast (DDIST)
                         // 38-39: ydLast (DDIST)
-                        // Note: acnxd/acnyd ("now unused") are NOT in N105 disk format
                         let ext_header = crate::obj_types::ExtObjHeader {
                             staffn: if obj_bytes.len() > 23 {
                                 obj_bytes[23] as i8
@@ -1414,50 +1414,10 @@ pub fn interpret_heap(ngl: &NglFile) -> Result<InterpretedScore, String> {
                         } else {
                             1
                         };
-                        let num_vis = if obj_bytes.len() > 27 {
-                            obj_bytes[27]
-                        } else {
-                            1
-                        };
-                        let denom_vis = if obj_bytes.len() > 28 {
-                            obj_bytes[28]
-                        } else {
-                            0
-                        };
-                        let brack_vis = if obj_bytes.len() > 29 {
-                            obj_bytes[29]
-                        } else {
-                            1
-                        };
-                        let small = if obj_bytes.len() > 30 {
-                            obj_bytes[30]
-                        } else {
-                            0
-                        };
-                        let filler = if obj_bytes.len() > 31 {
-                            obj_bytes[31]
-                        } else {
-                            0
-                        };
-                        let xd_first = if obj_bytes.len() > 33 {
-                            i16::from_be_bytes([obj_bytes[32], obj_bytes[33]])
-                        } else {
-                            0
-                        };
-                        let yd_first = if obj_bytes.len() > 35 {
-                            i16::from_be_bytes([obj_bytes[34], obj_bytes[35]])
-                        } else {
-                            0
-                        };
-                        let xd_last = if obj_bytes.len() > 37 {
-                            i16::from_be_bytes([obj_bytes[36], obj_bytes[37]])
-                        } else {
-                            0
-                        };
-                        let yd_last = if obj_bytes.len() > 39 {
-                            i16::from_be_bytes([obj_bytes[38], obj_bytes[39]])
-                        } else {
-                            0
+                        let b27 = obj_bytes.get(27).copied().unwrap_or(0);
+                        let ddist_at = |at: usize| match obj_bytes.get(at..at + 2) {
+                            Some(b) => i16::from_be_bytes([b[0], b[1]]),
+                            None => 0,
                         };
                         ObjData::Tuplet(crate::obj_types::Tuplet {
                             header: header.clone(),
@@ -1465,17 +1425,17 @@ pub fn interpret_heap(ngl: &NglFile) -> Result<InterpretedScore, String> {
                             acc_num,
                             acc_denom,
                             voice,
-                            num_vis,
-                            denom_vis,
-                            brack_vis,
-                            small,
-                            filler,
-                            acnxd: 0, // not stored in N105
-                            acnyd: 0, // not stored in N105
-                            xd_first,
-                            yd_first,
-                            xd_last,
-                            yd_last,
+                            num_vis: (b27 >> 7) & 0x01,
+                            denom_vis: (b27 >> 6) & 0x01,
+                            brack_vis: (b27 >> 5) & 0x01,
+                            small: (b27 >> 3) & 0x03,
+                            filler: b27 & 0x07,
+                            acnxd: ddist_at(28),
+                            acnyd: ddist_at(30),
+                            xd_first: ddist_at(32),
+                            yd_first: ddist_at(34),
+                            xd_last: ddist_at(36),
+                            yd_last: ddist_at(38),
                         })
                     }
                     GRAPHIC_TYPE => {
@@ -1812,9 +1772,15 @@ pub fn interpret_heap(ngl: &NglFile) -> Result<InterpretedScore, String> {
                             yd_last,
                         })
                     }
-                    _ => ObjData::GrSync(GrSync {
+                    SPACER_TYPE => ObjData::Spacer(crate::obj_types::Spacer {
                         header: header.clone(),
+                        ext_header: crate::obj_types::ExtObjHeader {
+                            staffn: obj_bytes[23] as i8,
+                        },
+                        bottom_staff: obj_bytes[24] as i8,
+                        sp_width: i16::from_be_bytes([obj_bytes[26], obj_bytes[27]]),
                     }),
+                    _ => unreachable!("outer match lists only the types above"),
                 }
             }
 
@@ -1823,7 +1789,7 @@ pub fn interpret_heap(ngl: &NglFile) -> Result<InterpretedScore, String> {
             }),
             PSMEAS_TYPE => ObjData::PsMeas(PsMeas {
                 header: header.clone(),
-                filler: 0,
+                filler: obj_bytes[23] as i8,
             }),
 
             DYNAMIC_TYPE => {
@@ -1976,16 +1942,20 @@ pub fn interpret_heap(ngl: &NglFile) -> Result<InterpretedScore, String> {
         match obj.header.obj_type as u8 {
             HEADER_TYPE => {
                 // Unpack PARTINFO subobjects from the HEADER heap.
-                // Only process from the first HEADER (main score), not the master page.
-                if score.part_infos.is_empty() {
-                    let n_entries = obj.header.n_entries as usize;
-                    for i in 0..n_entries {
-                        let sub_idx = (obj.header.first_sub_obj as usize) + i;
-                        let offset = sub_idx * sub_size;
-                        if offset + sub_size <= sub_data.len() {
-                            if let Ok(pi) = unpack_partinfo(&sub_data[offset..offset + sub_size]) {
-                                score.part_infos.push(pi);
-                            }
+                // The first HEADER is the main score, the second is the Master Page.
+                let is_main = score.part_infos.is_empty();
+                let parts = if is_main {
+                    &mut score.part_infos
+                } else {
+                    &mut score.master_part_infos
+                };
+                let n_entries = obj.header.n_entries as usize;
+                for i in 0..n_entries {
+                    let sub_idx = (obj.header.first_sub_obj as usize) + i;
+                    let offset = sub_idx * sub_size;
+                    if offset + sub_size <= sub_data.len() {
+                        if let Ok(pi) = unpack_partinfo(&sub_data[offset..offset + sub_size]) {
+                            parts.push(pi);
                         }
                     }
                 }
@@ -2323,7 +2293,7 @@ pub fn interpret_heap(ngl: &NglFile) -> Result<InterpretedScore, String> {
         let modnr_data = &modnr_heap.obj_data;
 
         // Iterate over all unpacked notes, follow first_mod chains
-        for notes_vec in score.notes.values() {
+        for notes_vec in score.notes.values().chain(score.grnotes.values()) {
             for anote in notes_vec {
                 if anote.first_mod == NILINK || anote.first_mod == 0 {
                     continue;

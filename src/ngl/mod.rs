@@ -32,6 +32,7 @@ pub mod pack_headers;
 pub mod pack_objects;
 pub mod pack_subobjects;
 pub mod reader;
+mod rebuild;
 pub mod unpack_headers;
 pub mod unpack_notation;
 pub mod unpack_notes;
