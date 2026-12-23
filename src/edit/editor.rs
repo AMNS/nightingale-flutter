@@ -188,7 +188,9 @@ impl Editor {
                 voice_name(voice)
             ),
             EditError::InSpan(_) => {
-                "Changing notes inside a beam, tuplet or octave sign isn't ready yet.".into()
+                "Changing a beam across staves or systems, or the length of a note in a tuplet, \
+                 isn't ready yet."
+                    .into()
             }
             EditError::Attached(_) => {
                 "Changing a note with ties, slurs or other symbols attached isn't ready yet.".into()
