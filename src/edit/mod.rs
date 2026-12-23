@@ -11,6 +11,7 @@
 
 pub mod attached;
 pub mod editor;
+pub mod grace;
 pub mod notes;
 pub mod place;
 pub mod slurs;
@@ -25,7 +26,7 @@ use crate::pitch_utils::qd2half_ln;
 use crate::respace::respace_measure;
 use crate::time_stamps::{end_meas_search, fix_time_stamps, measure_of};
 
-/// Address of one note: its Sync's link, and its index among the sync's notes.
+/// Address of one note or grace note: its Sync's or grace Sync's link, and its index among the sync's notes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct NoteRef {
     pub sync: Link,
@@ -57,6 +58,10 @@ pub enum EditOp {
     /// Enter a note or rest at the time of an existing sync. If its voice is there
     /// already it joins the chord, and takes the chord's duration.
     AddNoteToSync { sync: Link, note: NewNote },
+    /// Enter a grace note as a new grace sync before the object `before`.
+    InsertGrace { before: Link, note: NewNote },
+    /// Enter a grace note at an existing grace sync.
+    AddToGrace { sync: Link, note: NewNote },
     /// Move a note to another line or space, with accidental `accident`.
     SetNotePitch {
         note: NoteRef,
@@ -172,6 +177,18 @@ fn apply_to(score: &mut InterpretedScore, op: EditOp) -> Result<Option<NoteRef>,
     match op {
         EditOp::InsertSync { before, note } => insert_sync(score, before, &note).map(Some),
         EditOp::AddNoteToSync { sync, note } => add_note_to_sync(score, sync, note).map(Some),
+        EditOp::InsertGrace { before, note } => grace::insert(score, before, &note).map(Some),
+        EditOp::AddToGrace { sync, note } => grace::add(score, sync, note).map(Some),
+        EditOp::SetNotePitch {
+            note,
+            half_ln,
+            accident,
+        } if grace::is_grace(score, note.sync) => {
+            grace::move_to(score, note, half_ln, accident).map(|_| Some(note))
+        }
+        EditOp::RemoveNote { note } if grace::is_grace(score, note.sync) => {
+            grace::remove(score, note).map(|_| None)
+        }
         EditOp::SetNotePitch {
             note,
             half_ln,

@@ -21,6 +21,8 @@ const MAX_SYNC_TOLERANCE: f32 = 40.0;
 const MAX_LEDGERS: i16 = 22;
 /// `ACC_STEP` (TrackVMove.cp): screen pixels dragged between accidentals.
 const ACC_STEP: f32 = 3.0;
+/// `GRACESIZE`.
+const GRACE_SIZE: f32 = 0.7;
 
 /// A place on a page, in points from its top left corner.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -169,7 +171,8 @@ fn head_rect(
     ctx: &Context,
     page: usize,
 ) -> PageRect {
-    let space = ln_space(ctx);
+    let is_grace = matches!(sync.data, ObjData::GrSync(_));
+    let space = ln_space(ctx) * if is_grace { GRACE_SIZE } else { 1.0 };
     let width = 1.125 * space;
     let mut left = pt(ctx.measure_left) + pt(sync.header.xd) + pt(note.xd);
     if note.other_stem_side && !note.rest {
@@ -259,18 +262,33 @@ fn is_sync(score: &InterpretedScore, link: Link) -> bool {
     matches!(score.get(link).map(|o| &o.data), Some(ObjData::Sync(_)))
 }
 
+/// The notes of a sync, or the grace notes of a grace sync.
 fn notes_of(score: &InterpretedScore, sync: Link) -> &[ANote] {
-    let key = score.get(sync).map_or(NILINK, |o| o.header.first_sub_obj);
-    score.notes.get(&key).map_or(&[], |v| v)
+    let Some(obj) = score.get(sync) else {
+        return &[];
+    };
+    let key = &obj.header.first_sub_obj;
+    let notes = match obj.data {
+        ObjData::Sync(_) => score.notes.get(key),
+        ObjData::GrSync(_) => score.grnotes.get(key),
+        _ => None,
+    };
+    notes.map_or(&[], |v| v)
 }
 
-/// `FindSync`: the existing sync a click is meant for, if it is close to one.
+fn is_grace_sync(score: &InterpretedScore, link: Link) -> bool {
+    super::grace::is_grace(score, link)
+}
+
+/// `FindSync`, or `FindGRSync` for grace notes: the existing sync a click is meant
+/// for, if it is close to one.
 fn find_sync(
     system: &SystemHere,
     score: &InterpretedScore,
     x: f32,
     staffn: i8,
     by_position: bool,
+    grace: bool,
 ) -> Option<Link> {
     let head_width = 1.125 * ln_space(system.context.get(staffn)?);
     let has_note = |l: Link| notes_of(score, l).iter().any(|n| n.header.staffn == staffn);
@@ -279,7 +297,13 @@ fn find_sync(
         .iter()
         .position(|(_, left)| *left > x - head_width / 2.0)
         .unwrap_or(system.lefts.len());
-    let sync = |&&(l, _): &&(Link, f32)| is_sync(score, l);
+    let sync = |&&(l, _): &&(Link, f32)| {
+        if grace {
+            is_grace_sync(score, l)
+        } else {
+            is_sync(score, l)
+        }
+    };
 
     let distance = |left: f32| (x - (left + head_width / 2.0)).abs();
     let right = system.lefts[split..]
@@ -292,12 +316,13 @@ fn find_sync(
         .find(sync)
         .map(|&(l, at)| {
             // Heads on the other side of a stem count too.
-            let other_side = notes_of(score, l).iter().any(|n| n.other_stem_side);
+            let other_side = !grace && notes_of(score, l).iter().any(|n| n.other_stem_side);
             let shifted = if other_side { at + head_width } else { at };
             (l, distance(at).min(distance(shifted)))
         });
 
-    let one_way = MAX_SYNC_TOLERANCE * head_width / 100.0;
+    let size = if grace { GRACE_SIZE } else { 1.0 };
+    let one_way = size * MAX_SYNC_TOLERANCE * head_width / 100.0;
     let nearer = |l: (Link, f32), r: (Link, f32)| if l.1 <= r.1 { l.0 } else { r.0 };
     let usable = |s: &(Link, f32)| by_position || has_note(s.0);
     match (left.filter(usable), right.filter(usable)) {
@@ -321,13 +346,9 @@ fn find_sync(
 fn is_on(score: &InterpretedScore, obj: &InterpretedObject, staffn: i8, voice: i8) -> bool {
     let key = &obj.header.first_sub_obj;
     match obj.data {
-        ObjData::Sync(_) => notes_of(score, obj.index)
+        ObjData::Sync(_) | ObjData::GrSync(_) => notes_of(score, obj.index)
             .iter()
             .any(|n| n.header.staffn == staffn && n.voice == voice),
-        ObjData::GrSync(_) => score.grnotes.get(key).is_some_and(|v| {
-            v.iter()
-                .any(|n| n.header.staffn == staffn && n.voice == voice)
-        }),
         ObjData::Clef(_) => score
             .clefs
             .get(key)
@@ -351,6 +372,68 @@ enum Place {
     Before(Link),
 }
 
+/// What a new note or grace note in a voice follows, if placed by time.
+struct Following {
+    measure: Link,
+    /// When the last thing before it in its voice ends.
+    time: i32,
+    /// The objects after that, and their times.
+    after: Vec<(Link, i32)>,
+    /// The first object to the right of the click.
+    next: Link,
+}
+
+impl Following {
+    fn find(
+        system: &SystemHere,
+        score: &InterpretedScore,
+        x: f32,
+        staffn: i8,
+        voice: i8,
+    ) -> Option<Self> {
+        let next = system.sym_right(x);
+        let before = system.lefts.iter().take_while(|(l, _)| *l != next);
+        let last_here = before
+            .filter_map(|(l, _)| score.get(*l))
+            .filter(|o| is_on(score, o, staffn, voice))
+            .last()?;
+        let measure = measure_of(score, last_here.index)?;
+        let (times, _) = object_times(score, measure);
+        let start: HashMap<Link, i32> = times.iter().copied().collect();
+        // ObjAtEndTime. A barline is at time 0, and only syncs take up time.
+        let in_voice = notes_of(score, last_here.index)
+            .iter()
+            .filter(|n| n.voice == voice && is_sync(score, last_here.index));
+        let dur = in_voice.map(|n| calc_note_l_dur(score, n, last_here.index));
+        let time = start.get(&last_here.index).unwrap_or(&0) + dur.max().unwrap_or(0);
+        let at = times.iter().position(|(l, _)| *l == last_here.index);
+        let after = times[at.map_or(0, |i| i + 1)..].to_vec();
+        Some(Self {
+            measure,
+            time,
+            after,
+            next,
+        })
+    }
+
+    /// `TimeSearchRight` for grace syncs: one at exactly this time.
+    fn grace_at_time(&self, score: &InterpretedScore) -> Option<Link> {
+        let mut graces = self.after.iter().filter(|(l, _)| is_grace_sync(score, *l));
+        let first = graces.find(|(_, t)| *t >= self.time);
+        first.filter(|(_, t)| *t == self.time).map(|(l, _)| *l)
+    }
+
+    /// `TimeSearchRight` for any type: the first object at this time or later, or
+    /// the one that ends the measure.
+    fn at_or_after(&self, score: &InterpretedScore) -> Link {
+        let later = self.after.iter().find(|(_, t)| *t >= self.time);
+        later.map_or_else(
+            || crate::time_stamps::end_meas_search(score, self.measure),
+            |(l, _)| *l,
+        )
+    }
+}
+
 /// The temporal half of `InsertNote`: the note starts when the last thing before
 /// it in its voice ends, so it joins any sync at that time.
 fn place_by_time(
@@ -360,26 +443,8 @@ fn place_by_time(
     staffn: i8,
     voice: i8,
 ) -> Option<Place> {
-    let next = system.sym_right(x);
-    let before = system.lefts.iter().take_while(|(l, _)| *l != next);
-    let last_here = before
-        .filter_map(|(l, _)| score.get(*l))
-        .filter(|o| is_on(score, o, staffn, voice))
-        .last()?;
-    let measure = measure_of(score, last_here.index)?;
-    let (times, _) = object_times(score, measure);
-    let start: HashMap<Link, i32> = times.iter().copied().collect();
-    let in_voice = notes_of(score, last_here.index)
-        .iter()
-        .filter(|n| n.voice == voice);
-    let dur = in_voice.map(|n| calc_note_l_dur(score, n, last_here.index));
-    // ObjAtEndTime. A barline is at time 0.
-    let time = start.get(&last_here.index).unwrap_or(&0) + dur.max().unwrap_or(0);
-
-    let after = match times.iter().position(|(l, _)| *l == last_here.index) {
-        Some(i) => &times[i + 1..],
-        None => &times[..],
-    };
+    let following = Following::find(system, score, x, staffn, voice)?;
+    let (after, time, next) = (&following.after, following.time, following.next);
     let at_time = after
         .iter()
         .find(|(l, t)| is_sync(score, *l) && *t >= time)
@@ -410,10 +475,7 @@ fn place_by_time(
         }
         return Some(Place::At(sync));
     }
-    // TimeSearchRight, for the first object at this time or later.
-    let later = after.iter().find(|(_, t)| *t >= time).map(|(l, _)| *l);
-    let end = crate::time_stamps::end_meas_search(score, measure);
-    Some(Place::Before(later.unwrap_or(end)))
+    Some(Place::Before(following.at_or_after(score)))
 }
 
 /// A note or rest being entered with the mouse.
@@ -428,6 +490,7 @@ pub struct NoteClick {
     pub accident: u8,
     pub l_dur: i8,
     pub rest: bool,
+    pub grace: bool,
     /// OG's "Insert By Position" (`doc->insertMode`): place the note by where the
     /// click is, not by when the voice's last note ends.
     pub by_position: bool,
@@ -522,7 +585,10 @@ pub fn note_entry(score: &InterpretedScore, click: &NoteClick) -> Option<EditOp>
         ndots: 0,
         rest: click.rest,
     };
-    let place = match find_sync(&system, score, x, staffn, click.by_position) {
+    if click.grace {
+        return grace_entry(&system, score, x, click.by_position, note);
+    }
+    let place = match find_sync(&system, score, x, staffn, click.by_position, false) {
         Some(sync) => Place::At(sync),
         None if click.by_position => Place::Before(system.sym_right(x)),
         None => place_by_time(&system, score, x, staffn, voice)?,
@@ -533,7 +599,36 @@ pub fn note_entry(score: &InterpretedScore, click: &NoteClick) -> Option<EditOp>
     })
 }
 
-/// `CheckSYNC`: the note or rest at a point.
+/// `InsertGRNote` and `AddNewGRSync`: where a grace note at `x` goes. In time order,
+/// it goes just before whatever its voice has next, joining the grace notes that
+/// are there if the click is on them and its voice is not.
+fn grace_entry(
+    system: &SystemHere,
+    score: &InterpretedScore,
+    x: f32,
+    by_position: bool,
+    note: NewNote,
+) -> Option<EditOp> {
+    let (staffn, voice) = (note.staffn, note.voice);
+    if let Some(sync) = find_sync(system, score, x, staffn, by_position, true) {
+        return Some(EditOp::AddToGrace { sync, note });
+    }
+    let before = if by_position {
+        system.sym_right(x)
+    } else {
+        let following = Following::find(system, score, x, staffn, voice)?;
+        match find_sync(system, score, x, staffn, true, true) {
+            Some(sync) if notes_of(score, sync).iter().any(|n| n.voice == voice) => sync,
+            Some(sync) => return Some(EditOp::AddToGrace { sync, note }),
+            None => following
+                .grace_at_time(score)
+                .unwrap_or_else(|| following.at_or_after(score)),
+        }
+    };
+    Some(EditOp::InsertGrace { before, note })
+}
+
+/// `CheckSYNC` and `CheckGRSYNC`: the note, rest or grace note at a point.
 pub fn note_at_point(score: &InterpretedScore, p: PagePoint) -> Option<NoteRef> {
     let system = system_at(score, p)?;
     let mut context = system.context;
@@ -541,7 +636,7 @@ pub fn note_at_point(score: &InterpretedScore, p: PagePoint) -> Option<NoteRef> 
     let mut cur = score.get(system.link)?.header.right;
     while let Some(obj) = score.get(cur).filter(|o| !is_system_end(&o.data)) {
         context.update_from_object(obj, score);
-        if matches!(obj.data, ObjData::Sync(_)) {
+        if matches!(obj.data, ObjData::Sync(_) | ObjData::GrSync(_)) {
             let notes = notes_of(score, cur);
             for (index, n) in notes.iter().enumerate().filter(|(_, n)| n.header.visible) {
                 let Some(ctx) = context.get(n.header.staffn) else {
@@ -576,7 +671,8 @@ pub fn half_line_at(score: &InterpretedScore, p: PagePoint, staffn: i8, y: f32) 
 /// The note a slur drawn from `p` starts at. OG looks a pixel lower, to make up for
 /// the shape of the slur cursor.
 pub fn slur_start(score: &InterpretedScore, p: PagePoint) -> Option<NoteRef> {
-    note_at_point(score, PagePoint { y: p.y + 1.0, ..p })
+    let found = note_at_point(score, PagePoint { y: p.y + 1.0, ..p });
+    found.filter(|n| is_sync(score, n.sync))
 }
 
 /// Whether a slur from this note curves up: if its stem goes down.

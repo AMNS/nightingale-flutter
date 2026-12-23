@@ -288,43 +288,49 @@ pub fn fix_time_stamps(score: &mut InterpretedScore, link: Link) {
     }
 }
 
-/// One sync in a measure, with what decides the space after it.
+/// One object in a measure, with what decides the space after it.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct SpineItem {
-    pub sync: Link,
-    /// PDUR ticks from the barline.
-    pub start: i32,
-    /// Duration that controls the space after this sync.
+    pub link: Link,
+    pub is_sync: bool,
+    /// Duration that controls the space after this object, 0 if it is not a sync.
     pub dur: i32,
-    /// Fraction of `dur` that passes before the next sync.
+    /// Fraction of `dur` that applies.
     pub frac: f32,
 }
 
-/// `GetSpaceInfo`: the rhythmic spine of a measure. At each sync, the space is
-/// controlled by the note that ends first, of those in any voice that last until
-/// the next sync, and by the shortest of these if several end together.
+/// `GetSpTimeInfo` with `GetSpaceInfo`: the objects of a measure. At each sync, the
+/// space is controlled by the note that ends first, of those in any voice that last
+/// until the next object, and by the shortest of these if several end together.
 pub fn measure_spine(score: &InterpretedScore, measure: Link) -> Vec<SpineItem> {
-    let (syncs, end_time) = measure_times(score, measure);
+    let (objects, end_time) = object_times(score, measure);
     let mut voices: HashMap<i8, (i32, i32)> = HashMap::new(); // end time, duration
     let mut spine = Vec::new();
-    for (i, &(sync, start)) in syncs.iter().enumerate() {
-        let key = score.get(sync).map_or(NILINK, |o| o.header.first_sub_obj);
+    for (i, &(link, start)) in objects.iter().enumerate() {
+        let obj = score.get(link).map(|o| (&o.data, o.header.first_sub_obj));
+        let Some((ObjData::Sync(_), key)) = obj else {
+            spine.push(SpineItem {
+                link,
+                is_sync: false,
+                dur: 0,
+                frac: 1.0,
+            });
+            continue;
+        };
         for n in score.notes.get(&key).into_iter().flatten() {
-            let dur = calc_note_l_dur(score, n, sync);
+            let dur = calc_note_l_dur(score, n, link);
             voices.insert(n.voice, (start + dur, dur));
         }
-        let next = syncs.get(i + 1).map_or(end_time, |s| s.1);
-        let control = voices
-            .values()
-            .filter(|(end, _)| *end > start && *end >= next)
-            .min();
-        let dur = control.map_or(next - start, |c| c.1);
+        let next = objects.get(i + 1).map_or(end_time, |o| o.1);
+        let lasting = voices.values();
+        let control = lasting.filter(|(end, _)| *end > start && *end >= next);
+        let (end, dur) = control.min().copied().unwrap_or((next, next - start));
         spine.push(SpineItem {
-            sync,
-            start,
+            link,
+            is_sync: true,
             dur,
             frac: if dur > 0 {
-                (next - start) as f32 / dur as f32
+                (end - start) as f32 / dur as f32
             } else {
                 0.0
             },

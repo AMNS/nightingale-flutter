@@ -335,7 +335,7 @@ pub(super) fn fix_sync_voice(score: &mut InterpretedScore, sync: Link, voice: i8
 
 /// Stem lengths, notehead sides and accidental positions of a chord. `members` are
 /// its notes from the top down.
-fn arrange_chord(
+pub(super) fn arrange_chord(
     notes: &mut [ANote],
     mut members: Vec<usize>,
     stem_down: bool,

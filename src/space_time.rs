@@ -57,7 +57,7 @@ pub fn f_ideal_space(pdur_ticks: i32) -> f32 {
 
 /// `f_ideal_space` with a given spacing table (`doc->spaceMap`): the ideal space in
 /// STDIST for each basic duration, from 128th to breve.
-fn f_ideal_space_by_map(pdur_ticks: i32, map: &[f32; 9]) -> f32 {
+pub fn f_ideal_space_by_map(pdur_ticks: i32, map: &[f32; 9]) -> f32 {
     if pdur_ticks <= 0 {
         return 0.0;
     }

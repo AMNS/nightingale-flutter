@@ -720,6 +720,7 @@ mod mouse {
                 accident: 0,
                 l_dur: QTR_L_DUR,
                 rest: false,
+                grace: false,
                 by_position: true,
             };
             let Some(EditOp::AddNoteToSync { sync, note: new }) = note_entry(&score, &entry) else {
@@ -783,6 +784,69 @@ mod mouse {
             let r = note_rect(score, last).unwrap();
             x = r.right + 6.0;
         }
+    }
+
+    #[test]
+    fn grace_notes_go_before_the_next_note_and_take_no_time() {
+        let mut editor = editor();
+        let main = first(editor.score(), |n| n.header.staffn == 3 && !n.rest);
+        let time = time_of(editor.score(), main.sync);
+        let at = center(editor.score(), main);
+        let grace = tool_for_code(0xE4).unwrap();
+        let before = PagePoint {
+            x: at.x - 8.0,
+            ..at
+        };
+        assert_eq!(editor.click(grace, click(before)), Ok(Some(0)));
+        let score = editor.score();
+        let mut link = score.get(main.sync).unwrap().header.left;
+        while !grace::is_grace(score, link) {
+            // Only what is attached to the note, such as a syllable, is in between.
+            let obj = score.get(link).unwrap();
+            assert!(!matches!(obj.data, ObjData::Sync(_) | ObjData::Measure(_)));
+            link = obj.header.left;
+        }
+        assert_eq!(time_of(score, main.sync), time);
+        let new = NoteRef {
+            sync: link,
+            index: 0,
+        };
+        assert!(note_rect(score, new).unwrap().right < note_rect(score, main).unwrap().left);
+
+        // A click on it makes a chord, and one on the same line is refused.
+        let on = center(score, new);
+        assert_eq!(note_at_point(score, on), Some(new));
+        assert!(editor.click(grace, click(on)).is_err());
+        let third = PagePoint {
+            y: on.y - 4.5,
+            ..on
+        };
+        assert_eq!(editor.click(grace, click(third)), Ok(Some(0)));
+        let score = editor.score();
+        let notes = &score.grnotes[&score.get(link).unwrap().header.first_sub_obj];
+        assert_eq!(notes.len(), 2);
+        assert!(notes.iter().all(|n| n.in_chord));
+        assert_eq!(
+            notes.iter().filter(|n| n.ystem != n.yd).count(),
+            1,
+            "one stem"
+        );
+        assert_eq!(notes[0].yqpit - notes[1].yqpit, 4);
+
+        // It is all there after saving, and goes away note by note.
+        let saved = read(&editor.to_bytes().unwrap());
+        let mut saved_graces = saved
+            .walk()
+            .filter(|o| matches!(o.data, ObjData::GrSync(_)));
+        assert_eq!(saved_graces.next().unwrap().header.n_entries, 2);
+        assert_eq!(editor.delete_selection(), Ok(Some(0)));
+        let arrow = tool_for_code(crate::ui::tools::ARROW).unwrap();
+        editor
+            .click(arrow, click(center(editor.score(), new)))
+            .unwrap();
+        assert_eq!(editor.delete_selection(), Ok(Some(0)));
+        let mut objects = editor.score().walk();
+        assert!(!objects.any(|o| matches!(o.data, ObjData::GrSync(_))));
     }
 
     #[test]

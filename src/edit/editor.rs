@@ -88,7 +88,7 @@ impl Editor {
     /// Use a tool. Returns the page that changed, if any, or the text of an alert.
     pub fn click(&mut self, tool: &Tool, mouse: MouseDrag) -> Result<Option<usize>, String> {
         let page = mouse.down.page;
-        let (l_dur, rest) = match tool.kind {
+        let (l_dur, rest, grace) = match tool.kind {
             ToolKind::Arrow => {
                 self.selected = place::note_at_point(self.score(), mouse.down);
                 return Ok(None);
@@ -97,8 +97,9 @@ impl Editor {
             ToolKind::AugmentationDot => return self.add_dot(mouse.down),
             ToolKind::Slur => return self.add_slur(mouse),
             ToolKind::Drag => return self.drag(mouse),
-            ToolKind::Note(l_dur) => (l_dur, false),
-            ToolKind::Rest(l_dur) => (l_dur, true),
+            ToolKind::Note(l_dur) => (l_dur, false, false),
+            ToolKind::Rest(l_dur) => (l_dur, true, false),
+            ToolKind::Grace(l_dur) => (l_dur, false, true),
         };
         let click = NoteClick {
             down: mouse.down,
@@ -106,6 +107,7 @@ impl Editor {
             accident: mouse.accident,
             l_dur,
             rest,
+            grace,
             by_position: self.by_position,
         };
         match place::note_entry(self.score(), &click) {
@@ -156,6 +158,10 @@ impl Editor {
         let Some(note) = place::note_at_point(self.score(), at) else {
             return Ok(None);
         };
+        // Grace notes never have dots.
+        if super::grace::is_grace(self.score(), note.sync) {
+            return Ok(None);
+        }
         let n = super::note_at(self.score(), note).map_err(|e| self.alert(e))?;
         let (l_dur, ndots) = (n.header.sub_type, n.ndots);
         if l_dur == 0 {
@@ -243,8 +249,8 @@ impl Editor {
                 voice_name(voice)
             ),
             EditError::InSpan(_) => {
-                "Changing a beam across staves or systems, or the length of a note in a tuplet, \
-                 isn't ready yet."
+                "Changing a beam across staves or systems, a beam of grace notes, or the length \
+                 of a note in a tuplet isn't ready yet."
                     .into()
             }
             EditError::Attached(_) => {

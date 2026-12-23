@@ -18,6 +18,8 @@ pub enum ToolKind {
     Note(i8),
     /// Enter a rest of this duration code.
     Rest(i8),
+    /// Enter a grace note of this duration code.
+    Grace(i8),
     /// Add a dot to a note, rest or chord.
     AugmentationDot,
     /// Draw a tie or slur from one note to another.
@@ -41,7 +43,7 @@ const fn tool(code: u8, name: &'static str, kind: ToolKind) -> Tool {
     Tool { code, name, kind }
 }
 
-use ToolKind::{Arrow, AugmentationDot, Drag, NotYet, Note, Rest, Slur};
+use ToolKind::{Arrow, AugmentationDot, Drag, Grace, NotYet, Note, Rest, Slur};
 
 #[rustfmt::skip]
 pub const TOOLS: &[Tool] = &[
@@ -65,10 +67,10 @@ pub const TOOLS: &[Tool] = &[
     tool(b'T', "64th rest", Rest(8)),
     tool(b'Y', "128th rest", Rest(9)),
     tool(b'.', "Augmentation dot", AugmentationDot),
-    tool(0xCE, "Quarter grace note", NotYet),
-    tool(0xE4, "Eighth grace note", NotYet),
-    tool(0xF4, "16th grace note", NotYet),
-    tool(0xE5, "32nd grace note", NotYet),
+    tool(0xCE, "Quarter grace note", Grace(4)),
+    tool(0xE4, "Eighth grace note", Grace(5)),
+    tool(0xF4, "16th grace note", Grace(6)),
+    tool(0xE5, "32nd grace note", Grace(7)),
     tool(b'&', "Treble clef", NotYet),
     tool(b'B', "C clef", NotYet),
     tool(b'?', "Bass clef", NotYet),
@@ -197,10 +199,12 @@ const DUR_STEP: f32 = 4.0;
 /// `CalcNewDurIndex`: the note tool that a drag of `dx` screen pixels with the
 /// Command key down changes this one to. To the right is longer.
 pub fn drag_duration(tool: &'static Tool, dx: f32) -> &'static Tool {
-    let Note(l_dur) = tool.kind else {
-        return tool;
+    let steps = (dx / DUR_STEP) as i8;
+    let dragged = match tool.kind {
+        Note(l_dur) => Note((l_dur - steps).clamp(1, 9)),
+        Grace(l_dur) => Grace((l_dur - steps).clamp(4, 7)),
+        _ => return tool,
     };
-    let dragged = Note((l_dur - (dx / DUR_STEP) as i8).clamp(1, 9));
     TOOLS.iter().find(|t| t.kind == dragged).unwrap_or(tool)
 }
 
