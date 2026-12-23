@@ -22,7 +22,7 @@ use crate::utility::{calc_ystem, nflags, DFLT_XMOVEACC};
 pub(super) const STEMLEN_NORMAL: i16 = 14;
 pub(super) const STEMLEN_2V: i16 = 12;
 const STEMLEN_OUTSIDE: i16 = 11;
-const LEGATO_PCT: i32 = 95;
+pub(super) const LEGATO_PCT: i32 = 95;
 const NOTEOFF_VELOCITY: u8 = 64;
 const REST_MV_OFFSET: i16 = 4; // half-spaces
 

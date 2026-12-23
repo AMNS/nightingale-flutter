@@ -21,6 +21,7 @@ pub mod signs;
 pub mod slurs;
 pub mod spans;
 pub mod texts;
+pub mod tuplets;
 
 use crate::accidentals::del_note_fix_accs;
 use crate::basic_types::{Ddist, Link, NILINK};
@@ -161,6 +162,10 @@ pub enum EditOp {
     /// Beam notes, or take them out of their beams.
     Beam(Vec<NoteRef>),
     Unbeam(Vec<NoteRef>),
+    /// Make a tuplet of the notes of each voice, or give notes in tuplets their written
+    /// durations.
+    Tuple(Vec<NoteRef>),
+    Untuple(Vec<NoteRef>),
     /// Enter text, a rehearsal mark or a chord symbol.
     InsertText {
         place: TextPlace,
@@ -247,6 +252,11 @@ pub enum EditError {
     TupletAcross(i8),
     /// A hairpin would start in another measure than the note it is attached to.
     HairpinStart,
+    /// These notes can't be a tuplet: they are fewer than two, in several measures, not
+    /// all there is between the first and the last, or in a tuplet already.
+    NoTuplet,
+    /// The numbers of a tuplet would be over 255.
+    TupletTooBig,
     /// None of the notes can be beamed together.
     NothingToBeam,
     /// A Nightingale file can't hold this character.
@@ -371,6 +381,28 @@ fn apply_to(score: &mut InterpretedScore, op: EditOp) -> Result<Option<NoteRef>,
                 any |= !spans::beam_notes(score, &syncs, voice)?.is_empty();
             }
             any.then_some(None).ok_or(EditError::NothingToBeam)
+        }
+        EditOp::Tuple(notes) => {
+            for (voice, syncs) in by_voice(score, &notes)? {
+                tuplets::make(score, &syncs, voice)?;
+            }
+            Ok(None)
+        }
+        EditOp::Untuple(notes) => {
+            for (voice, syncs) in by_voice(score, &notes)? {
+                let has_any = |o: &&InterpretedObject| match &o.data {
+                    ObjData::Tuplet(t) if t.voice == voice => {
+                        let inside = spans::members(score, o.index);
+                        inside.iter().any(|s| syncs.contains(s))
+                    }
+                    _ => false,
+                };
+                let found: Vec<Link> = score.walk().filter(has_any).map(|o| o.index).collect();
+                for tuplet in found {
+                    tuplets::unmake(score, tuplet)?;
+                }
+            }
+            Ok(None)
         }
         EditOp::Unbeam(notes) => {
             for (voice, syncs) in by_voice(score, &notes)? {
@@ -498,6 +530,11 @@ fn by_voice(
         if !syncs.contains(&at.sync) {
             syncs.push(at.sync);
         }
+    }
+    for syncs in found.values_mut() {
+        let wanted = std::mem::take(syncs);
+        let all = score.walk().map(|o| o.index);
+        syncs.extend(all.filter(|l| wanted.contains(l)));
     }
     Ok(found)
 }
@@ -915,3 +952,5 @@ mod mark_tests;
 mod sign_tests;
 #[cfg(test)]
 mod text_tests;
+#[cfg(test)]
+mod tuplet_tests;
