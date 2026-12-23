@@ -13,12 +13,19 @@ use crate::ui::tools::{Tool, ToolKind};
 /// `MAX_L_DUR`: code of the shortest duration, a 128th.
 const MAX_L_DUR: i8 = 9;
 
+/// `SLOP` (NewSlur.cp): a slur shorter than this goes to the next note.
+const SLUR_SLOP: f32 = 2.0;
+/// How far the mouse must move before `SymDragLoop` takes it as a drag.
+const DRAG_SLOP: f32 = 2.0;
+
 /// The mouse, from button down to button up. See [`NoteClick`].
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct MouseDrag {
     pub down: PagePoint,
     pub pitch_y: f32,
     pub accident: u8,
+    /// Where the button came up.
+    pub up: PagePoint,
 }
 
 pub struct Editor {
@@ -88,6 +95,8 @@ impl Editor {
             }
             ToolKind::NotYet => return Err(format!("The {} tool isn't ready yet.", tool.name)),
             ToolKind::AugmentationDot => return self.add_dot(mouse.down),
+            ToolKind::Slur => return self.add_slur(mouse),
+            ToolKind::Drag => return self.drag(mouse),
             ToolKind::Note(l_dur) => (l_dur, false),
             ToolKind::Rest(l_dur) => (l_dur, true),
         };
@@ -103,6 +112,43 @@ impl Editor {
             Some(op) => self.apply(op, page).map(Some),
             None => Ok(None),
         }
+    }
+
+    /// `InsertSlur`. A click without dragging goes to the next note in the voice.
+    fn add_slur(&mut self, mouse: MouseDrag) -> Result<Option<usize>, String> {
+        let Some(note) = place::slur_start(self.score(), mouse.down) else {
+            return Ok(None);
+        };
+        let to = if (mouse.up.x - mouse.down.x).abs() < SLUR_SLOP {
+            None
+        } else {
+            let end = place::slur_end(self.score(), mouse.up);
+            Some(end.ok_or_else(|| self.alert(EditError::NoSlurEnd))?)
+        };
+        self.apply(EditOp::AddSlur { note, to }, mouse.down.page)?;
+        Ok(Some(mouse.down.page))
+    }
+
+    /// `DoSymbolDrag`, for moving a note up or down. OG takes a drag that is more
+    /// across than down as moving the note sideways, which is not here yet.
+    fn drag(&mut self, mouse: MouseDrag) -> Result<Option<usize>, String> {
+        let Some((note, staffn)) = place::draggable(self.score(), mouse.down) else {
+            return Ok(None);
+        };
+        let across = (mouse.up.x - mouse.down.x).abs();
+        let down = (mouse.pitch_y - mouse.down.y).abs();
+        if mouse.accident == 0 && (down < DRAG_SLOP || across > down) {
+            self.selected = Some(note);
+            return Ok(None);
+        }
+        let half_ln = place::half_line_at(self.score(), mouse.down, staffn, mouse.pitch_y);
+        let half_ln = half_ln.ok_or("That note is no longer there.")?;
+        let op = EditOp::SetNotePitch {
+            note,
+            half_ln,
+            accident: mouse.accident,
+        };
+        self.apply(op, mouse.down.page).map(Some)
     }
 
     /// `AddDot`, for the note, rest or chord at a point.
@@ -202,8 +248,17 @@ impl Editor {
                     .into()
             }
             EditError::Attached(_) => {
-                "Moving a tied note isn't ready yet.".into()
+                "Deleting a note with a repeat ending attached isn't ready yet.".into()
             }
+            EditError::NoSlurEnd => "The slur or tie doesn't have a valid end note.".into(),
+            EditError::SlurToSelf => {
+                "The slur or tie can't begin and end on the same note.".into()
+            }
+            EditError::SlurOverlaps => "There is already a tie and/or slur here, and Nightingale \
+                                        doesn't allow overlapping or nested ties or slurs."
+                .into(),
+            EditError::NoSlurHere => "You cannot insert a slur here.".into(),
+            EditError::CrossStaff => "Slurs from one staff to another aren't ready yet.".into(),
             EditError::NotInMeasure(_) => "Notes and rests must be inside a measure.".into(),
             EditError::IsRest => "A rest has no pitch to change.".into(),
             EditError::NotASync(_) | EditError::NoSuchNote(_) => {

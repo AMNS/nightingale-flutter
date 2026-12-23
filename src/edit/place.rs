@@ -454,19 +454,20 @@ pub struct EntryFeedback {
 
 /// Feedback for a note being entered at `down`, with the mouse now at `mouse` and
 /// the pitch taken from the height `pitch_y`. For a rest, which has no pitch, the
-/// bar stays on the second space.
+/// bar stays on the second space. With no `staffn`, the staff is the one at `down`.
 pub fn entry_feedback(
     score: &InterpretedScore,
     down: PagePoint,
     mouse: PagePoint,
     pitch_y: f32,
     rest: bool,
+    staffn: Option<i8>,
 ) -> Option<EntryFeedback> {
     let system = system_at(score, down)?;
     let ObjData::System(s) = &score.get(system.link)?.data else {
         return None;
     };
-    let staffn = staff_at(&system, score, down.y)?;
+    let staffn = staffn.or_else(|| staff_at(&system, score, down.y))?;
     let half_ln = if rest {
         3
     } else {
@@ -558,6 +559,63 @@ pub fn note_at_point(score: &InterpretedScore, p: PagePoint) -> Option<NoteRef> 
         cur = obj.header.right;
     }
     found
+}
+
+/// The note a drag that starts at `p` moves, and its staff. Rests are left out.
+pub fn draggable(score: &InterpretedScore, p: PagePoint) -> Option<(NoteRef, i8)> {
+    let at = note_at_point(score, p)?;
+    let note = notes_of(score, at.sync).get(at.index)?;
+    (!note.rest).then_some((at, note.header.staffn))
+}
+
+/// The line or space at height `y` on a staff of the system at `p`.
+pub fn half_line_at(score: &InterpretedScore, p: PagePoint, staffn: i8, y: f32) -> Option<i16> {
+    pitch_level(&system_at(score, p)?, score, staffn, y)
+}
+
+/// The note a slur drawn from `p` starts at. OG looks a pixel lower, to make up for
+/// the shape of the slur cursor.
+pub fn slur_start(score: &InterpretedScore, p: PagePoint) -> Option<NoteRef> {
+    note_at_point(score, PagePoint { y: p.y + 1.0, ..p })
+}
+
+/// Whether a slur from this note curves up: if its stem goes down.
+pub fn slur_curves_up(score: &InterpretedScore, note: NoteRef) -> bool {
+    let notes = notes_of(score, note.sync);
+    notes
+        .get(note.index)
+        .is_some_and(|n| find_stem_down(n, notes))
+}
+
+/// `ValidSlurEndpt`: the sync nearest to `p` on the staff there, with nothing but
+/// attached symbols in between.
+pub fn slur_end(score: &InterpretedScore, p: PagePoint) -> Option<Link> {
+    let system = system_at(score, p)?;
+    // Of a note clicked on exactly, its own staff.
+    let hit = note_at_point(score, p);
+    let hit_staff = hit.and_then(|n| Some(notes_of(score, n.sync).get(n.index)?.header.staffn));
+    let staffn = hit_staff.or_else(|| staff_at(&system, score, p.y))?;
+    let here = |link: Link| match score.get(link).map(|o| &o.data) {
+        Some(ObjData::Sync(_)) => notes_of(score, link)
+            .iter()
+            .any(|n| n.header.staffn == staffn),
+        Some(_) => score
+            .get(link)
+            .is_some_and(|o| is_on(score, o, staffn, staffn)),
+        None => false,
+    };
+    let split = system.lefts.iter().position(|(_, left)| *left > p.x);
+    let (before, after) = system.lefts.split_at(split.unwrap_or(system.lefts.len()));
+    let left = before.iter().rev().find(|(l, _)| here(*l));
+    let right = after.iter().find(|(l, _)| here(*l));
+    let nearest =
+        |a: &&(Link, f32), b: &&(Link, f32)| (a.1 - p.x).abs().total_cmp(&(b.1 - p.x).abs());
+    let found = [left, right]
+        .into_iter()
+        .flatten()
+        .filter(|(l, _)| is_sync(score, *l))
+        .min_by(nearest);
+    found.map(|(l, _)| *l)
 }
 
 /// Where a note or rest is on its page, to show it as selected.

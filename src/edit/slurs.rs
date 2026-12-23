@@ -1,0 +1,495 @@
+//! Adding ties and slurs.
+//!
+//! Port of `NewSlur` and its helpers (OG CFilesEditor/NewSlur.cp), and of
+//! `GetSlurContext` and `SetSlurCtlPoints` (CFilesBoth/Slurs.cp). As shipped, OG
+//! makes a tie, without asking, whenever the two notes are neighbors in their
+//! voice and have the same pitch (`config.assumeTie`).
+
+use super::{insert_object, EditError, NoteRef};
+use crate::basic_types::{DPoint, Ddist, Link, Point, NILINK};
+use crate::context::get_context_at;
+use crate::defs::SLUR_TYPE;
+use crate::ngl::interpret::{InterpretedScore, ObjData};
+use crate::obj_types::{ANote, ASlur, ExtObjHeader, Slur, SplineSeg};
+use crate::respace::width_info;
+use crate::space_time::{stdist_to_ddist, sync_width_right, STD_LINEHT_F};
+use crate::time_stamps::measure_of;
+use std::collections::HashMap;
+
+/// `config.slurCurvature` and `config.tieCurvature` in the 5.6 application's CNFG
+/// resource, in percent.
+const SLUR_CURVATURE: i32 = 100;
+const TIE_CURVATURE: i32 = 85;
+
+/// A voice's notes at a sync, with their places in the list.
+fn voice_notes(score: &InterpretedScore, sync: Link, voice: i8) -> Vec<(usize, &ANote)> {
+    let Some(obj) = score.get(sync) else {
+        return Vec::new();
+    };
+    if !matches!(obj.data, ObjData::Sync(_)) {
+        return Vec::new();
+    }
+    let notes = score.notes.get(&obj.header.first_sub_obj);
+    let notes = notes.into_iter().flatten().enumerate();
+    notes.filter(|(_, n)| n.voice == voice).collect()
+}
+
+/// `SlurToNext`: the next sync with something in this voice, in any system.
+pub fn next_in_voice(score: &InterpretedScore, sync: Link, voice: i8) -> Option<Link> {
+    let mut cur = score.get(sync)?.header.right;
+    while let Some(obj) = score.get(cur) {
+        if !voice_notes(score, cur, voice).is_empty() {
+            return Some(cur);
+        }
+        cur = obj.header.right;
+    }
+    None
+}
+
+/// The System object that `link` is in.
+fn system_of(score: &InterpretedScore, link: Link) -> Option<Link> {
+    let mut cur = link;
+    while let Some(obj) = score.get(cur) {
+        if matches!(obj.data, ObjData::System(_)) {
+            return Some(cur);
+        }
+        cur = obj.header.left;
+    }
+    None
+}
+
+/// `NestingIsOK` with `CheckProposedSlur`: whether a tie, and whether a slur, may
+/// go here beside the voice's others. OG skips this for slurs that cross systems.
+fn allowed(score: &InterpretedScore, first: Link, last: Link, voice: i8) -> (bool, bool) {
+    let order: HashMap<Link, usize> = score
+        .walk()
+        .enumerate()
+        .map(|(i, o)| (o.index, i))
+        .collect();
+    let at = |l: Link| order.get(&l).copied().unwrap_or(0);
+    let (new_first, new_last) = (at(first), at(last));
+    let (mut tie, mut slur) = (true, true);
+    for obj in score.walk() {
+        let ObjData::Slur(old) = &obj.data else {
+            continue;
+        };
+        if old.voice != voice {
+            continue;
+        }
+        // One that crosses systems has an object in each. Take them together.
+        let is = |l: Link, end: fn(&ObjData) -> bool| score.get(l).is_some_and(|o| end(&o.data));
+        if is(old.first_sync_l, |d| matches!(d, ObjData::Measure(_))) {
+            continue;
+        }
+        let old_first = at(old.first_sync_l);
+        let mut old_last = at(old.last_sync_l);
+        if is(old.last_sync_l, |d| matches!(d, ObjData::System(_))) {
+            let other = super::attached::other_half(score, obj.index);
+            old_last = match other.and_then(|l| score.get(l)).map(|o| &o.data) {
+                Some(ObjData::Slur(rest)) => at(rest.last_sync_l),
+                // Some files have a first part alone. It is in nobody's way.
+                _ => continue,
+            };
+        }
+        if new_last <= old_first || old_last <= new_first {
+            continue;
+        }
+        // The new one around the old, which must then be a tie inside a slur; or
+        // the other way around; or neither.
+        let around = new_first <= old_first && new_last >= old_last;
+        let inside = new_first >= old_first && new_last <= old_last;
+        match (around, inside) {
+            (true, false) => {
+                tie = false;
+                slur &= old.tie;
+            }
+            (false, true) => slur = false,
+            _ => return (false, false),
+        }
+    }
+    (tie, slur)
+}
+
+/// `CompareNCNotes`: pairs of notes, by their places among the voice's, that can be
+/// tied. Across a barline, a note without an accidental on the same line or space
+/// counts, since the accidental carries over.
+fn matching(
+    score: &InterpretedScore,
+    first: Link,
+    last: Link,
+    voice: i8,
+) -> Vec<((usize, usize), (usize, usize))> {
+    let pitched = |sync| {
+        let notes = voice_notes(score, sync, voice);
+        let mut notes: Vec<_> = notes.into_iter().enumerate().collect();
+        notes.retain(|(_, (_, n))| !n.rest);
+        notes.sort_by_key(|(_, (_, n))| n.note_num);
+        notes
+    };
+    let same_measure = measure_of(score, first) == measure_of(score, last);
+    // A tie into this measure carries its accidental too.
+    let tied_in = voice_notes(score, first, voice)
+        .iter()
+        .any(|(_, n)| n.tied_l);
+    let mut others = pitched(last);
+    let mut pairs = Vec::new();
+    for (i, (at, n)) in pitched(first) {
+        let same = others
+            .iter()
+            .position(|(_, (_, o))| o.note_num == n.note_num);
+        let carried = || {
+            let line = |o: &ANote| o.yqpit == n.yqpit && o.accident == 0;
+            let found = others.iter().position(|(_, (_, o))| line(o));
+            found.filter(|_| !same_measure || tied_in)
+        };
+        if let Some(k) = same.or_else(carried) {
+            let (j, (other_at, _)) = others.remove(k);
+            pairs.push(((i, at), (j, other_at)));
+        }
+    }
+    pairs
+}
+
+/// Add a tie or slur from a note to the sync `last`, which may come before it.
+/// Between chords, a tie joins each pair of notes that match.
+pub fn add_slur(score: &mut InterpretedScore, note: NoteRef, last: Link) -> Result<(), EditError> {
+    let clicked = super::note_at(score, note)?;
+    let (voice, staffn) = (clicked.voice, clicked.header.staffn);
+    let (mut first, mut last) = (note.sync, last);
+    let ends = voice_notes(score, last, voice);
+    let Some((_, end)) = ends.first() else {
+        return Err(EditError::NoSlurEnd);
+    };
+    if first == last {
+        return Err(EditError::SlurToSelf);
+    }
+    if end.header.staffn != staffn {
+        return Err(EditError::CrossStaff);
+    }
+    // SwapEndpoints, if it was drawn from right to left.
+    let backwards = score
+        .walk()
+        .find(|o| o.index == first || o.index == last)
+        .is_some_and(|o| o.index == last);
+    if backwards {
+        std::mem::swap(&mut first, &mut last);
+    }
+
+    // NewSlurOrTie
+    let (can_tie, can_slur) = allowed(score, first, last, voice);
+    let neighbors = next_in_voice(score, first, voice) == Some(last);
+    let pairs = if neighbors {
+        matching(score, first, last, voice)
+    } else {
+        Vec::new()
+    };
+    let tie = !pairs.is_empty();
+    if !can_slur && !(can_tie && neighbors) || tie && !can_tie {
+        return Err(EditError::SlurOverlaps);
+    }
+    if !tie && !can_slur {
+        return Err(EditError::NoSlurHere);
+    }
+    let indices: Vec<(i8, i8)> = if tie {
+        let ends = pairs.iter().map(|(a, b)| (a.0 as i8, b.0 as i8));
+        ends.collect()
+    } else {
+        vec![(0, 0)]
+    };
+
+    // The end notes' flags.
+    let keys = [first, last].map(|l| score.get(l).map_or(NILINK, |o| o.header.first_sub_obj));
+    if tie {
+        for ((_, a), (_, b)) in &pairs {
+            let note_num = match score.notes.get_mut(&keys[0]).and_then(|v| v.get_mut(*a)) {
+                Some(n) => {
+                    n.tied_r = true;
+                    n.note_num
+                }
+                None => continue,
+            };
+            if let Some(n) = score.notes.get_mut(&keys[1]).and_then(|v| v.get_mut(*b)) {
+                n.tied_l = true;
+                n.note_num = note_num;
+            }
+        }
+    } else {
+        for (sync, key, starts) in [(first, keys[0], true), (last, keys[1], false)] {
+            let main = main_note(score, sync, voice).map(|(i, _)| i);
+            let notes = score.notes.get_mut(&key);
+            if let Some(n) = main.and_then(|i| notes?.get_mut(i)) {
+                if starts {
+                    n.slurred_r = true;
+                } else {
+                    n.slurred_l = true;
+                }
+            }
+        }
+    }
+
+    // One object, or one in each system.
+    let systems = [first, last].map(|l| system_of(score, l));
+    if systems[0] == systems[1] {
+        insert(
+            score,
+            first,
+            [first, last],
+            staffn,
+            voice,
+            tie,
+            false,
+            &indices,
+        );
+    } else {
+        let (Some(old), Some(new)) = (systems[0], systems[1]) else {
+            return Err(EditError::NoSlurEnd);
+        };
+        let mut start = new;
+        while let Some(obj) = score.get(start) {
+            if matches!(obj.data, ObjData::Measure(_)) {
+                break;
+            }
+            start = obj.header.right;
+        }
+        let after = score.get(start).map_or(NILINK, |o| o.header.right);
+        insert(
+            score,
+            first,
+            [first, old],
+            staffn,
+            voice,
+            tie,
+            true,
+            &indices,
+        );
+        insert(
+            score,
+            after,
+            [start, last],
+            staffn,
+            voice,
+            tie,
+            true,
+            &indices,
+        );
+    }
+    Ok(())
+}
+
+/// `FindMainNote`, with its place in the sync's list.
+fn main_note(score: &InterpretedScore, sync: Link, voice: i8) -> Option<(usize, &ANote)> {
+    let notes = voice_notes(score, sync, voice);
+    let stemmed = notes.iter().find(|(_, n)| n.ystem != n.yd);
+    stemmed.or(notes.first()).copied()
+}
+
+/// `AddNewSlur` and `NewSlurSetCtlPts`.
+#[allow(clippy::too_many_arguments)]
+fn insert(
+    score: &mut InterpretedScore,
+    before: Link,
+    [first, last]: [Link; 2],
+    staffn: i8,
+    voice: i8,
+    tie: bool,
+    cross_system: bool,
+    indices: &[(i8, i8)],
+) {
+    let key = score.slurs.keys().max().map_or(1, |k| k + 1);
+    let slur = insert_object(score, before, SLUR_TYPE, key, indices.len(), |header| {
+        ObjData::Slur(Slur {
+            header,
+            ext_header: ExtObjHeader { staffn },
+            voice,
+            philler: 0,
+            cross_staff: 0,
+            cross_stf_back: 0,
+            cross_system: cross_system as u8,
+            temp_flag: false,
+            used: false,
+            tie,
+            first_sync_l: first,
+            last_sync_l: last,
+        })
+    });
+    let subs = indices
+        .iter()
+        .map(|&(first_ind, last_ind)| ASlur {
+            next: NILINK,
+            selected: false,
+            visible: true,
+            soft: false,
+            dashed: false,
+            filler: false,
+            bounds: Default::default(),
+            first_ind,
+            last_ind,
+            reserved: 0,
+            seg: SplineSeg {
+                knot: DPoint { v: 0, h: 0 },
+                c0: DPoint { v: 0, h: 0 },
+                c1: DPoint { v: 0, h: 0 },
+            },
+            start_pt: Point { v: 0, h: 0 },
+            end_pt: Point { v: 0, h: 0 },
+            end_knot: DPoint { v: 0, h: 0 },
+        })
+        .collect();
+    score.slurs.insert(key, subs);
+    shape_slur(score, slur);
+}
+
+/// The control points of a curve `span` wide whose right end is `rise` lower than
+/// its left, relative to its ends. `line` is the distance between staff lines.
+pub fn control_points(span: i32, rise: i32, line: i32, tie: bool, up: bool) -> (DPoint, DPoint) {
+    // One rule for short spans, another for long, and a blend between.
+    let mut x = (2 * line).min(span / 3);
+    let curvature = if tie { TIE_CURVATURE } else { SLUR_CURVATURE };
+    let mut y = curvature * line / 100;
+    let (long_x, long_y, medium) = (span / 4, span / 16, 6 * line);
+    if span > 2 * medium {
+        (x, y) = (long_x, long_y);
+    } else if span > medium {
+        let t = (span - medium) as f64 / medium as f64;
+        x = (x as f64 + t * (long_x - x) as f64) as i32;
+        y = (y as f64 + t * (long_y - y) as f64) as i32;
+    }
+    let y = if up { -y } else { y };
+
+    // RotateSlurCtrlPts, so that it is symmetrical about its own axis.
+    let length = (span as f64).hypot(rise as f64);
+    let (cos, sin) = if length > 0.0 {
+        (span as f64 / length, rise as f64 / length)
+    } else {
+        (1.0, 0.0)
+    };
+    let turn = |x: i32, y: i32| DPoint {
+        h: (x as f64 * cos - y as f64 * sin) as Ddist,
+        v: (x as f64 * sin + y as f64 * cos) as Ddist,
+    };
+    (turn(x, y), turn(-x, y))
+}
+
+/// Give a tie or slur its standard shape: `GetSlurContext`, `GetTiesCurveDir` or
+/// `GetSlurTieCurveDir`, and `SetSlurCtlPoints`.
+pub fn shape_slur(score: &mut InterpretedScore, slur: Link) {
+    let Some(obj) = score.get(slur) else { return };
+    let key = obj.header.first_sub_obj;
+    let ObjData::Slur(s) = &obj.data else { return };
+    let (voice, staffn, tie) = (s.voice, s.ext_header.staffn, s.tie);
+    let (first, last) = (s.first_sync_l, s.last_sync_l);
+    let is_sync = |l| matches!(score.get(l).map(|o| &o.data), Some(ObjData::Sync(_)));
+    let (from_note, to_note) = (is_sync(first), is_sync(last));
+    let there = if from_note { first } else { last };
+    let subs = score.slurs.get(&key).map_or(&[][..], |v| v);
+    let ctx = get_context_at(score, there, staffn);
+    let line = stdist_to_ddist(STD_LINEHT_F, ctx.staff_height) as i32;
+
+    // Positions on the page.
+    let xd = |l: Link| score.get(l).map_or(0, |o| o.header.xd as i32);
+    let at = |sync: Link, n: &ANote| {
+        let measure = measure_of(score, sync).map_or(0, xd);
+        let x = ctx.staff_left as i32 + measure + xd(sync) + n.xd as i32;
+        (x, ctx.staff_top as i32 + n.yd as i32)
+    };
+    let end_note = |sync: Link, index: i8, starts: bool| {
+        let notes = voice_notes(score, sync, voice);
+        let slurred = |n: &ANote| if starts { n.slurred_r } else { n.slurred_l };
+        let found = if tie {
+            notes.get(index.max(0) as usize)
+        } else {
+            notes.iter().find(|(_, n)| slurred(n))
+        };
+        found.or(notes.first()).map(|(_, n)| (*n).clone())
+    };
+    // How far the notes at a sync reach to the right.
+    let width = |sync: Link| {
+        let key = score.get(sync).map_or(NILINK, |o| o.header.first_sub_obj);
+        let notes = score.notes.get(&key).into_iter().flatten();
+        let here = notes.filter(|n| n.header.staffn == staffn);
+        let widths: Vec<_> = here.map(width_info).collect();
+        stdist_to_ddist(sync_width_right(&widths, true) as f32, ctx.staff_height) as i32
+    };
+
+    let main = main_note(score, there, voice).map(|(_, n)| n);
+    let single_up = main.is_some_and(|n| n.ystem > n.yd);
+    // In a set of ties, those on the upper half of the notes curve up.
+    let mut heights: Vec<Ddist> = voice_notes(score, there, voice)
+        .iter()
+        .map(|(_, n)| n.yd)
+        .collect();
+    heights.sort_unstable();
+
+    let mut shapes = Vec::new();
+    for sub in subs {
+        let start = from_note
+            .then(|| end_note(first, sub.first_ind, true))
+            .flatten();
+        let end = to_note
+            .then(|| end_note(last, sub.last_ind, false))
+            .flatten();
+        let (mut p0, mut p1) = match (&start, &end) {
+            (Some(a), Some(b)) => (at(first, a), at(last, b)),
+            (Some(a), None) => {
+                let right = match score.get(last).map(|o| &o.data) {
+                    Some(ObjData::System(s)) => s.system_rect.right as i32 - 64,
+                    _ => ctx.staff_right as i32,
+                };
+                let a = at(first, a);
+                (a, (right, a.1))
+            }
+            (None, Some(b)) => {
+                let b = at(last, b);
+                ((ctx.staff_left as i32 + xd(first), b.1), b)
+            }
+            (None, None) => continue,
+        };
+        // To or from a rest, it is horizontal.
+        if start.as_ref().is_some_and(|n| n.rest) && end.is_some() {
+            p0.1 = p1.1;
+        }
+        if end.as_ref().is_some_and(|n| n.rest) && start.is_some() {
+            p1.1 = p0.1;
+        }
+        let up = match &start.or(end) {
+            Some(n) if subs.len() > 1 => {
+                let order = heights.iter().position(|&h| h == n.yd).unwrap_or(0);
+                order < heights.len() / 2
+            }
+            _ => single_up,
+        };
+
+        // The note positions are kept in whole points.
+        let point = |(x, y): (i32, i32)| ((x + 8) >> 4, (y + 8) >> 4);
+        let (p0, p1) = (point(p0), point(p1));
+        let knot_h = if from_note { 2 * width(first) / 3 } else { 0 };
+        let end_h = if to_note { width(last) / 6 } else { 0 };
+        let knot_v = if up { -line } else { line };
+        let rise = 16 * (p1.1 - p0.1);
+        let (c0, c1) = control_points(16 * (p1.0 - p0.0) + end_h - knot_h, rise, line, tie, up);
+        let seg = SplineSeg {
+            knot: DPoint {
+                h: knot_h as Ddist,
+                v: knot_v as Ddist,
+            },
+            c0,
+            c1,
+        };
+        let end_knot = DPoint {
+            h: end_h as Ddist,
+            v: knot_v as Ddist,
+        };
+        let pt = |(x, y): (i32, i32)| Point {
+            h: x as i16,
+            v: y as i16,
+        };
+        shapes.push((seg, end_knot, pt(p0), pt(p1)));
+    }
+    let subs = score.slurs.get_mut(&key).into_iter().flatten();
+    for (sub, (seg, end_knot, start, end)) in subs.zip(shapes) {
+        sub.seg = seg;
+        sub.end_knot = end_knot;
+        sub.start_pt = start;
+        sub.end_pt = end;
+    }
+}

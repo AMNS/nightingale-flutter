@@ -1,10 +1,14 @@
 //! Recompute values that original Nightingale stored in its files, and compare.
 
 use nightingale_core::accidentals::effective_acc;
+use nightingale_core::basic_types::DPoint;
 use nightingale_core::context::{build_context_map, ContextState};
 use nightingale_core::defs::HALF_L_DUR;
+use nightingale_core::edit::attached::remove_slurs;
 use nightingale_core::edit::notes::{note_ystem, voice_role};
+use nightingale_core::edit::slurs::{add_slur, control_points, shape_slur};
 use nightingale_core::edit::spans;
+use nightingale_core::edit::NoteRef;
 use nightingale_core::midi::export::dynamic_to_velocity;
 use nightingale_core::ngl::interpret::{InterpretedScore, ObjData};
 use nightingale_core::ngl::{interpret_heap, NglFile};
@@ -287,4 +291,122 @@ fn velocities() {
     eprintln!("{same} of {total} velocities match");
     // The others were played in from a keyboard or changed by hand.
     assert!(same * 10 > total * 8);
+}
+
+/// Shape every tie and slur again, and compare its ends with those OG stored. The
+/// curve itself depends on how far apart the notes were when it was drawn, which is
+/// not kept, so look for a distance that gives it.
+#[test]
+fn slur_shapes() {
+    let point = |p: DPoint| (p.h as i32, p.v as i32);
+    let near = |a: DPoint, b: DPoint, by: i32| {
+        let (a, b) = (point(a), point(b));
+        (a.0 - b.0).abs() <= by && (a.1 - b.1).abs() <= by
+    };
+    let (mut total, mut ends) = ([0; 2], [0; 2]);
+    let (mut plain, mut curves) = ([0; 2], [0; 2]);
+    for name in ngl_fixtures() {
+        let original = load(&name);
+        let mut score = original.clone();
+        let slurs: Vec<(u16, bool)> = original
+            .walk()
+            .filter_map(|o| match &o.data {
+                ObjData::Slur(s) if s.cross_staff == 0 => Some((o.index, s.tie)),
+                _ => None,
+            })
+            .collect();
+        for (link, tie) in slurs {
+            shape_slur(&mut score, link);
+            let key = original.get(link).unwrap().header.first_sub_obj;
+            for (a, b) in original.slurs[&key].iter().zip(&score.slurs[&key]) {
+                let kind = tie as usize;
+                total[kind] += 1;
+                let same = near(a.seg.knot, b.seg.knot, 1) && near(a.end_knot, b.end_knot, 1);
+                ends[kind] += same as i32;
+                // Level and symmetrical, so not reshaped since.
+                let (c0, c1) = (a.seg.c0, a.seg.c1);
+                if a.start_pt.v == a.end_pt.v && c0.v == c1.v && c0.h == -c1.h {
+                    plain[kind] += 1;
+                    let (line, up) = ((a.seg.knot.v as i32).abs(), a.seg.knot.v < 0);
+                    let made = (1..700).any(|n| {
+                        let (d0, d1) = control_points(8 * n, 0, line, tie, up);
+                        near(c0, d0, 2) && near(c1, d1, 2)
+                    });
+                    curves[kind] += made as i32;
+                }
+            }
+        }
+    }
+    for (kind, name) in ["slurs", "ties"].iter().enumerate() {
+        let (n, e) = (total[kind], ends[kind]);
+        let (p, c) = (plain[kind], curves[kind]);
+        eprintln!("{n} {name}: {e} with the same ends; {c} of {p} plain curves");
+        assert!(e * 10 > n * 7);
+        // Users drag slurs into shape, but hardly ever ties.
+        assert!(kind == 0 || c * 100 > p * 98);
+    }
+}
+
+/// Take away ties and slurs, draw them again from end to end, and compare.
+#[test]
+fn slurs_made_again() {
+    let (mut total, mut same) = ([0; 2], [0; 2]);
+    let (mut across, mut refused) = (0, 0);
+    for name in ngl_fixtures() {
+        let original = load(&name);
+        let is_sync = |l| matches!(original.get(l).map(|o| &o.data), Some(ObjData::Sync(_)));
+        let slurs = original.walk().filter_map(|o| match &o.data {
+            ObjData::Slur(s) if s.cross_staff == 0 && is_sync(s.first_sync_l) => Some(o.index),
+            _ => None,
+        });
+        for link in slurs.step_by(5) {
+            let mut score = original.clone();
+            let what = |score: &InterpretedScore, link: u16| {
+                let obj = score.get(link).unwrap();
+                let ObjData::Slur(s) = &obj.data else {
+                    unreachable!()
+                };
+                let subs = &score.slurs[&obj.header.first_sub_obj];
+                let mut ends: Vec<_> = subs.iter().map(|s| (s.first_ind, s.last_ind)).collect();
+                ends.sort_unstable();
+                (s.tie, s.voice, s.first_sync_l, s.last_sync_l, ends)
+            };
+            let old = what(&original, link);
+            let (tie, voice, first, mut last, _) = old;
+            if !is_sync(last) {
+                across += 1;
+                let rest = original.walk().skip_while(|o| o.index != link);
+                let other = rest.filter_map(|o| match &o.data {
+                    ObjData::Slur(s) => Some(s),
+                    _ => None,
+                });
+                let mut other = other.filter(|s| s.voice == voice && s.tie == tie);
+                match other.find(|s| !is_sync(s.first_sync_l)) {
+                    Some(s) => last = s.last_sync_l,
+                    None => continue,
+                }
+            }
+            remove_slurs(&mut score, first, voice, tie, !tie);
+            let key = score.get(first).unwrap().header.first_sub_obj;
+            let index = score.notes[&key].iter().position(|n| n.voice == voice);
+            let note = NoteRef {
+                sync: first,
+                index: index.unwrap(),
+            };
+            total[tie as usize] += 1;
+            if add_slur(&mut score, note, last).is_err() {
+                refused += 1;
+                continue;
+            }
+            let mut new = score.walk().filter(|o| match &o.data {
+                ObjData::Slur(s) => s.voice == voice && s.first_sync_l == first && s.tie == tie,
+                _ => false,
+            });
+            let new = new.next().map(|o| what(&score, o.index));
+            same[tie as usize] += (new == Some(old)) as i32;
+        }
+    }
+    eprintln!("slurs, ties: {same:?} of {total:?} made the same; {refused} refused");
+    eprintln!("{across} go on to another system");
+    assert!(same[0] * 100 > total[0] * 95 && same[1] * 100 > total[1] * 95);
 }

@@ -6,11 +6,14 @@
 //! voice; dynamics, tempo marks and endings with the last note on their staff.
 
 use super::unlink;
+use crate::accidentals::effective_acc;
 use crate::basic_types::{Link, NILINK};
 use crate::context::get_context_at;
-use crate::defs::FIRSTHAIRPIN_DYNAM;
+use crate::defs::{AC_DBLFLAT, AC_DBLSHARP, FIRSTHAIRPIN_DYNAM};
 use crate::midi::export::dynamic_to_velocity;
 use crate::ngl::interpret::{InterpretedScore, ObjData};
+use crate::pitch_utils::{pitch_to_midi, qd2half_ln};
+use crate::time_stamps::measure_of;
 
 /// `GRDraw`: a line, the only graphic attached at both ends.
 const GR_DRAW: i8 = 5;
@@ -47,7 +50,7 @@ pub fn remove_slurs(score: &mut InterpretedScore, sync: Link, voice: i8, ties: b
 
 /// `XSysSlurMatch`: the rest of a slur that goes on to the next system. The first
 /// part ends at a System object, and the second starts at a Measure.
-fn other_half(score: &InterpretedScore, slur: Link) -> Option<Link> {
+pub(super) fn other_half(score: &InterpretedScore, slur: Link) -> Option<Link> {
     let part = |link: Link| match &score.get(link)?.data {
         ObjData::Slur(s) => {
             let is_system = |l| matches!(score.get(l).map(|o| &o.data), Some(ObjData::System(_)));
@@ -80,6 +83,16 @@ fn remove_slur(score: &mut InterpretedScore, slur: Link) {
     let key = obj.header.first_sub_obj;
     let ObjData::Slur(s) = &obj.data else { return };
     let (voice, tie) = (s.voice, s.tie);
+    if tie {
+        let (staffn, last) = (s.ext_header.staffn, s.last_sync_l);
+        let same_measure = measure_of(score, s.first_sync_l) == measure_of(score, last);
+        if !same_measure {
+            fix_accs_for_no_tie(score, last, voice, staffn);
+        }
+    }
+    let Some(ObjData::Slur(s)) = score.get(slur).map(|o| &o.data) else {
+        return;
+    };
     for (sync, starts) in [(s.first_sync_l, true), (s.last_sync_l, false)] {
         // FixSyncForSlur
         let is_sync = matches!(score.get(sync).map(|o| &o.data), Some(ObjData::Sync(_)));
@@ -100,6 +113,31 @@ fn remove_slur(score: &mut InterpretedScore, slur: Link) {
     }
     unlink(score, slur);
     score.slurs.remove(&key);
+}
+
+/// `FixAccsForNoTie`: a note tied across a barline keeps the first note's
+/// accidental without showing it. When the tie goes, show it, so that the pitch
+/// stays. OG also does it where the key signature already gives the accidental.
+fn fix_accs_for_no_tie(score: &mut InterpretedScore, sync: Link, voice: i8, staffn: i8) {
+    let key = score.get(sync).map_or(NILINK, |o| o.header.first_sub_obj);
+    let octave = super::notes::ottava_offset(score, sync, staffn);
+    let notes = score.notes.get(&key).map_or(&[][..], |v| v);
+    let mut fixes = Vec::new();
+    for (i, n) in notes.iter().enumerate() {
+        if n.voice != voice || !n.tied_l || n.accident != 0 {
+            continue;
+        }
+        let pitch = |acc| pitch_to_midi(octave - qd2half_ln(n.yqpit), acc);
+        let sounding = (AC_DBLFLAT..=AC_DBLSHARP).find(|&a| pitch(a) == n.note_num as i16);
+        if let Some(acc) = sounding.filter(|&a| a != effective_acc(score, sync, n)) {
+            fixes.push((i, acc));
+        }
+    }
+    for (i, acc) in fixes {
+        if let Some(n) = score.notes.get_mut(&key).and_then(|v| v.get_mut(i)) {
+            n.accident = acc;
+        }
+    }
 }
 
 /// Take away what was attached to a note at `sync` and no longer has anything to be
