@@ -6,13 +6,14 @@
 //! measure holds, and neither does this.
 //!
 //! Not handled yet: beams across staves or systems, new durations for notes in
-//! tuplets, and moving tied notes. Those edits are refused, leaving the score as it
-//! was. Undo keeps a snapshot of the whole score before each change.
+//! tuplets, and slurs across staves. Those edits are refused, leaving the score as
+//! it was. Undo keeps a snapshot of the whole score before each change.
 
 pub mod attached;
 pub mod editor;
 pub mod notes;
 pub mod place;
+pub mod slurs;
 pub mod spans;
 
 use crate::accidentals::del_note_fix_accs;
@@ -64,6 +65,8 @@ pub enum EditOp {
     },
     /// Change the duration of a note or rest, and of the rest of its chord.
     SetNoteDuration { note: NoteRef, l_dur: i8, ndots: u8 },
+    /// Tie or slur a note to the sync `to`, or to the next in its voice.
+    AddSlur { note: NoteRef, to: Option<Link> },
     /// Remove a note or rest. If it is the only one in its sync, that goes too.
     RemoveNote { note: NoteRef },
 }
@@ -89,8 +92,18 @@ pub enum EditError {
     VoiceOnStaff { voice: i8, staffn: i8 },
     /// The place or note is in this beam or tuplet, which can't be changed yet.
     InSpan(Link),
-    /// The note is tied, or this object, attached to it, stands in the way.
+    /// This object, attached to the note, stands in the way.
     Attached(Link),
+    /// There is nothing at that place for a slur to end at.
+    NoSlurEnd,
+    /// A slur would start and end at the same note.
+    SlurToSelf,
+    /// A tie or slur there would overlap another.
+    SlurOverlaps,
+    /// Only a tie could go there, and the notes don't match.
+    NoSlurHere,
+    /// The voice is on another staff there.
+    CrossStaff,
 }
 
 /// An editing session over one score, with undo and redo.
@@ -166,6 +179,11 @@ fn apply_to(score: &mut InterpretedScore, op: EditOp) -> Result<Option<NoteRef>,
         } => set_note_pitch(score, note, half_ln, accident).map(|_| Some(note)),
         EditOp::SetNoteDuration { note, l_dur, ndots } => {
             set_note_duration(score, note, l_dur, ndots).map(|_| Some(note))
+        }
+        EditOp::AddSlur { note, to } => {
+            let voice = note_at(score, note)?.voice;
+            let to = to.or_else(|| slurs::next_in_voice(score, note.sync, voice));
+            slurs::add_slur(score, note, to.ok_or(EditError::NoSlurEnd)?).map(|_| Some(note))
         }
         EditOp::RemoveNote { note } => remove_note(score, note).map(|_| None),
     }
@@ -438,15 +456,18 @@ fn set_note_pitch(
     half_ln: i16,
     accident: u8,
 ) -> Result<(), EditError> {
-    let mut note = note_at(score, at)?.clone();
-    let key = sync_key(score, at.sync)?;
+    let note = note_at(score, at)?;
     if note.rest {
         return Err(EditError::IsRest);
     }
-    let beam = beam_of(score, at, &note)?;
+    let key = sync_key(score, at.sync)?;
+    let beam = beam_of(score, at, note)?;
+    // SetForNewPitch: a tied note that moves is no longer tied.
     if note.tied_l || note.tied_r {
-        return Err(EditError::Attached(at.sync));
+        let voice = note.voice;
+        attached::remove_slurs(score, at.sync, voice, true, false);
     }
+    let mut note = note_at(score, at)?.clone();
 
     // As in SetNoteFields: undo the effect of the accidental at the old place,
     // then apply it at the new one.

@@ -20,6 +20,10 @@ pub enum ToolKind {
     Rest(i8),
     /// Add a dot to a note, rest or chord.
     AugmentationDot,
+    /// Draw a tie or slur from one note to another.
+    Slur,
+    /// Move notes up and down.
+    Drag,
     /// Nothing happens yet.
     NotYet,
 }
@@ -37,7 +41,7 @@ const fn tool(code: u8, name: &'static str, kind: ToolKind) -> Tool {
     Tool { code, name, kind }
 }
 
-use ToolKind::{Arrow, AugmentationDot, NotYet, Note, Rest};
+use ToolKind::{Arrow, AugmentationDot, Drag, NotYet, Note, Rest, Slur};
 
 #[rustfmt::skip]
 pub const TOOLS: &[Tool] = &[
@@ -93,7 +97,7 @@ pub const TOOLS: &[Tool] = &[
     tool(b'>', "Diminuendo hairpin", NotYet),
     tool(b'<', "Crescendo hairpin", NotYet),
     tool(b'6', "Chord slash", NotYet),
-    tool(b'`', "Slur or tie", NotYet),
+    tool(b'`', "Slur or tie", Slur),
     tool(b'U', "Fermata", NotYet),
     tool(b'u', "Trill", NotYet),
     tool(b'\'', "Accent", NotYet),
@@ -132,7 +136,7 @@ pub const TOOLS: &[Tool] = &[
     tool(b'O', "Space", NotYet),
     tool(b'!', "Ending", NotYet),
     tool(b'd', "Threader", NotYet),
-    tool(b'j', "General drag", NotYet),
+    tool(b'j', "Drag", Drag),
 ];
 
 /// The tool with this input code.

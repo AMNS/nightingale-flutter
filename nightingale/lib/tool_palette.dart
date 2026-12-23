@@ -5,6 +5,10 @@ import 'src/rust/api/editor.dart';
 /// Code of the arrow tool, which selects.
 const int arrowTool = 3;
 
+/// Codes of the tie and slur tool, and of the one that moves notes.
+const int slurTool = 0x60;
+const int dragTool = 0x6a;
+
 /// The tool palette, drawn with the original's bitmap.
 class ToolPalette extends StatelessWidget {
   final List<ToolDto> tools;

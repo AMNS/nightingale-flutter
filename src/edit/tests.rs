@@ -663,7 +663,7 @@ mod mouse {
         let n = note_at(&score, note).unwrap().clone();
         let head = note_rect(&score, note).unwrap();
         let at = center(&score, note);
-        let shown = |mouse, rest| entry_feedback(&score, at, mouse, at.y, rest).unwrap();
+        let shown = |mouse, rest| entry_feedback(&score, at, mouse, at.y, rest, None).unwrap();
         let f = shown(at, false);
         assert_eq!(f.half_ln, n.yd / (STAFF_HEIGHT / 8));
         // The bar covers the notehead's line or space, and is wider.
@@ -679,6 +679,7 @@ mod mouse {
             down,
             pitch_y: down.y,
             accident: 0,
+            up: down,
         }
     }
 
@@ -808,6 +809,104 @@ mod mouse {
         assert!(!editor.is_changed());
         editor.undo();
         assert!(editor.is_changed(), "the saved state has the dot");
+    }
+
+    fn drag(down: PagePoint, up: PagePoint) -> MouseDrag {
+        MouseDrag {
+            down,
+            pitch_y: up.y,
+            accident: 0,
+            up,
+        }
+    }
+
+    #[test]
+    fn a_tie_or_slur_is_drawn_from_note_to_note() {
+        let mut editor = editor();
+        let tool = tool_for_code(b'`').unwrap();
+        let slurs = |e: &Editor| -> Vec<(bool, Link, Link)> {
+            let all = e.score().walk().filter_map(|o| match &o.data {
+                ObjData::Slur(s) => Some((s.tie, s.first_sync_l, s.last_sync_l)),
+                _ => None,
+            });
+            all.collect()
+        };
+        let before = slurs(&editor);
+        // The bass has eight B flats in measure 2.
+        let bass = |n: &ANote| n.voice == 2 && !n.rest;
+        let a = first(editor.score(), bass);
+        let b = next_in_voice(editor.score(), a.sync, 2);
+        let c = next_in_voice(editor.score(), b, 2);
+        let index = |e: &Editor, sync| {
+            let notes = e.score().get_notes(sync_key(e.score(), sync).unwrap());
+            notes.iter().position(bass).unwrap()
+        };
+        let at = |e: &Editor, sync| {
+            let index = index(e, sync);
+            center(e.score(), NoteRef { sync, index })
+        };
+        let new = |e: &Editor| {
+            let mut now = slurs(e);
+            now.retain(|s| !before.contains(s));
+            now
+        };
+
+        // A click ties it to the next, which has the same pitch.
+        let from = at(&editor, a.sync);
+        assert_eq!(editor.click(tool, click(from)), Ok(Some(0)));
+        assert_eq!(new(&editor), [(true, a.sync, b)]);
+        assert!(note_at(editor.score(), a).unwrap().tied_r);
+        let again = editor.click(tool, click(from)).unwrap_err();
+        assert!(again.starts_with("There is already a tie"), "{again}");
+        // Around the tie, a slur is fine. It may be drawn backwards.
+        let backwards = drag(at(&editor, c), from);
+        assert_eq!(editor.click(tool, backwards), Ok(Some(0)));
+        assert_eq!(new(&editor).len(), 2);
+        assert!(new(&editor).contains(&(false, a.sync, c)));
+        let saved = read(&editor.to_bytes().unwrap());
+        assert_eq!(contents(&saved), contents(editor.score()));
+        editor.undo();
+        editor.undo();
+        assert!(new(&editor).is_empty());
+
+        let on_itself = PagePoint {
+            x: from.x + 3.0,
+            ..from
+        };
+        assert!(editor.click(tool, drag(from, on_itself)).is_err());
+    }
+
+    #[test]
+    fn dragging_moves_a_note_and_unties_it() {
+        let mut editor = editor();
+        let tool = tool_for_code(b'j').unwrap();
+        let tied = first(editor.score(), |n| n.tied_r);
+        let from = center(editor.score(), tied);
+        // Hardly moved, or moved across: nothing changes.
+        for to in [(0.0, 1.0), (20.0, 3.0)] {
+            let up = PagePoint {
+                x: from.x + to.0,
+                y: from.y + to.1,
+                ..from
+            };
+            assert_eq!(editor.click(tool, drag(from, up)), Ok(None));
+        }
+        // Down two lines: four steps.
+        let old = note_at(editor.score(), tied).unwrap().clone();
+        let up = PagePoint {
+            y: from.y + 9.0,
+            ..from
+        };
+        assert_eq!(editor.click(tool, drag(from, up)), Ok(Some(tied_page())));
+        let new = note_at(editor.score(), tied).unwrap();
+        assert_eq!(new.yqpit, old.yqpit + 8);
+        assert_eq!(new.yd, old.yd + STAFF_HEIGHT / 2);
+        assert!(!new.tied_r);
+    }
+
+    fn tied_page() -> usize {
+        let score = lucy();
+        note_rect(&score, first(&score, |n| n.tied_r)).unwrap().page
     }
 
     #[test]

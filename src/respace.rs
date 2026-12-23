@@ -43,7 +43,7 @@ fn space_map(score: &InterpretedScore) -> [f32; 9] {
     map
 }
 
-fn width_info(n: &ANote) -> NoteWidthInfo {
+pub(crate) fn width_info(n: &ANote) -> NoteWidthInfo {
     NoteWidthInfo {
         l_dur: n.header.sub_type,
         ndots: n.ndots,

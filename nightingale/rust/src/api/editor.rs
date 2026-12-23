@@ -143,6 +143,7 @@ pub fn editor_pages() -> EditorPagesDto {
 
 /// Use a tool: `x` and `y` are where the mouse went down, `pitch_y` its height when
 /// last moved without the Shift key, and `accidental` from `drag_accidental`, or 0.
+/// `up_x` and `up_y` are where it came up.
 pub fn editor_click(
     tool: i32,
     page: i32,
@@ -150,6 +151,8 @@ pub fn editor_click(
     y: f64,
     pitch_y: f64,
     accidental: i32,
+    up_x: f64,
+    up_y: f64,
 ) -> EditorStateDto {
     act(|e| {
         let tool = tool_for(tool).ok_or("There is no such tool.")?;
@@ -157,6 +160,7 @@ pub fn editor_click(
             down: point(page, x, y),
             pitch_y: pitch_y as f32,
             accident: accidental as u8,
+            up: point(page, up_x, up_y),
         };
         e.click(tool, mouse)
     })
@@ -234,15 +238,16 @@ pub fn editor_entry_feedback(
     y: f64,
     pitch_y: f64,
 ) -> Option<EntryFeedbackDto> {
-    let rest = match tool_for(tool)?.kind {
-        ToolKind::Note(_) => false,
-        ToolKind::Rest(_) => true,
-        _ => return None,
-    };
     let guard = editor();
     let score = guard.as_ref()?.score();
     let (down, mouse) = (point(page, down_x, down_y), point(page, x, y));
-    let f = place::entry_feedback(score, down, mouse, pitch_y as f32, rest)?;
+    let (rest, staffn) = match tool_for(tool)?.kind {
+        ToolKind::Note(_) => (false, None),
+        ToolKind::Rest(_) => (true, None),
+        ToolKind::Drag => (false, Some(place::draggable(score, down)?.1)),
+        _ => return None,
+    };
+    let f = place::entry_feedback(score, down, mouse, pitch_y as f32, rest, staffn)?;
     Some(EntryFeedbackDto {
         half_line: f.half_ln as i32,
         bar: rect_dto(f.bar),
@@ -251,6 +256,16 @@ pub fn editor_entry_feedback(
         staff_lines: f.staff_lines as i32,
         inside: f.inside,
     })
+}
+
+/// Whether a tie or slur drawn from here would curve up. `None` if there is no note
+/// here to draw it from.
+#[flutter_rust_bridge::frb(sync)]
+pub fn editor_slur_curves_up(page: i32, x: f64, y: f64) -> Option<bool> {
+    let guard = editor();
+    let score = guard.as_ref()?.score();
+    let note = place::slur_start(score, point(page, x, y))?;
+    Some(place::slur_curves_up(score, note))
 }
 
 /// Code of the note tool that a drag of `dx` screen pixels with the Command key

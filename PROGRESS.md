@@ -16,8 +16,9 @@
 - [x] Edits inside beams, tuplets and octave signs (`src/edit/spans.rs`)
 - [ ] Beams across staves or systems; new durations inside tuplets
 - [x] Deleting notes with ties, slurs or other symbols attached (`src/edit/attached.rs`)
-- [ ] The other tools: grace notes, clefs, signatures, barlines, slurs, dynamics
-- [ ] Dragging notes, selecting ranges, cut and paste
+- [x] Tie and slur tool; dragging a note up or down (`src/edit/slurs.rs`, `editor.rs`)
+- [ ] The other tools: grace notes, clefs, signatures, barlines, dynamics
+- [ ] Dragging notes sideways, selecting ranges, cut and paste
 
 ### Priority 2: MusicXML Import Polish
 **Status**: IN PROGRESS (parsing complete, rendering issues remain)
