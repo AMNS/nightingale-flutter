@@ -43,10 +43,22 @@ use crate::ngl::reader::NglVersion;
 
 use super::error::Result;
 use super::pack_headers::{pack_document_header_n105, pack_score_header_n105};
-use super::pack_subobjects::{
-    pack_aconnect_n105, pack_agraphic_n105, pack_amodnr_n105, pack_anoteottava_n105,
-    pack_apsmeas_n105, pack_arptend_n105, pack_aslur_n105, pack_partinfo, SubobjLinkMap,
-};
+use super::rebuild::rebuild_heaps;
+
+/// Size of the N103/N105 score header.
+pub(super) const SCORE_HEADER_SIZE: usize = 2148;
+
+/// Append nFObjs and the 16-byte HEAP header. Only objSize, type and nObjs matter
+/// in a file; the rest is runtime state.
+fn push_heap_header(buf: &mut Vec<u8>, heap_type: i16, obj_size: u16, count: u16) {
+    buf.extend_from_slice(&count.to_be_bytes()); // nFObjs
+    buf.extend_from_slice(&0u32.to_be_bytes()); // Handle
+    buf.extend_from_slice(&obj_size.to_be_bytes());
+    buf.extend_from_slice(&heap_type.to_be_bytes());
+    buf.extend_from_slice(&0u16.to_be_bytes()); // firstFree
+    buf.extend_from_slice(&count.to_be_bytes()); // nObjs
+    buf.extend_from_slice(&0u32.to_be_bytes()); // nFree, lockLevel
+}
 
 // =============================================================================
 // Endian Conversion Helpers (FIX_END pattern from OG EndianUtils.cp)
@@ -204,95 +216,6 @@ fn collect_strings_and_offsets(score: &InterpretedScore) -> StringPoolResult {
     }
 
     (strings, graphic_offsets, tempo_offsets)
-}
-
-// =============================================================================
-// LINK Conversion Infrastructure (HeapFileIO.cp InitTrackingLinks + WriteObjHeap)
-// =============================================================================
-
-/// Maps memory LINK values to file indices for serialization.
-///
-/// During file writing, all LINK values (which are memory pointers/indices in the
-/// in-memory InterpretedScore) must be converted to sequential file indices (1, 2, 3, ...).
-/// This mapping stores that conversion and allows both directions:
-/// - memory_to_file[link]: converts a memory LINK to its file index
-/// - file_to_memory[index]: reverse mapping for verification/testing
-///
-/// Source: OG HeapFileIO.cp lines 765-776 (InitTrackingLinks)
-///         and lines 167-233 (WriteObjHeap with backpatching)
-#[derive(Debug, Clone)]
-pub struct LinkMap {
-    /// Map from memory LINK → file index (1-based)
-    memory_to_file: HashMap<Link, Link>,
-    /// Map from file index → memory LINK (for reverse lookups)
-    file_to_memory: HashMap<Link, Link>,
-}
-
-impl LinkMap {
-    /// Create a new empty LinkMap
-    pub fn new() -> Self {
-        Self {
-            memory_to_file: HashMap::new(),
-            file_to_memory: HashMap::new(),
-        }
-    }
-
-    /// Build LinkMap by walking the object list in order.
-    ///
-    /// Algorithm (from OG HeapFileIO.cp lines 772-776):
-    /// 1. Walk main object list (starting at head_l)
-    /// 2. For each object, assign a sequential file index (1, 2, 3, ...)
-    /// 3. Store bidirectional mapping
-    ///
-    /// This ensures:
-    /// - File contains sequential indices independent of memory layout
-    /// - In-memory pointers are preserved for continued use (double-conversion pattern)
-    /// - Objects can be restored to original state after writing
-    pub fn from_interpreted_score(score: &InterpretedScore) -> Result<Self> {
-        let mut map = LinkMap::new();
-
-        // Walk all objects in heap order
-        // Note: InterpretedScore.objects[0] is unused (index 0 reserved for NILINK)
-        for memory_link in 1..score.objects.len() {
-            map.insert(memory_link as Link, memory_link as Link);
-        }
-
-        Ok(map)
-    }
-
-    /// Insert a mapping from memory LINK → file index
-    fn insert(&mut self, memory_link: Link, file_index: Link) {
-        self.memory_to_file.insert(memory_link, file_index);
-        self.file_to_memory.insert(file_index, memory_link);
-    }
-
-    /// Convert a memory LINK to its file index.
-    ///
-    /// Returns the file index (1-based) for this memory link.
-    /// If the link is not in the map, returns NILINK (0).
-    ///
-    /// Usage: Before writing an object field that contains a LINK,
-    /// convert it using this method.
-    pub fn convert_link(&self, memory_link: Link) -> Link {
-        self.memory_to_file.get(&memory_link).copied().unwrap_or(0)
-    }
-
-    /// Get the count of mapped objects
-    pub fn object_count(&self) -> usize {
-        self.memory_to_file.len()
-    }
-
-    /// Iterator over (memory_link, file_index) pairs for testing
-    #[cfg(test)]
-    pub fn iter(&self) -> impl Iterator<Item = (&Link, &Link)> {
-        self.memory_to_file.iter()
-    }
-}
-
-impl Default for LinkMap {
-    fn default() -> Self {
-        Self::new()
-    }
 }
 
 // =============================================================================
@@ -650,6 +573,25 @@ impl NglWriter {
     pub fn write_to_bytes(&self, score: &InterpretedScore) -> Result<Vec<u8>> {
         let mut buf = Vec::new();
 
+        // N101 and N102 score headers are a different size. Those files are written
+        // as N105, so nothing raw from them can be reused except the string pool.
+        let raw_header = score
+            .score_header_raw
+            .as_ref()
+            .filter(|h| h.len() == SCORE_HEADER_SIZE);
+        let raw_heaps = score.heaps_raw.as_ref().filter(|_| raw_header.is_some());
+
+        // Keep string offsets as they are when the original pool is written back.
+        let (strings, graphic_offsets, tempo_offsets) = if score.string_pool_raw.is_some() {
+            Default::default()
+        } else {
+            collect_strings_and_offsets(score)
+        };
+        let rebuilt = match raw_heaps {
+            Some(_) => None,
+            None => Some(rebuild_heaps(score, &graphic_offsets, &tempo_offsets)?),
+        };
+
         // 1. Write version tag (4 bytes) — use source version for roundtrip fidelity.
         // Preserving the original version ensures byte-for-byte header compatibility.
         match score.version {
@@ -724,28 +666,23 @@ impl NglWriter {
 
         // 4. Write score header (2148 bytes for N105)
         // For roundtrip fidelity, use preserved raw header if available
-        if let Some(ref raw_score_header) = score.score_header_raw {
-            buf.extend_from_slice(raw_score_header);
+        let mut score_header = if let Some(raw) = raw_header {
+            raw.clone()
         } else {
             // Notelist-generated scores or other sources: reconstruct from InterpretedScore
             let reconstructed_header = reconstruct_score_header_from_interpreted(score);
-            let score_header = pack_score_header_n105(&reconstructed_header);
-            buf.extend_from_slice(&score_header);
+            pack_score_header_n105(&reconstructed_header)
+        };
+        if let Some(rebuilt) = &rebuilt {
+            rebuilt.patch_score_header(&mut score_header);
         }
+        buf.extend_from_slice(&score_header);
 
         // 5. Write LASTtype sentinel (2 bytes, value 25)
         buf.extend_from_slice(&25u16.to_be_bytes());
 
         // 6. Write string pool size + data
         // For roundtrip fidelity, use preserved raw string pool if available
-        let (strings, graphic_offsets, _tempo_offsets) = if score.string_pool_raw.is_some() {
-            // Preserved pool - still need to collect offsets for GRAPHIC patching,
-            // but don't need to reconstruct the pool itself
-            collect_strings_and_offsets(score)
-        } else {
-            collect_strings_and_offsets(score)
-        };
-
         if let Some(ref raw_pool) = score.string_pool_raw {
             // Use preserved raw string pool for pixel-perfect roundtrip
             buf.extend_from_slice(&(raw_pool.len() as u32).to_be_bytes());
@@ -762,7 +699,7 @@ impl NglWriter {
         //
         // If heaps_raw is present, write preserved raw data (pixel-perfect roundtrip).
         // Otherwise, reconstruct heaps from InterpretedScore fields.
-        if let Some(ref heaps_raw) = score.heaps_raw {
+        if let Some(heaps_raw) = raw_heaps {
             // Pixel-perfect roundtrip: write preserved raw heap data
             // Note: obj_data includes slot 0 (first obj_size bytes), which is NOT in file format
             for (heap_type, obj_count, obj_size, obj_data) in heaps_raw.iter().take(24) {
@@ -791,324 +728,13 @@ impl NglWriter {
                     }
                 }
             }
-        } else {
-            // Reconstruct heaps from InterpretedScore fields
-            use super::pack_subobjects::{
-                pack_aclef_n105, pack_adynamic_n105, pack_akeysig_n105, pack_ameasure_n105,
-                pack_anote_n105, pack_anotebeam_n105, pack_anotetuple_n105, pack_astaff_n105,
-                pack_atimesig_n105,
-            };
-
-            for subobj_type in 0..24 {
-                let heap_data = match subobj_type {
-                    // Type 0: PARTINFO (346 bytes per part)
-                    0 => {
-                        let mut data = Vec::new();
-                        for part_info in &score.part_infos {
-                            data.extend_from_slice(&pack_partinfo(part_info));
-                        }
-                        (346u16, data)
-                    }
-                    // Type 2: ANOTE from SYNC (30 bytes, regular notes)
-                    2 => {
-                        let mut link_map = SubobjLinkMap::new();
-                        // First pass: register all links in order
-                        for notes in score.notes.values() {
-                            for note in notes {
-                                link_map.register(note.header.next);
-                            }
-                        }
-                        // Second pass: pack with link map
-                        let mut data = Vec::new();
-                        for notes in score.notes.values() {
-                            for note in notes {
-                                data.extend_from_slice(&pack_anote_n105(note, &link_map));
-                            }
-                        }
-                        (30u16, data)
-                    }
-                    // Type 3: ARPTEND (8 bytes per repeat ending)
-                    3 => {
-                        let mut link_map = SubobjLinkMap::new();
-                        // First pass: register all links in order
-                        for rptends in score.rptend_subs.values() {
-                            for rptend in rptends {
-                                link_map.register(rptend.header.next);
-                            }
-                        }
-                        // Second pass: pack with link map
-                        let mut data = Vec::new();
-                        for rptends in score.rptend_subs.values() {
-                            for rptend in rptends {
-                                data.extend_from_slice(&pack_arptend_n105(rptend, &link_map));
-                            }
-                        }
-                        (8u16, data)
-                    }
-                    // Type 6: ASTAFF (50 bytes per staff)
-                    6 => {
-                        let mut link_map = SubobjLinkMap::new();
-                        // First pass: register all links in order
-                        for staffs in score.staffs.values() {
-                            for staff in staffs {
-                                link_map.register(staff.next);
-                            }
-                        }
-                        // Second pass: pack with link map
-                        let mut data = Vec::new();
-                        for staffs in score.staffs.values() {
-                            for staff in staffs {
-                                data.extend_from_slice(&pack_astaff_n105(staff, &link_map));
-                            }
-                        }
-                        (50u16, data)
-                    }
-                    // Type 7: AMEASURE (40 bytes per measure)
-                    7 => {
-                        let mut link_map = SubobjLinkMap::new();
-                        // First pass: register all links in order
-                        for measures in score.measures.values() {
-                            for measure in measures {
-                                link_map.register(measure.header.next);
-                            }
-                        }
-                        // Second pass: pack with link map
-                        let mut data = Vec::new();
-                        for measures in score.measures.values() {
-                            for measure in measures {
-                                data.extend_from_slice(&pack_ameasure_n105(measure, &link_map));
-                            }
-                        }
-                        (40u16, data)
-                    }
-                    // Type 8: ACLEF (10 bytes per clef)
-                    8 => {
-                        let mut link_map = SubobjLinkMap::new();
-                        // First pass: register all links in order
-                        for clefs in score.clefs.values() {
-                            for clef in clefs {
-                                link_map.register(clef.header.next);
-                            }
-                        }
-                        // Second pass: pack with link map
-                        let mut data = Vec::new();
-                        for clefs in score.clefs.values() {
-                            for clef in clefs {
-                                data.extend_from_slice(&pack_aclef_n105(clef, &link_map));
-                            }
-                        }
-                        (10u16, data)
-                    }
-                    // Type 9: AKEYSIG (24 bytes per key signature)
-                    9 => {
-                        let mut link_map = SubobjLinkMap::new();
-                        // First pass: register all links in order
-                        for keysigs in score.keysigs.values() {
-                            for keysig in keysigs {
-                                link_map.register(keysig.header.next);
-                            }
-                        }
-                        // Second pass: pack with link map
-                        let mut data = Vec::new();
-                        for keysigs in score.keysigs.values() {
-                            for keysig in keysigs {
-                                data.extend_from_slice(&pack_akeysig_n105(keysig, &link_map));
-                            }
-                        }
-                        (24u16, data)
-                    }
-                    // Type 10: ATIMESIG (12 bytes per time signature)
-                    10 => {
-                        let mut link_map = SubobjLinkMap::new();
-                        // First pass: register all links in order
-                        for timesigs in score.timesigs.values() {
-                            for timesig in timesigs {
-                                link_map.register(timesig.header.next);
-                            }
-                        }
-                        // Second pass: pack with link map
-                        let mut data = Vec::new();
-                        for timesigs in score.timesigs.values() {
-                            for timesig in timesigs {
-                                data.extend_from_slice(&pack_atimesig_n105(timesig, &link_map));
-                            }
-                        }
-                        (12u16, data)
-                    }
-                    // Type 11: ANOTEBEAM (6 bytes per beam link)
-                    11 => {
-                        let mut data = Vec::new();
-                        for notebeams in score.notebeams.values() {
-                            for notebeam in notebeams {
-                                data.extend_from_slice(&pack_anotebeam_n105(notebeam));
-                            }
-                        }
-                        (6u16, data)
-                    }
-                    // Type 12: ACONNECT (12 bytes per connect)
-                    12 => {
-                        let mut data = Vec::new();
-                        for connects in score.connects.values() {
-                            for connect in connects {
-                                data.extend_from_slice(&pack_aconnect_n105(connect));
-                            }
-                        }
-                        (12u16, data)
-                    }
-                    // Type 13: ADYNAMIC (14 bytes per dynamic)
-                    13 => {
-                        let mut link_map = SubobjLinkMap::new();
-                        // First pass: register all links in order
-                        for dynamics in score.dynamics.values() {
-                            for dynamic in dynamics {
-                                link_map.register(dynamic.header.next);
-                            }
-                        }
-                        // Second pass: pack with link map
-                        let mut data = Vec::new();
-                        for dynamics in score.dynamics.values() {
-                            for dynamic in dynamics {
-                                data.extend_from_slice(&pack_adynamic_n105(dynamic, &link_map));
-                            }
-                        }
-                        (14u16, data)
-                    }
-                    // Type 14: AMODNR (6 bytes per modifier)
-                    14 => {
-                        let mut data = Vec::new();
-                        for modnrs in score.modnrs.values() {
-                            for modnr in modnrs {
-                                data.extend_from_slice(&pack_amodnr_n105(modnr));
-                            }
-                        }
-                        (6u16, data)
-                    }
-                    // Type 15: AGRAPHIC (6 bytes per graphic)
-                    15 => {
-                        let mut data = Vec::new();
-                        for (&obj_link, graphics) in &score.graphics {
-                            for graphic in graphics {
-                                // Create a corrected graphic with the new string pool offset
-                                let mut corrected = graphic.clone();
-                                if let Some(&new_offset) = graphic_offsets.get(&obj_link) {
-                                    corrected.str_offset = new_offset;
-                                }
-                                data.extend_from_slice(&pack_agraphic_n105(&corrected));
-                            }
-                        }
-                        (6u16, data)
-                    }
-                    // Type 16: ANOTEOTTAVA (4 bytes per ottava link)
-                    16 => {
-                        let mut data = Vec::new();
-                        for ottavas in score.ottavas.values() {
-                            for ottava in ottavas {
-                                data.extend_from_slice(&pack_anoteottava_n105(ottava));
-                            }
-                        }
-                        (4u16, data)
-                    }
-                    // Type 17: ASLUR (42 bytes per slur)
-                    17 => {
-                        let mut data = Vec::new();
-                        for slurs in score.slurs.values() {
-                            for slur in slurs {
-                                data.extend_from_slice(&pack_aslur_n105(slur));
-                            }
-                        }
-                        (42u16, data)
-                    }
-                    // Type 18: ANOTETUPLE (4 bytes per tuplet link)
-                    18 => {
-                        let mut data = Vec::new();
-                        for tuplets in score.tuplets.values() {
-                            for tuplet in tuplets {
-                                data.extend_from_slice(&pack_anotetuple_n105(tuplet));
-                            }
-                        }
-                        (4u16, data)
-                    }
-                    // Type 19: ANOTE from GRSYNC (30 bytes, grace notes - same as ANOTE)
-                    19 => {
-                        let mut link_map = SubobjLinkMap::new();
-                        // First pass: register all links in order
-                        for grnotes in score.grnotes.values() {
-                            for note in grnotes {
-                                link_map.register(note.header.next);
-                            }
-                        }
-                        // Second pass: pack with link map
-                        let mut data = Vec::new();
-                        for grnotes in score.grnotes.values() {
-                            for note in grnotes {
-                                data.extend_from_slice(&pack_anote_n105(note, &link_map));
-                            }
-                        }
-                        (30u16, data)
-                    }
-                    // Type 23: APSMEAS (8 bytes per pseudo-measure)
-                    23 => {
-                        let mut link_map = SubobjLinkMap::new();
-                        // First pass: register all links in order
-                        for psmeas_list in score.psmeas_subs.values() {
-                            for psmeas in psmeas_list {
-                                link_map.register(psmeas.header.next);
-                            }
-                        }
-                        // Second pass: pack with link map
-                        let mut data = Vec::new();
-                        for psmeas_list in score.psmeas_subs.values() {
-                            for psmeas in psmeas_list {
-                                data.extend_from_slice(&pack_apsmeas_n105(psmeas, &link_map));
-                            }
-                        }
-                        (8u16, data)
-                    }
-                    // Note: Types 1, 4, 5, 20, 21, 22 have no subobjects (empty heaps)
-                    // Type 1: TAIL (no subobjects)
-                    // Type 4: PAGE (no subobjects)
-                    // Type 5: SYSTEM (no subobjects)
-                    // Type 20: TEMPO (no subobjects)
-                    // Type 21: SPACER (no subobjects)
-                    // Type 22: ENDING (no subobjects)
-                    _ => {
-                        // Write empty heap for types with no subobjects
-                        (0u16, Vec::new())
-                    }
-                };
-
-                let (obj_size, heap_data) = heap_data;
-                // Compute obj_count as usize first to avoid u16 overflow for large heaps.
-                // (heap_data.len() as u16) overflows if len > 65535, giving wrong nFObjs.
-                let obj_count = if obj_size > 0 {
-                    (heap_data.len() / obj_size as usize) as u16
-                } else {
-                    0
-                };
-
-                // Write nFObjs (2 bytes, big-endian)
-                buf.extend_from_slice(&obj_count.to_be_bytes());
-
-                // Write 16-byte HEAP header
-                // [0..3] Handle (runtime pointer, ignored - write 0)
-                // [4..5] objSize (i16, big-endian)
-                // [6..7] type (i16, big-endian)
-                // [8..9] firstFree (u16, ignored - write 0)
-                // [10..11] nObjs (u16, write obj_count)
-                // [12..13] nFree (u16, ignored - write 0)
-                // [14..15] lockLevel (u16, ignored - write 0)
-                buf.extend_from_slice(&0u32.to_be_bytes()); // Handle [0..3]
-                buf.extend_from_slice(&obj_size.to_be_bytes()); // objSize [4..5]
-                buf.extend_from_slice(&(subobj_type as i16).to_be_bytes()); // type [6..7]
-                buf.extend_from_slice(&0u16.to_be_bytes()); // firstFree [8..9]
-                buf.extend_from_slice(&obj_count.to_be_bytes()); // nObjs [10..11]
-                buf.extend_from_slice(&0u16.to_be_bytes()); // nFree [12..13]
-                buf.extend_from_slice(&0u16.to_be_bytes()); // lockLevel [14..15]
-
-                // Write heap data
-                buf.extend_from_slice(&heap_data);
+        } else if let Some(rebuilt) = &rebuilt {
+            for (heap_type, (obj_size, data)) in rebuilt.sub_heaps.iter().enumerate() {
+                let count = data.len().checked_div(*obj_size as usize).unwrap_or(0) as u16;
+                push_heap_header(&mut buf, heap_type as i16, *obj_size, count);
+                buf.extend_from_slice(data);
             }
-        } // end else (reconstruct heaps)
+        }
 
         // 8. Write object heap (type 24)
         //
@@ -1120,7 +746,7 @@ impl NglWriter {
         //
         // If heaps_raw is present, write preserved raw data (pixel-perfect roundtrip).
         // Otherwise, reconstruct object heap from InterpretedScore.objects.
-        if let Some(ref heaps_raw) = score.heaps_raw {
+        if let Some(heaps_raw) = raw_heaps {
             // Pixel-perfect roundtrip: write preserved object heap (type 24)
             if let Some((heap_type, obj_count, obj_size, obj_data)) = heaps_raw.get(24) {
                 // Write nFObjs (2 bytes)
@@ -1151,29 +777,12 @@ impl NglWriter {
                     buf.extend_from_slice(packed_objects);
                 }
             }
-        } else {
-            // Reconstruct object heap from InterpretedScore
-            use super::pack_objects::{serialize_object_heap, LinkMap};
-
-            let link_map = LinkMap::new(); // serialize_object_heap registers all objects itself
-            let obj_count = score.objects.len() as u16;
-            let (heap_bytes, _total_size) = serialize_object_heap(score, link_map, &_tempo_offsets);
-
-            // nFObjs (2 bytes, big-endian)
-            buf.extend_from_slice(&obj_count.to_be_bytes());
-
-            // 16-byte HEAP header (identical structure to subobject heaps above)
-            buf.extend_from_slice(&0u32.to_be_bytes()); // Handle      [0..3]
-            buf.extend_from_slice(&12u16.to_be_bytes()); // objSize=12  [4..5]  (min OBJECTHEADER size)
-            buf.extend_from_slice(&24i16.to_be_bytes()); // type=24     [6..7]
-            buf.extend_from_slice(&0u16.to_be_bytes()); // firstFree   [8..9]
-            buf.extend_from_slice(&obj_count.to_be_bytes()); // nObjs       [10..11]
-            buf.extend_from_slice(&0u16.to_be_bytes()); // nFree       [12..13]
-            buf.extend_from_slice(&0u16.to_be_bytes()); // lockLevel   [14..15]
-
-            // heap_bytes = [4-byte sizeAllObjsFile | packed objects]
-            // This is exactly what read_heap() reads after the HEAP header for is_object_heap=true
-            buf.extend_from_slice(&heap_bytes);
+        } else if let Some(rebuilt) = &rebuilt {
+            // objSize is the minimum OBJECTHEADER size. The heap data starts with the
+            // total size of the packed objects (not counting the size field itself).
+            push_heap_header(&mut buf, 24, 12, rebuilt.obj_count);
+            buf.extend_from_slice(&(rebuilt.objects.len() as u32).to_be_bytes());
+            buf.extend_from_slice(&rebuilt.objects);
         }
 
         // 9. Write CoreMIDI device list (optional)
@@ -1192,64 +801,10 @@ impl Default for NglWriter {
     }
 }
 
-// TODO: Helper functions needed for full implementation:
-//
-// fn write_heap_header(file: &mut File, obj_count: u16, obj_size: u16) -> io::Result<()>
-// fn convert_links_to_indices(score: &mut InterpretedScore) -> LinkMap
-// fn restore_links_from_indices(score: &mut InterpretedScore, map: &LinkMap)
-// fn pack_sync(sync: &InterpretedSync) -> Vec<u8>
-// fn pack_note(note: &InterpretedANote) -> Vec<u8>
-// fn pack_staff(staff: &InterpretedStaff) -> Vec<u8>
-// ... (one packer for each object/subobject type)
-//
-// fn endian_convert_u16(val: &mut u16)
-// fn endian_convert_i16(val: &mut i16)
-// fn endian_convert_u32(val: &mut u32)
-// ... (endian converters for all field types)
-
 #[cfg(test)]
 mod tests {
     #[allow(unused_imports)]
     use super::*;
-
-    // =========================================================================
-    // LinkMap tests
-    // =========================================================================
-
-    #[test]
-    fn test_linkmap_creation() {
-        let map = LinkMap::new();
-        assert_eq!(map.object_count(), 0);
-    }
-
-    #[test]
-    fn test_linkmap_convert_link_unmapped() {
-        let map = LinkMap::new();
-        // Unmapped links should return NILINK (0)
-        assert_eq!(map.convert_link(5), 0);
-        assert_eq!(map.convert_link(100), 0);
-    }
-
-    // DEFERRED: Integration test for LinkMap::from_interpreted_score()
-    // This requires constructing a full InterpretedScore, which has many complex fields.
-    // For now, test LinkMap.insert() directly as a substitute.
-    // Full integration test should be added once we have fixture-based roundtrip tests.
-
-    #[test]
-    fn test_linkmap_sequential_file_indices() {
-        let map = LinkMap::new();
-        let mut map = map;
-
-        // Manually insert some mappings
-        map.insert(5, 1);
-        map.insert(10, 2);
-        map.insert(3, 3);
-
-        // File indices should follow insertion order, not memory order
-        assert_eq!(map.convert_link(5), 1);
-        assert_eq!(map.convert_link(10), 2);
-        assert_eq!(map.convert_link(3), 3);
-    }
 
     // =========================================================================
     // Endian conversion tests

@@ -10,6 +10,7 @@ Bracket: 22
 ConnectorLine: 22
 EndPage: 22
 LedgerLine: 952
+Line: 12
 LineHorizontalThick: 143
 MusicChar: 3922
 NoteStem: 1321
@@ -18,7 +19,7 @@ SetWidths: 1
 Slur: 280
 Staff: 154
 TextString: 878
-TOTAL: 8699
+TOTAL: 8711
 
 === STAVES ===
 y=75.4 x=[126.0..763.0] lines=5 spacing=4.50

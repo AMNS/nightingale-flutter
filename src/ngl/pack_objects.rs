@@ -19,7 +19,7 @@
 #![allow(dead_code)]
 
 use crate::basic_types::Link;
-use crate::ngl::interpret::{InterpretedObject, InterpretedScore, ObjData};
+use crate::ngl::interpret::{InterpretedObject, ObjData};
 use crate::obj_types::ObjectHeader;
 use std::collections::HashMap;
 
@@ -75,7 +75,7 @@ impl LinkMap {
     }
 
     /// Convert a Link value using the mapping. Returns 0 if NILINK, or mapped index.
-    fn convert(&self, in_memory_link: Link) -> Link {
+    pub(super) fn convert(&self, in_memory_link: Link) -> Link {
         if in_memory_link == 0 {
             0
         } else {
@@ -562,7 +562,7 @@ fn pack_clef_n105(obj: &InterpretedObject, link_map: &LinkMap) -> Vec<u8> {
 
     if let ObjData::Clef(clef) = &obj.data {
         // Offset 23: inMeasure (bool)
-        buf[23] = if clef.in_measure { 1 } else { 0 };
+        buf[23] = if clef.in_measure { 0x80 } else { 0 };
     }
 
     buf
@@ -585,7 +585,7 @@ fn pack_keysig_n105(obj: &InterpretedObject, link_map: &LinkMap) -> Vec<u8> {
 
     if let ObjData::KeySig(keysig) = &obj.data {
         // Offset 23: inMeasure (bool)
-        buf[23] = if keysig.in_measure { 1 } else { 0 };
+        buf[23] = if keysig.in_measure { 0x80 } else { 0 };
     }
 
     buf
@@ -608,7 +608,7 @@ fn pack_timesig_n105(obj: &InterpretedObject, link_map: &LinkMap) -> Vec<u8> {
 
     if let ObjData::TimeSig(timesig) = &obj.data {
         // Offset 23: inMeasure (bool)
-        buf[23] = if timesig.in_measure { 1 } else { 0 };
+        buf[23] = if timesig.in_measure { 0x80 } else { 0 };
     }
 
     buf
@@ -1154,54 +1154,6 @@ fn pack_psmeas_n105(obj: &InterpretedObject, link_map: &LinkMap) -> Vec<u8> {
     }
 
     buf
-}
-
-// =============================================================================
-// Object Heap Serialization (main entry point)
-// =============================================================================
-
-/// Serialize the object heap to raw bytes with link backpatching and size calculation.
-///
-/// Algorithm (based on OG HeapFileIO.cp WriteObjHeap lines 143-313):
-/// 1. Build LinkMap: Register all object indices (head_l and all InterpretedObject.index values)
-/// 2. Backpatch: For each object, convert LINK fields using LinkMap before packing
-/// 3. Write: Pack each object to bytes, accumulating in output buffer
-/// 4. Size backpatch: Calculate total size and write to heap header
-/// 5. Restore: (In memory - not done here, caller is responsible)
-///
-/// Returns a tuple (object_heap_bytes, total_size_with_header)
-#[allow(private_interfaces)]
-pub fn serialize_object_heap(
-    score: &InterpretedScore,
-    mut link_map: LinkMap,
-    tempo_offsets: &HashMap<Link, (i32, i32)>,
-) -> (Vec<u8>, u32) {
-    // Step 1: Register all object indices in LinkMap
-    // This ensures every object gets a sequential file index
-    link_map.register(score.head_l); // Head object
-    for obj in &score.objects {
-        link_map.register(obj.index);
-    }
-
-    // Step 2 & 3: Pack all objects with backpatched links
-    let mut object_data = Vec::new();
-    for obj in &score.objects {
-        let packed = pack_object_n105(obj, &link_map, tempo_offsets);
-        object_data.extend_from_slice(&packed);
-    }
-
-    // OG sizeAllObjsFile = bytes of object data only (does NOT include itself).
-    // Confirmed from HeapFileIO.cp line 298:
-    //   sizeAllObjsFile = endPosition - startPosition - sizeof(long)
-    // where startPosition is captured before writing the 4-byte placeholder.
-    let total_size = object_data.len() as u32;
-
-    // Build final heap: size field (4 bytes) + object data
-    let mut heap_bytes = Vec::new();
-    heap_bytes.extend_from_slice(&total_size.to_be_bytes());
-    heap_bytes.extend_from_slice(&object_data);
-
-    (heap_bytes, total_size)
 }
 
 #[cfg(test)]

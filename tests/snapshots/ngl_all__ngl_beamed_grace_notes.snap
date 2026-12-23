@@ -3,6 +3,7 @@ source: tests/ngl_all.rs
 expression: summary
 ---
 === COMMAND COUNTS ===
+BarLine: 2
 Beam: 6
 BeginPage: 1
 Brace: 1
@@ -15,13 +16,13 @@ SetMusicSize: 2
 SetWidths: 1
 Staff: 2
 TextString: 1
-TOTAL: 51
+TOTAL: 53
 
 === STAVES ===
 y=96.0 x=[83.0..567.0] lines=5 spacing=4.00
 y=136.0 x=[83.0..567.0] lines=5 spacing=4.00
 
-=== BARLINES: 0 total ===
+=== BARLINES: 2 total ===
 
 === BEAMS: 6 total ===
 

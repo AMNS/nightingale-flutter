@@ -11,14 +11,14 @@ ConnectorLine: 4
 EndPage: 1
 LedgerLine: 47
 Line: 3
-MusicChar: 411
+MusicChar: 409
 NoteStem: 196
 SetMusicSize: 8
 SetWidths: 1
 Slur: 56
 Staff: 8
 TextString: 12
-TOTAL: 809
+TOTAL: 807
 
 === STAVES ===
 y=67.0 x=[92.0..740.0] lines=5 spacing=5.00
@@ -59,4 +59,4 @@ Smufl(58596): 1
 Smufl(58597): 16
 Smufl(58598): 4
 Smufl(58599): 6
-Smufl(59523): 8
+Smufl(59523): 6

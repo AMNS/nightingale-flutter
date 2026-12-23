@@ -77,8 +77,8 @@ pub fn unpack_anote_n105(data: &[u8]) -> Result<ANote, String> {
 
     // Byte 28: slurredL:2 | slurredR:2 | inTuplet:1 | inOttava:1 | small:1 | tempFlag:1
     let b28 = data[28];
-    let slurred_l = (b28 & 0x80) != 0; // Only using 1 bit for now (extra bit reserved)
-    let slurred_r = (b28 & 0x20) != 0; // Bit 5 (2-bit field at bits 5-4)
+    let slurred_l = (b28 & 0xC0) != 0; // 2-bit field at bits 7-6
+    let slurred_r = (b28 & 0x30) != 0; // 2-bit field at bits 5-4
     let in_tuplet = (b28 & 0x08) != 0;
     let in_ottava = (b28 & 0x04) != 0;
     let small = (b28 & 0x02) != 0;
