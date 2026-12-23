@@ -4,6 +4,7 @@ import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart' show kDebugMode;
+import 'package:flutter/scheduler.dart' show Ticker;
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -83,12 +84,30 @@ class _Drag {
   /// For a slur: whether it curves up, or null if it does not start at a note.
   bool? curvesUp;
 
+  /// The line or space it is on, or null away from the system, and what is being heard.
+  int? halfLine;
+  (int, int)? heard;
+
   /// Highest and lowest place so far. As in the original, ledger lines stay once
   /// they have been shown.
   int highest = 0;
   int lowest = 0;
 
   _Drag(this.page, this.down, this.tool) : at = down, pitchY = down.dy;
+}
+
+/// The score is being played.
+class _Playing {
+  /// Notes that are played together, in order.
+  final List<PlayedDto> notes;
+  final bool selectedOnly;
+
+  /// Which of them are being heard, or -1 before the first.
+  int now = -1;
+
+  _Playing(this.notes, {required this.selectedOnly});
+
+  PageRectDto? get rect => now < 0 ? null : notes[now].rect;
 }
 
 /// Highest resolution to draw pages at. A letter page is then about 50 MB.
@@ -140,10 +159,12 @@ class _WhileShownState extends State<_WhileShown> {
   Widget build(BuildContext context) => widget.child;
 }
 
-class _ScoreEditorState extends State<ScoreEditor> {
+class _ScoreEditorState extends State<ScoreEditor>
+    with SingleTickerProviderStateMixin {
   double _pixelRatio = 1;
   Timer? _redraw;
   final ScrollController _scroll = ScrollController();
+  final ScrollController _across = ScrollController();
   final FocusNode _focus = FocusNode(debugLabel: 'score');
   final List<ToolDto> _tools = paletteTools();
 
@@ -199,11 +220,14 @@ class _ScoreEditorState extends State<ScoreEditor> {
   Future<void> _last = Future.value();
   _Drag? _drag;
   EntryMark? _mark;
+  _Playing? _playing;
+  late final Ticker _clock;
   ui.Image? _cursors;
 
   @override
   void initState() {
     super.initState();
+    _clock = createTicker((_) => _followPlaying());
     _loadCursors();
     // Not while the menus may be being built. This also tells what was copied from the
     // score that was open before.
@@ -248,6 +272,10 @@ class _ScoreEditorState extends State<ScoreEditor> {
         selected || _state.caret != null ? _goToSelection : null,
       ),
       Command.redraw: MenuCommand(_redrawAll),
+      Command.playEntire: MenuCommand(() => _play(1)),
+      Command.playFromSelection: MenuCommand(() => _play(2)),
+      Command.playSelection: MenuCommand(selected ? () => _play(3) : null),
+      Command.allNotesOff: MenuCommand(_allNotesOff),
     });
   }
 
@@ -264,6 +292,89 @@ class _ScoreEditorState extends State<ScoreEditor> {
     }
   }
 
+  // ── Playing ───────────────────────────────────────────────
+
+  /// Play all of the score (1), from the selection or insertion point on (2), or just
+  /// what is selected (3).
+  Future<void> _play(int what) async {
+    _stop();
+    // Not until what was done before is there.
+    await _last;
+    if (!mounted) return;
+    final result = await editorPlay(what: what);
+    if (!mounted) return stopPlaying();
+    if (result.alert.isNotEmpty) {
+      await _alert(result.alert);
+      return;
+    }
+    if (result.played.isEmpty) return;
+    setState(() => _playing = _Playing(result.played, selectedOnly: what == 3));
+    if (!_clock.isActive) unawaited(_clock.start());
+    _focus.requestFocus();
+  }
+
+  /// Show which notes are being heard now.
+  void _followPlaying() {
+    final playing = _playing;
+    if (playing == null) return;
+    final time = playPosition();
+    if (time < 0) return _stop();
+    var now = playing.now;
+    while (now + 1 < playing.notes.length && playing.notes[now + 1].start <= time) {
+      now++;
+    }
+    if (now == playing.now) return;
+    final before = playing.rect;
+    setState(() => playing.now = now);
+    final rect = playing.rect;
+    if (rect == null) return;
+    // As in the original, the user can look elsewhere until it goes on to the next
+    // system.
+    final sameSystem = before?.page == rect.page && before?.top == rect.top;
+    if (!sameSystem) _bringIntoView(rect);
+    _bringAcross(rect, evenIfFar: !sameSystem);
+  }
+
+  /// Stop playing, if it is being played. With `select`, select the notes that were
+  /// being heard.
+  void _stop({bool select = false}) {
+    final playing = _playing;
+    if (playing == null) return;
+    stopPlaying();
+    _clock.stop();
+    setState(() => _playing = null);
+    if (!select || playing.now < 0) return;
+    _act(
+      () => editorSelectPlayed(
+        link: playing.notes[playing.now].link,
+        selectedOnly: playing.selectedOnly,
+      ),
+    );
+  }
+
+  void _allNotesOff() {
+    _stop();
+    stopPlaying();
+  }
+
+  /// Play the note that is being entered or moved, when it becomes another.
+  void _sound(_Drag drag) {
+    final halfLine = drag.halfLine;
+    final now = halfLine == null ? null : (halfLine, drag.accidental);
+    if (now == drag.heard) return;
+    drag.heard = now;
+    editorSilence();
+    if (now == null) return;
+    editorSound(
+      tool: drag.tool,
+      page: drag.page,
+      x: drag.down.dx,
+      y: drag.down.dy,
+      pitchY: drag.pitchY,
+      accidental: drag.accidental,
+    );
+  }
+
   // ── Moving around ─────────────────────────────────────────
 
   static const double _pageGap = 16;
@@ -278,6 +389,41 @@ class _ScoreEditorState extends State<ScoreEditor> {
     final to = _pageMargin + page * height + y * widget.zoom - room;
     _scroll.jumpTo(
       to.clamp(position.minScrollExtent, position.maxScrollExtent),
+    );
+  }
+
+  /// Show a system, if it is not on the screen as a whole.
+  void _bringIntoView(PageRectDto system) {
+    if (!_scroll.hasClients) return;
+    final position = _scroll.position;
+    final page = widget.pages.height * widget.zoom + _pageGap;
+    final start = _pageMargin + system.page * page;
+    final top = start + system.top * widget.zoom;
+    final bottom = start + system.bottom * widget.zoom;
+    final shown = position.pixels;
+    if (top >= shown && bottom <= shown + position.viewportDimension) return;
+    _scroll.jumpTo(
+      (top - _pageGap).clamp(position.minScrollExtent, position.maxScrollExtent),
+    );
+  }
+
+  /// Scroll sideways to something on a page that is wider than the window, if it is just
+  /// past the edge.
+  void _bringAcross(PageRectDto rect, {required bool evenIfFar}) {
+    if (!_across.hasClients) return;
+    final position = _across.position;
+    final room = position.viewportDimension;
+    final width = widget.pages.width * widget.zoom;
+    final page = (math.max(room, width + 2 * _pageMargin) - width) / 2;
+    final (left, right) = (
+      page + rect.left * widget.zoom,
+      page + rect.right * widget.zoom,
+    );
+    final shown = position.pixels;
+    if (left >= shown && right <= shown + room) return;
+    if (!evenIfFar && (left > shown + 1.5 * room || right < shown - room / 2)) return;
+    _across.jumpTo(
+      (left - room / 6).clamp(position.minScrollExtent, position.maxScrollExtent),
     );
   }
 
@@ -336,7 +482,10 @@ class _ScoreEditorState extends State<ScoreEditor> {
   void dispose() {
     _cursors?.dispose();
     _redraw?.cancel();
+    if (_playing != null) stopPlaying();
+    _clock.dispose();
     _scroll.dispose();
+    _across.dispose();
     for (final page in _images.values) {
       page.image?.dispose();
     }
@@ -404,6 +553,7 @@ class _ScoreEditorState extends State<ScoreEditor> {
   /// Do something to the score, then show the result. Actions run one at a time,
   /// in order, so quick clicks are not lost.
   Future<void> _act(Future<EditorStateDto> Function() action) {
+    _stop();
     return _last = _last.then((_) => _run(action));
   }
 
@@ -531,6 +681,17 @@ class _ScoreEditorState extends State<ScoreEditor> {
     if (event is KeyUpEvent) return KeyEventResult.ignored;
     final keyboard = HardwareKeyboard.instance;
     final key = event.logicalKey;
+    if (_playing != null) {
+      // Command-period stops, and Command-slash also selects what was being played.
+      final command = keyboard.isMetaPressed || keyboard.isControlPressed;
+      final select = command && key == LogicalKeyboardKey.slash;
+      if (select ||
+          command && key == LogicalKeyboardKey.period ||
+          key == LogicalKeyboardKey.escape) {
+        _stop(select: select);
+        return KeyEventResult.handled;
+      }
+    }
     if (keyboard.isMetaPressed || keyboard.isControlPressed) {
       // The menus have the others. The original has no Redo there: its Undo undoes
       // itself.
@@ -561,6 +722,10 @@ class _ScoreEditorState extends State<ScoreEditor> {
 
   void _onDown(int page, Offset at) {
     _focus.requestFocus();
+    if (_playing != null) {
+      _stop(select: true);
+      return;
+    }
     // As in the original, dragging a note with the Option key moves it.
     final option = HardwareKeyboard.instance.isAltPressed;
     final drag = _Drag(page, at, option && _tool == arrowTool ? dragTool : _tool);
@@ -571,6 +736,7 @@ class _ScoreEditorState extends State<ScoreEditor> {
       _drag = drag;
       _mark = _feedback(drag)?.mark;
     });
+    _sound(drag);
   }
 
   void _onMove(Offset at) {
@@ -602,6 +768,7 @@ class _ScoreEditorState extends State<ScoreEditor> {
     }
     final mark = _feedback(drag)?.mark;
     setState(() => _mark = mark);
+    _sound(drag);
   }
 
   void _onUp(Offset at) {
@@ -789,6 +956,7 @@ class _ScoreEditorState extends State<ScoreEditor> {
   }
 
   void _cancelDrag() {
+    if (_drag?.heard != null) editorSilence();
     setState(() {
       _drag = null;
       _mark = null;
@@ -807,6 +975,7 @@ class _ScoreEditorState extends State<ScoreEditor> {
       y: drag.at.dy,
       pitchY: drag.pitchY,
     );
+    drag.halfLine = f != null && f.inside ? f.halfLine : null;
     if (f == null) return null;
     if (!f.inside) return (mark: null, inside: false);
     drag.highest = math.min(drag.highest, f.halfLine);
@@ -903,6 +1072,11 @@ class _ScoreEditorState extends State<ScoreEditor> {
                 icon: const Icon(Icons.save_outlined),
                 onPressed: _save,
               ),
+              IconButton(
+                tooltip: _playing == null ? 'Play from here (⌘2)' : 'Stop (⌘.)',
+                icon: Icon(_playing == null ? Icons.play_arrow : Icons.stop),
+                onPressed: _playing == null ? () => _play(2) : _stop,
+              ),
             ],
           ),
           ToolPalette(
@@ -934,9 +1108,10 @@ class _ScoreEditorState extends State<ScoreEditor> {
       color: Colors.grey.shade200,
       child: LayoutBuilder(
         builder: (context, room) => SingleChildScrollView(
+          controller: _across,
           scrollDirection: Axis.horizontal,
           child: SizedBox(
-            width: math.max(room.maxWidth, size.width + 48),
+            width: math.max(room.maxWidth, size.width + 2 * _pageMargin),
             height: room.maxHeight,
             child: ListView.builder(
               controller: _scroll,
@@ -970,6 +1145,7 @@ class _ScoreEditorState extends State<ScoreEditor> {
       ],
       caret: _caret(index),
       wipe: _drag?.page == index ? _wipe(_drag!) : null,
+      playing: _playedNow(index),
       mark: _drag?.page == index ? _mark : null,
       slur: _drag?.page == index ? _slur(_drag!) : null,
       hairpin: _drag?.page == index ? _hairpin(_drag!) : null,
@@ -982,8 +1158,14 @@ class _ScoreEditorState extends State<ScoreEditor> {
     );
   }
 
+  Rect? _playedNow(int page) {
+    final r = _playing?.rect;
+    if (r == null || r.page != page) return null;
+    return Rect.fromLTRB(r.left, r.top, r.right, r.bottom);
+  }
+
   Rect? _caret(int page) {
-    final r = _state.caret;
+    final r = _playing == null ? _state.caret : null;
     if (r == null || r.page != page) return null;
     return Rect.fromLTRB(r.left, r.top, r.right, r.bottom);
   }

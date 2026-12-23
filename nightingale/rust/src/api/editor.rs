@@ -5,11 +5,12 @@
 
 use nightingale_core::draw::draw_high_level::render_score;
 use nightingale_core::draw::draw_object::ENDING_LABELS;
-use nightingale_core::edit::editor::{Editor, MouseDrag, PasteProblem};
+use nightingale_core::edit::editor::{Editor, MouseDrag, PasteProblem, PlayWhat};
 use nightingale_core::edit::place::{self, PagePoint, PageRect};
 use nightingale_core::edit::select;
 use nightingale_core::edit::texts::{self, NewTempo, NewText, TextPlace};
 use nightingale_core::midi::export::export_to_midi;
+use nightingale_core::midi::player::{Request, Sequence};
 use nightingale_core::ngl::interpret::{InterpretedScore, TextStyle};
 use nightingale_core::obj_types::GraphicType;
 use nightingale_core::render::{BitmapRenderer, CommandRenderer, Fonts, MusicRenderer};
@@ -20,6 +21,7 @@ use std::hash::{Hash, Hasher};
 use std::sync::{Mutex, MutexGuard};
 
 use super::score::load_fonts_for_bitmap;
+use crate::audio;
 
 /// The hairpins, from `DynamicType`.
 const DIM: i8 = 22;
@@ -711,6 +713,108 @@ pub fn editor_entry_feedback(
         line_space: f.line_space as f64,
         staff_lines: f.staff_lines as i32,
         inside: f.inside,
+    })
+}
+
+/// Play the note that a note tool, or dragging a note, would give now, until
+/// `editor_silence`. See `editor_click`.
+#[flutter_rust_bridge::frb(sync)]
+pub fn editor_sound(tool: i32, page: i32, x: f64, y: f64, pitch_y: f64, accidental: i32) {
+    let guard = editor();
+    let key = guard.as_ref().zip(tool_for(tool)).and_then(|(e, tool)| {
+        let at = point(page, x, y);
+        let mouse = MouseDrag {
+            down: at,
+            pitch_y: pitch_y as f32,
+            accident: accidental as u8,
+            up: at,
+            extend: false,
+            add: false,
+        };
+        e.feedback_key(tool, mouse)
+    });
+    if key.is_some() {
+        audio::request(Request::Feedback(key));
+    }
+}
+
+/// End the note of `editor_sound`.
+#[flutter_rust_bridge::frb(sync)]
+pub fn editor_silence() {
+    audio::request(Request::Feedback(None));
+}
+
+/// Notes that are played together.
+#[derive(Debug, Clone)]
+pub struct PlayedDto {
+    /// Milliseconds after the first ones.
+    pub start: f64,
+    /// For `editor_select_played`.
+    pub link: i32,
+    /// Where they are, from the top to the bottom of the system. `None` if they are
+    /// invisible.
+    pub rect: Option<PageRectDto>,
+}
+
+/// What came of `editor_play`.
+#[derive(Debug, Clone)]
+pub struct PlayingDto {
+    /// In the order they are played. Empty if there is nothing to play.
+    pub played: Vec<PlayedDto>,
+    /// Text of an alert, if it can't be played, or empty.
+    pub alert: String,
+}
+
+/// Play the score: 1 for all of it, 2 from what is selected or the insertion point on,
+/// and 3 for just what is selected.
+pub fn editor_play(what: i32) -> PlayingDto {
+    let what = match what {
+        2 => PlayWhat::FromSelection,
+        3 => PlayWhat::Selection,
+        _ => PlayWhat::Entire,
+    };
+    let (notes, played) = {
+        let guard = editor();
+        let Some(e) = guard.as_ref() else {
+            return PlayingDto {
+                played: Vec::new(),
+                alert: "No score is open.".to_string(),
+            };
+        };
+        let performance = e.perform(what);
+        let rects = place::sync_rects(e.score());
+        let played = performance.syncs.iter().map(|s| PlayedDto {
+            start: s.start,
+            link: s.sync as i32,
+            rect: rects.get(&s.sync).copied().map(rect_dto),
+        });
+        (performance.notes, played.collect())
+    };
+    let alert = match notes.is_empty() {
+        true => String::new(),
+        false => audio::play(Sequence::new(&notes)).err().unwrap_or_default(),
+    };
+    PlayingDto { played, alert }
+}
+
+/// Milliseconds since the start of what is being played, or -1 when it has ended.
+#[flutter_rust_bridge::frb(sync)]
+pub fn play_position() -> i32 {
+    audio::position().map_or(-1, |ms| ms as i32)
+}
+
+/// Stop playing, and end all notes.
+#[flutter_rust_bridge::frb(sync)]
+pub fn stop_playing() {
+    audio::request(Request::Stop);
+}
+
+/// Select the notes that were being played when it was stopped, or if only what was
+/// selected was being played, those of them that are.
+pub fn editor_select_played(link: i32, selected_only: bool) -> EditorStateDto {
+    act(|e| {
+        e.select_played(link as _, selected_only);
+        Ok(None)
     })
 }
 
