@@ -29,6 +29,7 @@ use super::MusicRenderer;
 #[derive(Debug, Clone, Default)]
 pub struct CommandRenderer {
     commands: Vec<RenderCommand>,
+    only_page: Option<u32>,
 }
 
 impl CommandRenderer {
@@ -36,7 +37,13 @@ impl CommandRenderer {
     pub fn new() -> Self {
         Self {
             commands: Vec::new(),
+            only_page: None,
         }
+    }
+
+    /// Record what is on this page, counting from 1, and leave out the others.
+    pub fn set_only_page(&mut self, page_num: u32) {
+        self.only_page = Some(page_num);
     }
 
     /// Get a reference to the recorded commands.
@@ -290,6 +297,10 @@ impl MusicRenderer for CommandRenderer {
 
     fn begin_page(&mut self, page_num: u32) {
         self.commands.push(RenderCommand::BeginPage(page_num));
+    }
+
+    fn draws_page(&self, page_num: u32) -> bool {
+        self.only_page.is_none_or(|p| p == page_num)
     }
 
     fn end_page(&mut self) {

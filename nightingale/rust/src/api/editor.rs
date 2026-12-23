@@ -6,11 +6,14 @@
 use nightingale_core::draw::draw_high_level::render_score;
 use nightingale_core::edit::editor::{Editor, MouseDrag};
 use nightingale_core::edit::place::{self, PagePoint, PageRect};
-use nightingale_core::render::{BitmapRenderer, MusicRenderer};
+use nightingale_core::ngl::interpret::InterpretedScore;
+use nightingale_core::render::{BitmapRenderer, CommandRenderer, Fonts, MusicRenderer};
 use nightingale_core::ui::tools::{self, Tool, ToolKind};
+use std::collections::hash_map::DefaultHasher;
+use std::hash::{Hash, Hasher};
 use std::sync::{Mutex, MutexGuard};
 
-use super::score::{load_fonts_for_bitmap, PageBitmapDto};
+use super::score::load_fonts_for_bitmap;
 
 /// The hairpins, from `DynamicType`.
 const DIM: i8 = 22;
@@ -214,24 +217,78 @@ pub fn editor_save(path: String) -> EditorStateDto {
     })
 }
 
-/// Draw one page of the open score, counting from 0. The bitmap is empty if there
-/// is no such page.
-pub fn editor_render_page(page: i32, font_dir: String, dpi: f64) -> PageBitmapDto {
+/// Fonts for drawing pages, and the directory they are from. Pages can be drawn at the
+/// same time, each with its own.
+static FONTS: Mutex<Vec<(String, Fonts)>> = Mutex::new(Vec::new());
+
+fn take_fonts(font_dir: &str) -> Option<Fonts> {
+    let mut all = FONTS.lock().unwrap_or_else(|e| e.into_inner());
+    all.retain(|(dir, _)| dir == font_dir);
+    all.pop().map(|(_, fonts)| fonts)
+}
+
+/// A page of the open score, as drawn.
+#[derive(Debug, Clone)]
+pub struct EditorPageDto {
+    /// Stands for what is on the page, whatever the resolution.
+    pub look: i64,
+    /// Size in pixels, or 0 if there is no such page or it looks as before.
+    pub width: i32,
+    pub height: i32,
+    /// Premultiplied RGBA, width * height * 4 bytes.
+    pub rgba: Vec<u8>,
+}
+
+/// Draw one page of the open score, counting from 0. `shown` is the `look` of the page
+/// shown now at this resolution, if any. If that is still right, nothing is drawn.
+pub fn editor_render_page(
+    page: i32,
+    font_dir: String,
+    dpi: f64,
+    shown: Option<i64>,
+) -> EditorPageDto {
+    let mut result = EditorPageDto {
+        look: 0,
+        width: 0,
+        height: 0,
+        rgba: Vec::new(),
+    };
     // Copy the score, so the mouse need not wait while it is drawn.
-    let score = editor().as_ref().map(|e| e.score().clone());
+    let Some(score) = editor().as_ref().map(|e| e.score().clone()) else {
+        return result;
+    };
+    let page_num = page as u32 + 1;
+    result.look = look(&score, page_num);
+    if shown == Some(result.look) {
+        return result;
+    }
     let mut renderer = BitmapRenderer::new(dpi as f32);
-    if let Some(score) = score {
-        renderer.set_only_page(page as u32 + 1);
-        renderer.set_page_size(score.page_width_pt, score.page_height_pt);
-        load_fonts_for_bitmap(&mut renderer, &font_dir);
-        render_score(&score, &mut renderer);
+    renderer.set_only_page(page_num);
+    renderer.set_page_size(score.page_width_pt, score.page_height_pt);
+    match take_fonts(&font_dir) {
+        Some(fonts) => renderer.set_fonts(fonts),
+        None => load_fonts_for_bitmap(&mut renderer, &font_dir),
     }
-    let (width, height) = renderer.page_dimensions(0).unwrap_or((0, 0));
-    PageBitmapDto {
-        width,
-        height,
-        rgba: renderer.page_data(0).unwrap_or_default().to_vec(),
+    render_score(&score, &mut renderer);
+    if let Some((width, height, rgba)) = renderer.take_page(0) {
+        (result.width, result.height) = (width as i32, height as i32);
+        result.rgba = rgba;
     }
+    let fonts = (font_dir, renderer.into_fonts());
+    FONTS.lock().unwrap_or_else(|e| e.into_inner()).push(fonts);
+    result
+}
+
+/// Stands for everything on a page, to tell whether it has changed.
+fn look(score: &InterpretedScore, page_num: u32) -> i64 {
+    let mut renderer = CommandRenderer::new();
+    renderer.set_only_page(page_num);
+    render_score(score, &mut renderer);
+    let mut hasher = DefaultHasher::new();
+    for command in renderer.commands() {
+        format!("{command:?}").hash(&mut hasher);
+    }
+    hasher.finish() as i64
 }
 
 /// Enter a key signature at a point: more than 0 for sharps, less for flats, or 0 to
@@ -258,7 +315,15 @@ pub fn editor_add_time_sig(
     all_staves: bool,
 ) -> EditorStateDto {
     let (numerator, denominator) = (numerator as i8, denominator as i8);
-    act(|e| e.add_time_sig(point(page, x, y), kind as i8, numerator, denominator, all_staves))
+    act(|e| {
+        e.add_time_sig(
+            point(page, x, y),
+            kind as i8,
+            numerator,
+            denominator,
+            all_staves,
+        )
+    })
 }
 
 /// Enter a double bar or repeat bar, with the code of its tool. If it is not to be a
@@ -336,7 +401,10 @@ pub fn drag_duration(tool: i32, dx: f64) -> i32 {
 #[flutter_rust_bridge::frb(sync)]
 pub fn drag_accidental(tool: i32, dy: f64) -> Option<i32> {
     let kind = tool_for(tool)?.kind;
-    let has_pitch = matches!(kind, ToolKind::Note(_) | ToolKind::Grace(_) | ToolKind::Drag);
+    let has_pitch = matches!(
+        kind,
+        ToolKind::Note(_) | ToolKind::Grace(_) | ToolKind::Drag
+    );
     has_pitch.then(|| place::drag_accidental(dy as f32) as i32)
 }
 

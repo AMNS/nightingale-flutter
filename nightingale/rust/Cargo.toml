@@ -18,3 +18,8 @@ core-foundation = "0.10"
 
 [lints.rust]
 unexpected_cfgs = { level = "warn", check-cfg = ['cfg(frb_expand)'] }
+
+# `flutter run` makes a debug build. Without this, drawing a page then takes about ten
+# times as long.
+[profile.dev]
+opt-level = 3

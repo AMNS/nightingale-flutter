@@ -35,3 +35,7 @@ core-foundation = "0.10"
 insta = "1"
 # PNG loading/saving and pixel-level comparison for visual regression tests
 image = "0.25"
+
+# The tests draw and edit hundreds of pages.
+[profile.dev]
+opt-level = 1
