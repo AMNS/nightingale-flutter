@@ -375,3 +375,53 @@ fn octave_signs_can_be_dragged() {
     e.undo();
     assert_eq!(drawing(&e), before);
 }
+
+/// A text can have a font, size and so on of its own.
+#[test]
+fn a_text_with_its_own_look() {
+    let mut done = 0;
+    for (name, mut e) in editors() {
+        let texts = select::items(e.score(), None).into_iter();
+        let mut texts = texts.filter(|i| matches!(i.what, Selected::Mark(MarkRef::Text(_))));
+        let found = texts.find_map(|i| {
+            let middle = PagePoint {
+                page: i.rect.page,
+                x: (i.rect.left + i.rect.right) / 2.0,
+                y: (i.rect.top + i.rect.bottom) / 2.0,
+            };
+            let _ = e.open_symbol(middle);
+            let opened = e.take_next() == Some(OPEN_SYMBOL);
+            let form = e.form(OPEN_SYMBOL).filter(|f| opened && f.title == "Text");
+            form.map(|f| (middle, f))
+        });
+        let Some((at, form)) = found else { continue };
+        let mut answers = form.answers();
+        let super::form::Kind::Menu(styles) = &form.fields[1].kind else {
+            panic!("{form:?}")
+        };
+        let own = styles.iter().position(|s| s == "This Item Only").unwrap();
+        // Its style, then Expanded, the font, an absolute size of 31 points, and bold
+        answers[1] = own.to_string();
+        answers[5] = "0".into();
+        answers[6] = "31".into();
+        answers[8] = "1".into();
+        e.submit(OPEN_SYMBOL, &answers).unwrap();
+        let again = Editor::open(&e.to_bytes().unwrap()).unwrap();
+        for e in [&e, &again] {
+            let large = super::view_tests::drawing(e).into_iter().any(|c| match c {
+                crate::render::RenderCommand::TextString { font, .. } => {
+                    font.size == 31.0 && font.bold
+                }
+                _ => false,
+            });
+            assert!(large, "{name}");
+        }
+        e.open_symbol(at).unwrap();
+        let mut now = e.form(OPEN_SYMBOL).unwrap().answers();
+        // The relative size means nothing now.
+        now[7].clone_from(&answers[7]);
+        assert_eq!(now, answers, "{name}");
+        done += 1;
+    }
+    assert!(done > 5, "{done}");
+}

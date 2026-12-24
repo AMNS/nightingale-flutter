@@ -129,7 +129,6 @@ jobs:
 
       - name: flutter test
         run: flutter test
-        # Runs test/widget_test.dart: ScoreView + CMD_* constant checks.
         # No Rust bridge calls — tests use mock RenderCommandDto data only.
 
       - name: flutter build linux
@@ -200,7 +199,6 @@ jobs:
 
       - name: flutter test
         run: flutter test
-        # Runs test/widget_test.dart: ScoreView + CMD_* constant checks.
         # No Rust bridge calls — tests use mock RenderCommandDto data only.
 
       - name: flutter build macos
