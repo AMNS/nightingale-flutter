@@ -9,7 +9,7 @@ use crate::ngl::interpret::ObjData;
 use crate::render::{Color, CommandRenderer, RenderCommand};
 
 /// The sample scores, opened.
-pub(super) fn editors() -> Vec<(String, Editor)> {
+pub(crate) fn editors() -> Vec<(String, Editor)> {
     let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures");
     let files = std::fs::read_dir(dir).unwrap().map(|e| e.unwrap().path());
     let mut files: Vec<_> = files

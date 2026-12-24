@@ -1088,7 +1088,7 @@ mod tests {
                 code::PART_MIDI,
                 code::TRANSPOSE_KEY,
             ];
-            whole.contains(&c) || c / 100 == 7
+            whole.contains(&c) || matches!(c / 100, 7 | 8)
         };
         let on_selection = |&c: &i32| c >= 600 && !always(c);
         assert!(!editor.commands().iter().any(on_selection));
