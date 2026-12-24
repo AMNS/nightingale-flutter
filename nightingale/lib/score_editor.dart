@@ -415,7 +415,8 @@ class _ScoreEditorState extends State<ScoreEditor>
       return _askThen((yes) => editorCommand(code: code, anyway: yes));
     }
     List<String>? answers;
-    while (mounted) {
+    while (true) {
+      if (!mounted) return;
       answers = await askForm(context, form, before: answers);
       if (answers == null) break;
       final given = answers;
