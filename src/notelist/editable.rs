@@ -133,6 +133,19 @@ fn set_heights(score: &mut InterpretedScore, system_height: i16) {
     for s in score.staffs.values_mut().flatten() {
         s.staff_top += LEDGER_ROOM;
     }
+    // The first system is indented.
+    let first = score.objects.iter_mut().find_map(|o| match &mut o.data {
+        ObjData::System(s) => Some(s),
+        _ => None,
+    });
+    if let Some(first) = first {
+        first.system_rect.left += FIRST_INDENT;
+    }
+    let staff = score.walk().find(|o| matches!(o.data, ObjData::Staff(_)));
+    let key = staff.map_or(NILINK, |o| o.header.first_sub_obj);
+    for s in score.staffs.get_mut(&key).into_iter().flatten() {
+        s.staff_right -= FIRST_INDENT;
+    }
     let top = |staffn: i8| LEDGER_ROOM + (staffn as i16 - 1) * INTER_STAFF;
     for subs in score.measures.values_mut() {
         let last = subs.len() as i8;

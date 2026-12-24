@@ -3,7 +3,7 @@
 //! The front end passes mouse positions here and shows what comes back. As in OG,
 //! an edit that cannot be done shows an alert and changes nothing.
 
-mod commands;
+pub(crate) mod commands;
 
 use super::clipboard::{self, Clip};
 use super::cross_system::Truncated;
@@ -112,6 +112,8 @@ pub struct Editor {
     /// Length of `undo_pages` when last saved; `None` if that state is gone.
     saved_at: Option<usize>,
     pub by_position: bool,
+    /// `doc->mutedPartNum`: the part that isn't played, counting from 1.
+    pub muted: Option<usize>,
 }
 
 impl Editor {
@@ -128,6 +130,7 @@ impl Editor {
             redo_pages: Vec::new(),
             saved_at: Some(0),
             by_position: false,
+            muted: None,
         })
     }
 
@@ -139,6 +142,14 @@ impl Editor {
         let mut score = Self::open(&crate::notelist::editable::notelist_to_ngl(&notelist)?)?;
         score.space_out();
         Ok(score)
+    }
+
+    /// `NewDocScore`: one part of two staves, and nothing on them.
+    pub fn new_score() -> Result<Self, String> {
+        const NEW: &[u8] = b"%%Notelist-V2 file='Untitled' partstaves=2 0 startmeas=1\n\
+            C stf=1 type=3\nC stf=2 type=10\nK stf=1 KS=0\nK stf=2 KS=0\n\
+            T stf=1 num=4 denom=4\nT stf=2 num=4 denom=4\n";
+        Self::open_notelist(NEW)
     }
 
     /// The end of `NotelistToNight`: space the whole score, tighter if it has no short notes,
@@ -760,7 +771,7 @@ impl Editor {
         let score = self.score();
         let start = score.walk().next().map_or(NILINK, |o| o.index);
         if what == PlayWhat::Entire {
-            return performance::perform(score, start, None);
+            return performance::perform(score, start, None, self.muted);
         }
         let selected: HashSet<Selected> = self.selected.iter().copied().collect();
         let all = select::items(score, None);
@@ -773,10 +784,37 @@ impl Editor {
         let first = score.walk().map(|o| o.index).find(|l| links.contains(l));
         if what == PlayWhat::Selection {
             let notes = self.selected_notes().into_iter().collect();
-            return performance::perform(score, first.unwrap_or(NILINK), Some(&notes));
+            return performance::perform(score, first.unwrap_or(NILINK), Some(&notes), self.muted);
         }
         let from = first.or(self.caret.map(|c| c.before));
-        performance::perform(score, from.unwrap_or(start), None)
+        performance::perform(score, from.unwrap_or(start), None, self.muted)
+    }
+
+    /// `Sel2Part`: number, from 1, and name of the part with what is selected or the insertion
+    /// point. If the name is long, it is the short one.
+    pub fn part_to_mute(&self) -> (usize, String) {
+        let items = select::items(self.score(), None);
+        let selected = items
+            .iter()
+            .find(|i| i.staffn > 0 && self.selected.contains(&i.what));
+        let staffn = selected.map(|i| i.staffn);
+        let staffn = staffn.or(self.caret.map(|c| c.staffn)).unwrap_or(1);
+        let parts = &self.score().part_infos;
+        let has = |p: &crate::obj_types::PartInfo| {
+            p.first_staff > 0 && (p.first_staff..=p.last_staff).contains(&staffn)
+        };
+        let number = parts.iter().position(has).unwrap_or(1);
+        let text = |bytes: &[u8]| {
+            let end = bytes.iter().position(|&b| b == 0).unwrap_or(bytes.len());
+            crate::ngl::reader::mac_roman_to_string(&bytes[..end])
+        };
+        let name = parts
+            .get(number)
+            .map_or(String::new(), |p| match text(&p.name) {
+                name if name.len() > 18 => text(&p.short_name),
+                name => name,
+            });
+        (number, name)
     }
 
     /// After stopping while `sync` was playing: select that. If only what was selected was

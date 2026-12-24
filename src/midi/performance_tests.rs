@@ -49,7 +49,7 @@ fn every_note_is_played_once_and_in_order() {
                 expected += sounds.count();
             }
         }
-        let played = perform(score, first(score), None);
+        let played = perform(score, first(score), None, None);
         assert_eq!(played.notes.len(), expected, "{name}");
         assert!(expected > 0, "{name}");
         assert_eq!(played.syncs[0].start, 0.0, "{name}");
@@ -82,8 +82,8 @@ fn tempo_marks_and_modifiers_are_followed() {
     }
     assert!(tempi > 0);
     let (slow, fast) = (
-        perform(score, first(score), None),
-        perform(&score_with, first(score), None),
+        perform(score, first(score), None, None),
+        perform(&score_with, first(score), None, None),
     );
     let (slow, fast) = (slow.syncs.last().unwrap(), fast.syncs.last().unwrap());
     assert!((slow.start - 2.0 * fast.start).abs() < 1.0);
@@ -323,8 +323,8 @@ fn no_part_of_a_tie_that_is_not_selected_is_played() {
             ))
         });
         let Some((note, own)) = tied else { continue };
-        let only = perform(score, first(score), Some(&HashSet::from([note])));
-        let all = perform(score, note.sync, None);
+        let only = perform(score, first(score), Some(&HashSet::from([note])), None);
+        let all = perform(score, note.sync, None, None);
         let key = only.notes[0].key;
         let same = all.notes.iter().filter(|n| n.key == key && n.start == 0.0);
         let whole = same.map(|n| n.end).fold(0.0, f64::max);

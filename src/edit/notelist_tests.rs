@@ -95,3 +95,88 @@ fn voices_of_each_part_have_their_own_numbers() {
         assert_eq!(note.voice, note.header.staffn);
     }
 }
+
+fn killing_me() -> Editor {
+    let mut all = examples().into_iter();
+    let (_, bytes) = all.find(|(n, _)| n.starts_with("KillingMe")).unwrap();
+    Editor::open_notelist(&bytes).unwrap()
+}
+
+#[test]
+fn a_muted_part_is_not_played() {
+    let mut editor = killing_me();
+    let all = editor.perform(PlayWhat::Entire).notes.len();
+    // Nothing is selected, so it is the first.
+    let (part, name) = editor.part_to_mute();
+    assert_eq!((part, name.as_str()), (1, "Unnamed"));
+    editor.muted = Some(1);
+    let piano = editor.perform(PlayWhat::Entire).notes.len();
+    editor.muted = Some(2);
+    let voice = editor.perform(PlayWhat::Entire).notes.len();
+    assert!(piano > 0 && voice > 0);
+    assert_eq!(piano + voice, all);
+}
+
+#[test]
+fn half_the_speed_takes_twice_as_long() {
+    let editor = killing_me();
+    let marked = editor.perform(PlayWhat::Entire);
+    let slow = marked.clone().at_speed(50);
+    for (a, b) in marked.notes.iter().zip(&slow.notes) {
+        assert_eq!((a.start * 2.0, a.end * 2.0), (b.start, b.end));
+    }
+    assert_eq!(marked.clone().at_speed(100), marked);
+}
+
+#[test]
+fn transposed_score_changes_what_is_heard_and_is_saved() {
+    use super::editor::commands::code::TRANSPOSED_SCORE;
+    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures");
+    let mut heard = 0;
+    for file in std::fs::read_dir(path).unwrap().map(|e| e.unwrap().path()) {
+        let Some(mut editor) = std::fs::read(&file)
+            .ok()
+            .and_then(|b| Editor::open(&b).ok())
+        else {
+            continue;
+        };
+        let transposing = editor
+            .score()
+            .part_infos
+            .iter()
+            .skip(1)
+            .any(|p| p.transpose != 0);
+        let was = editor.checked().contains(&TRANSPOSED_SCORE);
+        let before = editor.perform(PlayWhat::Entire).notes;
+        assert!(editor.command(TRANSPOSED_SCORE, false).is_ok());
+        assert_ne!(editor.checked().contains(&TRANSPOSED_SCORE), was);
+        assert!(editor.is_changed());
+        let after = editor.perform(PlayWhat::Entire).notes;
+        if !transposing {
+            assert_eq!(before, after);
+        }
+        heard += (before != after) as usize;
+        // Older files have another header, which isn't kept.
+        let header = editor.score().score_header_raw.as_ref();
+        if header.is_none_or(|h| h.len() != 2148) {
+            continue;
+        }
+        let again = Editor::open(&editor.to_bytes().unwrap()).unwrap();
+        assert_ne!(again.checked().contains(&TRANSPOSED_SCORE), was, "{file:?}");
+    }
+    assert!(heard > 0);
+}
+
+#[test]
+fn a_new_score_has_two_staves_and_takes_notes() {
+    let editor = Editor::new_score().unwrap();
+    let score = editor.score();
+    assert!(!editor.is_changed());
+    assert_eq!(faults(score), Vec::<String>::new());
+    assert_eq!(score.part_infos.len(), 2);
+    let measures = score
+        .walk()
+        .filter(|o| matches!(o.data, ObjData::Measure(_)));
+    assert_eq!(measures.count(), 1);
+    assert!(Editor::open(&editor.to_bytes().unwrap()).is_ok());
+}

@@ -8,11 +8,13 @@ use crate::edit::pitches::{self, Change};
 use crate::edit::reformat::{self, CantReformat, Way};
 use crate::edit::select::Selected;
 use crate::edit::{marks, ottavas, place, slurs, spans, MarkRef, NoteRef};
+use crate::midi::performance;
 use crate::ngl::interpret::{InterpretedScore, ObjData};
 use crate::obj_types::{GraphicType, PartInfo};
 use crate::time_stamps::measure_of;
 use crate::ui::move_meas_sys::{move_meas_sys_state, MoveFacts, MoveMeasSysState};
 use std::collections::BTreeMap;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 /// The modifier that rests can have too.
 const MOD_FERMATA: u8 = 10;
@@ -43,6 +45,7 @@ pub mod code {
     pub const BREAK_BEAM: i32 = 1103;
     pub const FLIP_FRACTIONAL_BEAM: i32 = 1104;
     pub const OCTAVE_SIGN: i32 = 1109;
+    pub const TRANSPOSED_SCORE: i32 = 821;
 }
 
 impl Editor {
@@ -72,6 +75,7 @@ impl Editor {
                 code::FLIP_DIRECTION,
                 notes || !self.selected_slurs().is_empty(),
             ),
+            (code::TRANSPOSED_SCORE, true),
             (code::BEAM_BY_BEAT, notes),
             (code::BREAK_BEAM, beamed),
             (code::FLIP_FRACTIONAL_BEAM, beamed),
@@ -98,12 +102,47 @@ impl Editor {
             }
             code::REMOVE_MODIFIERS => self.remove_modifiers(),
             code::FLIP_DIRECTION => self.flip_direction(),
+            code::TRANSPOSED_SCORE => self.toggle_transposed(),
             code::BEAM_BY_BEAT => self.beam_by_beat(anyway),
             code::BREAK_BEAM => self.break_beams(),
             code::FLIP_FRACTIONAL_BEAM => self.flip_fractional_beams(),
             code::OCTAVE_SIGN => self.remove_octave_signs(),
             _ => Ok(Done::default()),
         }
+    }
+
+    /// The commands for something that is on now.
+    pub fn checked(&self) -> Vec<i32> {
+        let transposed = performance::is_transposed(self.score());
+        transposed
+            .then_some(code::TRANSPOSED_SCORE)
+            .into_iter()
+            .collect()
+    }
+
+    /// `PLTransposedScore`. The first time there is a transposing part, it says what this does.
+    fn toggle_transposed(&mut self) -> Result<Done, PasteProblem> {
+        static WARNED: AtomicBool = AtomicBool::new(false);
+        let transposing = self
+            .score()
+            .part_infos
+            .iter()
+            .skip(1)
+            .any(|p| p.transpose != 0);
+        let warn = transposing && !WARNED.swap(true, Ordering::Relaxed);
+        self.change_selected(|score| {
+            let transposed = performance::is_transposed(score);
+            performance::set_transposed(score, !transposed);
+            Ok(match warn {
+                true => {
+                    "\u{201c}Transposed Score\u{201d} affects only Playing and Recording; it does \
+                         NOT change the notation of existing notes for your transposing \
+                         instrument(s)."
+                        .into()
+                }
+                false => String::new(),
+            })
+        })
     }
 
     fn selected_chord_symbols(&self) -> Vec<Link> {
@@ -804,7 +843,8 @@ mod tests {
     #[test]
     fn commands_are_offered_when_they_do_something() {
         let mut editor = open("wedding_12_swiss_ann");
-        assert!(editor.commands().iter().all(|&c| c < 600));
+        let on_selection = |&c: &i32| c >= 600 && c != code::TRANSPOSED_SCORE;
+        assert!(!editor.commands().iter().any(on_selection));
         for system in systems(editor.score()) {
             let measures = reformat::measures_in(editor.score(), system);
             for i in [0, 1, measures.len() - 2] {

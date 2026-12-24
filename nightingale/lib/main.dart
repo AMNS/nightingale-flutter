@@ -203,6 +203,7 @@ class _ScoreBrowserState extends State<ScoreBrowser> {
     );
     void zoom(double scale) => setState(() => _scale = scale);
     final all = {
+      Command.newScore: MenuCommand(_newScore),
       Command.open: MenuCommand(_openFile),
       Command.openNotelist: MenuCommand(_openFile),
       Command.revert: MenuCommand(_open != null && _unsaved ? _revert : null),
@@ -309,6 +310,11 @@ class _ScoreBrowserState extends State<ScoreBrowser> {
       },
     );
   }
+
+  Future<void> _newScore() => _load(
+    title: 'Untitled',
+    read: () async => Uint8List(0),
+  );
 
   /// Ask for a file, and open it.
   Future<void> _openFile() async {

@@ -21,6 +21,7 @@ use nightingale_core::ui::menu_bar;
 use nightingale_core::ui::tools::{self, Tool, ToolKind};
 use std::collections::hash_map::DefaultHasher;
 use std::hash::{Hash, Hasher};
+use std::sync::atomic::{AtomicI32, Ordering};
 use std::sync::{Mutex, MutexGuard};
 
 use super::score::load_fonts_for_bitmap;
@@ -69,6 +70,8 @@ pub struct EditorStateDto {
     pub has_octave_signs: bool,
     /// The menu commands that `editor_command` can do now, by their codes.
     pub commands: Vec<i32>,
+    /// Those of them for something that is on now.
+    pub checked: Vec<i32>,
     pub can_undo: bool,
     pub can_redo: bool,
     /// There are changes that have not been saved.
@@ -140,16 +143,18 @@ fn act(action: impl FnOnce(&mut Editor) -> Result<Option<usize>, String>) -> Edi
         has_tupled: open.is_some_and(|e| e.has_tupled()),
         has_octave_signs: open.is_some_and(|e| e.has_octave_signs()),
         commands: open.map_or(Vec::new(), |e| e.commands()),
+        checked: open.map_or(Vec::new(), |e| e.checked()),
         can_undo: open.is_some_and(|e| e.can_undo()),
         can_redo: open.is_some_and(|e| e.can_redo()),
         unsaved: open.is_some_and(|e| e.is_changed()),
     }
 }
 
-/// Open the contents of an .ngl file, in place of any score open before.
+/// Open the contents of an .ngl or Notelist file, or a new score if there are none, in place of any score open before.
 pub fn editor_open(data: Vec<u8>) -> EditorStateDto {
     // Notelists are text that starts with a percent sign.
     let opened = match data.first() {
+        None => Editor::new_score(),
         Some(b'%') => Editor::open_notelist(&data),
         _ => Editor::open(&data),
     };
@@ -978,7 +983,7 @@ pub fn editor_play(what: i32) -> PlayingDto {
                 alert: "No score is open.".to_string(),
             };
         };
-        let performance = e.perform(what);
+        let performance = e.perform(what).at_speed(playback_speed());
         let rects = place::sync_rects(e.score());
         let played = performance.syncs.iter().map(|s| PlayedDto {
             start: s.start,
@@ -992,6 +997,50 @@ pub fn editor_play(what: i32) -> PlayingDto {
         false => audio::play(Sequence::new(&notes)).err().unwrap_or_default(),
     };
     PlayingDto { played, alert }
+}
+
+/// `playTempoPercent`. As in OG, it is the same for all scores, and not saved.
+static SPEED: AtomicI32 = AtomicI32::new(100);
+
+/// How fast to play, in percent of the tempos marked.
+#[flutter_rust_bridge::frb(sync)]
+pub fn playback_speed() -> i32 {
+    SPEED.load(Ordering::Relaxed)
+}
+
+#[flutter_rust_bridge::frb(sync)]
+pub fn set_playback_speed(percent: i32) {
+    SPEED.store(percent.clamp(10, 500), Ordering::Relaxed);
+}
+
+/// What to ask before muting a part.
+#[derive(Debug, Clone)]
+pub struct MuteDto {
+    /// The part with what is selected or the insertion point, counting from 1.
+    pub number: i32,
+    pub name: String,
+    /// The part that is muted now, or 0.
+    pub muted: i32,
+}
+
+#[flutter_rust_bridge::frb(sync)]
+pub fn editor_mute_info() -> Option<MuteDto> {
+    let guard = editor();
+    let e = guard.as_ref()?;
+    let (number, name) = e.part_to_mute();
+    Some(MuteDto {
+        number: number as i32,
+        name,
+        muted: e.muted.map_or(0, |m| m as i32),
+    })
+}
+
+/// Leave a part out when playing, or none if it is 0.
+#[flutter_rust_bridge::frb(sync)]
+pub fn editor_mute(number: i32) {
+    if let Some(e) = editor().as_mut() {
+        e.muted = usize::try_from(number).ok().filter(|&p| p > 0);
+    }
 }
 
 /// Milliseconds since the start of what is being played, or -1 when it has ended.

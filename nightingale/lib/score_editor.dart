@@ -14,6 +14,7 @@ import 'layout_dialogs.dart';
 import 'menus.dart';
 import 'note_dialogs.dart';
 import 'pitch_dialogs.dart';
+import 'play_dialogs.dart';
 import 'score_page.dart';
 import 'sign_dialogs.dart';
 import 'src/rust/api/editor.dart';
@@ -298,6 +299,7 @@ class _ScoreEditorState extends State<ScoreEditor>
           text: code == Command.octaveSign && _state.hasOctaveSigns
               ? 'Remove Octave Sign'
               : null,
+          checked: _state.checked.contains(code),
         ),
       Command.goTo: MenuCommand(_goToPage),
       Command.goToSelection: MenuCommand(
@@ -307,6 +309,15 @@ class _ScoreEditorState extends State<ScoreEditor>
       Command.playEntire: MenuCommand(() => _play(1)),
       Command.playFromSelection: MenuCommand(() => _play(2)),
       Command.playSelection: MenuCommand(selected ? () => _play(3) : null),
+      // The original says these are on where it shows the measure being played.
+      Command.mutePart: MenuCommand(
+        _mutePart,
+        checked: (editorMuteInfo()?.muted ?? 0) > 0,
+      ),
+      Command.playbackSpeed: MenuCommand(
+        _setPlaybackSpeed,
+        checked: playbackSpeed() != 100,
+      ),
       Command.allNotesOff: MenuCommand(_allNotesOff),
     });
   }
@@ -382,6 +393,28 @@ class _ScoreEditorState extends State<ScoreEditor>
         selectedOnly: playing.selectedOnly,
       ),
     );
+  }
+
+  Future<void> _mutePart() async {
+    await _last;
+    if (!mounted) return;
+    final now = editorMuteInfo();
+    if (now == null) return;
+    final mute = await askMutePart(context, part: now.number, name: now.name);
+    if (mute != null) {
+      editorMute(number: mute ? now.number : 0);
+      _tellCommands();
+    }
+    _focus.requestFocus();
+  }
+
+  Future<void> _setPlaybackSpeed() async {
+    final percent = await askPlaybackSpeed(context, now: playbackSpeed());
+    if (percent != null) {
+      setPlaybackSpeed(percent: percent);
+      _tellCommands();
+    }
+    _focus.requestFocus();
   }
 
   void _allNotesOff() {

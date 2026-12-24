@@ -39,7 +39,11 @@
 - [x] Opening and saving any file, MIDI export, asking before quitting with changes
 - [x] Sound: notes as they are entered and dragged; Play Entire, Continue Play and Play Selection
       (`src/midi/performance.rs`, `player.rs`, `synth.rs`, `nightingale/rust/src/audio.rs`)
-- [ ] Mute Part, playback speed, patches, pedal, pan; other sounds than the built-in one
+- [x] Mute Part, Relative Playback Speed, Transposed Score
+- [x] New; Notelists open as scores to edit (`src/notelist/editable.rs`)
+- [ ] Patches, pedal, pan; other sounds than the built-in one; muted parts in MIDI files
+- [ ] N101 and N102 files: settings in the header are lost when they are saved, and those with
+      dynamics can't be saved once edited
 - [ ] Dragging notes sideways
 
 ### Priority 2: MusicXML Import Polish
@@ -51,7 +55,6 @@
 ### Priority 3: Score Formatting Engine
 **Status**: NOT STARTED
 **Goal**: Auto-layout from scratch (SFormat.cp / SFormatHighLevel.cp port)
-- System breaks, page breaks, spacing optimization
 - Currently we only preserve OG layout from NGL files
 
 ### Deferred
