@@ -7,7 +7,7 @@ pub(crate) mod commands;
 mod drag;
 use crate::edit::form::Form;
 use crate::edit::MarkRef;
-use crate::notelist::NotelistRecord;
+use crate::notelist::{Notelist, NotelistRecord};
 use crate::obj_types::GraphicType;
 pub use drag::Pulled;
 mod files;
@@ -296,8 +296,12 @@ impl Editor {
     pub fn open_notelist(bytes: &[u8]) -> Result<Self, String> {
         let text = crate::ngl::reader::mac_roman_to_string(bytes);
         let notelist = crate::notelist::parser::parse_notelist(text.as_bytes());
-        let notelist = notelist.map_err(|e| e.to_string())?;
-        let mut score = Self::open(&crate::notelist::editable::notelist_to_ngl(&notelist)?)?;
+        Self::from_notelist(&notelist.map_err(|e| e.to_string())?)
+    }
+
+    fn from_notelist(notelist: &Notelist) -> Result<Self, String> {
+        let mut score = Self::open(&crate::notelist::editable::notelist_to_ngl(notelist)?)?;
+        score.session.change_quietly(super::slurs::create_all);
         score.space_out();
         // The file format of 5.8, which this goes through, has no room for them.
         let segments = notelist.records.iter().filter_map(|r| match r {
@@ -716,24 +720,7 @@ impl Editor {
 
     /// "Ped.", or its end
     fn pedal_mark(&self, down: bool) -> Result<NewText, String> {
-        /// `GRStaffHeight`
-        const STAFF_HEIGHT: u8 = 9;
-        let look = super::texts::style_for(self.score(), GraphicType::GrRehearsal);
-        Ok(NewText {
-            kind: match down {
-                true => GraphicType::GrSusPedalDown,
-                false => GraphicType::GrSusPedalUp,
-            },
-            text: if down { "127" } else { "0" }.into(),
-            style: crate::defs::FONT_THISITEMONLY,
-            look: crate::ngl::interpret::TextStyle {
-                rel_f_size: true,
-                font_size: STAFF_HEIGHT,
-                enclosure: 0,
-                ..look.ok_or("This score has no text styles.")?
-            },
-            expanded: false,
-        })
+        super::texts::pedal(self.score(), down).ok_or("This score has no text styles.".into())
     }
 
     /// Things that have to be attached to something in a system

@@ -5,10 +5,13 @@ use super::{Done, Editor, PasteProblem};
 use crate::defs::NOONE;
 use crate::draw::render_score;
 use crate::edit::form::{Answers, Form};
+use crate::edit::master::Master;
+use crate::edit::reformat::Reformat;
 use crate::edit::texts::TextPlace;
 use crate::edit::EditOp;
 use crate::edit::{master, parts};
 use crate::midi::import::{Control, MidiFile};
+use crate::musicxml::import::Music;
 use crate::ngl::interpret::ObjData;
 use crate::ngl::writer::NglWriter;
 use crate::render::PdfRenderer;
@@ -71,6 +74,44 @@ impl Editor {
         // It isn't in a file of its own yet.
         new.saved_at = None;
         Ok(new)
+    }
+
+    /// A new score from a MusicXML file, and what couldn't be brought along, if anything.
+    pub fn open_musicxml(bytes: &[u8]) -> Result<(Self, String), String> {
+        let music = Music::read(bytes)?;
+        let mut new = Self::from_notelist(&music.notelist())?;
+        new.session.change_quietly(|s| {
+            music.add_graces(s);
+            if let Some(formatted) = music.set_page(s) {
+                *s = formatted;
+            }
+            music.show_names(s);
+        });
+        new.select_all();
+        let mut how = Reformat::usual(new.score());
+        // From the top margin on
+        let top = Master::of(new.score()).map_or(36, |m| m.margins.top);
+        let room = music.title_room(new.score()) - top;
+        how.title_margin = how.title_margin.max(room).min(127);
+        // If it can't be done, it stays as it was.
+        let _ = new.reformat(&how, true);
+        new.space_out();
+        let lost = new.session.change_quietly(|s| music.add_marks(s));
+        new.start_anew();
+        // It isn't in a file of its own yet.
+        new.saved_at = None;
+        let lost: Vec<String> = lost
+            .iter()
+            .map(|(what, n)| format!("{what} ({n})"))
+            .collect();
+        let message = match lost.is_empty() {
+            true => String::new(),
+            false => format!(
+                "Some things in the MusicXML file couldn't be brought into the score: {}.",
+                lost.join(", ")
+            ),
+        };
+        Ok((new, message))
     }
 
     /// `AddControlChanges`: the symbol for what a controller does, at the first notes or rests

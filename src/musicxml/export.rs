@@ -1227,7 +1227,7 @@ impl<'a> Exporter<'a> {
             if i == 0 && bar.len < nominal * self.scale {
                 measure = measure.attr("implicit", "yes");
             }
-            measure = measure.with(self.print(i, bar));
+            measure = measure.with(self.print(part, i, bar));
             measure = measure.with(self.barline(bar, true));
             let now: Vec<Context> = (part.first..=part.last)
                 .filter_map(|s| bar.contexts.get(s as usize - 1).cloned())
@@ -1252,7 +1252,24 @@ impl<'a> Exporter<'a> {
         new
     }
 
-    fn print(&self, i: usize, bar: &Bar) -> Option<El> {
+    /// `staff-layout`s: from the bottom of the staff above to the top of each of the part
+    fn distances(&self, part: &Part) -> Vec<El> {
+        let staves = self.score.walk().find_map(|o| match &o.data {
+            ObjData::Staff(_) => self.score.staffs.get(&o.header.first_sub_obj),
+            _ => None,
+        });
+        let staff = |n: i8| staves?.iter().find(|s| s.staffn == n);
+        let layouts = (part.first..=part.last).filter_map(|n| {
+            let (above, this) = (staff(n - 1)?, staff(n)?);
+            let gap = this.staff_top as f32 - (above.staff_top + above.staff_height) as f32;
+            let new = el("staff-layout").attr("number", n - part.first + 1);
+            let gap = tidy(gap * TENTHS / self.staff_height as f32);
+            Some(new.with([text("staff-distance", gap)]))
+        });
+        layouts.collect()
+    }
+
+    fn print(&self, part: &Part, i: usize, bar: &Bar) -> Option<El> {
         let mut print = el("print");
         if bar.new_page {
             print = print.attr("new-page", "yes");
@@ -1260,6 +1277,7 @@ impl<'a> Exporter<'a> {
             print = print.attr("new-system", "yes");
         }
         if i == 0 {
+            print = print.with(self.distances(part));
             let numbering = match self.score.number_meas {
                 0 => "none",
                 n if n < 0 => "system",

@@ -309,7 +309,7 @@ fn number_voices(score: &mut InterpretedScore, staves: &[i8]) -> BTreeMap<i8, Vo
 }
 
 /// Say in each Staff and Measure what clef, key signature and time signature are in effect.
-fn fill_contexts(score: &mut InterpretedScore) {
+pub(crate) fn fill_contexts(score: &mut InterpretedScore) {
     #[derive(Clone, Default)]
     struct Now {
         clef: i8,

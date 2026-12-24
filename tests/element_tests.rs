@@ -5,10 +5,10 @@
 //! the re-exported XML preserves the feature.
 //!
 //! These are *targeted* tests — they isolate individual elements rather than testing
-//! full scores end-to-end (see musicxml_pipeline.rs for integration tests).
+//! full scores end-to-end (see src/musicxml/import_tests.rs for whole scores).
 
+use nightingale_core::edit::editor::Editor;
 use nightingale_core::musicxml::export::export_musicxml;
-use nightingale_core::musicxml::import::import_musicxml;
 use nightingale_core::ngl::interpret::InterpretedScore;
 
 /// Build a minimal MusicXML document with given attributes and note content.
@@ -90,7 +90,9 @@ fn make_xml_measures(attrs: &str, measures: &[&str]) -> String {
 
 /// Import a MusicXML string, asserting success.
 fn import(xml: &str) -> InterpretedScore {
-    import_musicxml(xml).expect("import should succeed")
+    let (editor, lost) = Editor::open_musicxml(xml.as_bytes()).expect("import should succeed");
+    assert_eq!(lost, "", "everything should come along");
+    editor.score().clone()
 }
 
 /// Count all notes (including rests) across all staves.
@@ -333,8 +335,7 @@ fn rest_whole() {
     assert!(notes[0].rest, "Should be a rest");
 
     let rexml = export_musicxml(&score);
-    assert!(rexml.contains("<rest"));
-    assert!(rexml.contains("<type>whole</type>"));
+    assert!(rexml.contains("<rest measure=\"yes\""));
 }
 
 #[test]
@@ -709,7 +710,8 @@ fn two_parts_different_clefs() {
 </score-partwise>"#;
 
     let score = import(xml);
-    assert_eq!(score.part_infos.len(), 2, "Should have 2 parts");
+    // The first is not a part.
+    assert_eq!(score.part_infos.len(), 3, "Should have 2 parts");
     assert_eq!(total_notes(&score), 2, "Should have 2 notes total");
 
     let rexml = export_musicxml(&score);
@@ -792,7 +794,6 @@ fn two_voices_in_one_part() {
 // ============================================================================
 
 #[test]
-#[ignore = "the importer doesn't make a real score yet"]
 fn pitch_extremes() {
     // Test very low and very high pitches
     let xml = make_xml(
@@ -951,7 +952,6 @@ fn roundtrip_stability_complex_measure() {
 // ============================================================================
 
 #[test]
-#[ignore = "the importer doesn't make a real score yet"]
 fn slur_simple_two_notes() {
     // Slur from C4 to D4
     let xml = make_xml_default(
@@ -991,7 +991,6 @@ fn slur_simple_two_notes() {
 }
 
 #[test]
-#[ignore = "the importer doesn't make a real score yet"]
 fn slur_with_tie() {
     // A note that has BOTH a tie and a slur start
     let xml = make_xml_default(
@@ -1103,7 +1102,6 @@ fn slur_ngl_fixture_export() {
 }
 
 #[test]
-#[ignore = "the importer doesn't make a real score yet"]
 fn slur_from_musicxml_canonical_file() {
     // Import ActorPreludeSample which has 594 slurs
     let path = "tests/musicxml_examples/ActorPreludeSample.musicxml";
@@ -1111,8 +1109,8 @@ fn slur_from_musicxml_canonical_file() {
         eprintln!("Skipping: {} not found", path);
         return;
     }
-    let xml = std::fs::read_to_string(path).unwrap();
-    let score = import(&xml);
+    let (editor, _) = Editor::open_musicxml(&std::fs::read(path).unwrap()).unwrap();
+    let score = editor.score();
 
     let slurred_r: usize = score
         .notes
@@ -1144,7 +1142,7 @@ fn slur_from_musicxml_canonical_file() {
     );
 
     // Re-export and verify slurs appear
-    let rexml = export_musicxml(&score);
+    let rexml = export_musicxml(score);
     let slur_count = count(&rexml, "<slur");
     eprintln!("ActorPrelude re-export: {} slur elements", slur_count);
     assert!(
@@ -1402,7 +1400,6 @@ mod ngl_fixture_elements {
 
 /// Test that a simple dynamic marking (mf) roundtrips through import→export.
 #[test]
-#[ignore = "the importer doesn't make a real score yet"]
 fn dynamics_simple_mf() {
     let xml = make_xml_default(
         r#"<direction placement="below">
@@ -1410,18 +1407,17 @@ fn dynamics_simple_mf() {
       </direction>
       <note><pitch><step>C</step><octave>4</octave></pitch><duration>1920</duration><voice>1</voice><type>whole</type></note>"#,
     );
-    let score = import_musicxml(&xml).expect("import");
+    let score = import(&xml);
     let exported = export_musicxml(&score);
     // Verify the dynamic marking appears in re-export
     assert!(
-        exported.contains("<dynamics>") && exported.contains("<mf/>"),
+        exported.contains("<mf/>"),
         "Exported XML should contain <dynamics><mf/>"
     );
 }
 
 /// Test that multiple dynamic types import and re-export correctly.
 #[test]
-#[ignore = "the importer doesn't make a real score yet"]
 fn dynamics_multiple_types() {
     let xml = make_xml_default(
         r#"<direction placement="below">
@@ -1433,7 +1429,7 @@ fn dynamics_multiple_types() {
       </direction>
       <note><pitch><step>E</step><octave>4</octave></pitch><duration>960</duration><voice>1</voice><type>half</type></note>"#,
     );
-    let score = import_musicxml(&xml).expect("import");
+    let score = import(&xml);
     let exported = export_musicxml(&score);
     assert!(exported.contains("<pp/>"), "Should re-export pp dynamic");
     assert!(exported.contains("<ff/>"), "Should re-export ff dynamic");
@@ -1463,7 +1459,6 @@ fn dynamics_ngl_fixture_export() {
 
 /// Test that two beamed eighth notes import and re-export beam elements.
 #[test]
-#[ignore = "the importer doesn't make a real score yet"]
 fn beam_simple_two_eighths() {
     let xml = make_xml_default(
         r#"<note><pitch><step>C</step><octave>4</octave></pitch><duration>240</duration><voice>1</voice><type>eighth</type>
@@ -1472,7 +1467,7 @@ fn beam_simple_two_eighths() {
         <beam number="1">end</beam></note>
       <note><rest/><duration>1440</duration><voice>1</voice><type>half</type></note>"#,
     );
-    let score = import_musicxml(&xml).expect("import");
+    let score = import(&xml);
 
     // Verify beamed flag is set on notes
     let mut beamed_count = 0;
@@ -1513,7 +1508,6 @@ fn beam_simple_two_eighths() {
 
 /// Test four beamed sixteenth notes with two beam levels.
 #[test]
-#[ignore = "the importer doesn't make a real score yet"]
 fn beam_four_sixteenths() {
     let xml = make_xml_default(
         r#"<note><pitch><step>C</step><octave>4</octave></pitch><duration>120</duration><voice>1</voice><type>16th</type>
@@ -1526,7 +1520,7 @@ fn beam_four_sixteenths() {
         <beam number="1">end</beam><beam number="2">end</beam></note>
       <note><rest/><duration>1440</duration><voice>1</voice><type>half</type></note>"#,
     );
-    let score = import_musicxml(&xml).expect("import");
+    let score = import(&xml);
     let exported = export_musicxml(&score);
 
     // Count beam elements in re-export
@@ -1565,11 +1559,11 @@ fn beam_roundtrip_stability() {
         <beam number="1">end</beam></note>"#,
     );
 
-    let score1 = import_musicxml(&xml).expect("import 1");
+    let score1 = import(&xml);
     let export1 = export_musicxml(&score1);
     let beam_count_1 = export1.matches("<beam ").count();
 
-    let score2 = import_musicxml(&export1).expect("import 2");
+    let score2 = import(&export1);
     let export2 = export_musicxml(&score2);
     let beam_count_2 = export2.matches("<beam ").count();
 

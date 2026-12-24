@@ -129,7 +129,7 @@ pub(super) fn remove_beam(
 /// `CreateGRBeams`: put a beam over grace notes, given all that are selected in a voice. There
 /// has to be more than one sync, in one measure, all of the same duration, on the same staff and
 /// with none in between that is left out. Returns whether that was possible.
-pub(super) fn beam(score: &mut InterpretedScore, syncs: &[Link], voice: i8) -> bool {
+pub(crate) fn beam(score: &mut InterpretedScore, syncs: &[Link], voice: i8) -> bool {
     let all: Vec<Link> = score.walk().map(|o| o.index).collect();
     let first = all.iter().position(|l| syncs.contains(l));
     let last = all.iter().rposition(|l| syncs.contains(l));

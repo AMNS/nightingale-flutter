@@ -158,6 +158,7 @@ class _ScoreBrowserState extends State<ScoreBrowser> {
       Command.open: MenuCommand(_openFile),
       Command.openReadOnly: MenuCommand(() => _openFile(readOnly: true)),
       Command.openNotelist: MenuCommand(_openFile),
+      Command.openMusicXml: MenuCommand(_openFile),
       Command.importMidi: MenuCommand(_openFile),
       Command.close: MenuCommand(shown ? () => _close(front) : null),
       Command.closeAll: MenuCommand(shown ? _closeAll : null),
@@ -444,21 +445,25 @@ class _ScoreBrowserState extends State<ScoreBrowser> {
       final bytes = await read();
       // Notelist files are text, and start with a percent sign.
       final isNotelist = bytes.isNotEmpty && bytes.first == 0x25;
+      // Others, but for MusicXML, start with their version: N105 and so on. A score from
+      // MusicXML has no file of its own yet.
+      final isOwn = bytes.isNotEmpty && bytes.first == 0x4E;
+      final before = editorFront();
       await _front?.editor.currentState?.settle();
       final opened = await editorOpen(data: bytes, answers: answers);
-      if (opened.alert.isNotEmpty) {
-        problem = opened.alert;
-      } else {
+      // There can be something to say about a score that did open.
+      if (opened.alert.isNotEmpty) problem = opened.alert;
+      if (editorFront() != before) {
         final score = OpenScore(
           id: editorFront(),
           pages: editorPages(),
           title: title,
-          path: isNotelist ? null : path,
+          path: isOwn ? path : null,
           notelist: isNotelist ? path : null,
           readOnly: readOnly,
           sample: sample,
           zoom: _front?.zoom ?? 1.5,
-        );
+        )..unsaved = opened.unsaved;
         if (!mounted) return;
         setState(() {
           final at = instead == null ? -1 : _scores.indexOf(instead);

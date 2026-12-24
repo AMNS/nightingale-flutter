@@ -703,6 +703,18 @@ impl Master {
         true
     }
 
+    /// Tops of the staves in a system, from its top, and the system's height, in DDIST
+    pub(crate) fn places(&self) -> (&[i32], i32) {
+        (&self.tops, self.height)
+    }
+
+    /// Put all staves elsewhere at once.
+    pub(crate) fn set_places(&mut self, tops: Vec<i32>, height: i32) {
+        debug_assert_eq!(tops.len(), self.tops.len());
+        (self.tops, self.height) = (tops, height);
+        self.moved();
+    }
+
     /// How many lines the first selected staff shows, and whether it shows ledger lines
     pub fn staff_lines(&self) -> (i32, bool) {
         let first = self.selection().map(|s| s.0);

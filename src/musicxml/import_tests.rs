@@ -1,0 +1,292 @@
+//! MusicXML that is brought in and exported again must have the same music.
+
+use super::super::export::export_musicxml;
+use super::super::file;
+use super::*;
+use crate::edit::editor::Editor;
+use crate::ngl::{interpret::interpret_heap, NglFile};
+use std::path::PathBuf;
+
+/// Files in a folder of the tests with one of these extensions
+fn files(folder: &str, extensions: &[&str]) -> Vec<PathBuf> {
+    let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("tests")
+        .join(folder);
+    let all = std::fs::read_dir(dir).unwrap().map(|e| e.unwrap().path());
+    let is = |p: &PathBuf| {
+        let ext = p.extension().and_then(|e| e.to_str());
+        ext.is_some_and(|e| extensions.contains(&e))
+    };
+    let mut all: Vec<_> = all.filter(is).collect();
+    all.sort();
+    assert!(!all.is_empty());
+    all
+}
+
+fn open(xml: &str) -> (Editor, String) {
+    Editor::open_musicxml(xml.as_bytes()).unwrap()
+}
+
+/// One part, whose first measure has treble clef, 4/4, and `inside`, and has 480 divisions
+fn one_part(inside: &str) -> String {
+    format!(
+        "<score-partwise><part-list><score-part id=\"P1\"><part-name>Flute</part-name>\
+         </score-part></part-list><part id=\"P1\"><measure number=\"1\"><attributes>\
+         <divisions>480</divisions><key><fifths>0</fifths></key>\
+         <time><beats>4</beats><beat-type>4</beat-type></time>\
+         <clef><sign>G</sign><line>2</line></clef></attributes>{inside}</measure></part>\
+         </score-partwise>"
+    )
+}
+
+fn note(pitch: &str, duration: i32, kind: &str, more: &str) -> String {
+    let (step, octave) = pitch.split_at(1);
+    format!(
+        "<note><pitch><step>{step}</step><octave>{octave}</octave></pitch>\
+         <duration>{duration}</duration><voice>1</voice><type>{kind}</type>{more}</note>"
+    )
+}
+
+/// The notes that sound in each measure of each part: semitones from middle C, and when they
+/// start and how long they are in thousandths of a quarter note
+fn music(root: &El) -> Vec<Vec<Vec<(i32, i32, i32)>>> {
+    let mut parts = Vec::new();
+    for part in root.all("part") {
+        let mut divisions = 1.0;
+        let mut measures = Vec::new();
+        for m in part.all("measure") {
+            let (mut now, mut last) = (0.0f64, 0.0);
+            let mut notes = Vec::new();
+            for e in m.inside() {
+                if let Some(d) = parsed::<f64>(e.text_of("divisions")) {
+                    divisions = d;
+                }
+                let dur = parsed::<f64>(e.text_of("duration")).unwrap_or(0.0) / divisions;
+                match e.name() {
+                    "backup" => now -= dur,
+                    "forward" => now += dur,
+                    "note" if !e.has("grace") => {
+                        if !e.has("chord") {
+                            last = now;
+                            now += dur;
+                        }
+                        // Those for playing only don't come along.
+                        let is_heard_only = e.get("print-object") == Some("no") && !e.has("type");
+                        let Some(pitch) = e.first("pitch").filter(|_| !is_heard_only) else {
+                            continue;
+                        };
+                        let number = |name| parsed::<f32>(pitch.text_of(name)).unwrap_or(0.0);
+                        let step = "CDEFGAB".find(pitch.text_of("step").unwrap()).unwrap();
+                        let semitones = [0, 2, 4, 5, 7, 9, 11][step] + number("alter") as i32;
+                        let pitch = semitones + 12 * (number("octave") as i32 - 4);
+                        let thousandths = |t: f64| (t * 1000.0).round() as i32;
+                        notes.push((pitch, thousandths(last), thousandths(dur)));
+                    }
+                    _ => {}
+                }
+            }
+            notes.sort_unstable();
+            measures.push(notes);
+        }
+        parts.push(measures);
+    }
+    parts
+}
+
+/// How many notes there are, and how many of them are not in the same place in the other
+fn compare(a: &El, b: &El) -> (usize, usize) {
+    let (a, b) = (music(a), music(b));
+    assert_eq!(a.len(), b.len(), "parts");
+    let (mut all, mut other) = (0, 0);
+    for (a, b) in a.iter().zip(&b) {
+        assert_eq!(a.len(), b.len(), "measures");
+        for (a, b) in a.iter().zip(b) {
+            all += a.len();
+            let mut left = b.clone();
+            for x in a {
+                // OG's ticks are 480 for a quarter.
+                let is = |y: &(i32, i32, i32)| {
+                    x.0 == y.0 && (x.1 - y.1).abs() <= 5 && (x.2 - y.2).abs() <= 5
+                };
+                match left.iter().position(is) {
+                    Some(i) => drop(left.remove(i)),
+                    None => other += 1,
+                }
+            }
+        }
+    }
+    (all, other)
+}
+
+fn count(root: &El, name: &str) -> usize {
+    let mut found = Vec::new();
+    root.find(name, &mut found);
+    found.len()
+}
+
+#[test]
+fn samples_keep_their_music() {
+    for path in files("musicxml_examples/xmlsamples", &["musicxml", "mxl"]) {
+        let name = path.file_name().unwrap().to_string_lossy().into_owned();
+        let bytes = std::fs::read(&path).unwrap();
+        let old = file::read(&bytes).unwrap();
+        let (editor, _) = Editor::open_musicxml(&bytes).unwrap();
+        let new = file::read(export_musicxml(editor.score()).as_bytes()).unwrap();
+        let (all, other) = compare(&old, &new);
+        assert_eq!(other, 0, "{name}: of {all} notes");
+        for what in ["tie", "beam", "lyric", "fermata", "staccato"] {
+            // OG's fonts have no Japanese, and one lyric is only a line that goes on.
+            if what == "lyric" && ["Echigo", "Chant"].iter().any(|n| name.starts_with(n)) {
+                continue;
+            }
+            assert_eq!(count(&old, what), count(&new, what), "{name}: {what}");
+        }
+    }
+}
+
+#[test]
+fn exports_come_back() {
+    for path in files("fixtures", &["ngl"]) {
+        let name = path.file_name().unwrap().to_string_lossy().into_owned();
+        let score = interpret_heap(&NglFile::read_from_file(&path).unwrap()).unwrap();
+        let xml = export_musicxml(&score);
+        let old = file::read(xml.as_bytes()).unwrap();
+        let (editor, _) = open(&xml);
+        let new = file::read(export_musicxml(editor.score()).as_bytes()).unwrap();
+        let (all, other) = compare(&old, &new);
+        assert_eq!(other, 0, "{name}: of {all} notes");
+        let of = |what| (count(&old, what), count(&new, what));
+        for what in [
+            "tuplet",
+            "lyric",
+            "harmony",
+            "dynamics",
+            "words",
+            "slur",
+            "ending",
+            "octave-shift",
+            "accidental",
+            "grace",
+            "metronome",
+            "articulations",
+            "credit",
+        ] {
+            let (old, new) = of(what);
+            assert_eq!(old, new, "{name}: {what}");
+        }
+        // Ties to nothing go, and some hairpins are in two systems now.
+        let ((ties, new_ties), (wedges, new_wedges)) = (of("tie"), of("wedge"));
+        assert!((ties * 9 / 10..=ties).contains(&new_ties), "{name}: ties");
+        assert!(new_wedges >= wedges, "{name}: hairpins");
+        let (beams, new_beams) = of("beam");
+        assert!(beams.abs_diff(new_beams) * 100 <= beams, "{name}: beams");
+    }
+}
+
+/// Ties become objects, and slurs can go around them, or be between notes of one pitch.
+#[test]
+fn ties_and_slurs() {
+    let mark = |tied: &str, slur: &str| {
+        let slur = match slur {
+            "" => String::new(),
+            kind => format!("<slur type=\"{kind}\" number=\"1\"/>"),
+        };
+        format!("<notations>{tied}{slur}</notations>")
+    };
+    let xml = one_part(
+        &[
+            note(
+                "G4",
+                480,
+                "quarter",
+                &mark("<tied type=\"start\"/>", "start"),
+            ),
+            note("G4", 480, "quarter", &mark("<tied type=\"stop\"/>", "")),
+            note("A4", 480, "quarter", &mark("", "stop")),
+            note("A4", 480, "quarter", ""),
+        ]
+        .concat(),
+    );
+    let (editor, lost) = open(&xml);
+    assert_eq!(lost, "");
+    let slurs = editor.score().walk().filter_map(|o| match &o.data {
+        ObjData::Slur(s) => Some(s.tie),
+        _ => None,
+    });
+    let mut slurs: Vec<bool> = slurs.collect();
+    slurs.sort_unstable();
+    assert_eq!(slurs, [false, true]);
+
+    let repeated = one_part(
+        &[
+            note("G4", 960, "half", &mark("", "start")),
+            note("G4", 960, "half", &mark("", "stop")),
+        ]
+        .concat(),
+    );
+    let (editor, _) = open(&repeated);
+    let mut slurs = editor.score().walk().filter_map(|o| match &o.data {
+        ObjData::Slur(s) => Some(s.tie),
+        _ => None,
+    });
+    assert_eq!(slurs.next(), Some(false));
+}
+
+/// The paper, the size of the staves and what is between them, brackets, and names
+#[test]
+fn an_orchestra_fits_on_its_page() {
+    let path = "musicxml_examples/xmlsamples";
+    let path = files(path, &["mxl"]).into_iter().find(|p| {
+        let name = p.file_name().unwrap().to_string_lossy();
+        name.starts_with("ActorPrelude")
+    });
+    let (editor, _) = Editor::open_musicxml(&std::fs::read(path.unwrap()).unwrap()).unwrap();
+    let score = editor.score();
+    // 11 by 14 inches
+    let paper = (score.page_width_pt.round(), score.page_height_pt.round());
+    assert_eq!(paper, (792.0, 1008.0));
+    let bottoms = score.walk().filter_map(|o| match &o.data {
+        ObjData::System(s) => Some(s.system_rect.bottom as f32 / 16.0),
+        _ => None,
+    });
+    assert!(bottoms.into_iter().all(|b| b < score.page_height_pt));
+    let name = |i: usize| {
+        let name = score.part_infos[i].name.split(|b| *b == 0).next().unwrap();
+        String::from_utf8_lossy(name).into_owned()
+    };
+    assert_eq!(name(1), "Piccolo");
+    assert_eq!(name(8), "Horns in F 1 2");
+    let groups = score.connects.values().next().unwrap().iter();
+    let groups = groups.filter(|c| c.conn_level == crate::obj_types::ConnLevel::GroupLevel as u8);
+    let groups: Vec<_> = groups.map(|c| (c.staff_above, c.staff_below)).collect();
+    assert_eq!(groups[0], (1, 7));
+    assert_eq!(groups.len(), 4);
+}
+
+/// Lines of other sizes in one credit are strings of their own.
+#[test]
+fn titles_have_their_sizes() {
+    let credit = "<defaults><scaling><millimeters>7</millimeters><tenths>40</tenths></scaling>\
+        <page-layout><page-height>1600</page-height><page-width>1234</page-width></page-layout>\
+        </defaults><credit page=\"1\"><credit-words default-x=\"617\" default-y=\"1500\" \
+        font-size=\"24\" justify=\"center\">Fern</credit-words><credit-words> hill\n\
+        </credit-words><credit-words font-size=\"14\">Op. 98</credit-words></credit><part-list>";
+    let xml = one_part(&note("C4", 1920, "whole", "")).replace("<part-list>", credit);
+    let music = Music::read(xml.as_bytes()).unwrap();
+    let credits = music
+        .credits
+        .iter()
+        .map(|c| (&*c.text, c.look.size.unwrap()));
+    let credits: Vec<_> = credits.collect();
+    assert_eq!(credits, [("Fern hill", 24.0), ("Op. 98", 14.0)]);
+    assert!(music.credits[1].y > music.credits[0].y);
+}
+
+#[test]
+fn what_is_not_a_score() {
+    let error = |bytes: &[u8]| Editor::open_musicxml(bytes).err().unwrap();
+    assert!(error(b"<html></html>").contains("isn't a MusicXML score"));
+    assert!(error(b"<score-partwise").contains("proper XML"));
+    assert!(error(b"<score-partwise/>").contains("no parts"));
+    assert!(error(b"PK\x03\x04").len() > 10);
+}

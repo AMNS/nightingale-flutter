@@ -1,8 +1,7 @@
 //! Respace a measure after an edit, inside its existing system.
 //!
 //! Port of `RespaceBars` and its helpers (OG `CFilesBoth/SpaceHighLevel.cp`) for
-//! one measure. `layout::layout_score` is for scores with no layout: it builds
-//! systems and pages, so it must not run on a score that has them.
+//! one measure.
 //!
 //! OG asks whether to reformat when a system overflows; here the system is always
 //! squeezed, which is what OG does if the user declines.

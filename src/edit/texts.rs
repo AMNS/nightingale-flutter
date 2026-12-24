@@ -353,6 +353,28 @@ pub fn insert_text(
     Ok(())
 }
 
+/// The symbol for the sustain pedal, down or up. `None` if the score has no text styles.
+pub(crate) fn pedal(score: &InterpretedScore, down: bool) -> Option<NewText> {
+    /// `GRStaffHeight`
+    const STAFF_HEIGHT: u8 = 9;
+    let look = style_for(score, GraphicType::GrRehearsal)?;
+    Some(NewText {
+        kind: match down {
+            true => GraphicType::GrSusPedalDown,
+            false => GraphicType::GrSusPedalUp,
+        },
+        text: if down { "127" } else { "0" }.into(),
+        style: FONT_THISITEMONLY,
+        look: TextStyle {
+            rel_f_size: true,
+            font_size: STAFF_HEIGHT,
+            enclosure: 0,
+            ..look
+        },
+        expanded: false,
+    })
+}
+
 /// Put an arpeggio sign, or a bracket, before a chord.
 pub fn insert_arpeggio(
     score: &mut InterpretedScore,
