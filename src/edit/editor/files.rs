@@ -22,6 +22,17 @@ pub fn write_file(path: &Path, bytes: &[u8]) -> Result<(), String> {
         })
 }
 
+/// Save a score's file, after a copy of the one there was if the preferences say so.
+pub fn save_file(path: &Path, bytes: &[u8]) -> Result<(), String> {
+    if crate::prefs::with(|p| p.backup) && path.exists() {
+        let mut copy = path.as_os_str().to_owned();
+        copy.push(".bkp");
+        std::fs::copy(path, PathBuf::from(copy))
+            .map_err(|err| format!("The backup copy couldn't be made: {err}"))?;
+    }
+    write_file(path, bytes)
+}
+
 impl Editor {
     /// `SaveNotelist`: what is selected, in the encoding OG reads.
     pub fn to_notelist(&self, name: &str) -> Result<Vec<u8>, String> {

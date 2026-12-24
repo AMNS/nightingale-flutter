@@ -59,6 +59,8 @@ pub struct Master {
     pub paper: Rect,
     /// The top margin when this was opened
     old_top: i16,
+    /// How far the score's first system is below the top margin, in points, if that is new
+    first_margin: Option<i32>,
     /// Staves that are selected: always all of a part
     pub selected: BTreeSet<i8>,
     changed: bool,
@@ -83,6 +85,7 @@ impl Master {
             margins: doc.margin_rect,
             paper: doc.orig_paper_rect,
             old_top: doc.margin_rect.top,
+            first_margin: None,
             selected: BTreeSet::new(),
             changed: false,
             vertical: false,
@@ -735,6 +738,13 @@ impl Master {
         self.vertical = true;
     }
 
+    /// `config.titleMargin`
+    pub fn set_first_margin(&mut self, points: i32) {
+        self.first_margin = Some(points);
+        self.changed = true;
+        self.vertical = true;
+    }
+
     /// `MPEditMargins`
     pub fn set_margins(&mut self, new: Rect) {
         let old = self.margins;
@@ -744,6 +754,28 @@ impl Master {
         self.horizontal |= (old.left, old.right) != (new.left, new.right);
         let _ = change_headers(&mut self.score, |doc, _| doc.margin_rect = new);
         self.write();
+    }
+
+    /// Page Setup: other paper. The margins stay as wide as they are.
+    pub fn set_paper(&mut self, width: i16, height: i16) {
+        let old = self.paper;
+        let new = Rect {
+            top: 0,
+            left: 0,
+            bottom: height,
+            right: width,
+        };
+        self.paper = new;
+        let _ = change_headers(&mut self.score, |doc, _| {
+            (doc.orig_paper_rect, doc.paper_rect) = (new, new);
+            doc.landscape = (width > height) as _;
+        });
+        let m = self.margins;
+        self.set_margins(Rect {
+            right: m.right + new.right - old.right,
+            bottom: m.bottom + new.bottom - old.bottom,
+            ..m
+        });
     }
 
     /// `UpdateDraggedStaff`: how far a staff can go, and what that does
@@ -823,6 +855,7 @@ impl Master {
         let title = first.map_or(0, |&l| {
             reformat::system_rect(&score, l).top as i32 - self.old_top as i32 * 16
         });
+        let title = self.first_margin.map_or(title, |m| m * 16);
         let mut first_system = true;
         let mut first_on_page = true;
         for &link in &links {

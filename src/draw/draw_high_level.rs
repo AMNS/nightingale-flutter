@@ -48,6 +48,14 @@ pub fn render_view(score: &InterpretedScore, view: &View, renderer: &mut dyn Mus
     }
 }
 
+/// How thick lines are, for a space between staff lines
+pub(super) fn set_widths(space: f32, renderer: &mut dyn MusicRenderer) {
+    let w = crate::prefs::with(|p| p.line_widths);
+    let [staff, ledger, stem, bar] =
+        [w.staff, w.ledger, w.stem, w.barline].map(|n| n as f32 / 100.0 * space);
+    renderer.set_widths(staff, ledger, stem, bar);
+}
+
 fn render(score: &InterpretedScore, view: &View, renderer: &mut dyn MusicRenderer) {
     let num_staves = count_staves(score);
     if num_staves == 0 {
@@ -57,12 +65,7 @@ fn render(score: &InterpretedScore, view: &View, renderer: &mut dyn MusicRendere
     // Line widths from OG, in line spaces: STAFFLW_DFLT, LEDGERLW_DFLT, STEMLW_DFLT and
     // BARLINELW_DFLT (Initialize.cp), as PS_Recompute uses them (PS_Stdio.cp).
     let lnspace = first_staff_lnspace(score);
-    renderer.set_widths(
-        0.08 * lnspace,
-        0.13 * lnspace,
-        0.08 * lnspace,
-        0.10 * lnspace,
-    );
+    set_widths(lnspace, renderer);
 
     let mut ctx = ContextState::new(num_staves);
     ctx.view = *view;

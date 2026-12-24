@@ -197,6 +197,29 @@ fn new_scores_get_parts() {
     check("new", e.score(), &new);
 }
 
+/// Other paper, with the music on it broken into systems anew
+#[test]
+fn page_setup() {
+    for (name, mut e) in editors() {
+        let old = e.score().clone();
+        let answers = e.form(219).unwrap().answers();
+        e.submit(219, &answers).unwrap();
+        assert!(!e.is_changed(), "{name}");
+        let wide = old.page_width_pt > old.page_height_pt;
+        let answers = ["3", if wide { "0" } else { "1" }, "1"].map(String::from);
+        if e.submit(219, &answers).is_err() {
+            continue;
+        }
+        let size = (e.score().page_width_pt, e.score().page_height_pt);
+        assert_eq!(size, if wide { (595.0, 842.0) } else { (842.0, 595.0) });
+        assert_eq!(notes(e.score()).len(), notes(&old).len(), "{name}");
+        check(&name, &old, e.score());
+        assert_eq!(e.page_columns(), 1.min(e.page_count()));
+        e.submit(218, &["1", "1"].map(String::from)).unwrap();
+        assert_eq!(e.page_columns(), e.page_count());
+    }
+}
+
 fn at(x: f32, y: f32) -> PagePoint {
     PagePoint { page: 0, x, y }
 }

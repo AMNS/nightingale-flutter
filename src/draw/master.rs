@@ -29,7 +29,7 @@ pub fn render_master(
     };
     let first = &staves[0];
     let space = first.staff_height as f32 / 16.0 / (first.staff_lines as f32 - 1.0).max(1.0);
-    renderer.set_widths(0.08 * space, 0.13 * space, 0.08 * space, 0.10 * space);
+    super::draw_high_level::set_widths(space, renderer);
     let mut ctx = ContextState::new(staves.len());
     renderer.begin_page(1);
     let header = score.score_header_raw.as_deref();

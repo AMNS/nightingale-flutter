@@ -18,17 +18,24 @@ pub const DEFAULT_TEMPO: i16 = 100;
 pub const FEEDBACK_VELOCITY: u8 = 64;
 const QUARTER: i64 = 480;
 
-/// `modNRVelOffsets` and `modNRDurFactors`, in percent, from the MIDM resource of
-/// Nightingale 5.6. The rest are 0 and 100.
-const MODIFIER_EFFECTS: [(u8, i32, i64); 7] = [
-    (12, 40, 100), // accent
-    (13, 50, 100), // heavy accent
-    (14, 0, 60),   // staccato
-    (15, 10, 40),  // wedge
-    (16, 0, 120),  // tenuto
-    (25, 50, 100), // heavy accent and staccato
-    (30, 0, 50),
-];
+/// `modNRVelOffsets` and `modNRDurFactors`, in percent: what a modifier does. What isn't in the
+/// preferences is from the MIDM resource of Nightingale 5.6.
+fn effect_of(modifier: u8) -> (i32, i64) {
+    crate::prefs::with(|p| {
+        let m = &p.modifiers;
+        let effect = match modifier {
+            12 => m.accent,
+            13 => m.heavy_accent,
+            14 => m.staccato,
+            15 => m.wedge,
+            16 => m.tenuto,
+            25 => m.heavy_accent_staccato,
+            30 => return (0, 50),
+            _ => return (0, 100),
+        };
+        (effect.velocity, effect.duration as i64)
+    })
+}
 
 /// A note to play. Times are in milliseconds from the first one.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -178,8 +185,7 @@ fn effects(score: &InterpretedScore, note: &ANote) -> (i32, i64) {
         .filter(|_| note.first_mod != 0);
     let mut result = (0, 100);
     for m in mods.into_iter().flatten() {
-        let effect = MODIFIER_EFFECTS.iter().find(|e| e.0 == m.mod_code);
-        let (_, velocity, duration) = effect.copied().unwrap_or((0, 0, 100));
+        let (velocity, duration) = effect_of(m.mod_code);
         // As in OG, the last one decides the duration.
         result = (result.0 + velocity, duration);
     }

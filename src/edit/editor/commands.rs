@@ -2,6 +2,7 @@
 
 use super::format::code as format;
 use super::master::code as master;
+use super::preferences::code as preferences;
 use super::{truncated_note, Caret, Done, EditError, Editor, PasteProblem};
 use crate::basic_types::Link;
 use crate::edit::beaming::{self, CantBeam};
@@ -110,6 +111,11 @@ impl Editor {
         let all = [
             (master::MASTER_PAGE, true),
             (format::PAGE_FORMAT, true),
+            (preferences::SCREEN_LAYOUT, true),
+            (preferences::PAGE_SETUP, true),
+            (preferences::PREFERENCES, true),
+            (preferences::DYNAMICS, true),
+            (preferences::MODIFIERS, true),
             (code::PASTE_MERGE, self.can_merge()),
             (code::DOUBLE, !self.selected.is_empty()),
             (
@@ -189,6 +195,11 @@ impl Editor {
     pub fn form(&self, code: i32) -> Option<Form> {
         match code {
             master::MASTER_PAGE | 901..=999 => self.master_form(code),
+            preferences::SCREEN_LAYOUT => Some(self.screen_layout_form()),
+            preferences::PAGE_SETUP => self.page_setup_form(),
+            preferences::PREFERENCES => Some(self.preferences_form()),
+            preferences::DYNAMICS => Some(self.dynamics_form()),
+            preferences::MODIFIERS => Some(self.modifiers_form()),
             code::DOUBLE => self.double_form(),
             code::ADD_SYSTEM => self.add_system_form(),
             code::FILL_EMPTY => self.fill_form(),
@@ -220,6 +231,11 @@ impl Editor {
         let mut asked = Answers::new(answers);
         match code {
             master::MASTER_PAGE | 901..=999 => self.master_submit(code, asked),
+            preferences::SCREEN_LAYOUT => self.set_screen_layout(asked),
+            preferences::PAGE_SETUP => self.set_page(asked),
+            preferences::PREFERENCES => self.set_preferences(asked),
+            preferences::DYNAMICS => self.set_dynamics(asked),
+            preferences::MODIFIERS => self.set_modifiers(asked),
             code::ADD_SYSTEM => self.add_system(Some(match asked.choice() {
                 0 => Overflow::Page,
                 _ => Overflow::Score,
@@ -257,6 +273,7 @@ impl Editor {
     pub fn command(&mut self, code: i32, anyway: bool) -> Result<Done, PasteProblem> {
         match code {
             master::MASTER_PAGE | 901..=999 => self.master_command(code, anyway),
+            preferences::PAGE_SETUP => Err(PasteProblem::Alert(self.alert(EditError::OldHeader))),
             format::PAGE_FORMAT => self.toggle_format(),
             format::HIDE => self.hide_staves(anyway),
             format::SHOW => self.show_staves(anyway),
