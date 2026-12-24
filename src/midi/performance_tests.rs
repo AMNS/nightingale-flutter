@@ -1,7 +1,7 @@
 use super::export::MidiExporter;
-use super::performance::{perform, PlayedNote};
+use super::performance::{perform, Control, FeedbackNote, PlayedNote, Sound};
 use super::player::{Player, Request, Sequence};
-use super::synth::frequency;
+use super::synth::tests::{frequency, sounds, strength as strength_at};
 use crate::basic_types::Link;
 use crate::edit::editor::{Editor, MouseDrag, PlayWhat};
 use crate::edit::place::PagePoint;
@@ -10,7 +10,6 @@ use crate::edit::NoteRef;
 use crate::ngl::interpret::{InterpretedScore, ObjData};
 use crate::ui::tools::TOOLS;
 use std::collections::{HashMap, HashSet};
-use std::f64::consts::TAU;
 
 const RATE: u32 = 44_100;
 
@@ -183,7 +182,7 @@ fn feedback_is_the_note_that_is_entered() {
                 mouse.pitch_y += part(0.302) * 40.0 - 20.0;
             }
             mouse.accident = [0, 0, 2, 4][i % 4];
-            let Some(key) = editor.feedback_key(tool, mouse) else {
+            let Some(feedback) = editor.feedback_note(tool, mouse) else {
                 continue;
             };
             let before: HashMap<Link, Vec<u8>> = pitches(editor.score());
@@ -195,7 +194,12 @@ fn feedback_is_the_note_that_is_entered() {
             };
             let after = pitches(editor.score());
             let entered = after[&note.sync][note.index];
-            assert_eq!(key, entered, "{name} {i} {:?}", before.get(&note.sync));
+            assert_eq!(
+                feedback.key,
+                entered,
+                "{name} {i} {:?}",
+                before.get(&note.sync)
+            );
             tried[i % 3] += 1;
             editor.undo();
         }
@@ -218,7 +222,7 @@ fn pitches(score: &InterpretedScore) -> HashMap<Link, Vec<u8>> {
 }
 
 fn render(notes: &[PlayedNote], seconds: f64) -> Vec<f32> {
-    let mut player = Player::new(RATE);
+    let mut player = Player::new(sounds(), RATE).unwrap();
     player.handle(Request::Play(Sequence::new(notes)));
     let mut all = vec![[0.0; 2]; (seconds * RATE as f64) as usize];
     // The speakers ask for a few hundred samples at a time.
@@ -229,14 +233,7 @@ fn render(notes: &[PlayedNote], seconds: f64) -> Vec<f32> {
 }
 
 fn strength(samples: &[f32], frequency: f64) -> f64 {
-    let (mut re, mut im) = (0.0, 0.0);
-    for (i, s) in samples.iter().enumerate() {
-        let hann = 0.5 - 0.5 * (TAU * i as f64 / samples.len() as f64).cos();
-        let (sin, cos) = (TAU * frequency * i as f64 / RATE as f64).sin_cos();
-        re += *s as f64 * hann * cos;
-        im += *s as f64 * hann * sin;
-    }
-    re.hypot(im)
+    strength_at(samples, RATE, frequency)
 }
 
 /// What comes out of the speakers of a whole violin part has the right pitch at the right
@@ -271,35 +268,65 @@ fn the_player_says_where_it_is_and_stops() {
         end,
         key: 69,
         velocity: 80,
-        channel: 0,
+        part: 1,
     };
-    let mut player = Player::new(1000);
+    let mut player = Player::new(sounds(), RATE).unwrap();
+    let render = |player: &mut Player, ms: usize| {
+        player.render(&mut vec![[0.0; 2]; ms * RATE as usize / 1000]);
+    };
     assert!(player.is_silent() && player.position().is_none());
     let notes = [note(0.0, 100.0), note(100.0, 200.0), note(200.0, 200.0)];
     player.handle(Request::Play(Sequence::new(&notes)));
     assert_eq!(player.position(), Some(0.0));
-    player.render(&mut [[0.0; 2]; 150]);
+    render(&mut player, 150);
     assert_eq!(player.position(), Some(150.0));
-    player.render(&mut [[0.0; 2]; 60]);
+    render(&mut player, 60);
     assert_eq!(player.position(), None);
-    player.render(&mut [[0.0; 2]; 1000]);
+    // The room rings on for a while.
+    let rings_out = |player: &mut Player| (0..10).for_each(|_| render(player, 1000));
+    rings_out(&mut player);
     assert!(player.is_silent());
 
     player.handle(Request::Play(Sequence::new(&[note(0.0, 1e9)])));
-    player.render(&mut [[0.0; 2]; 100]);
+    render(&mut player, 100);
     player.handle(Request::Stop);
     assert_eq!(player.position(), None);
-    player.render(&mut [[0.0; 2]; 1000]);
+    rings_out(&mut player);
     assert!(player.is_silent());
 
     // A key that is heard while entering goes when another takes its place.
-    player.handle(Request::Feedback(Some(60)));
-    player.handle(Request::Feedback(Some(62)));
-    player.render(&mut [[0.0; 2]; 100]);
-    assert!(!player.is_silent());
+    let feedback = |key| FeedbackNote {
+        key,
+        sound: Sound::Patch(40),
+    };
+    player.handle(Request::Feedback(Some(feedback(60))));
+    player.handle(Request::Feedback(Some(feedback(62))));
+    render(&mut player, 1000);
+    let mut out = vec![[0.0; 2]; RATE as usize / 2];
+    player.render(&mut out);
+    let left: Vec<f32> = out.iter().map(|s| s[0]).collect();
+    assert!(strength(&left, frequency(62)) > 5.0 * strength(&left, frequency(60)));
     player.handle(Request::Feedback(None));
-    player.render(&mut [[0.0; 2]; 1000]);
+    rings_out(&mut player);
     assert!(player.is_silent());
+}
+
+/// `CMMIDIProgram`: each part has its own patch, if the score says so.
+#[test]
+fn parts_have_their_patches() {
+    let editor = open("17_capital_regiment_march");
+    let played = editor.perform(PlayWhat::Entire);
+    let at_start = played.controls.iter().filter(|c| c.start == 0.0);
+    let patches: Vec<_> = at_start.map(|c| (c.part, c.control)).collect();
+    // Trumpets, French horns, a trombone
+    let expected = [57, 57, 57, 61, 61, 58, 1, 1, 1];
+    let expected = expected
+        .iter()
+        .zip(1..)
+        .map(|(p, part)| (part, Control::Patch(p - 1)));
+    assert_eq!(patches, expected.collect::<Vec<_>>());
+    let parts: HashSet<u8> = played.notes.iter().map(|n| n.part).collect();
+    assert_eq!(parts, (1..=9).collect());
 }
 
 #[test]

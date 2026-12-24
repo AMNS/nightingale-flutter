@@ -229,6 +229,9 @@ class _ScoreBrowserState extends State<ScoreBrowser> {
       debugPrint('[Nightingale] WARNING: could not find the fonts');
     }
     _fontDir = found ?? '';
+    if (found != null) {
+      loadSounds(folder: '${Directory(found).parent.path}/sounds');
+    }
   }
 
   /// `DocumentSaved`: ask whether to save changes, and do so. False if not to go on.

@@ -43,7 +43,7 @@ use super::texts::{NewEnding, NewTempo, NewText, TextPlace};
 use super::{remove_all, EditError, EditOp, EditSession, NoteRef};
 use crate::basic_types::{Link, NILINK};
 use crate::draw::view::View;
-use crate::midi::performance::{self, Performance};
+use crate::midi::performance::{self, FeedbackNote, Performance};
 use crate::ngl::interpret::{InterpretedScore, ObjData};
 use crate::ngl::writer::NglWriter;
 use crate::ngl::{interpret_heap, NglFile};
@@ -1235,16 +1235,16 @@ impl Editor {
         place::caret_rect(self.score(), caret.before, caret.staffn)
     }
 
-    /// The key to play while the mouse button is down with a tool that enters or moves a
+    /// The note to play while the mouse button is down with a tool that enters or moves a
     /// note. `None` for others, and if the score is set to be silent.
-    pub fn feedback_key(&self, tool: &Tool, mouse: MouseDrag) -> Option<u8> {
+    pub fn feedback_note(&self, tool: &Tool, mouse: MouseDrag) -> Option<FeedbackNote> {
         let score = self.score();
         let (l_dur, grace) = match tool.kind {
             ToolKind::Note(l_dur) => (l_dur, false),
             ToolKind::Grace(l_dur) => (l_dur, true),
             ToolKind::Drag => {
                 let to = place::dragged_pitch(score, mouse.down, mouse.pitch_y, mouse.accident);
-                return to.and_then(|(staffn, n)| performance::feedback_key(score, staffn, n));
+                return to.and_then(|(staffn, n)| performance::feedback_note(score, staffn, n));
             }
             _ => return None,
         };
@@ -1259,7 +1259,7 @@ impl Editor {
             voice: self.look.map(|l| l.voice),
         };
         let (staffn, note_num) = place::entry_pitch(score, &click)?;
-        performance::feedback_key(score, staffn, note_num)
+        performance::feedback_note(score, staffn, note_num)
     }
 
     /// `PlayEntire`, `PlaySelection` or, from the selection or insertion point on,

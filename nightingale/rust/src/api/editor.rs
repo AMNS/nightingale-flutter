@@ -1290,7 +1290,7 @@ pub fn editor_entry_feedback(
 #[flutter_rust_bridge::frb(sync)]
 pub fn editor_sound(tool: i32, page: i32, x: f64, y: f64, pitch_y: f64, accidental: i32) {
     let guard = editor();
-    let key = guard.as_ref().zip(tool_for(tool)).and_then(|(e, tool)| {
+    let note = guard.as_ref().zip(tool_for(tool)).and_then(|(e, tool)| {
         let at = point(page, x, y);
         let mouse = MouseDrag {
             down: at,
@@ -1300,10 +1300,10 @@ pub fn editor_sound(tool: i32, page: i32, x: f64, y: f64, pitch_y: f64, accident
             extend: false,
             add: false,
         };
-        e.feedback_key(tool, mouse)
+        e.feedback_note(tool, mouse)
     });
-    if key.is_some() {
-        audio::request(Request::Feedback(key));
+    if note.is_some() {
+        audio::request(Request::Feedback(note));
     }
 }
 
@@ -1311,6 +1311,12 @@ pub fn editor_sound(tool: i32, page: i32, x: f64, y: f64, pitch_y: f64, accident
 #[flutter_rust_bridge::frb(sync)]
 pub fn editor_silence() {
     audio::request(Request::Feedback(None));
+}
+
+/// Say where the instruments' sounds are. They are read in the background.
+#[flutter_rust_bridge::frb(sync)]
+pub fn load_sounds(folder: String) {
+    audio::load(Path::new(&folder).join(nightingale_core::midi::synth::FILE));
 }
 
 /// Notes that are played together.
@@ -1509,11 +1515,11 @@ static TAKE_BEGAN: Mutex<f64> = Mutex::new(0.0);
 /// answers to its form: play the metronome, and what to play along with. Returns the text of
 /// an alert if that can't be, or empty.
 pub fn editor_take_start() -> String {
-    let notes = editor().as_ref().map(|e| e.take_sequence());
-    let notes = notes.unwrap_or_default();
+    let heard = editor().as_ref().map(|e| e.take_sequence());
+    let heard = heard.unwrap_or_default();
     let mut began = keyboard::now();
-    if !notes.is_empty() {
-        if let Err(alert) = audio::play(Sequence::new(&notes)) {
+    if !heard.notes.is_empty() {
+        if let Err(alert) = audio::play(Sequence::of(&heard)) {
             if let Some(e) = editor().as_mut() {
                 e.cancel_take();
             }

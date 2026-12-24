@@ -8,6 +8,8 @@
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use cpal::{FromSample, SizedSample, Stream, StreamConfig};
 use nightingale_core::midi::player::{Player, Request, Sequence};
+use nightingale_core::midi::synth::Sounds;
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::SeqCst};
 use std::sync::mpsc::{channel, Receiver, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex};
@@ -31,6 +33,8 @@ struct Shared {
 type Reply = Sender<Result<(), String>>;
 
 enum Message {
+    /// Read the instruments' sounds.
+    Load(PathBuf),
     /// Play the performance with this number.
     Play(u64, Sequence, Reply),
     Do(Request),
@@ -58,6 +62,12 @@ fn with_audio<T>(action: impl FnOnce(&mut Audio) -> T) -> T {
             last: 0,
         }
     }))
+}
+
+/// Read the instruments' sounds from this file, which takes about a second.
+pub fn load(path: PathBuf) {
+    // If the thread is gone there is nothing to hear.
+    let _ = with_audio(|a| a.messages.send(Message::Load(path)));
 }
 
 /// Play this from the start, in place of what is being played.
@@ -107,6 +117,7 @@ struct Output {
 fn run(messages: Receiver<Message>, shared: Arc<Shared>) {
     let mut output: Option<Output> = None;
     let mut last_used = Instant::now();
+    let mut sounds = Err("it doesn't know where its instruments are.".to_string());
     loop {
         let message = match &output {
             None => messages.recv().map_err(|_| RecvTimeoutError::Disconnected),
@@ -117,6 +128,15 @@ fn run(messages: Receiver<Message>, shared: Arc<Shared>) {
             shared.ended.store(shared.playing.load(SeqCst), SeqCst);
         }
         let (number, request, reply) = match message {
+            Ok(Message::Load(path)) => {
+                sounds = Sounds::load(&path).map_err(|e| {
+                    format!(
+                        "its instruments can't be read from “{}”: {e}",
+                        path.display()
+                    )
+                });
+                continue;
+            }
             Ok(Message::Play(n, sequence, reply)) => (n, Request::Play(sequence), Some(reply)),
             Ok(Message::Do(request)) => (0, request, None),
             Err(RecvTimeoutError::Timeout) => {
@@ -136,7 +156,8 @@ fn run(messages: Receiver<Message>, shared: Arc<Shared>) {
         );
         if output.is_none() && !quiet {
             shared.silent.store(false, SeqCst);
-            match open(&shared) {
+            let opened = sounds.as_ref().map_err(String::clone);
+            match opened.and_then(|s| open(s, &shared)) {
                 Ok(new) => output = Some(new),
                 Err(e) => {
                     shared.ended.fetch_max(number, SeqCst);
@@ -157,21 +178,22 @@ fn run(messages: Receiver<Message>, shared: Arc<Shared>) {
     }
 }
 
-fn open(shared: &Arc<Shared>) -> Result<Output, String> {
+fn open(sounds: &Sounds, shared: &Arc<Shared>) -> Result<Output, String> {
     let device = cpal::default_host().default_output_device();
     let device = device.ok_or("there is nothing to play sound on.")?;
     let config = device.default_output_config().map_err(|e| e.to_string())?;
     let format = config.sample_format();
     let config = StreamConfig::from(config);
+    let player = Player::new(sounds, config.sample_rate.0)?;
     let (requests, received) = channel();
     let shared = shared.clone();
     let stream = match format {
-        cpal::SampleFormat::F32 => build::<f32>(&device, &config, received, shared),
-        cpal::SampleFormat::F64 => build::<f64>(&device, &config, received, shared),
-        cpal::SampleFormat::I32 => build::<i32>(&device, &config, received, shared),
-        cpal::SampleFormat::I16 => build::<i16>(&device, &config, received, shared),
-        cpal::SampleFormat::U16 => build::<u16>(&device, &config, received, shared),
-        cpal::SampleFormat::U8 => build::<u8>(&device, &config, received, shared),
+        cpal::SampleFormat::F32 => build::<f32>(&device, &config, player, received, shared),
+        cpal::SampleFormat::F64 => build::<f64>(&device, &config, player, received, shared),
+        cpal::SampleFormat::I32 => build::<i32>(&device, &config, player, received, shared),
+        cpal::SampleFormat::I16 => build::<i16>(&device, &config, player, received, shared),
+        cpal::SampleFormat::U16 => build::<u16>(&device, &config, player, received, shared),
+        cpal::SampleFormat::U8 => build::<u8>(&device, &config, player, received, shared),
         other => return Err(format!("the speakers want samples as {other}.")),
     };
     let stream = stream.map_err(|e| e.to_string())?;
@@ -185,11 +207,11 @@ fn open(shared: &Arc<Shared>) -> Result<Output, String> {
 fn build<T: SizedSample + FromSample<f32>>(
     device: &cpal::Device,
     config: &StreamConfig,
+    mut player: Player,
     requests: Receiver<(u64, Request)>,
     shared: Arc<Shared>,
 ) -> Result<Stream, cpal::BuildStreamError> {
     let channels = config.channels.max(1) as usize;
-    let mut player = Player::new(config.sample_rate.0);
     let mut number = 0;
     // Left and right
     let mut samples = vec![[0.0f32; 2]; 8192];
