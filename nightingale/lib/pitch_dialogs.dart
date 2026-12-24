@@ -2,6 +2,8 @@
 
 import 'package:material_ui/material_ui.dart';
 
+import 'dialog_keys.dart';
+
 /// By how much to transpose. All numbers count up, unless [up] is false.
 class TransposeChoice {
   final bool up;
@@ -156,6 +158,34 @@ class _TransposeDialogState extends State<_TransposeDialog> {
   late int _interval = widget.last.interval;
   late bool _slashes = widget.last.slashes;
 
+  /// Which of the menus the arrow keys change: `hilitedItem`. Null until one is used.
+  bool? _arrowsChangeOctave;
+
+  void _done() => Navigator.of(context).pop(
+    TransposeChoice(
+      up: _octaves[_octave].up,
+      octaves: _octaves[_octave].octaves,
+      interval: _interval,
+      slashes: _slashes,
+    ),
+  );
+
+  /// `DoTranspArrowKey`
+  void _onArrow(int right, int down) => setState(() {
+    if (right != 0) {
+      _arrowsChangeOctave = right < 0;
+    } else if (_arrowsChangeOctave == null) {
+      _arrowsChangeOctave = false;
+    } else if (_arrowsChangeOctave!) {
+      _octave = (_octave + down).clamp(0, _octaves.length - 1);
+    } else {
+      final count = widget.diatonic
+          ? diatonicIntervals.length
+          : chromaticIntervals.length;
+      _interval = (_interval + down).clamp(0, count - 1);
+    }
+  });
+
   /// How far it is in all, with the sign.
   String get _semitones {
     final octave = _octaves[_octave];
@@ -167,9 +197,15 @@ class _TransposeDialogState extends State<_TransposeDialog> {
     String name,
     int value,
     List<String> texts,
-    ValueChanged<int> onChanged,
-  ) {
+    ValueChanged<int> onChanged, {
+    required bool marked,
+  }) {
     return DropdownButton<int>(
+      style: marked
+          ? Theme.of(context).textTheme.titleMedium?.copyWith(
+              decoration: TextDecoration.underline,
+            )
+          : null,
       key: ValueKey(name),
       value: value,
       onChanged: (v) => setState(() => onChanged(v ?? value)),
@@ -185,66 +221,70 @@ class _TransposeDialogState extends State<_TransposeDialog> {
     final names = widget.diatonic
         ? diatonicIntervals
         : [for (final i in chromaticIntervals) i.name];
-    return AlertDialog(
-      title: Text(
-        widget.diatonic ? 'Transpose Diatonic' : 'Transpose Chromatic',
-      ),
-      content: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              _menu(
-                'octaves',
-                _octave,
-                [for (final o in _octaves) o.name],
-                (v) => _octave = v,
-              ),
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 8),
-                // The original shows the plus only if there are octaves.
-                child: Text(_octaves[_octave].octaves == 0 ? ' ' : '+'),
-              ),
-              _menu('interval', _interval, names, (v) => _interval = v),
-            ],
-          ),
-          if (!widget.diatonic)
-            Padding(
-              padding: const EdgeInsets.symmetric(vertical: 8),
-              child: Text('= $_semitones semitones'),
+    return DialogKeys(
+      onOk: _done,
+      onArrow: _onArrow,
+      child: AlertDialog(
+        title: Text(
+          widget.diatonic ? 'Transpose Diatonic' : 'Transpose Chromatic',
+        ),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                _menu(
+                  'octaves',
+                  _octave,
+                  [for (final o in _octaves) o.name],
+                  (v) => _octave = v,
+                  marked: _arrowsChangeOctave ?? false,
+                ),
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 8),
+                  // The original shows the plus only if there are octaves.
+                  child: Text(_octaves[_octave].octaves == 0 ? ' ' : '+'),
+                ),
+                _menu(
+                  'interval',
+                  _interval,
+                  names,
+                  (v) => _interval = v,
+                  marked: !(_arrowsChangeOctave ?? true),
+                ),
+              ],
             ),
-          Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Checkbox(
-                value: _slashes,
-                onChanged: (v) => setState(() => _slashes = v ?? false),
+            if (!widget.diatonic)
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 8),
+                child: Text('= $_semitones semitones'),
               ),
-              const Text('Transpose chord-slash notes'),
-            ],
+            Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Checkbox(
+                  value: _slashes,
+                  onChanged: (v) => setState(() => _slashes = v ?? false),
+                ),
+                const Text('Transpose chord-slash notes'),
+              ],
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(),
+            child: const Text('Cancel'),
+          ),
+          TextButton(
+            autofocus: true,
+            onPressed: _done,
+            child: const Text('OK'),
           ),
         ],
       ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.of(context).pop(),
-          child: const Text('Cancel'),
-        ),
-        TextButton(
-          autofocus: true,
-          onPressed: () => Navigator.of(context).pop(
-            TransposeChoice(
-              up: _octaves[_octave].up,
-              octaves: _octaves[_octave].octaves,
-              interval: _interval,
-              slashes: _slashes,
-            ),
-          ),
-          child: const Text('OK'),
-        ),
-      ],
     );
   }
 }

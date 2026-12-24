@@ -66,6 +66,33 @@ void main() {
     expect(pressed(LogicalKeyboardKey.digit1, option: true), 2501);
   });
 
+  test('keys that give another character with Shift', () {
+    final menus = [
+      MenuDto(
+        title: 'Notes',
+        items: [
+          _item(614, 'Add', key: '+'),
+          _item(511, 'Add Page', key: '9', shift: true),
+          _item(510, 'Add System', key: '9'),
+        ],
+        submenuItems: const [],
+      ),
+    ];
+    final all = {for (final i in menus.single.items) i.code: MenuCommand(() {})};
+    int? pressed(String character, PhysicalKeyboardKey key, {bool shift = true}) =>
+        commandForKey(
+          menus,
+          all,
+          key: LogicalKeyboardKey(character.codeUnitAt(0)),
+          physical: key,
+          shift: shift,
+          option: false,
+        );
+    expect(pressed('+', PhysicalKeyboardKey.equal), 614);
+    expect(pressed('(', PhysicalKeyboardKey.digit9), 511);
+    expect(pressed('9', PhysicalKeyboardKey.digit9, shift: false), 510);
+  });
+
   test('a command that can not be used now is not chosen', () {
     expect(pressed(LogicalKeyboardKey.bracketRight), isNull);
     expect(pressed(LogicalKeyboardKey.keyQ), isNull);

@@ -1,3 +1,4 @@
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:nightingale/form_dialog.dart';
@@ -72,5 +73,21 @@ void main() {
     await tester.tap(find.text('Cancel'));
     await tester.pumpAndSettle();
     expect(find.text('Title'), findsNothing);
+  });
+
+  testWidgets('the arrow keys change a number', (tester) async {
+    await show(tester, [
+      _field(FieldKind.number, value: '3', min: 1, max: 4),
+      _field(FieldKind.check, label: 'really', value: '0'),
+    ]);
+    for (var i = 0; i < 3; i++) {
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp);
+    }
+    await tester.pump();
+    expect(find.text('4'), findsOneWidget);
+    await tester.tap(find.text('really'));
+    await tester.tap(find.text('Do It'));
+    await tester.pumpAndSettle();
+    expect(answers, ['4', '1']);
   });
 }

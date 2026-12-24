@@ -10,6 +10,7 @@ import 'src/rust/api/editor.dart';
 import 'src/rust/api/score.dart';
 import 'src/rust/frb_generated.dart';
 import 'file_dialogs.dart';
+import 'dialog_keys.dart';
 import 'form_dialog.dart';
 import 'menus.dart';
 import 'open_scores.dart';
@@ -29,12 +30,17 @@ class NightingaleApp extends StatelessWidget {
   /// To open first, instead of a sample
   final List<String> files;
 
+  static final _navigator = GlobalKey<NavigatorState>();
+
   const NightingaleApp({super.key, this.files = const []});
 
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
       title: 'Nightingale',
+      navigatorKey: _navigator,
+      builder: (context, child) =>
+          CancelKey(navigator: _navigator, child: child!),
       theme: ThemeData(
         colorSchemeSeed: Colors.indigo,
         useMaterial3: true,
@@ -261,6 +267,7 @@ class _ScoreBrowserState extends State<ScoreBrowser> {
       _menusNow(_commands.value),
       commands,
       key: event.logicalKey,
+      physical: event.physicalKey,
       shift: keyboard.isShiftPressed,
       option: keyboard.isAltPressed,
     );

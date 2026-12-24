@@ -3,6 +3,8 @@
 
 import 'package:material_ui/material_ui.dart';
 
+import 'dialog_keys.dart';
+
 import 'src/rust/api/editor.dart';
 
 /// Codes of the tools that ask first.
@@ -326,18 +328,21 @@ class _RehearsalDialogState extends State<_RehearsalDialog> {
 
   @override
   Widget build(BuildContext context) {
-    return AlertDialog(
-      title: const Text('Rehearsal mark'),
-      content: TextField(
-        controller: _text,
-        autofocus: true,
-        maxLength: 15,
-        onChanged: (_) => setState(() {}),
-        onSubmitted: (text) {
-          if (text.isNotEmpty) _ok();
-        },
+    return DialogKeys(
+      onOk: _text.text.isEmpty ? null : _ok,
+      child: AlertDialog(
+        title: const Text('Rehearsal mark'),
+        content: TextField(
+          controller: _text,
+          autofocus: true,
+          maxLength: 15,
+          onChanged: (_) => setState(() {}),
+          onSubmitted: (text) {
+            if (text.isNotEmpty) _ok();
+          },
+        ),
+        actions: _buttons(context, _text.text.isEmpty ? null : _ok),
       ),
-      actions: _buttons(context, _text.text.isEmpty ? null : _ok),
     );
   }
 }
@@ -410,34 +415,37 @@ class _ChordDialogState extends State<_ChordDialog> {
 
   @override
   Widget build(BuildContext context) {
-    return AlertDialog(
-      title: const Text('Chord symbol'),
-      content: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.end,
-            spacing: 12,
-            children: [
-              for (var i = 0; i < 3; i++) _field(i),
-              Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [_field(5), _field(4), _field(3)],
-              ),
-              _field(6),
-            ],
-          ),
-          const SizedBox(height: 8),
-          _Check(
-            'Parentheses around stacked extensions',
-            _parentheses,
-            (v) => setState(() => _parentheses = v),
-          ),
-        ],
+    return DialogKeys(
+      onOk: _empty ? null : _ok,
+      child: AlertDialog(
+        title: const Text('Chord symbol'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.end,
+              spacing: 12,
+              children: [
+                for (var i = 0; i < 3; i++) _field(i),
+                Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [_field(5), _field(4), _field(3)],
+                ),
+                _field(6),
+              ],
+            ),
+            const SizedBox(height: 8),
+            _Check(
+              'Parentheses around stacked extensions',
+              _parentheses,
+              (v) => setState(() => _parentheses = v),
+            ),
+          ],
+        ),
+        actions: _buttons(context, _empty ? null : _ok),
       ),
-      actions: _buttons(context, _empty ? null : _ok),
     );
   }
 }
@@ -502,80 +510,83 @@ class _TempoDialogState extends State<_TempoDialog> {
     // There must be something to enter.
     final marked = _useMm && _metronome.text.contains(RegExp('[0-9]'));
     final ok = _useMm ? marked : _text.text.isNotEmpty;
-    return AlertDialog(
-      title: const Text('Tempo mark'),
-      content: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          SizedBox(
-            width: 360,
-            child: TextField(
-              key: const ValueKey('tempo-text'),
-              controller: _text,
-              autofocus: true,
-              maxLength: 63,
-              decoration: const InputDecoration(
-                labelText: 'Tempo, such as Allegro',
-                counterText: '',
-              ),
-              onChanged: (_) => setState(() {}),
-            ),
-          ),
-          const SizedBox(height: 12),
-          Row(
-            mainAxisSize: MainAxisSize.min,
-            spacing: 8,
-            children: [
-              DropdownButton<int>(
-                key: const ValueKey('beat'),
-                value: _beat,
-                onChanged: _useMm
-                    ? (b) => setState(() => _beat = b ?? _beat)
-                    : null,
-                items: [
-                  for (final MapEntry(:key, :value) in _beats.entries)
-                    DropdownMenuItem(value: key, child: Text(value)),
-                ],
-              ),
-              _Check(
-                'Dotted',
-                _dotted,
-                _useMm ? (v) => setState(() => _dotted = v) : null,
-              ),
-              const Text('='),
-              SizedBox(
-                width: 90,
-                child: TextField(
-                  key: const ValueKey('metronome'),
-                  controller: _metronome,
-                  enabled: _useMm,
-                  onChanged: (_) => setState(() {}),
-                  onSubmitted: (_) {
-                    if (ok) _ok();
-                  },
+    return DialogKeys(
+      onOk: ok ? _ok : null,
+      child: AlertDialog(
+        title: const Text('Tempo mark'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            SizedBox(
+              width: 360,
+              child: TextField(
+                key: const ValueKey('tempo-text'),
+                controller: _text,
+                autofocus: true,
+                maxLength: 63,
+                decoration: const InputDecoration(
+                  labelText: 'Tempo, such as Allegro',
+                  counterText: '',
                 ),
+                onChanged: (_) => setState(() {}),
               ),
-            ],
-          ),
-          _Check(
-            'Set the playback tempo',
-            _useMm,
-            (v) => setState(() => _useMm = v),
-          ),
-          _Check(
-            'Show the metronome mark',
-            _showMm,
-            _useMm ? (v) => setState(() => _showMm = v) : null,
-          ),
-          _Check(
-            'Expanded',
-            _expanded,
-            (v) => setState(() => _expanded = v),
-          ),
-        ],
+            ),
+            const SizedBox(height: 12),
+            Row(
+              mainAxisSize: MainAxisSize.min,
+              spacing: 8,
+              children: [
+                DropdownButton<int>(
+                  key: const ValueKey('beat'),
+                  value: _beat,
+                  onChanged: _useMm
+                      ? (b) => setState(() => _beat = b ?? _beat)
+                      : null,
+                  items: [
+                    for (final MapEntry(:key, :value) in _beats.entries)
+                      DropdownMenuItem(value: key, child: Text(value)),
+                  ],
+                ),
+                _Check(
+                  'Dotted',
+                  _dotted,
+                  _useMm ? (v) => setState(() => _dotted = v) : null,
+                ),
+                const Text('='),
+                SizedBox(
+                  width: 90,
+                  child: TextField(
+                    key: const ValueKey('metronome'),
+                    controller: _metronome,
+                    enabled: _useMm,
+                    onChanged: (_) => setState(() {}),
+                    onSubmitted: (_) {
+                      if (ok) _ok();
+                    },
+                  ),
+                ),
+              ],
+            ),
+            _Check(
+              'Set the playback tempo',
+              _useMm,
+              (v) => setState(() => _useMm = v),
+            ),
+            _Check(
+              'Show the metronome mark',
+              _showMm,
+              _useMm ? (v) => setState(() => _showMm = v) : null,
+            ),
+            _Check(
+              'Expanded',
+              _expanded,
+              (v) => setState(() => _expanded = v),
+            ),
+          ],
+        ),
+        actions: _buttons(context, ok ? _ok : null),
       ),
-      actions: _buttons(context, ok ? _ok : null),
     );
   }
 }

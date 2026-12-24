@@ -1119,10 +1119,18 @@ class ScoreEditorState extends State<ScoreEditor>
     _focus.requestFocus();
   }
 
+  static int _toolForKey(String character) =>
+      toolCodeForKey(character: character);
+
   Future<void> _setDuration() async {
     await _last;
     if (!mounted) return;
-    final choice = await askDuration(context, tools: _tools, last: _duration);
+    final choice = await askDuration(
+      context,
+      tools: _tools,
+      last: _duration,
+      toolForKey: _toolForKey,
+    );
     if (choice != null && mounted) {
       _duration = choice;
       final how = SetDurationDto(
@@ -1150,7 +1158,12 @@ class ScoreEditorState extends State<ScoreEditor>
   Future<void> _addModifiers() async {
     await _last;
     if (!mounted) return;
-    final tool = await askModifier(context, tools: _tools, last: _modifier);
+    final tool = await askModifier(
+      context,
+      tools: _tools,
+      last: _modifier,
+      toolForKey: _toolForKey,
+    );
     if (tool != null && mounted) {
       _modifier = tool;
       await _askThen((_) => editorAddModifiers(tool: tool));
