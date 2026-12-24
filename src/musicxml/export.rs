@@ -4,7 +4,7 @@
 //! they mean, so this first works out where in which measure everything is (`Bars`), and then
 //! writes each part from that.
 //!
-//! Left out: lines (`GRDraw`), chord frames, changes of MIDI patch and pan, and how notes are
+//! Left out: chord frames, changes of MIDI patch and pan, and how notes are
 //! moved from where they would be.
 
 use super::harmony::harmony;
@@ -515,6 +515,7 @@ impl<'a> Exporter<'a> {
         let mut events: Vec<(usize, Event)> = Vec::new();
         let mut wedges: HashMap<i8, Numbers> = HashMap::new();
         let mut shifts: HashMap<i8, Numbers> = HashMap::new();
+        let mut lines: HashMap<i8, Numbers> = HashMap::new();
         // The number of something on a staff from one place to another
         let number = |numbers: &mut HashMap<i8, Numbers>, staffn, from, to| {
             let of_part = numbers
@@ -654,6 +655,22 @@ impl<'a> Exporter<'a> {
                     let dotted = subs.is_none_or(|s| s.header.sub_type == 8);
                     let style = if dotted { "dotted" } else { "light-light" };
                     add(self.place_of(link), 1, false, Kind::Line(style));
+                }
+                ObjData::Graphic(g) if g.graphic_type == GraphicType::GrDraw as i8 => {
+                    let staffn = g.ext_header.staffn;
+                    let (from, to) = (self.place_of(g.first_obj), self.place_of(g.last_obj));
+                    let number = number(&mut lines, staffn, from, to);
+                    let line = |what: &str, x: Ddist, y: Ddist| {
+                        let new = el("bracket").attr("type", what).attr("number", number);
+                        let new = new.attr("line-end", "none").attr("line-type", "solid");
+                        let x = x as f32 * TENTHS / self.staff_height as f32;
+                        let new = new.attr("default-y", tidy(self.tenths(y)));
+                        mark(new.attr("relative-x", tidy(x)), None)
+                    };
+                    if to.is_some() {
+                        add(from, staffn, false, line("start", obj.header.xd, yd));
+                        add(to, staffn, false, line("stop", g.info, g.info2));
+                    }
                 }
                 ObjData::Graphic(g) if !score.is_page_type(g.first_obj) => {
                     let voice = g.voice;

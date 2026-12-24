@@ -100,7 +100,7 @@ doc/DetailedVersionHistory_2012ToPresent.txt and a comparison of its resources w
 
 ### Priority 2: MusicXML
 **Status**: Done, but for trying it with Sibelius and Dorico
-- [x] Export MusicXML File (`src/musicxml/export.rs`): everything but lines, chord frames, and
+- [x] Export MusicXML File (`src/musicxml/export.rs`): everything but chord frames, and
       changes of patch and pan. All the test scores are valid by the DTD, sound the same, and
       open in MuseScore 3
 - [x] Open MusicXML File (`src/musicxml/import.rs`), compressed or not: the music goes through a

@@ -120,6 +120,8 @@ struct Note {
     beams: Vec<String>,
     /// Whether each starts or stops, and its number
     slurs: Vec<(bool, String)>,
+    /// Lines to other notes: whether they start here, and their numbers
+    glissandi: Vec<(bool, String)>,
     mods: Vec<u8>,
     lyrics: Vec<(i16, String)>,
     /// Whether it is a non-arpeggio
@@ -138,6 +140,8 @@ enum MarkKind {
     Pedal(bool),
     /// A dotted or double line in a measure
     Line(i8),
+    /// A line above, below or through the staff, and whether OG has such a line, or its end
+    Stroke(Option<bool>, String),
 }
 
 /// What a text looks like, as far as the file says
@@ -197,6 +201,8 @@ pub(crate) struct Music {
     signs: Vec<(usize, i32, i8, Sign)>,
     credits: Vec<Credit>,
     first_number: i32,
+    /// OG's `numberMeas`: 0 for none, -1 for one on each system, 1 for all
+    numbering: Option<i8>,
     transposed: bool,
     has_beams: bool,
     page: Page,
@@ -409,6 +415,14 @@ impl Music {
                     "harmony" => self.read_harmony(&at, e),
                     "barline" => self.read_barline(&at, e),
                     "print" => {
+                        if at.part == 0 && self.numbering.is_none() {
+                            self.numbering = match e.text_of("measure-numbering").map(str::trim) {
+                                Some("none") => Some(0),
+                                Some("system") => Some(-1),
+                                Some("measure") => Some(1),
+                                _ => None,
+                            };
+                        }
                         let part = &self.parts[at.part];
                         for layout in e.all("staff-layout") {
                             let number = parsed::<i8>(layout.get("number")).unwrap_or(1);
@@ -793,6 +807,16 @@ impl Music {
                         _ => continue,
                     }
                 }
+                "bracket" | "dashes" => match t.get("type") {
+                    Some("start") => {
+                        let hooks = t.get("line-end").is_some_and(|e| e != "none");
+                        let solid = t.get("line-type").is_none_or(|l| l == "solid");
+                        let plain = t.is("bracket") && solid && !hooks;
+                        MarkKind::Stroke(Some(plain), format!("{} {number}", t.name()))
+                    }
+                    Some("stop") => MarkKind::Stroke(None, format!("{} {number}", t.name())),
+                    _ => continue,
+                },
                 "pedal" => match t.get("type") {
                     Some("start") => MarkKind::Pedal(true),
                     Some("stop") => MarkKind::Pedal(false),
@@ -805,6 +829,7 @@ impl Music {
                 _ => continue,
             };
             self.add_mark(&at, staff, half_ln, above, kind);
+            self.move_marks(first, t);
         }
     }
 
@@ -1758,6 +1783,12 @@ impl Music {
                 }
             }
         }
+        if let Some(every) = self.numbering {
+            let old = settings::measure_numbers(score);
+            // They can still be had from the menu.
+            let _ = settings::set_measure_numbers(score, settings::MeasureNumbers { every, ..old });
+        }
+        self.add_glissandi(score, &places, &refs, &mut lose);
         self.add_directions(score, &places, &mut lose);
         self.add_endings(score, &places, &mut lose);
         for credit in &self.credits {
@@ -2084,6 +2115,11 @@ impl Music {
                         texts::insert_text(score, place, &new).map_err(|_| "pedal marks")
                     })
                 }
+                MarkKind::Stroke(Some(false), _) => Err("dashed or hooked lines"),
+                MarkKind::Stroke(Some(true), number) => self
+                    .add_stroke(score, places, (i, m), number, place(false))
+                    .ok_or("lines"),
+                MarkKind::Stroke(None, _) => Ok(()),
                 MarkKind::Line(kind) => {
                     barlines::insert_pseudo_barline(score, sync, *kind).map_err(|_| "barlines")
                 }
@@ -2092,6 +2128,82 @@ impl Music {
                 lose(what);
             }
         }
+    }
+
+    /// Whether two syncs are in one system, as the ends of lines must be
+    fn same_system(&self, places: &Places, a: Link, b: Link) -> bool {
+        let of = |sync: Link| {
+            let mut bars = places.bars.iter();
+            bars.find(|b| b.syncs.contains(&sync)).map(|b| b.system)
+        };
+        of(a) == of(b)
+    }
+
+    /// `glissando` and `slide`, which are lines from note to note in OG
+    fn add_glissandi(
+        &self,
+        score: &mut InterpretedScore,
+        places: &Places,
+        refs: &[Option<NoteRef>],
+        lose: &mut dyn FnMut(&'static str),
+    ) {
+        let mut open: HashMap<(usize, &str, &str), usize> = HashMap::new();
+        for (i, n) in self.notes.iter().enumerate() {
+            // One can end where the next begins.
+            for (is_start, number) in n.glissandi.iter().filter(|g| !g.0) {
+                debug_assert!(!is_start);
+                let Some(from) = open.remove(&(n.part, &*n.xml_voice, &**number)) else {
+                    continue;
+                };
+                let ends = refs[from].zip(refs[i]);
+                let ends = ends.filter(|(a, b)| self.same_system(places, a.sync, b.sync));
+                let made = ends.is_some_and(|(a, b)| texts::insert_line(score, a, b).is_ok());
+                if !made {
+                    lose("glissandi");
+                }
+            }
+            for (_, number) in n.glissandi.iter().filter(|g| g.0) {
+                open.insert((n.part, &*n.xml_voice, &**number), i);
+            }
+        }
+    }
+
+    /// A line that isn't from note to note
+    fn add_stroke(
+        &self,
+        score: &mut InterpretedScore,
+        places: &Places,
+        (i, m): (usize, &Mark),
+        number: &str,
+        half_ln: i16,
+    ) -> Option<()> {
+        let is_end = |o: &&Mark| {
+            let ends = matches!(&o.kind, MarkKind::Stroke(None, n) if n == number);
+            ends && self.same_part(o.staffn, m.staffn) && (o.bar, o.time) >= (m.bar, m.time)
+        };
+        let end = self.marks[i + 1..].iter().find(is_end)?;
+        let from = self.sync_at(places, m.bar, m.time)?;
+        let to = self.sync_at(places, end.bar, end.time)?;
+        if !self.same_system(places, from, to) {
+            return None;
+        }
+        let ctx = crate::context::get_context_at(score, from, m.staffn);
+        let d = |half_ln: i16| (half_ln as i32 * ctx.staff_height as i32 / 8) as Ddist;
+        let x = |m: &Mark| (m.right * ctx.staff_height as f32) as Ddist;
+        // Up to the barline if nothing comes after it
+        let past = end.time > self.bars[end.bar].times.last().copied().unwrap_or(0) + NEAR;
+        let beyond = if past || from == to && end.time > m.time {
+            ctx.staff_height
+        } else {
+            0
+        };
+        let start = (x(m), d(half_ln));
+        let stop = (x(end) + beyond, d(end.half_ln.unwrap_or(half_ln)));
+        let voice = crate::edit::place::notes_of(score, from).iter();
+        let voice = { voice }.find(|n| n.header.staffn == m.staffn);
+        let voice = voice.map_or(NOONE, |n| n.voice);
+        texts::insert_stroke(score, (m.staffn, voice), [from, to], [start, stop]);
+        Some(())
     }
 
     fn same_part(&self, a: i8, b: i8) -> bool {
@@ -2307,11 +2419,15 @@ fn read_notations(note: &mut Note, xml: &El) {
                 Some("stop") => note.tied_l = true,
                 _ => {}
             },
-            "slur" => {
+            "slur" | "glissando" | "slide" => {
                 let number = e.get("number").unwrap_or("1").to_owned();
+                let all = match e.is("slur") {
+                    true => &mut note.slurs,
+                    false => &mut note.glissandi,
+                };
                 match e.get("type") {
-                    Some("start") => note.slurs.push((true, number)),
-                    Some("stop") => note.slurs.push((false, number)),
+                    Some("start") => all.push((true, number)),
+                    Some("stop") => all.push((false, number)),
                     _ => {}
                 }
             }
