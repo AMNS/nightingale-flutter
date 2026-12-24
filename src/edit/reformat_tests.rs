@@ -1,0 +1,396 @@
+//! Reformatting, justifying and respacing the sample scores.
+
+use super::clipboard_tests::faults;
+use super::editor::{Editor, PasteProblem};
+use super::reformat::{measures_in, reformat, CantReformat, Reformat, Reformatted};
+use super::sign_tests::{contradictions, pitches, read, samples};
+use super::{EditOp, EditSession, NoteRef};
+use crate::basic_types::{Link, NILINK};
+use crate::draw::draw_high_level::render_score;
+use crate::ngl::interpret::{InterpretedScore, ObjData};
+use crate::ngl::writer::NglWriter;
+use crate::render::CommandRenderer;
+use crate::time_stamps::{end_meas_search, measure_of};
+
+fn of_kind(score: &InterpretedScore, is_it: fn(&ObjData) -> bool) -> Vec<Link> {
+    let all = score.walk().filter(|o| is_it(&o.data));
+    all.map(|o| o.index).collect()
+}
+
+fn systems(score: &InterpretedScore) -> Vec<Link> {
+    of_kind(score, |d| matches!(d, ObjData::System(_)))
+}
+
+fn pages(score: &InterpretedScore) -> Vec<Link> {
+    of_kind(score, |d| matches!(d, ObjData::Page(_)))
+}
+
+/// Each sync, and when it is in the score.
+fn times(score: &InterpretedScore) -> Vec<(Link, i32)> {
+    let mut measure = 0;
+    let mut all = Vec::new();
+    for o in score.walk() {
+        match &o.data {
+            ObjData::Measure(m) => measure = m.l_time_stamp,
+            ObjData::Sync(s) => all.push((o.index, measure + s.time_stamp as i32)),
+            _ => {}
+        }
+    }
+    all
+}
+
+/// Everything that is drawn.
+fn drawing(score: &InterpretedScore) -> Vec<String> {
+    let mut renderer = CommandRenderer::new();
+    render_score(score, &mut renderer);
+    let all = renderer.commands().iter();
+    all.map(|c| format!("{c:?}")).collect()
+}
+
+/// The links of pages, systems, staves and measures that are wrong.
+fn bad_structure(score: &InterpretedScore) -> Vec<String> {
+    let mut wrong = Vec::new();
+    let (mut page, mut system, mut measure) = (NILINK, NILINK, NILINK);
+    for o in score.walk() {
+        let ok = match &o.data {
+            ObjData::Page(p) => std::mem::replace(&mut page, o.index) == p.l_page,
+            ObjData::System(s) => {
+                std::mem::replace(&mut system, o.index) == s.l_system && s.page_l == page
+            }
+            ObjData::Measure(m) => {
+                std::mem::replace(&mut measure, o.index) == m.l_measure && m.system_l == system
+            }
+            ObjData::Staff(s) => s.system_l == system,
+            _ => true,
+        };
+        if !ok {
+            wrong.push(format!("L{}", o.index));
+        }
+    }
+    wrong
+}
+
+fn all_ways(score: &InterpretedScore) -> Vec<(&'static str, Reformat)> {
+    let usual = Reformat::usual(score);
+    vec![
+        ("as many as fit", usual),
+        (
+            "one",
+            Reformat {
+                measures: Some(1),
+                ..usual
+            },
+        ),
+        (
+            "at most three, justified",
+            Reformat {
+                measures: Some(3),
+                justify: true,
+                ..usual
+            },
+        ),
+        (
+            "exactly five",
+            Reformat {
+                measures: Some(5),
+                exactly: true,
+                ..usual
+            },
+        ),
+        (
+            "one system to a page",
+            Reformat {
+                systems: false,
+                systems_per_page: Some(1),
+                title_margin: 20,
+                ..usual
+            },
+        ),
+    ]
+}
+
+fn reformat_all(score: &mut InterpretedScore, how: &Reformat) -> Result<Reformatted, CantReformat> {
+    let all = systems(score);
+    reformat(score, all[0], all[all.len() - 1], how)
+}
+
+#[test]
+fn reformatting_keeps_the_music() {
+    let mut changed = 0;
+    let mut refused = Vec::new();
+    for (name, score) in samples() {
+        let score = super::EditSession::new(score).score().clone();
+        let sounding = pitches(&score);
+        let when = times(&score);
+        let before = contradictions(&score).len();
+        let had = faults(&score).len();
+        for (way, how) in all_ways(&score) {
+            let name = format!("{name}, {way}");
+            let mut new = score.clone();
+            let done = match reformat_all(&mut new, &how) {
+                Ok(done) => done,
+                Err(e) => {
+                    refused.push((name, e));
+                    continue;
+                }
+            };
+            changed += done.changed as usize;
+            if done.changed {
+                new.heaps_raw = None;
+            }
+            assert!(pitches(&new) == sounding, "{name}");
+            assert!(times(&new) == when, "{name}");
+            let wrong = contradictions(&new);
+            assert!(wrong.len() <= before, "{name}: {wrong:#?}");
+            let wrong = faults(&new);
+            assert!(wrong.len() <= had, "{name}: {wrong:#?}");
+            assert_eq!(bad_structure(&new), Vec::<String>::new(), "{name}");
+            // Nothing below the bottom of a page, and no empty pages.
+            let height = new.page_height_pt * 16.0;
+            for s in systems(&new) {
+                let Some(ObjData::System(s)) = new.get(s).map(|o| &o.data) else {
+                    unreachable!()
+                };
+                assert!((s.system_rect.bottom as f32) < height, "{name}");
+            }
+            let holders = systems(&new);
+            let used: std::collections::BTreeSet<_> = holders
+                .iter()
+                .map(|&s| super::place::page_of(&new, s))
+                .collect();
+            assert_eq!(used.len(), pages(&new).len(), "{name}");
+            if let Some(most) = how.measures {
+                for &s in &holders {
+                    let real = measures_in(&new, s).into_iter();
+                    let real = real.filter(|&m| !super::barlines::is_fake(&new, m));
+                    assert!(real.count() <= most as usize, "{name}");
+                }
+            }
+            // It can be saved.
+            let saved = read(&NglWriter::new().write_to_bytes(&new).unwrap());
+            let (a, b) = (drawing(&new), drawing(&saved));
+            assert_eq!(a.len(), b.len(), "{name}");
+            let moved = a.iter().zip(&b).find(|(a, b)| a != b);
+            assert_eq!(moved, None, "{name}");
+        }
+    }
+    println!("{refused:#?}");
+    assert!(changed > 150, "{changed}");
+}
+
+fn open(name: &str) -> Editor {
+    let path = format!("{}/tests/fixtures/{name}.ngl", env!("CARGO_MANIFEST_DIR"));
+    Editor::open(&std::fs::read(path).unwrap()).unwrap()
+}
+
+/// Where the last barline of each system is, if nothing comes after it, and the right end.
+fn right_ends(score: &InterpretedScore) -> Vec<(i32, i32)> {
+    let ends = systems(score).into_iter().filter_map(|s| {
+        let last = *measures_in(score, s).last().unwrap();
+        let header = &score.get(last).unwrap().header;
+        let ends_it = end_meas_search(score, last) == header.right;
+        ends_it.then(|| (header.xd as i32, super::reformat::staff_length(score, s)))
+    });
+    ends.collect()
+}
+
+#[test]
+fn justified_systems_are_full() {
+    let mut editor = open("wedding_12_swiss_ann");
+    let three = Reformat {
+        measures: Some(3),
+        ..Reformat::usual(editor.score())
+    };
+    editor.select_all();
+    assert!(editor.reformat_range().unwrap().has_first);
+    let done = editor.reformat(&three, false).unwrap();
+    assert!(done.page == Some(0) && done.note.is_empty());
+    let ragged = right_ends(editor.score());
+    let short = |ends: &[(i32, i32)]| ends.iter().filter(|e| e.0 < e.1 - 200).count();
+    assert!(short(&ragged) > ragged.len() / 2, "{ragged:?}");
+
+    editor.select_all();
+    // It would take a lot of stretching.
+    assert!(matches!(editor.justify(false), Err(PasteProblem::Ask(_))));
+    let done = editor.justify(true).unwrap();
+    let full = right_ends(editor.score());
+    // Four have so little in them that not even five times the normal spacing is enough.
+    assert_eq!(short(&full), 4, "{full:?}");
+    assert!(done.note.contains("can't justify"), "{}", done.note);
+    // Each measure starts after the one before, and what is in it is inside.
+    for s in systems(editor.score()) {
+        let measures = measures_in(editor.score(), s);
+        let xd = |l: Link| editor.score().get(l).unwrap().header.xd;
+        assert!(measures.windows(2).all(|w| xd(w[0]) < xd(w[1])));
+    }
+    let two_undos = [editor.undo(), editor.undo(), editor.undo()];
+    assert_eq!(two_undos, [Some(0), Some(0), None]);
+}
+
+#[test]
+fn respacing_asks_before_it_reformats() {
+    let mut editor = open("wedding_12_swiss_ann");
+    let sounding = pitches(editor.score());
+    let before = systems(editor.score()).len();
+    editor.select_all();
+    let (least, most) = editor.spacing().unwrap();
+    assert!(0 < least && least <= most, "{least} {most}");
+    assert!(matches!(
+        editor.respace(200, false),
+        Err(PasteProblem::Ask(_))
+    ));
+    assert!(!editor.can_undo());
+    editor.respace(200, true).unwrap();
+    assert!(systems(editor.score()).len() > before + 5);
+    assert!(pitches(editor.score()) == sounding);
+    editor.select_all();
+    assert_eq!(editor.spacing(), Some((200, 200)));
+    editor.undo();
+    assert_eq!(systems(editor.score()).len(), before);
+
+    // Closer together, everything still fits, so there is nothing to ask.
+    editor.select_all();
+    editor.respace(30, false).unwrap();
+    assert_eq!(systems(editor.score()).len(), before);
+    editor.select_all();
+    editor
+        .reformat(&Reformat::usual(editor.score()), false)
+        .unwrap();
+    assert!(systems(editor.score()).len() < before);
+    assert!(pitches(editor.score()) == sounding);
+}
+
+#[test]
+fn a_big_paste_gets_the_room_it_needs() {
+    let mut editor = open("wedding_12_swiss_ann");
+    let before = systems(editor.score()).len();
+    editor.select_all();
+    editor.copy().unwrap();
+    // At the end of the selection, in place of everything
+    editor.paste(false).unwrap();
+    editor.paste(false).unwrap();
+    assert_eq!(faults(editor.score()), Vec::<String>::new());
+    editor.select_all();
+    editor.respace(80, true).unwrap();
+    assert!(systems(editor.score()).len() > before);
+    assert_eq!(faults(editor.score()), Vec::<String>::new());
+    let ends = right_ends(editor.score());
+    assert!(ends.iter().all(|e| e.0 <= e.1 + 32), "{ends:?}");
+}
+
+/// Every beam: which it is, whether it is half of one, and if so whether the first.
+fn beams(score: &InterpretedScore) -> Vec<(Link, u8, u8)> {
+    let all = score.walk().filter_map(|o| match &o.data {
+        ObjData::BeamSet(b) => Some((o.index, b.cross_system, b.first_system)),
+        _ => None,
+    });
+    all.collect()
+}
+
+/// Notes of voice 1 that could be beamed together, from the last `n` of a measure to the
+/// first `n` of the next.
+fn across_a_barline(score: &InterpretedScore, n: usize) -> Option<Vec<NoteRef>> {
+    let mut run: Vec<(NoteRef, Link)> = Vec::new();
+    for o in score.walk() {
+        let ObjData::Sync(_) = o.data else { continue };
+        let notes = &score.notes[&o.header.first_sub_obj];
+        let Some(index) = notes.iter().position(|n| n.voice == 1) else {
+            continue;
+        };
+        let note = &notes[index];
+        if note.rest || note.in_chord || note.beamed || note.header.sub_type < 5 {
+            run.clear();
+            continue;
+        }
+        let sync = o.index;
+        run.push((NoteRef { sync, index }, measure_of(score, sync)?));
+        if let Some(from) = run.len().checked_sub(2 * n) {
+            let last = &run[from..];
+            let (a, b) = last.split_at(n);
+            let same = |v: &[(NoteRef, Link)]| v.iter().all(|x| x.1 == v[0].1);
+            if same(a) && same(b) && a[0].1 != b[0].1 {
+                return Some(last.iter().map(|r| r.0).collect());
+            }
+        }
+    }
+    None
+}
+
+#[test]
+fn beams_across_a_break_are_divided_and_joined_again() {
+    let mut tried = [0; 2];
+    for (name, score) in samples() {
+        for n in [1, 2] {
+            let mut session = EditSession::new(score.clone());
+            // Free all notes first, so that there are enough to choose from.
+            let mut all = Vec::new();
+            for o in session.score().walk() {
+                if let ObjData::Sync(_) = o.data {
+                    let count = session.score().notes[&o.header.first_sub_obj].len();
+                    all.extend((0..count).map(|index| NoteRef {
+                        sync: o.index,
+                        index,
+                    }));
+                }
+            }
+            if session.apply(EditOp::Unbeam(all)).is_err() {
+                continue;
+            }
+            let Some(notes) = across_a_barline(session.score(), n) else {
+                continue;
+            };
+            // Not if there is a system break there already.
+            let before = beams(session.score()).len();
+            let beamed = session.apply(EditOp::Beam(notes));
+            let old = beams(session.score());
+            if beamed.is_err() || old.len() != before + 1 {
+                continue;
+            }
+            let whole = |b: &&(Link, u8, u8)| b.1 == 0;
+            let count = old.iter().filter(whole).count();
+
+            let mut new = session.score().clone();
+            let one = Reformat {
+                measures: Some(1),
+                ..Reformat::usual(&new)
+            };
+            let done = reformat_all(&mut new, &one).unwrap();
+            let now = beams(&new);
+            assert_eq!(now.iter().filter(whole).count(), count - 1, "{name}");
+            let halves: Vec<_> = now.iter().filter(|b| b.1 != 0).map(|b| b.2).collect();
+            // One note on each side is not enough for a half, so those get flags.
+            let expected: &[u8] = if n == 1 { &[] } else { &[1, 0] };
+            assert_eq!(halves, expected, "{name}");
+            assert_eq!(done.truncated.beams, (n == 1) as usize, "{name}");
+            assert!(faults(&new).len() <= faults(&score).len(), "{name}");
+            if n == 2 {
+                let usual = Reformat::usual(&new);
+                reformat_all(&mut new, &usual).unwrap();
+                let now = beams(&new);
+                let halves = now.iter().filter(|b| b.1 != 0).count();
+                // Unless there is a break there again
+                assert!(halves == 0 && now.len() == count || halves == 2, "{name}");
+                tried[1] += (halves == 0) as usize;
+            } else {
+                tried[0] += 1;
+            }
+        }
+    }
+    assert!(tried.iter().all(|t| *t > 1), "{tried:?}");
+}
+
+/// Most of the samples were last laid out by OG's own Reformat, so there is nothing to do to
+/// them. The rest have systems that were squeezed later, or other margins.
+#[test]
+fn what_og_laid_out_stays_as_it_is() {
+    let all = samples();
+    let count = all.len();
+    let mut changed = Vec::new();
+    for (name, mut score) in all {
+        let usual = Reformat::usual(&score);
+        if reformat_all(&mut score, &usual).unwrap().changed {
+            changed.push(name);
+        }
+    }
+    assert!(count - changed.len() >= 44, "{changed:?}");
+}

@@ -27,13 +27,14 @@
 - [x] Making and removing tuplets (`tuplets.rs`)
 - [x] Insertion point; cut, copy and paste (`clipboard.rs`)
 - [x] Symbol-by-symbol comparison with OG's PostScript (`tests/og_postscript.rs`)
-- [ ] Paste Merge; Reformat (a system that gets too much pasted into it is squeezed)
+- [x] Reformat, Justify and Respace (`reformat.rs`, `cross_system.rs`, `src/respace.rs`)
+- [ ] Paste Merge; moving measures and systems up and down; adding systems and pages
 - [x] Menu bar from the original's menus (`src/ui/menu_bar.rs`, `nightingale/lib/menus.dart`); most commands still to do
 - [x] Opening and saving any file, MIDI export, asking before quitting with changes
 - [x] Sound: notes as they are entered and dragged; Play Entire, Continue Play and Play Selection
       (`src/midi/performance.rs`, `player.rs`, `synth.rs`, `nightingale/rust/src/audio.rs`)
 - [ ] Mute Part, playback speed, patches, pedal, pan; other sounds than the built-in one
-- [ ] Dragging notes sideways, cut and paste
+- [ ] Dragging notes sideways
 
 ### Priority 2: MusicXML Import Polish
 **Status**: IN PROGRESS (parsing complete, rendering issues remain)

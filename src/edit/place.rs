@@ -96,6 +96,13 @@ pub(super) fn is_system_end(data: &ObjData) -> bool {
     )
 }
 
+/// The page an object is on, counting from 0.
+pub fn page_of(score: &InterpretedScore, link: Link) -> usize {
+    let up_to = score.walk().take_while(|o| o.index != link);
+    let pages = up_to.filter(|o| matches!(o.data, ObjData::Page(_)));
+    pages.count().saturating_sub(1)
+}
+
 /// `SetCurrentSystem`.
 pub(super) fn system_at(score: &InterpretedScore, p: PagePoint) -> Option<SystemHere> {
     let mut context = ContextState::new(crate::draw::helpers::count_staves(score));

@@ -18,7 +18,7 @@ use crate::space_time::{
     sync_width_right, timesig_width_right, NoteWidthInfo, SpacingConfig, EMPTY_MEAS_WIDTH,
     IDEAL_SPACE_MAP, STD_LINEHT_F,
 };
-use crate::time_stamps::{end_meas_search, measure_spine};
+use crate::time_stamps::{calc_note_l_dur, end_meas_search, measure_spine};
 use std::collections::{BTreeMap, BTreeSet};
 
 /// Offset of `spaceMap` in the N103/N105 score header: nine longs, in STDIST.
@@ -457,12 +457,17 @@ fn make_room_before(items: &[Item], before: &mut [i32], at: &mut [i32], config: 
 }
 
 /// The room a system's last measure needs, in DDIST: that of its contents or, if it
-/// has none, of its barline. `MeasJustWidth` (OG DSUtils.cp:984).
-fn meas_just_width(score: &InterpretedScore, measure: Link, staff_height: Ddist) -> i32 {
+/// has none, of its barline. `MeasJustWidth` and `MeasOccupiedWidth` (OG DSUtils.cp).
+pub(crate) fn meas_just_width(score: &InterpretedScore, measure: Link, staff_height: Ddist) -> i32 {
     let to_ddist = |std: i16| stdist_to_ddist(std as f32, staff_height) as i32;
-    let (objects, width) = measure_positions(score, measure);
-    if let Some(&(last, at)) = objects.last() {
-        return xd_of(score, last) + to_ddist(width - at);
+    if let Some(last) = measure_spine(score, measure).last() {
+        // SymLikelyWidthRight: as much as its duration calls for, or it needs itself
+        let own = extents(score, last.link).values().map(|e| e.right).max();
+        let width = match last.is_sync {
+            true => ideal_space_after(score, measure, last.link).max(heads_width(score, last.link)),
+            false => own.unwrap_or(0),
+        };
+        return xd_of(score, last.link) + to_ddist(width);
     }
     let subs = score
         .get(measure)
@@ -471,6 +476,38 @@ fn meas_just_width(score: &InterpretedScore, measure: Link, staff_height: Ddist)
     bar_type
         .map_or(0, |t| to_ddist(measure_width_right(t as u8)))
         .max(1)
+}
+
+/// `IdealSpace` for the longest note or rest of a sync, with its measure's spacing.
+fn ideal_space_after(score: &InterpretedScore, measure: Link, sync: Link) -> i16 {
+    let percent = match score.get(measure).map(|o| &o.data) {
+        Some(ObjData::Measure(m)) if m.space_percent > 0 => m.space_percent as f32,
+        _ => 100.0,
+    };
+    let key = score.get(sync).map_or(NILINK, |o| o.header.first_sub_obj);
+    let notes = score.notes.get(&key).into_iter().flatten();
+    let durations = notes.map(|n| calc_note_l_dur(score, n, sync));
+    let space = f_ideal_space_by_map(durations.max().unwrap_or(0), &space_map(score));
+    ((percent / 100.0 * space) as i32 / FINE) as i16
+}
+
+/// `SymWidthRight` of a sync without what is to the right of its noteheads.
+fn heads_width(score: &InterpretedScore, sync: Link) -> i16 {
+    let key = score.get(sync).map_or(NILINK, |o| o.header.first_sub_obj);
+    let notes = score.notes.get(&key).map_or(&[][..], |v| v);
+    let mut staves: BTreeMap<i8, Vec<NoteWidthInfo>> = BTreeMap::new();
+    for n in notes {
+        let stem_down = notes.iter().any(|m| m.voice == n.voice && m.ystem > m.yd);
+        staves
+            .entry(n.header.staffn)
+            .or_default()
+            .push(NoteWidthInfo {
+                note_to_right: n.other_stem_side && !stem_down,
+                ..width_info(n)
+            });
+    }
+    let widths = staves.values().map(|w| sync_width_right(w, true));
+    widths.max().unwrap_or(0)
 }
 
 /// Respace the measure that starts at `measure`, and fit its system around it.
@@ -511,14 +548,99 @@ pub fn respace_measures(score: &mut InterpretedScore, first: Link, last: Link) {
         }
         measure = next;
     }
-    fit_system(score, &widths, staff_height);
+    fit_system(score, &widths, staff_height, true);
+}
+
+/// `RespaceBars` for the Respace command: give the measures of one system from `first` to
+/// `last` `percent` of normal spacing. Returns whether the system is now too long; it is
+/// left so.
+pub fn respace_to(score: &mut InterpretedScore, measures: &[Link], percent: i16) -> bool {
+    let Some(&first) = measures.first() else {
+        return false;
+    };
+    let staff_height = get_context_at(score, first, 1).staff_height;
+    let mut widths = Vec::new();
+    for &measure in measures {
+        let (positions, width) = positions_at(score, measure, percent as i32);
+        let width = stdist_to_ddist(width as f32, staff_height) as i32;
+        for (link, at) in positions {
+            set_xd(score, link, stdist_to_ddist(at as f32, staff_height) as i32);
+        }
+        if let Some(ObjData::Measure(m)) = score.get_mut(measure).map(|o| &mut o.data) {
+            m.space_percent = percent;
+        }
+        center_whole_meas_rests(score, measure, width, staff_height);
+        widths.push((measure, width));
+    }
+    fit_system(score, &widths, staff_height, false)
+}
+
+/// `SysJustFact`: how much a system's measures have to be stretched to fill it, and the
+/// width of its staves and of its last measure. `None` if it has no barline but the first.
+pub fn just_factor(score: &InterpretedScore, system: Link) -> Option<(f64, i32, i32)> {
+    let measures = crate::edit::reformat::measures_in(score, system);
+    let (&first, &last) = (measures.first()?, measures.last()?);
+    if first == last {
+        return None;
+    }
+    let context = get_context_at(score, first, 1);
+    let staff_width = (context.staff_right - context.staff_left) as i32;
+    let last_width = meas_just_width(score, last, context.staff_height);
+    let start = xd_of(score, first);
+    let now = xd_of(score, last) + last_width - start;
+    let factor = (staff_width - start) as f64 / now.max(1) as f64;
+    Some((factor, staff_width, last_width))
+}
+
+/// `MAXSPACE`: the widest spacing there can be, in percent of normal.
+pub const MAX_SPACE: i32 = 500;
+
+/// `JustifySystem` and `StretchToSysEnd`: stretch or squeeze a system's measures to fill it.
+/// Returns whether it has any. The error is how many percent of normal would be needed, if
+/// that is too much.
+pub fn justify_system(score: &mut InterpretedScore, system: Link) -> Result<bool, i32> {
+    let Some((factor, staff_width, last_width)) = just_factor(score, system) else {
+        return Ok(false);
+    };
+    if factor * 100.0 > MAX_SPACE as f64 {
+        return Err((factor * 100.0) as i32);
+    }
+    // In tenths of a percent, as in OG
+    let factor = (factor * 1000.0) as i64;
+    let stretch = |x: i32| (x as i64 * factor / 1000) as i32;
+    let measures = crate::edit::reformat::measures_in(score, system);
+    let (last, others) = measures.split_last().expect("there are two");
+    let start = xd_of(score, measures[0]);
+    for &m in others {
+        set_xd(score, m, stretch(xd_of(score, m) - start) + start);
+        let inside = score.get(m).map_or(NILINK, |o| o.header.right);
+        for link in range(score, inside, end_meas_search(score, m)) {
+            set_xd(score, link, stretch(xd_of(score, link)));
+        }
+        if let Some(ObjData::Measure(d)) = score.get_mut(m).map(|o| &mut o.data) {
+            d.space_percent = stretch(d.space_percent as i32) as i16;
+        }
+    }
+    set_xd(score, *last, staff_width - last_width);
+    for w in measures.windows(2) {
+        let width = xd_of(score, w[1]) - xd_of(score, w[0]);
+        set_width(score, w[0], width);
+    }
+    set_width(score, *last, last_width);
+    Ok(true)
 }
 
 /// `PositionWholeMeasures` and `PositionSysByTable`: give measures their new widths,
-/// move the measures after it, and squeeze the system if it is now too long.
-fn fit_system(score: &mut InterpretedScore, widths: &[(Link, i32)], staff_height: Ddist) {
+/// move the measures after it, and if the system is now too long, squeeze it if `squeeze`.
+/// Returns whether it was too long.
+fn fit_system(
+    score: &mut InterpretedScore,
+    widths: &[(Link, i32)],
+    staff_height: Ddist,
+    squeeze: bool,
+) -> bool {
     let Some(&(first_changed, _)) = widths.first() else {
-        return;
+        return false;
     };
     // The System to the left, and the measures it holds.
     let mut system = first_changed;
@@ -532,7 +654,7 @@ fn fit_system(score: &mut InterpretedScore, widths: &[(Link, i32)], staff_height
         ObjData::System(s) => Some((s.system_rect.right - s.system_rect.left) as i32),
         _ => None,
     }) else {
-        return;
+        return false;
     };
     let mut measures = Vec::new();
     let mut cur = score.get(system).map_or(NILINK, |o| o.header.right);
@@ -567,7 +689,8 @@ fn fit_system(score: &mut InterpretedScore, widths: &[(Link, i32)], staff_height
     // last notes that much closer to the barline.
     let room = sys_width - start;
     // PositionSysByTable
-    if needed >= room && needed > 0 && room > 0 {
+    let too_long = needed >= room && needed > 0 && room > 0;
+    if too_long && squeeze {
         let squeeze = |x: i32| (x as i64 * room as i64 / needed as i64) as i32;
         for &m in &measures {
             set_xd(score, m, squeeze(xd_of(score, m) - start) + start);
@@ -594,6 +717,7 @@ fn fit_system(score: &mut InterpretedScore, widths: &[(Link, i32)], staff_height
         let width = right - xd_of(score, m);
         set_width(score, m, width);
     }
+    too_long
 }
 
 /// `CenterWholeMeasRests`: center whole-measure rests in the space after any key
@@ -689,7 +813,7 @@ pub fn move_system_start(score: &mut InterpretedScore, first: Link, shift: Ddist
 }
 
 /// `SetMeasWidth`.
-fn set_width(score: &mut InterpretedScore, measure: Link, width: i32) {
+pub(crate) fn set_width(score: &mut InterpretedScore, measure: Link, width: i32) {
     let key = score
         .get(measure)
         .map_or(NILINK, |o| o.header.first_sub_obj);

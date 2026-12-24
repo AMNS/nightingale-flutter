@@ -12,11 +12,13 @@
 pub mod attached;
 pub mod barlines;
 pub mod clipboard;
+pub mod cross_system;
 pub mod editor;
 pub mod grace;
 pub mod marks;
 pub mod notes;
 pub mod place;
+pub mod reformat;
 pub mod select;
 pub mod signs;
 pub mod slurs;
@@ -280,6 +282,10 @@ pub enum EditError {
     CrossPart,
     /// Slurs or ties would be inside others.
     NestedSlurs,
+    /// The score can't be laid out that way.
+    CantReformat(reformat::CantReformat),
+    /// A system would have to be stretched to this percentage of normal spacing.
+    CantJustify(i32),
     /// There is no key signature on this staff to cancel.
     NoKeyToCancel(i8),
 }
@@ -293,7 +299,9 @@ pub struct EditSession {
 }
 
 impl EditSession {
-    pub fn new(score: InterpretedScore) -> Self {
+    pub fn new(mut score: InterpretedScore) -> Self {
+        // In some files the links between pages, systems and measures are out of date.
+        reformat::fix_structure(&mut score);
         Self {
             score,
             undo: Vec::new(),
@@ -973,6 +981,8 @@ mod tests;
 mod clipboard_tests;
 #[cfg(test)]
 mod mark_tests;
+#[cfg(test)]
+mod reformat_tests;
 #[cfg(test)]
 mod sign_tests;
 #[cfg(test)]

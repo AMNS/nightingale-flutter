@@ -515,6 +515,21 @@ fn antikink(score: &mut InterpretedScore, slur: Link, old_length: i32) {
     }
 }
 
+/// `InitAntikink` and `Antikink`: make slurs that `change` makes shorter flatter too.
+pub(super) fn keep_slurs_flat(
+    score: &mut InterpretedScore,
+    change: impl FnOnce(&mut InterpretedScore),
+) {
+    let slurs = score.walk().filter(|o| matches!(o.data, ObjData::Slur(_)));
+    let before: Vec<_> = slurs
+        .filter_map(|o| Some((o.index, slur_length(score, o.index)?)))
+        .collect();
+    change(score);
+    for (slur, length) in before {
+        antikink(score, slur, length);
+    }
+}
+
 /// Give a note the accidental that makes `wanted` the one in effect on it.
 fn show_pitch(score: &mut InterpretedScore, at: NoteRef, wanted: u8) {
     let Some(note) = place::notes_of(score, at.sync).get(at.index) else {
