@@ -87,6 +87,31 @@ jobs:
               7z a "$RUNNER_TEMP/packed/Nightingale-windows-x64.zip" Nightingale ;;
           esac
 
+      # Nobody here has Windows, so at least see that it starts and shows a score.
+      - name: Try it on Windows
+        if: matrix.device == 'windows'
+        shell: pwsh
+        run: |
+          foreach ($dll in 'msvcp140.dll', 'vcruntime140.dll', 'vcruntime140_1.dll') {
+            if (-not (Test-Path "Nightingale\$dll")) { throw "$dll is not in it" }
+          }
+          $score = Resolve-Path ..\tests\fixtures\15_selfsame_twin.ngl
+          $app = Start-Process .\Nightingale\Nightingale.exe -ArgumentList $score -PassThru
+          Start-Sleep 20
+          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+          $screen = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+          $picture = New-Object System.Drawing.Bitmap $screen.Width, $screen.Height
+          [System.Drawing.Graphics]::FromImage($picture).CopyFromScreen(0, 0, 0, 0, $picture.Size)
+          $picture.Save("$env:RUNNER_TEMP\windows.png")
+          if ($app.HasExited) { throw "It stopped with code $($app.ExitCode)" }
+          Stop-Process $app
+
+      - uses: actions/upload-artifact@v4
+        if: matrix.device == 'windows' && !cancelled()
+        with:
+          name: Picture-windows
+          path: ${{ runner.temp }}/windows.png
+
       - uses: actions/upload-artifact@v4
         with:
           name: Nightingale-${{ matrix.device }}
@@ -105,6 +130,7 @@ jobs:
     steps:
       - uses: actions/download-artifact@v4
         with:
+          pattern: Nightingale-*
           path: packed
           merge-multiple: true
 
