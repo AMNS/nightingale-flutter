@@ -347,7 +347,7 @@ pub(super) fn clef_changed(
 }
 
 /// `MoveModNRs`: move what is attached to a note, but for tremolo slashes.
-fn move_mods(score: &mut InterpretedScore, first: Link, half_lines: i16) {
+pub(super) fn move_mods(score: &mut InterpretedScore, first: Link, half_lines: i16) {
     const MOD_TREMOLO1: u8 = 24;
     const MOD_TREMOLO6: u8 = 29;
     for m in score.modnrs.get_mut(&first).into_iter().flatten() {

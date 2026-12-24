@@ -25,6 +25,10 @@ abstract final class Command {
   static const reformat = 516;
   static const justify = 517;
   static const insertByPosition = 603;
+  static const transpose = 609;
+  static const transposeDiatonic = 610;
+  static const deleteRedundantAccidentals = 613;
+  static const addRedundantAccidentals = 614;
   static const beam = 1102;
   static const tuplet = 1106;
   static const goTo = 701;

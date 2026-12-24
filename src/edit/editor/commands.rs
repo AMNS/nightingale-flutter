@@ -3,11 +3,12 @@
 use super::{truncated_note, Caret, Done, EditError, Editor, PasteProblem};
 use crate::basic_types::Link;
 use crate::edit::beaming::{self, CantBeam};
+use crate::edit::pitches::{self, Change};
 use crate::edit::reformat::{self, CantReformat, Way};
 use crate::edit::select::Selected;
-use crate::edit::{place, spans};
+use crate::edit::{place, spans, MarkRef, NoteRef};
 use crate::ngl::interpret::{InterpretedScore, ObjData};
-use crate::obj_types::PartInfo;
+use crate::obj_types::{GraphicType, PartInfo};
 use crate::time_stamps::measure_of;
 use crate::ui::move_meas_sys::{move_meas_sys_state, MoveFacts, MoveMeasSysState};
 use std::collections::BTreeMap;
@@ -23,6 +24,12 @@ pub mod code {
     pub const MOVE_MEASURES_DOWN: i32 = 522;
     pub const MOVE_SYSTEM_UP: i32 = 523;
     pub const MOVE_SYSTEM_DOWN: i32 = 524;
+    pub const TRANSPOSE: i32 = 609;
+    pub const TRANSPOSE_DIATONIC: i32 = 610;
+    pub const RESPELL: i32 = 612;
+    pub const DELETE_REDUNDANT: i32 = 613;
+    pub const ADD_REDUNDANT: i32 = 614;
+    pub const CHECK_RANGE: i32 = 615;
     pub const FLIP_DIRECTION: i32 = 621;
     pub const BEAM_BY_BEAT: i32 = 1101;
     pub const BREAK_BEAM: i32 = 1103;
@@ -35,11 +42,19 @@ impl Editor {
         let can = self.can_move();
         let beamed = self.has_beamed();
         let notes = self.has_notes();
+        let chord_symbols = !self.selected_chord_symbols().is_empty();
         let all = [
             (code::MOVE_MEASURES_UP, can.move_meas_up),
             (code::MOVE_MEASURES_DOWN, can.move_meas_down),
             (code::MOVE_SYSTEM_UP, can.move_system_up),
             (code::MOVE_SYSTEM_DOWN, can.move_system_down),
+            (code::TRANSPOSE, notes || chord_symbols),
+            (code::TRANSPOSE_DIATONIC, notes || chord_symbols),
+            (code::RESPELL, notes || chord_symbols),
+            (code::DELETE_REDUNDANT, notes),
+            (code::ADD_REDUNDANT, notes),
+            // OG wants a note to be selected for this too, and then checks the whole score.
+            (code::CHECK_RANGE, notes),
             (code::FLIP_DIRECTION, notes),
             (code::BEAM_BY_BEAT, notes),
             (code::BREAK_BEAM, beamed),
@@ -55,11 +70,100 @@ impl Editor {
             code::MOVE_MEASURES_DOWN => self.move_measures(Way::Down),
             code::MOVE_SYSTEM_UP => self.move_system(Way::Up),
             code::MOVE_SYSTEM_DOWN => self.move_system(Way::Down),
+            code::RESPELL => self.change_pitches(Change::Respell, false),
+            code::CHECK_RANGE => {
+                self.check_range();
+                Ok(Done::default())
+            }
             code::FLIP_DIRECTION => self.flip_direction(),
             code::BEAM_BY_BEAT => self.beam_by_beat(anyway),
             code::BREAK_BEAM => self.break_beams(),
             code::FLIP_FRACTIONAL_BEAM => self.flip_fractional_beams(),
             _ => Ok(Done::default()),
+        }
+    }
+
+    fn selected_chord_symbols(&self) -> Vec<Link> {
+        let texts = self.selected.iter().filter_map(|s| match s {
+            Selected::Mark(MarkRef::Text(link)) => Some(*link),
+            _ => None,
+        });
+        let is_chord = |l: &Link| match self.score().get(*l).map(|o| &o.data) {
+            Some(ObjData::Graphic(g)) => g.graphic_type == GraphicType::GrChordSym as i8,
+            _ => false,
+        };
+        texts.filter(is_chord).collect()
+    }
+
+    /// `Transpose`, `DTranspose` or `Respell` for what is selected. With `slashes`, also for
+    /// chord slashes.
+    pub fn change_pitches(&mut self, change: Change, slashes: bool) -> Result<Done, PasteProblem> {
+        let notes = self.selected_notes();
+        let chords = self.selected_chord_symbols();
+        let nothing = match change {
+            Change::Chromatic {
+                octaves,
+                steps,
+                semitones,
+            } => (octaves, steps, semitones) == (0, 0, 0),
+            Change::Diatonic { octaves, steps } => (octaves, steps) == (0, 0),
+            Change::Respell => false,
+        };
+        if nothing || notes.is_empty() && chords.is_empty() {
+            return Ok(Done::default());
+        }
+        self.change_selected(|score| {
+            let odd = pitches::change_pitches(score, &notes, &chords, change, slashes)?;
+            let note = |n: usize, what: &str| {
+                format!(
+                    "Transposing {n} {what}(s) led to at least triple sharps or flats; they were \
+                     simplified."
+                )
+            };
+            let mut all = Vec::new();
+            if odd.notes > 0 {
+                all.push(note(odd.notes, "note"));
+            }
+            if odd.chord_symbols > 0 {
+                all.push(note(odd.chord_symbols, "chord symbol"));
+            }
+            Ok(all.join("\n\n"))
+        })
+    }
+
+    /// `DelRedundantAccs`, for the selected notes.
+    pub fn delete_redundant(&mut self, only_soft: bool) -> Result<Done, PasteProblem> {
+        self.change_accidentals(|score, notes| pitches::delete_redundant(score, notes, only_soft))
+    }
+
+    /// `AddRedundantAccs`, for the selected notes.
+    pub fn add_redundant(&mut self, naturals: bool) -> Result<Done, PasteProblem> {
+        self.change_accidentals(|score, notes| pitches::add_redundant(score, notes, naturals))
+    }
+
+    fn change_accidentals(
+        &mut self,
+        change: impl FnOnce(&mut InterpretedScore, &[NoteRef]) -> bool,
+    ) -> Result<Done, PasteProblem> {
+        let notes = self.selected_notes();
+        let mut score = self.score().clone();
+        if !change(&mut score, &notes) {
+            return Ok(Done::default());
+        }
+        self.change_selected(|old| {
+            *old = score;
+            Ok(String::new())
+        })
+    }
+
+    /// `CheckRange`: select the notes that are out of the range of their instruments, and
+    /// nothing else.
+    pub fn check_range(&mut self) {
+        let found = pitches::out_of_range(self.score());
+        self.selected = found.into_iter().map(Selected::Note).collect();
+        if self.selected.is_empty() {
+            let tail = self.score().walk().last().map(|o| o.index);
+            self.caret = tail.map(|before| Caret { before, staffn: 1 });
         }
     }
 
@@ -351,7 +455,6 @@ impl Editor {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::edit::NoteRef;
 
     fn open(name: &str) -> Editor {
         let path = format!("{}/tests/fixtures/{name}.ngl", env!("CARGO_MANIFEST_DIR"));
@@ -393,6 +496,12 @@ mod tests {
             (code::MOVE_MEASURES_DOWN, "Move Measures Down"),
             (code::MOVE_SYSTEM_UP, "Move System Up"),
             (code::MOVE_SYSTEM_DOWN, "Move System Down"),
+            (code::TRANSPOSE, "Transpose Chromatic…"),
+            (code::TRANSPOSE_DIATONIC, "Transpose Diatonic…"),
+            (code::RESPELL, "Enharmonic Respell"),
+            (code::DELETE_REDUNDANT, "Delete Redundant Accidentals"),
+            (code::ADD_REDUNDANT, "Add Redundant Accidentals…"),
+            (code::CHECK_RANGE, "Check Range"),
             (code::FLIP_DIRECTION, "Flip Direction"),
             (code::BEAM_BY_BEAT, "Beam by Beat"),
             (code::BREAK_BEAM, "Break Beam Before"),
@@ -474,7 +583,7 @@ mod tests {
             for i in [0, 1, measures.len() - 2] {
                 select_measure(&mut editor, measures[i]);
                 for code in editor.commands() {
-                    if code == code::BREAK_BEAM || code == code::FLIP_FRACTIONAL_BEAM {
+                    if !matches!(code, 521..=524 | code::FLIP_DIRECTION | code::BEAM_BY_BEAT) {
                         continue;
                     }
                     let before = editor.selected.clone();
@@ -490,6 +599,47 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn transposing_takes_the_chord_symbols_along() {
+        let mut editor = open("04_eating_humble_pie");
+        let had = editor.score().clone();
+        editor.select_all();
+        assert!(editor.commands().contains(&code::TRANSPOSE));
+        let octave_up = Change::Chromatic {
+            octaves: 1,
+            steps: 1,
+            semitones: 2,
+        };
+        assert_eq!(
+            editor.change_pitches(octave_up, true).unwrap().page,
+            Some(0)
+        );
+        let chords = |score: &InterpretedScore| {
+            let all = score.walk().filter_map(|o| match &o.data {
+                ObjData::Graphic(g) if g.graphic_type == GraphicType::GrChordSym as i8 => {
+                    score.graphic_strings.get(&o.header.first_sub_obj).cloned()
+                }
+                _ => None,
+            });
+            all.collect::<Vec<String>>()
+        };
+        let (before, after) = (chords(&had), chords(editor.score()));
+        assert_eq!(before.len(), after.len());
+        println!("{:?} {:?}", &before[..6], &after[..6]);
+        assert!(before.iter().zip(&after).all(|(a, b)| a != b));
+        let far = Change::Chromatic {
+            octaves: 4,
+            steps: 0,
+            semitones: 0,
+        };
+        let Err(PasteProblem::Alert(alert)) = editor.change_pitches(far, true) else {
+            panic!("too high");
+        };
+        assert!(alert.contains("above 127"), "{alert}");
+        editor.undo();
+        assert_eq!(chords(editor.score()), before);
     }
 
     #[test]

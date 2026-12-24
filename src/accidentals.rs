@@ -123,13 +123,25 @@ fn fix_accidental(score: &mut InterpretedScore, from: Link, staffn: i8, pos: i16
                 }
                 // OG also matches rests here, whose yqpit is -1 (middle C). That
                 // would end the search early, so skip them.
-                if let Some(n) = notes
-                    .iter_mut()
-                    .find(|n| n.header.staffn == staffn && !n.rest && qd2half_ln(n.yqpit) == pos)
-                {
+                // OG fixes only the first, but voices can share a line or space.
+                let (mut found, mut fixed) = (false, false);
+                let same = |n: &&mut ANote| {
+                    n.header.staffn == staffn && !n.rest && qd2half_ln(n.yqpit) == pos
+                };
+                for n in notes.iter_mut().filter(same) {
+                    found = true;
                     if n.accident == 0 {
                         n.accident = acc_keep;
                         n.acc_soft = true;
+                        fixed = true;
+                    }
+                }
+                if found {
+                    // It had this by a tie, without effect on notes after it. They stay as
+                    // they were too, which OG doesn't see to.
+                    let before = acc_before(score, cur, staffn, pos);
+                    if fixed && barlines > 0 && before != acc_keep {
+                        fix_accidental(score, right, staffn, pos, before);
                     }
                     return;
                 }

@@ -18,6 +18,7 @@ pub mod editor;
 pub mod grace;
 pub mod marks;
 pub mod notes;
+pub mod pitches;
 pub mod place;
 pub mod reformat;
 pub mod select;
@@ -232,6 +233,10 @@ pub enum EditError {
     Unison(NoteRef),
     /// A rest has no pitch.
     IsRest,
+    /// Double sharps can't go up an augmented unison.
+    CantSharpen,
+    /// A MIDI note number would be out of range.
+    PitchRange,
     /// The voice has a note or rest in this sync already, so a rest cannot go there.
     VoiceHasNote(i8),
     /// The voice has a rest in this sync, so nothing else can go there.
@@ -848,6 +853,10 @@ fn set_note_pitch(
     let (staffn, old_pos) = (note.header.staffn, qd2half_ln(note.yqpit));
     del_note_fix_accs(score, at.sync, staffn, old_pos, note.accident);
     notes::set_pitch(score, at.sync, &mut note, half_ln, accident);
+    let down = qd2half_ln(note.yqpit) - old_pos;
+    if note.first_mod != NILINK && down != 0 {
+        signs::move_mods(score, note.first_mod, down);
+    }
     let same_pitch = existing_note(score, key, |n| {
         n.voice == note.voice && !n.rest && n.yqpit == note.yqpit
     });
@@ -984,6 +993,8 @@ mod beaming_tests;
 mod clipboard_tests;
 #[cfg(test)]
 mod mark_tests;
+#[cfg(test)]
+mod pitches_tests;
 #[cfg(test)]
 mod reformat_tests;
 #[cfg(test)]
