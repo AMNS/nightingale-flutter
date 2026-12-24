@@ -3,7 +3,7 @@ import 'dart:io' show File;
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 
-import 'package:flutter/foundation.dart' show kDebugMode;
+import 'package:flutter/foundation.dart' show Int32List, kDebugMode;
 import 'package:flutter/scheduler.dart' show Ticker;
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
@@ -172,11 +172,12 @@ class _ScoreEditorState extends State<ScoreEditor>
   /// Pages that are on the screen or near it. Others are not kept, since a page
   /// can take tens of megabytes.
   final Map<int, _PageImage> _images = {};
-  EditorStateDto _state = const EditorStateDto(
+  EditorStateDto _state = EditorStateDto(
     changedPage: -1,
     pageCount: 0,
     alert: '',
-    selection: [],
+    selection: const [],
+    commands: Int32List(0),
     canPaste: false,
     hasNotes: false,
     hasBeamed: false,
@@ -275,6 +276,10 @@ class _ScoreEditorState extends State<ScoreEditor>
         when(_state.hasNotes, editorTuplet),
         text: _state.hasTupled ? 'Remove Tuplet' : 'Create Tuplet',
       ),
+      for (final code in _state.commands)
+        code: MenuCommand(
+          () => _askThen((yes) => editorCommand(code: code, anyway: yes)),
+        ),
       Command.goTo: MenuCommand(_goToPage),
       Command.goToSelection: MenuCommand(
         selected || _state.caret != null ? _goToSelection : null,

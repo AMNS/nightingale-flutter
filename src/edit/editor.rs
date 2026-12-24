@@ -3,6 +3,8 @@
 //! The front end passes mouse positions here and shows what comes back. As in OG,
 //! an edit that cannot be done shows an alert and changes nothing.
 
+mod commands;
+
 use super::clipboard::{self, Clip};
 use super::cross_system::Truncated;
 use super::marks::{MOD_FERMATA, MOD_TREMOLO1};
@@ -1253,6 +1255,16 @@ impl Editor {
             EditError::CantReformat(CantReformat::FirstSystemTooTall) => {
                 "Can't reformat: the first system is too tall for a page because of the first \
                  page's extra top margin. Reduce the extra top margin."
+                    .into()
+            }
+            EditError::CantReformat(CantReformat::OnlySystem) => {
+                "Nightingale can't remove the only system on a page. Use Reformat to combine \
+                 pages."
+                    .into()
+            }
+            EditError::CantReformat(CantReformat::AllMeasures) => {
+                "Nightingale can't move all of the measures out of a system. Use Reformat \
+                 instead."
                     .into()
             }
             EditError::CantReformat(CantReformat::NoLayout) => {
