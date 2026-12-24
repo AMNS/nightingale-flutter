@@ -1,8 +1,9 @@
 name: Release
 
-# A tag like v0.0.1-alpha builds the app for each system and puts it in a draft of a release,
-# to be looked at and published by hand. Pull requests that change how it is built are built
-# too, and leave the same files as artifacts.
+# A tag like v0.0.1-alpha builds the app for Linux and Windows and puts it in a draft of a
+# release, to be looked at and published by hand. The Mac app is made on a Mac with
+# `make package` and added to the draft, since GitHub hardly ever has a Mac free.
+# Pull requests that change how it is built are built too, and leave the same files as artifacts.
 on:
   push:
     tags: ['v*']
@@ -11,7 +12,6 @@ on:
       - .github/workflows/release.yml
       - nightingale/pubspec.yaml
       - nightingale/linux/**
-      - nightingale/macos/**
       - nightingale/windows/**
       - nightingale/rust_builder/**
   workflow_dispatch:
@@ -28,7 +28,6 @@ jobs:
         include:
           # The oldest there is, so that it runs on older systems too
           - { device: linux, os: ubuntu-22.04 }
-          - { device: macos, os: macos-latest }
           - { device: windows, os: windows-latest }
     runs-on: ${{ matrix.os }}
     defaults:
@@ -78,10 +77,6 @@ jobs:
             linux)
               mv build/linux/x64/release/bundle Nightingale
               tar czf "$RUNNER_TEMP/packed/Nightingale-linux-x64.tar.gz" Nightingale ;;
-            macos)
-              # Unlike zip, this keeps the links and signatures in it.
-              ditto -c -k --keepParent build/macos/Build/Products/Release/Nightingale.app \
-                "$RUNNER_TEMP/packed/Nightingale-macos.zip" ;;
             windows)
               mv build/windows/x64/runner/Release Nightingale
               7z a "$RUNNER_TEMP/packed/Nightingale-windows-x64.zip" Nightingale ;;
@@ -120,9 +115,7 @@ jobs:
 
   draft:
     name: Draft the release
-    # Also if a build failed: GitHub sometimes has no Mac free. Then `make package` on a Mac
-    # makes the missing file, to be added to the draft by hand.
-    if: ${{ !cancelled() && startsWith(github.ref, 'refs/tags/v') }}
+    if: startsWith(github.ref, 'refs/tags/v')
     needs: build
     runs-on: ubuntu-latest
     permissions:

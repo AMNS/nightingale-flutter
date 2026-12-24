@@ -91,7 +91,7 @@ doc/DetailedVersionHistory_2012ToPresent.txt and a comparison of its resources w
 - [x] An edition for others, 0.0.1-alpha, that looks as much like OG as it can: no samples or
       buttons, a floating palette, OG's background, native file dialogs (`edition.dart`).
       `make run-release` shows it. A tag like v0.0.1-alpha drafts a release with builds for
-      macOS, Windows and Linux (`.github/workflows/release.yml`)
+      Windows and Linux (`.github/workflows/release.yml`); `make package` on a Mac makes the Mac's
 - Left out: Combine Parts (by request); NoteScan and Finale ETF files, MIDI Map, the Test menu;
   Paste as Cue and artificial harmonics, which OG never finished
 
