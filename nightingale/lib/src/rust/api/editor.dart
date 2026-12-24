@@ -6,8 +6,8 @@
 import '../frb_generated.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These functions are ignored because they are not marked as `pub`: `act`, `drag`, `editor`, `look`, `point`, `rect_dto`, `take_fonts`, `tool_for`, `write_file`
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
+// These functions are ignored because they are not marked as `pub`: `act_or_ask`, `act`, `drag`, `editor`, `look`, `point`, `rect_dto`, `take_fonts`, `tool_for`, `write_file`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
 
 /// Open the contents of an .ngl file, in place of any score open before.
 Future<EditorStateDto> editorOpen({required List<int> data}) =>
@@ -81,8 +81,30 @@ Future<EditorStateDto> editorCut() =>
 
 /// Paste what was last cut or copied in place of what is selected, or at the insertion
 /// point. With `pin`, if there are not staves enough below that, as low as it fits.
-Future<PasteResultDto> editorPaste({required bool pin}) =>
+Future<AskedDto> editorPaste({required bool pin}) =>
     RustLib.instance.api.crateApiEditorEditorPaste(pin: pin);
+
+ReformatRangeDto? editorReformatRange() =>
+    RustLib.instance.api.crateApiEditorEditorReformatRange();
+
+/// Rearrange the systems with anything selected. `anyway` is the answer to the question.
+Future<AskedDto> editorReformat(
+        {required ReformatDto how, required bool anyway}) =>
+    RustLib.instance.api.crateApiEditorEditorReformat(how: how, anyway: anyway);
+
+/// Stretch or squeeze the systems with anything selected to fill their staves.
+Future<AskedDto> editorJustify({required bool anyway}) =>
+    RustLib.instance.api.crateApiEditorEditorJustify(anyway: anyway);
+
+SpacingDto? editorSpacing() =>
+    RustLib.instance.api.crateApiEditorEditorSpacing();
+
+/// Give the measures with anything selected `percent` of normal spacing, from 10 to 500.
+/// `reformat` is the answer to the question.
+Future<AskedDto> editorRespace(
+        {required int percent, required bool reformat}) =>
+    RustLib.instance.api
+        .crateApiEditorEditorRespace(percent: percent, reformat: reformat);
 
 Future<EditorStateDto> editorUndo() =>
     RustLib.instance.api.crateApiEditorEditorUndo();
@@ -305,6 +327,31 @@ List<ToolDto> paletteTools() =>
 int toolCodeForKey({required String character}) =>
     RustLib.instance.api.crateApiEditorToolCodeForKey(character: character);
 
+/// What came of something that may have to ask first.
+class AskedDto {
+  final EditorStateDto state;
+
+  /// Nothing was done yet: ask this, and if the answer is yes, call the function again and
+  /// tell it so. Or empty.
+  final String question;
+
+  const AskedDto({
+    required this.state,
+    required this.question,
+  });
+
+  @override
+  int get hashCode => state.hashCode ^ question.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is AskedDto &&
+          runtimeType == other.runtimeType &&
+          state == other.state &&
+          question == other.question;
+}
+
 /// A page of the open score, as drawn.
 class EditorPageDto {
   /// Stands for what is on the page, whatever the resolution.
@@ -370,6 +417,7 @@ class EditorPagesDto {
 class EditorStateDto {
   /// The page to redraw, counting from 0, or -1 for none.
   final int changedPage;
+  final int pageCount;
 
   /// Text of an alert to show, or empty.
   final String alert;
@@ -395,6 +443,7 @@ class EditorStateDto {
 
   const EditorStateDto({
     required this.changedPage,
+    required this.pageCount,
     required this.alert,
     required this.selection,
     this.caret,
@@ -410,6 +459,7 @@ class EditorStateDto {
   @override
   int get hashCode =>
       changedPage.hashCode ^
+      pageCount.hashCode ^
       alert.hashCode ^
       selection.hashCode ^
       caret.hashCode ^
@@ -427,6 +477,7 @@ class EditorStateDto {
       other is EditorStateDto &&
           runtimeType == other.runtimeType &&
           changedPage == other.changedPage &&
+          pageCount == other.pageCount &&
           alert == other.alert &&
           selection == other.selection &&
           caret == other.caret &&
@@ -634,31 +685,6 @@ class PageRectDto {
           bottom == other.bottom;
 }
 
-/// What came of pasting.
-class PasteResultDto {
-  final EditorStateDto state;
-
-  /// Nothing was pasted yet: ask this, and if the answer is yes, paste with `pin`. Or
-  /// empty.
-  final String question;
-
-  const PasteResultDto({
-    required this.state,
-    required this.question,
-  });
-
-  @override
-  int get hashCode => state.hashCode ^ question.hashCode;
-
-  @override
-  bool operator ==(Object other) =>
-      identical(this, other) ||
-      other is PasteResultDto &&
-          runtimeType == other.runtimeType &&
-          state == other.state &&
-          question == other.question;
-}
-
 /// Notes that are played together.
 class PlayedDto {
   /// Milliseconds after the first ones.
@@ -713,6 +739,102 @@ class PlayingDto {
           runtimeType == other.runtimeType &&
           played == other.played &&
           alert == other.alert;
+}
+
+/// What the Reformat dialog asks. See `reformat::Reformat`.
+class ReformatDto {
+  final bool systems;
+
+  /// 0 for as many as fit.
+  final int measures;
+  final bool exactly;
+  final bool justify;
+
+  /// 0 for as many as fit.
+  final int systemsPerPage;
+  final int titleMargin;
+
+  const ReformatDto({
+    required this.systems,
+    required this.measures,
+    required this.exactly,
+    required this.justify,
+    required this.systemsPerPage,
+    required this.titleMargin,
+  });
+
+  @override
+  int get hashCode =>
+      systems.hashCode ^
+      measures.hashCode ^
+      exactly.hashCode ^
+      justify.hashCode ^
+      systemsPerPage.hashCode ^
+      titleMargin.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is ReformatDto &&
+          runtimeType == other.runtimeType &&
+          systems == other.systems &&
+          measures == other.measures &&
+          exactly == other.exactly &&
+          justify == other.justify &&
+          systemsPerPage == other.systemsPerPage &&
+          titleMargin == other.titleMargin;
+}
+
+/// What `editor_reformat` would do something to.
+class ReformatRangeDto {
+  final String title;
+
+  /// Whether the score's first system is among them, so the margin above it counts.
+  final bool hasFirst;
+
+  /// The extra margin at the top of the first page now, in points.
+  final int titleMargin;
+
+  const ReformatRangeDto({
+    required this.title,
+    required this.hasFirst,
+    required this.titleMargin,
+  });
+
+  @override
+  int get hashCode => title.hashCode ^ hasFirst.hashCode ^ titleMargin.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is ReformatRangeDto &&
+          runtimeType == other.runtimeType &&
+          title == other.title &&
+          hasFirst == other.hasFirst &&
+          titleMargin == other.titleMargin;
+}
+
+/// The narrowest and widest spacing of the measures with anything selected, in percent of
+/// normal.
+class SpacingDto {
+  final int least;
+  final int most;
+
+  const SpacingDto({
+    required this.least,
+    required this.most,
+  });
+
+  @override
+  int get hashCode => least.hashCode ^ most.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is SpacingDto &&
+          runtimeType == other.runtimeType &&
+          least == other.least &&
+          most == other.most;
 }
 
 /// A tempo mark. `beat` is the duration code of a beat.
