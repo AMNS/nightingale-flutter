@@ -25,6 +25,11 @@ build: $(BINDINGS) fresh-pods  ## Build a release of the app
 
 bindings: $(BINDINGS)  ## Generate the Dart side of the Rust API, if it is out of date
 
+# They are not in git. If any is missing, make them all again.
+ifneq ($(words $(wildcard $(APP)/lib/src/rust/api/*.dart)),$(words $(filter-out %/mod.rs,$(wildcard $(APP)/rust/src/api/*.rs))))
+.PHONY: $(BINDINGS)
+endif
+
 # Also after a checkout that changes the API, since that makes its files newer.
 $(BINDINGS): $(API) $(PACKAGES) | codegen-tool
 	@rm -f $(APP)/rust/src/frb_generated.rs  # one that is out of date gives errors
