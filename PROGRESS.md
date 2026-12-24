@@ -94,6 +94,8 @@ doc/DetailedVersionHistory_2012ToPresent.txt and a comparison of its resources w
       buttons, a floating palette, OG's background, native file dialogs (`edition.dart`).
       `make run-release` shows it. A tag like v0.0.1-alpha drafts a release with builds for
       Windows and Linux (`.github/workflows/release.yml`); `make package` on a Mac makes the Mac's
+- [x] Spacing as in 6.0: lyrics and arpeggio signs make room for themselves
+      (`SyncGraphicWidthLR`), and ledger lines of notes in a row don't touch (`ConsiderLedgerLines`)
 - Left out: Combine Parts (by request); NoteScan and Finale ETF files, MIDI Map, the Test menu;
   Paste as Cue and artificial harmonics, which OG never finished
 

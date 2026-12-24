@@ -175,20 +175,38 @@ fn noteheads_and_stems() {
     assert!(stems * 10 < total, "{stems} of {total} stems differ");
 }
 
-/// These files are spaced as OG left them. Others have lyrics, which are not
-/// considered yet, or were adjusted by hand.
+/// These files are spaced as OG left them, two of them with lyrics. Others were adjusted by hand.
+/// All are from before OG kept ledger lines apart, so measures with some in a row don't count.
 #[test]
 fn spacing() {
     let share_close = |v: &[f32]| {
         let close = v.iter().filter(|r| (**r - 1.0).abs() < 0.05).count();
         100 * close / v.len()
     };
-    for name in ["tc_55_1.ngl", "17_capital_regiment_march.ngl"] {
+    // And how many gaps must be right
+    for (name, least) in [
+        ("tc_55_1.ngl", 95),
+        ("17_capital_regiment_march.ngl", 90),
+        ("01_me_and_lucy.ngl", 90),
+        ("12_what_do_i_know.ngl", 78),
+    ] {
         let score = load(name);
         let xd = |link| score.get(link).unwrap().header.xd as f32;
         let staff_height = score.staffs.values().next().unwrap()[0].staff_height;
         let ddist = |std: i16| stdist_to_ddist(std as f32, staff_height) as f32;
         let (mut widths, mut gaps) = (Vec::new(), Vec::new());
+        let has_ledgers = |link| {
+            let Some(o) = score
+                .get(link)
+                .filter(|o| matches!(o.data, ObjData::Sync(_)))
+            else {
+                return false;
+            };
+            let space = staff_height / 4;
+            let notes = score.get_notes(o.header.first_sub_obj);
+            let mut notes = notes.iter().filter(|n| !n.rest);
+            notes.any(|n| n.yd <= -space || n.yd >= staff_height + space)
+        };
         for m in score
             .walk()
             .filter(|o| matches!(o.data, ObjData::Measure(_)))
@@ -198,6 +216,10 @@ fn spacing() {
                 continue; // the last measure fills out its system
             }
             let (objects, width) = measure_positions(&score, m.index);
+            let in_a_row = |pair: &[(_, i16)]| pair.iter().all(|o| has_ledgers(o.0));
+            if objects.windows(2).any(in_a_row) {
+                continue;
+            }
             widths.push((xd(end) - xd(m.index)) / ddist(width));
             for pair in objects.windows(2) {
                 let ideal = ddist(pair[1].1 - pair[0].1);
@@ -206,7 +228,7 @@ fn spacing() {
         }
         let (w, g) = (share_close(&widths), share_close(&gaps));
         eprintln!("{name}: {w}% of measure widths and {g}% of gaps within 5%");
-        assert!(w >= 80 && g >= 80, "{name}: widths {w}%, gaps {g}%");
+        assert!(w >= 80 && g >= least, "{name}: widths {w}%, gaps {g}%");
     }
 }
 

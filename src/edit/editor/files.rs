@@ -80,12 +80,13 @@ impl Editor {
     pub fn open_musicxml(bytes: &[u8]) -> Result<(Self, String), String> {
         let music = Music::read(bytes)?;
         let mut new = Self::from_notelist(&music.notelist())?;
-        new.session.change_quietly(|s| {
+        let lyrics = new.session.change_quietly(|s| {
             music.add_graces(s);
             if let Some(formatted) = music.set_page(s) {
                 *s = formatted;
             }
             music.show_names(s);
+            music.add_lyrics(s)
         });
         new.select_all();
         let mut how = Reformat::usual(new.score());
@@ -96,7 +97,10 @@ impl Editor {
         // If it can't be done, it stays as it was.
         let _ = new.reformat(&how, true);
         new.space_out();
-        let lost = new.session.change_quietly(|s| music.add_marks(s));
+        let mut lost = new.session.change_quietly(|s| music.add_marks(s));
+        if lyrics > 0 {
+            lost.insert("lyrics", lyrics);
+        }
         new.start_anew();
         // It isn't in a file of its own yet.
         new.saved_at = None;
