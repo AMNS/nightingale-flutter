@@ -20,10 +20,10 @@ pub mod code {
     pub const SCREEN_LAYOUT: i32 = 218;
     pub const PAGE_SETUP: i32 = 219;
     pub const PREFERENCES: i32 = 225;
-    pub const MIDI: i32 = 814;
-    pub const THRU: i32 = 816;
-    pub const DYNAMICS: i32 = 817;
-    pub const MODIFIERS: i32 = 818;
+    pub const MIDI: i32 = 815;
+    pub const THRU: i32 = 817;
+    pub const DYNAMICS: i32 = 818;
+    pub const MODIFIERS: i32 = 819;
 }
 
 /// Sizes of paper, in points

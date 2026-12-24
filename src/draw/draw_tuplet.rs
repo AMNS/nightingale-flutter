@@ -8,7 +8,7 @@ use crate::context::ContextState;
 use crate::ngl::interpret::{InterpretedObject, InterpretedScore, ObjData};
 use crate::render::types::MusicGlyph;
 use crate::render::MusicRenderer;
-use crate::respace::width_info;
+use crate::respace::{has_graphs, width_info};
 use crate::space_time::sync_width_right;
 
 /// Draw a Tuplet object — bracket + number.
@@ -58,7 +58,7 @@ pub fn draw_tuplet(
     // tuplet's ends.
     let widths: Vec<_> = notes_at(score, last_sync)
         .filter(|n| n.header.staffn == tup.ext_header.staffn)
-        .map(width_info)
+        .map(|n| width_info(n, has_graphs(score)))
         .collect();
     let last_width = std(sync_width_right(&widths, false) as i32);
     let left = staff_ctx.measure_left as i32;

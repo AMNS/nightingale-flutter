@@ -322,6 +322,11 @@ pub fn editor_grab(page: i32, x: f64, y: f64, option: bool) -> bool {
     grabbed.unwrap_or(false)
 }
 
+/// The arrow keys with the Command key: move what is selected by a pixel, at this zoom.
+pub fn editor_nudge(right: i32, down: i32, zoom: f64) -> AskedDto {
+    act_or_ask(|e| e.nudge(right, down, zoom))
+}
+
 /// What came of `editor_pull`.
 #[derive(Debug, Clone)]
 pub struct PulledDto {

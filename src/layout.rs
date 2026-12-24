@@ -436,6 +436,7 @@ fn compute_spacing(measures: &[MeasureInfo], _config: &LayoutConfig) -> (Vec<Vec
                     courtesy_acc: false,
                     note_to_left: false,
                     note_to_right: false,
+                    graph: false,
                 })
                 .collect();
 

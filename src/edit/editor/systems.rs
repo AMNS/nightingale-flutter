@@ -6,7 +6,9 @@ use crate::basic_types::Link;
 use crate::edit::form::{Answers, Form};
 use crate::edit::select::Selected;
 use crate::edit::systems::{self, CantEditSystem, Overflow};
-use crate::edit::{clipboard, fill, merge, pitches, place, reformat, select, spans, NoteRef};
+use crate::edit::{
+    clipboard, fill, merge, pitches, place, reformat, select, signs, spans, NoteRef,
+};
 use crate::ngl::interpret::{InterpretedScore, ObjData};
 use crate::obj_types::PartInfo;
 use crate::time_stamps::measure_of;
@@ -24,6 +26,72 @@ impl Editor {
     pub(super) fn is_before_first(&self) -> bool {
         self.start()
             .is_some_and(|at| systems::is_before_first_bar(self.score(), at))
+    }
+
+    /// `EMAddCautionaryTimeSigs`
+    pub(super) fn add_cautionary(&mut self) -> Result<Done, PasteProblem> {
+        let mut score = self.score().clone();
+        let result = signs::add_cautionary(&mut score);
+        let (count, stopped) = result.map_err(|e| self.alert_of(e))?;
+        let mut note = match stopped {
+            Some(measure) => format!(
+                "In measure {measure}, the time signature isn\u{2019}t identical on all staves. \
+                 Nightingale is discontinuing the operation. "
+            ),
+            None => String::new(),
+        };
+        if count == 0 {
+            note.push_str("No new cautionary time signatures needed.");
+            return Ok(Done { page: None, note });
+        }
+        note.push_str(&format!("Added {count} cautionary time signature set(s)."));
+        self.change_selected(|old| {
+            *old = score;
+            Ok(note)
+        })
+    }
+
+    /// The one clef, key signature or time signature that is selected, if it is before the
+    /// first barline of its system: Respace then asks for the width of the area there.
+    fn before_first(&self) -> Option<(Link, Link)> {
+        let link = self.selected.first()?.link();
+        let one = self.selected.iter().all(|s| s.link() == link);
+        let score = self.score();
+        if !one || !systems::is_before_first_bar(score, link) {
+            return None;
+        }
+        let is_measure = |d: &ObjData| matches!(d, ObjData::Measure(_));
+        let system = reformat::system_of(score, link)?;
+        Some((system, reformat::find_right(score, link, is_measure)?))
+    }
+
+    /// `BefMeasSpaceDialog`. As in OG, it is in sixteenths of a point.
+    pub(super) fn before_first_form(&self) -> Option<Form> {
+        let (_, bar) = self.before_first()?;
+        let score = self.score();
+        let context = crate::context::get_context_at(score, bar, 1);
+        let space = context.staff_height as i32 / (context.staff_lines as i32 - 1).max(1);
+        let now = score.get(bar)?.header.xd as i32;
+        let widest = (context.staff_right - context.staff_left) as i32 / 2;
+        Some(
+            Form::new("Respace area before system\u{2019}s first measure")
+                .number("to a width of", now, 3 * space / 2, widest.max(now))
+                .after("sixteenths of a point"),
+        )
+    }
+
+    /// `RespaceBefFirstMeas`
+    pub(super) fn set_before_first(&mut self, width: i32) -> Result<Done, PasteProblem> {
+        let Some((system, bar)) = self.before_first() else {
+            return Ok(Done::default());
+        };
+        self.change_selected(|score| {
+            if let Some(o) = score.get_mut(bar) {
+                o.header.xd = width.clamp(0, i16::MAX as i32) as i16;
+            }
+            reformat::fix_measure_widths(score, system);
+            Ok(String::new())
+        })
     }
 
     fn alert_of(&self, error: EditError) -> PasteProblem {

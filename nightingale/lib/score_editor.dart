@@ -983,6 +983,10 @@ class _ScoreEditorState extends State<ScoreEditor>
     // Not until what was done before is there.
     await _last;
     if (!mounted) return;
+    // With only a clef or key signature at the start of a system, it is about that.
+    if (editorForm(code: Command.respace) != null) {
+      return _command(Command.respace);
+    }
     final now = editorSpacing();
     if (now == null) return;
     final percent = await askSpacing(context, least: now.least, most: now.most);
@@ -1203,6 +1207,21 @@ class _ScoreEditorState extends State<ScoreEditor>
       }
     }
     if (keyboard.isMetaPressed || keyboard.isControlPressed) {
+      final arrow = switch (key) {
+        LogicalKeyboardKey.arrowLeft => (-1, 0),
+        LogicalKeyboardKey.arrowRight => (1, 0),
+        LogicalKeyboardKey.arrowUp => (0, -1),
+        LogicalKeyboardKey.arrowDown => (0, 1),
+        _ => null,
+      };
+      if (arrow != null) {
+        final (right, down) = arrow;
+        final zoom = widget.zoom;
+        unawaited(
+          _askThen((_) => editorNudge(right: right, down: down, zoom: zoom)),
+        );
+        return KeyEventResult.handled;
+      }
       // The menus have the others. The original has no Redo there: its Undo undoes
       // itself.
       if (key != LogicalKeyboardKey.keyZ || !keyboard.isShiftPressed) {

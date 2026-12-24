@@ -35,7 +35,7 @@ impl Default for Modifiers {
         Self {
             staccato: effect(0, 60),
             wedge: effect(10, 40),
-            accent: effect(40, 100),
+            accent: effect(30, 100),
             heavy_accent: effect(50, 100),
             heavy_accent_staccato: effect(50, 100),
             tenuto: effect(0, 120),

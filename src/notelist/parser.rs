@@ -95,6 +95,8 @@ pub enum NotelistRecord {
         stem_info: String,
         appear: u8,
         mods: Option<u8>,
+        /// Colours of its notehead graph
+        segments: [u8; 6],
     },
     /// Rest record (R).
     Rest {
@@ -470,6 +472,15 @@ fn parse_i16_field(
 }
 
 /// Parse note record.
+/// `ExtractNoteSegs`: as many as six numbers, with commas between them, or `-` for none.
+fn segments(text: &str) -> [u8; 6] {
+    let mut found = [0; 6];
+    for (segment, number) in found.iter_mut().zip(text.split(',')) {
+        *segment = number.trim().parse().unwrap_or(0);
+    }
+    found
+}
+
 fn parse_note(line: &str, line_num: usize) -> Result<NotelistRecord, ParseError> {
     let fields = extract_fields(line, line_num)?;
 
@@ -492,6 +503,7 @@ fn parse_note(line: &str, line_num: usize) -> Result<NotelistRecord, ParseError>
         stem_info,
         appear: parse_u8_field(&fields, "appear", line_num)?,
         mods: fields.get("mods").and_then(|s| s.parse::<u8>().ok()),
+        segments: fields.get("segs").map_or([0; 6], |s| segments(s)),
     })
 }
 
@@ -782,7 +794,9 @@ mod tests {
                 stem_info,
                 appear,
                 mods,
+                segments,
             } => {
+                assert_eq!(segments, [0; 6]);
                 assert_eq!(time, 0);
                 assert_eq!(voice, 1);
                 assert_eq!(part, 1);

@@ -514,3 +514,28 @@ pub(super) fn fix_whole_rests(score: &mut InterpretedScore, link: Link) {
         }
     }
 }
+
+/// Give notes the colours of their graphs, by when they start, their staff and MIDI number.
+pub(super) fn set_segments(
+    score: &mut InterpretedScore,
+    segments: &std::collections::HashMap<(i32, i8, u8), [u8; 6]>,
+) {
+    let mut measure = 0;
+    let mut syncs = Vec::new();
+    for o in score.walk() {
+        match &o.data {
+            ObjData::Measure(m) => measure = m.l_time_stamp,
+            ObjData::Sync(s) => {
+                syncs.push((o.header.first_sub_obj, measure + s.time_stamp as i32));
+            }
+            _ => {}
+        }
+    }
+    for (key, time) in syncs {
+        for n in score.notes.get_mut(&key).into_iter().flatten() {
+            if let Some(s) = segments.get(&(time, n.header.staffn, n.note_num)) {
+                n.nh_segment = *s;
+            }
+        }
+    }
+}

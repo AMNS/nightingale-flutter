@@ -3,14 +3,13 @@
 
 use super::systems::part_name;
 use super::{Done, Editor, PasteProblem};
-use crate::basic_types::Ddist;
+use crate::basic_types::{Ddist, Link};
 use crate::defs::{FONT_CS, FONT_MN, FONT_PG, FONT_PN, FONT_RM, FONT_TM};
 use crate::draw::view::duration_problem;
 use crate::edit::form::{Answers, Form};
 use crate::edit::settings::{self, LeftEnd, MeasureNumbers, OnPages, PageNumbers};
 use crate::edit::{fill, pitches, reformat, texts};
-use crate::ngl::interpret::{ObjData, TextStyle};
-use crate::time_stamps::object_times;
+use crate::ngl::interpret::{InterpretedScore, ObjData, TextStyle};
 
 const POINTS_PER_INCH: f64 = 72.0;
 /// Codes of relative text sizes, from 1
@@ -378,36 +377,16 @@ impl Editor {
             1 => format!("1 {what}"),
             _ => format!("{n} {what}s"),
         };
-        let (mut systems, mut objects, mut symbols) = (0, 0, 0);
-        for o in score.walk() {
-            objects += 1;
-            let key = &o.header.first_sub_obj;
-            symbols += match &o.data {
-                ObjData::System(_) => {
-                    systems += 1;
-                    0
-                }
-                ObjData::Page(_) | ObjData::Staff(_) | ObjData::Connect(_) | ObjData::Tail(_) => 0,
-                ObjData::Sync(_) => score.notes.get(key).map_or(0, Vec::len),
-                ObjData::GrSync(_) => score.grnotes.get(key).map_or(0, Vec::len),
-                ObjData::Clef(_) => score.clefs.get(key).map_or(0, Vec::len),
-                ObjData::TimeSig(_) => score.timesigs.get(key).map_or(0, Vec::len),
-                ObjData::Dynamic(_) => score.dynamics.get(key).map_or(0, Vec::len),
-                ObjData::Slur(_) => score.slurs.get(key).map_or(0, Vec::len),
-                ObjData::KeySig(_) => {
-                    let all = score.keysigs.get(key).into_iter().flatten();
-                    all.filter(|k| k.ks_info.n_ks_items != 0).count()
-                }
-                _ => 1,
-            };
-        }
+        let (symbol_lines, symbols) = symbol_counts(score);
+        let objects = score.walk().count();
+        let systems: Vec<Link> = {
+            let all = score.walk();
+            let all = all.filter(|o| matches!(o.data, ObjData::System(_)));
+            all.map(|o| o.index).collect()
+        };
         let staves = crate::draw::helpers::count_staves(score);
         let measures = fill::measures(score);
-        let ticks: i64 = measures
-            .iter()
-            .map(|m| object_times(score, m.0).1 as i64)
-            .sum();
-        let quarters = (ticks / 480) as usize;
+        let ticks = score_duration(score);
         let bad: Vec<i16> = measures
             .iter()
             .filter(|m| duration_problem(score, m.0).is_some())
@@ -415,6 +394,12 @@ impl Editor {
             .collect();
         let empty = fill::empty_places(score);
         let outside = pitches::out_of_range(score);
+        // CountUnjustifiedSystems
+        let off = |s: &&Link| {
+            let factor = crate::respace::just_factor(score, **s).map_or(1.0, |f| f.0);
+            (factor - 1.0).abs() > 0.001
+        };
+        let unjustified: Vec<Link> = systems.iter().filter(off).copied().collect();
         let measure_of = |n: &crate::edit::NoteRef| {
             let m = crate::time_stamps::measure_of(score, n.sync)?;
             measures.iter().find(|x| x.0 == m).map(|x| x.1)
@@ -423,15 +408,19 @@ impl Editor {
             format!(
                 "{}, {}, {}.",
                 count(self.page_count(), "page"),
-                count(systems, "system"),
+                count(systems.len(), "system"),
                 count(measures.len(), "measure")
             ),
             format!(
                 "A system contains {}.",
                 count(staves, "staff").replace("staffs", "staves")
             ),
+            symbol_lines,
             format!("{symbols} total symbols ({}).", count(objects, "object")),
-            format!("Duration: approx. {}.", count(quarters, "quarter")),
+            format!(
+                "Duration: approx. {} ({ticks} ticks).",
+                count(ticks as usize / 480, "quarter")
+            ),
             match bad.first() {
                 Some(first) => format!(
                     "Duration problems in {} (first={first}).",
@@ -454,6 +443,14 @@ impl Editor {
                 ),
                 None => "No out-of-range notes found.".into(),
             },
+            match unjustified.first() {
+                Some(&first) => format!(
+                    "{} not right justified (first on page {}).",
+                    count(unjustified.len(), "system"),
+                    crate::edit::place::page_of(score, first) as i16 + score.first_page_number
+                ),
+                None => "All systems are right justified.".into(),
+            },
         ];
         let form = Form::new("Score Information");
         let form = lines.into_iter().fold(form, |form, line| form.note(line));
@@ -470,4 +467,110 @@ impl Editor {
             Ok(String::new())
         })
     }
+}
+
+/// `GetScoreDuration`: until the first note of the last sync stops sounding.
+fn score_duration(score: &InterpretedScore) -> i32 {
+    let mut measure = 0;
+    let mut end = 0;
+    for o in score.walk() {
+        match &o.data {
+            ObjData::Measure(m) => {
+                measure = m.l_time_stamp;
+                end = measure;
+            }
+            ObjData::Sync(s) => {
+                let notes = score.notes.get(&o.header.first_sub_obj);
+                let sounds = notes.and_then(|n| n.first()).map_or(0, |n| n.play_dur);
+                end = measure + s.time_stamp as i32 + sounds as i32;
+            }
+            _ => {}
+        }
+    }
+    end
+}
+
+/// `DisplayHeapAndNoteCounts`: how many symbols there are of each kind and in how many
+/// objects, or “sets”, a line for each; and all together.
+fn symbol_counts(score: &InterpretedScore) -> (String, usize) {
+    // What they are called, in the order of OG's object types, and whether they have sets
+    const KINDS: [(&str, bool); 15] = [
+        ("note and rest", true),
+        ("repeat bar/segno", true),
+        ("clef", true),
+        ("key signature", true),
+        ("time signature", true),
+        ("beamed group", false),
+        ("dynamic", true),
+        ("note modifier", true),
+        ("Graphic", true),
+        ("octave sign", false),
+        ("slur and tie", true),
+        ("tuplet", false),
+        ("grace note", true),
+        ("tempo/MM", false),
+        ("spacer", true),
+    ];
+    const LAST: [(&str, bool); 2] = [("ending", true), ("pseudomeasure", true)];
+    let mut found = [(0, 0); KINDS.len() + LAST.len()];
+    let mut attacks = 0;
+    for o in score.walk() {
+        let key = &o.header.first_sub_obj;
+        macro_rules! subs {
+            ($map:ident) => {
+                score.$map.get(key).map_or(0, Vec::len)
+            };
+        }
+        let (kind, symbols) = match &o.data {
+            ObjData::Sync(_) => {
+                let notes = score.notes.get(key).map_or(&[][..], |n| n);
+                attacks += notes.iter().filter(|n| !n.rest && !n.tied_l).count();
+                let mods = notes.iter().filter_map(|n| score.modnrs.get(&n.first_mod));
+                found[7].0 += mods.map(Vec::len).sum::<usize>();
+                (0, notes.len())
+            }
+            ObjData::RptEnd(_) => (1, subs!(rptend_subs)),
+            ObjData::Clef(_) => (2, subs!(clefs)),
+            ObjData::KeySig(_) => {
+                // Those of no sharps or flats aren't there, for the user.
+                let all = score.keysigs.get(key).into_iter().flatten();
+                match all.filter(|k| k.ks_info.n_ks_items != 0).count() {
+                    0 => continue,
+                    n => (3, n),
+                }
+            }
+            ObjData::TimeSig(_) => (4, subs!(timesigs)),
+            ObjData::BeamSet(_) => (5, 1),
+            ObjData::Dynamic(_) => (6, subs!(dynamics)),
+            ObjData::Graphic(_) => (8, 1),
+            ObjData::Ottava(_) => (9, 1),
+            ObjData::Slur(_) => (10, subs!(slurs)),
+            ObjData::Tuplet(_) => (11, 1),
+            ObjData::GrSync(_) => (12, subs!(grnotes)),
+            ObjData::Tempo(_) => (13, 1),
+            ObjData::Spacer(_) => (14, 1),
+            ObjData::Ending(_) => (15, 1),
+            ObjData::PsMeas(_) => (16, subs!(psmeas_subs)),
+            _ => continue,
+        };
+        found[kind].0 += symbols;
+        found[kind].1 += 1;
+    }
+    let plural = |n: usize| if n == 1 { "" } else { "s" };
+    let lines = KINDS.iter().chain(&LAST).zip(found);
+    let lines = lines.map(|((name, has_sets), (symbols, sets))| {
+        let in_sets = match sets {
+            n if n > 0 && *has_sets => format!(" ({n} set{})", plural(n)),
+            _ => String::new(),
+        };
+        match *name {
+            "note and rest" => format!(
+                "{symbols} {name}{in_sets}, {attacks} note attack{}",
+                plural(attacks)
+            ),
+            _ => format!("{symbols} {name}{}{in_sets}", plural(symbols)),
+        }
+    });
+    let lines: Vec<String> = lines.collect();
+    (lines.join("\n"), found.iter().map(|f| f.0).sum())
 }

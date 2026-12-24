@@ -4,7 +4,7 @@
 //! `TrackStaffRect` and `SelectStaffRect` (Utilities/SelUtils.cp).
 
 use super::place::{
-    head_rect, is_bar, is_system_end, mark_rects, notes_of, sign_rects, staff_at, system_at,
+    click_rect, is_bar, is_system_end, mark_rects, notes_of, sign_rects, staff_at, system_at,
     MarkRef, PagePoint, PageRect, SignRef,
 };
 use super::NoteRef;
@@ -87,7 +87,7 @@ pub fn items(score: &InterpretedScore, only_page: Option<usize>) -> Vec<Item> {
             for (index, n) in notes.iter().enumerate().filter(|(_, n)| n.header.visible) {
                 if let Some(ctx) = context.get(n.header.staffn) {
                     let sync = obj.index;
-                    let rect = head_rect(obj, n, notes, ctx, page);
+                    let rect = click_rect(score, (obj, n, notes), ctx, page);
                     add(
                         Selected::Note(NoteRef { sync, index }),
                         n.header.staffn,

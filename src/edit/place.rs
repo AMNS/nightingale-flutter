@@ -11,7 +11,8 @@ use super::{find_insert_pt, EditOp, NewNote, NoteRef};
 use crate::basic_types::{Ddist, Link, NILINK};
 use crate::context::ContextState;
 use crate::defs::{AC_DBLFLAT, AC_DBLSHARP, AC_FLAT, AC_NATURAL, AC_SHARP, NOONE};
-use crate::draw::draw_nrgr::find_stem_down;
+use crate::draw::draw_nrgr::{find_stem_down, graph_width_pt};
+use crate::draw::view::GraphMode;
 use crate::ngl::interpret::{InterpretedObject, InterpretedScore, ObjData};
 use crate::obj_types::{ANote, Context};
 use crate::render::{CommandRenderer, RenderCommand};
@@ -210,6 +211,24 @@ pub(super) fn head_rect(
         right: left + width,
         bottom: y + half_height,
     }
+}
+
+/// Where to click a note, which is wider than a notehead if it is shown as a graph.
+pub(super) fn click_rect(
+    score: &InterpretedScore,
+    (sync, note, notes): (&InterpretedObject, &ANote, &[ANote]),
+    ctx: &Context,
+    page: usize,
+) -> PageRect {
+    /// `WIDEN_GRAPH_SEL`
+    const MORE: f32 = 1.0;
+    let mut rect = head_rect(sync, note, notes, ctx, page);
+    let is_sync = matches!(sync.data, ObjData::Sync(_));
+    if is_sync && !note.rest && GraphMode::of(score) != GraphMode::Normal {
+        let width = graph_width_pt(note.header.sub_type, ln_space(ctx));
+        rect.right = rect.left + width + MORE;
+    }
+    rect
 }
 
 /// `FindStaffSetSys`: the staff whose half of the space between staves this is.
@@ -778,7 +797,7 @@ pub fn note_at_point(score: &InterpretedScore, p: PagePoint) -> Option<NoteRef> 
                     continue;
                 };
                 // OG makes noteheads a pixel wider on each side, to be easier to hit.
-                let mut r = head_rect(obj, n, notes, ctx, p.page);
+                let mut r = click_rect(score, (obj, n, notes), ctx, p.page);
                 r.left -= 1.0;
                 r.right += 1.0;
                 if found.is_none() && r.contains(p) {

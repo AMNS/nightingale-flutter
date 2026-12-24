@@ -2,7 +2,7 @@
 
 use super::commands::code;
 use super::{Caret, Done, Editor, LookAt, PasteProblem};
-use crate::draw::view::{ColorVoices, View};
+use crate::draw::view::{ColorVoices, GraphMode, View};
 use crate::edit::clipboard::{part_of, voice_in_part};
 use crate::edit::form::{Answers, Form};
 use crate::edit::notes::part_and_voice;
@@ -14,6 +14,10 @@ use crate::ngl::interpret::{InterpretedScore, ObjData};
 const FLAGS: usize = 1594;
 /// VOICEINFO's `relVoice` has 5 bits.
 const MOST_VOICES: i8 = 31;
+
+/// What was chosen last for Graph Mode, and whether to ask next time
+static GRAPHS: std::sync::Mutex<(GraphMode, bool)> =
+    std::sync::Mutex::new((GraphMode::NoteheadGraphs, true));
 
 /// How the score was shown when it was saved.
 pub(super) fn saved(score: &InterpretedScore) -> View {
@@ -27,6 +31,7 @@ pub(super) fn saved(score: &InterpretedScore) -> View {
         },
         invisibles: flags & 2 != 0,
         duration_problems: flags & 1 != 0,
+        graph: GraphMode::of(score),
         ..View::default()
     }
 }
@@ -70,7 +75,7 @@ impl Editor {
             (code::INVISIBLES, v.invisibles),
             (code::SYSTEM_BOXES, v.system_boxes),
             (code::COLOR_VOICES, v.color_voices != ColorVoices::None),
-            (code::PIANOROLL, v.pianoroll),
+            (code::GRAPH_MODE, v.graph != GraphMode::Normal),
         ];
         all.into_iter().filter(|c| c.1).map(|c| c.0).collect()
     }
@@ -86,7 +91,6 @@ impl Editor {
             code::SYNC_LINES => v.sync_lines ^= true,
             code::INVISIBLES => v.invisibles ^= true,
             code::SYSTEM_BOXES => v.system_boxes ^= true,
-            code::PIANOROLL => v.pianoroll ^= true,
             _ => {
                 v.color_voices = match v.color_voices {
                     ColorVoices::None => ColorVoices::All,
@@ -94,6 +98,45 @@ impl Editor {
                 }
             }
         }
+        self.redraw()
+    }
+
+    /// `ChooseNHGraphMode`. `None` if it isn't to be asked: graph mode is to be turned off, or
+    /// the user said not to ask again.
+    pub(super) fn graph_form(&self) -> Option<Form> {
+        let (chosen, ask) = *GRAPHS.lock().unwrap_or_else(|e| e.into_inner());
+        let off = self.view.graph == GraphMode::Normal;
+        (off && ask).then(|| {
+            Form::new("Graph Mode")
+                .note(
+                    "Draw noteheads as graphs (but conventional notation otherwise) or display \
+                     pianoroll (fully graphic)?",
+                )
+                .radio(
+                    "",
+                    &["Notehead graphs", "Pianoroll"],
+                    (chosen == GraphMode::Pianoroll) as usize,
+                )
+                .check("Don\u{2019}t ask again until I restart Nightingale", false)
+        })
+    }
+
+    /// `VMGraphMode`
+    pub(super) fn set_graph(&mut self, asked: Option<Answers>) -> Done {
+        let mut last = GRAPHS.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(mut asked) = asked {
+            let chosen = match asked.choice() {
+                0 => GraphMode::NoteheadGraphs,
+                _ => GraphMode::Pianoroll,
+            };
+            *last = (chosen, !asked.is_on());
+        }
+        self.view.graph = match self.view.graph {
+            GraphMode::Normal => last.0,
+            _ => GraphMode::Normal,
+        };
+        drop(last);
+        self.keep_settings();
         self.redraw()
     }
 
@@ -218,6 +261,8 @@ impl Editor {
         let on = self.auto_respace;
         self.session
             .change_quietly(|s| crate::respace::set_automatic(s, on));
+        let graph = self.view.graph;
+        self.session.change_quietly(|s| graph.keep(s));
         if let Some(look) = &mut self.look {
             let (part, number) = (look.part, look.number);
             look.voice = self

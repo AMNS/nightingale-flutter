@@ -20,7 +20,7 @@ use super::draw_tuplet::draw_tuplet;
 use super::helpers::{count_staves, first_staff_lnspace, TieEndpoint};
 use super::view::{
     draw_sync_line, frame_system, shade_measure, voice_color, voice_of, with_invisibles,
-    ColorVoices, View,
+    ColorVoices, GraphMode, View,
 };
 
 /// Render an entire score through a MusicRenderer.
@@ -189,7 +189,7 @@ fn render(score: &InterpretedScore, view: &View, renderer: &mut dyn MusicRendere
             ObjData::Clef(_) if obj.header.visible => draw_clef(score, obj, &ctx, renderer),
             ObjData::KeySig(_) if obj.header.visible => draw_keysig(score, obj, &ctx, renderer),
             ObjData::TimeSig(_) if obj.header.visible => draw_timesig(score, obj, &ctx, renderer),
-            ObjData::BeamSet(_) | ObjData::Tuplet(_) if view.pianoroll => {}
+            ObjData::BeamSet(_) | ObjData::Tuplet(_) if view.graph == GraphMode::Pianoroll => {}
             ObjData::BeamSet(_) if obj.header.visible => draw_beamset(score, obj, &ctx, renderer),
             ObjData::Tuplet(_) if obj.header.visible => draw_tuplet(score, obj, &ctx, renderer),
             ObjData::Slur(_) if obj.header.visible => draw_slur(score, obj, &ctx, renderer),

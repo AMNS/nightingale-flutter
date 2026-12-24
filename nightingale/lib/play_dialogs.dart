@@ -85,6 +85,7 @@ class _PlaybackSpeedDialog extends StatefulWidget {
 class _PlaybackSpeedDialogState extends State<_PlaybackSpeedDialog> {
   static const _least = 10;
   static const _most = 500;
+  static const _usual = [70, 100, 150, 200];
 
   late final TextEditingController _text = TextEditingController(
     text: '${widget.now}',
@@ -133,6 +134,11 @@ class _PlaybackSpeedDialogState extends State<_PlaybackSpeedDialog> {
           const Text('% of tempos marked'),
           if (_percent == null)
             const Text('It must be between $_least and $_most.'),
+          for (final percent in _usual)
+            OutlinedButton(
+              onPressed: () => setState(() => _text.text = '$percent'),
+              child: Text('$percent'),
+            ),
         ],
       ),
       actions: [
