@@ -12,6 +12,7 @@ import 'compare_screen.dart' show rgbaToImage;
 import 'file_dialogs.dart';
 import 'layout_dialogs.dart';
 import 'menus.dart';
+import 'pitch_dialogs.dart';
 import 'score_page.dart';
 import 'sign_dialogs.dart';
 import 'src/rust/api/editor.dart';
@@ -211,6 +212,8 @@ class _ScoreEditorState extends State<ScoreEditor>
     showMm: true,
     expanded: false,
   );
+  static TransposeChoice _chromatic = const TransposeChoice();
+  static TransposeChoice _diatonic = const TransposeChoice();
   static EndingChoice _ending = (label: 1, closedLeft: true, closedRight: true);
 
   /// The style of the last text. It is this score's, so it is not kept for others.
@@ -278,7 +281,13 @@ class _ScoreEditorState extends State<ScoreEditor>
       ),
       for (final code in _state.commands)
         code: MenuCommand(
-          () => _askThen((yes) => editorCommand(code: code, anyway: yes)),
+          switch (code) {
+            Command.transpose => () => _transpose(diatonic: false),
+            Command.transposeDiatonic => () => _transpose(diatonic: true),
+            Command.deleteRedundantAccidentals => _deleteRedundant,
+            Command.addRedundantAccidentals => _addRedundant,
+            _ => () => _askThen((yes) => editorCommand(code: code, anyway: yes)),
+          },
         ),
       Command.goTo: MenuCommand(_goToPage),
       Command.goToSelection: MenuCommand(
@@ -687,6 +696,57 @@ class _ScoreEditorState extends State<ScoreEditor>
         titleMargin: choice.titleMargin,
       );
       await _askThen((yes) => editorReformat(how: how, anyway: yes));
+    }
+    _focus.requestFocus();
+  }
+
+  Future<void> _transpose({required bool diatonic}) async {
+    await _last;
+    if (!mounted) return;
+    final choice = await askTranspose(
+      context,
+      diatonic: diatonic,
+      last: diatonic ? _diatonic : _chromatic,
+    );
+    if (choice != null && mounted) {
+      if (diatonic) {
+        _diatonic = choice;
+      } else {
+        _chromatic = choice;
+      }
+      final sign = choice.up ? 1 : -1;
+      final interval = chromaticIntervals[diatonic ? 0 : choice.interval];
+      await _askThen(
+        (_) => editorTranspose(
+          diatonic: diatonic,
+          octaves: sign * choice.octaves,
+          steps: sign * (diatonic ? choice.interval : interval.steps),
+          semitones: sign * interval.semitones,
+          slashes: choice.slashes,
+        ),
+      );
+    }
+    _focus.requestFocus();
+  }
+
+  Future<void> _deleteRedundant() async {
+    await _last;
+    if (!mounted) return;
+    final onlySoft = await askDeleteRedundant(context);
+    if (onlySoft != null && mounted) {
+      await _askThen(
+        (_) => editorDeleteRedundantAccidentals(onlySoft: onlySoft),
+      );
+    }
+    _focus.requestFocus();
+  }
+
+  Future<void> _addRedundant() async {
+    await _last;
+    if (!mounted) return;
+    final naturals = await askAddRedundant(context);
+    if (naturals != null && mounted) {
+      await _askThen((_) => editorAddRedundantAccidentals(naturals: naturals));
     }
     _focus.requestFocus();
   }

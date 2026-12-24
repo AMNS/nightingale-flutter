@@ -1275,6 +1275,12 @@ impl Editor {
                  much."
             ),
             EditError::NotInMeasure(_) => "That must be inside a measure.".into(),
+            EditError::CantSharpen => {
+                "Nightingale can't transpose double-sharps up an augmented unison.".into()
+            }
+            EditError::PitchRange => {
+                "Transposing would lead to MIDI note number(s) below 1 or above 127.".into()
+            }
             EditError::IsRest => "A rest has no pitch to change.".into(),
             EditError::NotASync(_) | EditError::NoSuchNote(_) => {
                 "That note is no longer there.".into()

@@ -301,6 +301,16 @@ fn arrange_accs(accs: &[Option<i8>], stem_down: bool) -> Vec<u8> {
 /// Fix stems, notehead sides and accidental positions for one voice of a sync:
 /// `FixSyncForChord` if it has more than one note, else `FixSyncNote`.
 pub(super) fn fix_sync_voice(score: &mut InterpretedScore, sync: Link, voice: i8) {
+    fix_sync_voice_as(score, sync, voice, None);
+}
+
+/// The same, with stems as for this role instead of the voice's own, if one is given.
+pub(super) fn fix_sync_voice_as(
+    score: &mut InterpretedScore,
+    sync: Link,
+    voice: i8,
+    role: Option<VoiceRole>,
+) {
     let Some(key) = score.get(sync).map(|o| o.header.first_sub_obj) else {
         return;
     };
@@ -313,7 +323,7 @@ pub(super) fn fix_sync_voice(score: &mut InterpretedScore, sync: Link, voice: i8
     };
     let staffn = notes[first].header.staffn;
     let ctx = get_context_at(score, sync, staffn);
-    let role = voice_role(score, voice, staffn);
+    let role = role.unwrap_or_else(|| voice_role(score, voice, staffn));
     let Some(notes) = score.notes.get_mut(&key) else {
         return;
     };
@@ -386,6 +396,28 @@ pub(super) fn arrange_chord(
         note.xmove_acc = acc_x[k];
         note.ystem = if i == main { ystem } else { note.yd };
         note.xd = xd;
+    }
+}
+
+/// `FixAugDotPos`: put the dots of one voice of a sync where they go.
+pub(super) fn fix_dots(score: &mut InterpretedScore, sync: Link, voice: i8) {
+    let key = score.get(sync).map_or(NILINK, |o| o.header.first_sub_obj);
+    let notes = score.notes.get(&key).into_iter().flatten();
+    let ours = notes.filter(|n| n.voice == voice);
+    let Some(main) = ours
+        .clone()
+        .find(|n| n.ystem != n.yd)
+        .or(ours.clone().next())
+    else {
+        return;
+    };
+    let (staffn, stem_down) = (main.header.staffn, main.ystem > main.yd);
+    let ctx = get_context_at(score, sync, staffn);
+    let role = voice_role(score, voice, staffn);
+    for n in score.notes.get_mut(&key).into_iter().flatten() {
+        if n.voice == voice && !n.rest {
+            n.y_move_dots = y_move_dots(staff_half_ln(n, &ctx), role, stem_down);
+        }
     }
 }
 

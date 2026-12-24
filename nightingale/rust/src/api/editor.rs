@@ -6,6 +6,7 @@
 use nightingale_core::draw::draw_high_level::render_score;
 use nightingale_core::draw::draw_object::ENDING_LABELS;
 use nightingale_core::edit::editor::{Done, Editor, MouseDrag, PasteProblem, PlayWhat};
+use nightingale_core::edit::pitches::Change;
 use nightingale_core::edit::place::{self, PagePoint, PageRect};
 use nightingale_core::edit::reformat::Reformat;
 use nightingale_core::edit::select;
@@ -347,6 +348,40 @@ pub fn editor_reformat(how: ReformatDto, anyway: bool) -> AskedDto {
 /// question.
 pub fn editor_command(code: i32, anyway: bool) -> AskedDto {
     act_or_ask(|e| e.command(code, anyway))
+}
+
+/// Transpose the selected notes and chord symbols. Down is negative. If `diatonic`, by steps
+/// within the key, and `semitones` doesn't matter. With `slashes`, also chord slashes.
+pub fn editor_transpose(
+    diatonic: bool,
+    octaves: i32,
+    steps: i32,
+    semitones: i32,
+    slashes: bool,
+) -> AskedDto {
+    let octaves = octaves.clamp(-9, 9) as i16;
+    let steps = steps.clamp(-6, 6) as i16;
+    let change = if diatonic {
+        Change::Diatonic { octaves, steps }
+    } else {
+        Change::Chromatic {
+            octaves,
+            steps,
+            semitones: semitones.clamp(-11, 11) as i16,
+        }
+    };
+    act_or_ask(|e| e.change_pitches(change, slashes))
+}
+
+/// Take away the redundant accidentals of the selected notes, or only the soft ones, which
+/// the program put there.
+pub fn editor_delete_redundant_accidentals(only_soft: bool) -> AskedDto {
+    act_or_ask(|e| e.delete_redundant(only_soft))
+}
+
+/// Show the accidentals of all selected notes, with `naturals` also those.
+pub fn editor_add_redundant_accidentals(naturals: bool) -> AskedDto {
+    act_or_ask(|e| e.add_redundant(naturals))
 }
 
 /// Stretch or squeeze the systems with anything selected to fill their staves.

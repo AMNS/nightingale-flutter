@@ -66,6 +66,19 @@ pub(super) fn fix_grace_voice(score: &mut InterpretedScore, link: Link, voice: i
     arrange_chord(notes, members, false, low, ystem, &ctx);
 }
 
+/// Arrange the accidentals of a voice's grace notes, with the stem ending where it does.
+pub(super) fn arrange(score: &mut InterpretedScore, link: Link, voice: i8, ystem: Ddist) {
+    fix_grace_voice(score, link, voice);
+    let key = key_of(score, link);
+    let mut ours: Vec<&mut ANote> = Vec::new();
+    let notes = score.grnotes.get_mut(&key).into_iter().flatten();
+    ours.extend(notes.filter(|n| n.voice == voice));
+    let main = ours.iter().position(|n| n.ystem != n.yd).unwrap_or(0);
+    if let Some(n) = ours.get_mut(main) {
+        n.ystem = ystem;
+    }
+}
+
 /// The beams over this voice's grace notes, with the grace syncs each includes.
 pub(super) fn grace_beams(score: &InterpretedScore, voice: i8) -> Vec<(Link, Vec<Link>)> {
     let beams = score.walk().filter_map(|o| match &o.data {
