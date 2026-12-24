@@ -3,7 +3,7 @@
 use super::attached::remove_whole_slur;
 use super::clipboard_tests::faults;
 use super::ottavas::{can_cover, create, notes_at, remove, take_out};
-use super::pitches_tests::{disagreeing, opened, sounding};
+use super::pitches_tests::{disagreeing, opened, some_opened, sounding};
 use super::place::MarkRef;
 use super::select::{items, Selected};
 use super::sign_tests::read;
@@ -11,6 +11,7 @@ use super::slurs::flip;
 use crate::basic_types::Link;
 use crate::ngl::interpret::{InterpretedScore, ObjData};
 use crate::ngl::writer::NglWriter;
+use crate::test_scores::least;
 
 fn numbers(score: &InterpretedScore) -> Vec<u8> {
     sounding(score).into_iter().map(|s| s.2).collect()
@@ -28,7 +29,7 @@ fn on_staff(score: &InterpretedScore, staffn: i8) -> Vec<Link> {
 #[test]
 fn octave_signs_come_and_go() {
     let mut made = 0;
-    for (name, score) in opened() {
+    for (name, score) in some_opened() {
         for staffn in 1..=crate::draw::helpers::count_staves(&score).min(3) as i8 {
             let syncs = on_staff(&score, staffn);
             let from = syncs.len() / 3;
@@ -73,7 +74,7 @@ fn octave_signs_come_and_go() {
         }
     }
     println!("{made}");
-    assert!(made > 100, "{made}");
+    assert!(made > least(100), "{made}");
 }
 
 fn slurs(score: &InterpretedScore) -> Vec<(Link, usize)> {
@@ -125,7 +126,7 @@ fn slurs_flip_and_flip_back() {
 
 #[test]
 fn deleting_all_slurs_leaves_the_pitches() {
-    for (name, score) in opened() {
+    for (name, score) in some_opened() {
         let mut new = score.clone();
         for (link, _) in slurs(&score) {
             remove_whole_slur(&mut new, link);

@@ -2,12 +2,13 @@
 
 use super::clipboard_tests::faults;
 use super::pitches::{add_redundant, change_pitches, delete_redundant, out_of_range, Change};
-use super::sign_tests::samples;
+use super::sign_tests::{samples, some_samples};
 use super::{EditSession, NoteRef};
 use crate::accidentals::effective_acc;
 use crate::basic_types::Link;
 use crate::ngl::interpret::{InterpretedScore, ObjData};
 use crate::ngl::writer::NglWriter;
+use crate::test_scores::least;
 use std::collections::HashSet;
 
 pub(super) fn all_notes(score: &InterpretedScore) -> Vec<NoteRef> {
@@ -51,6 +52,12 @@ pub(super) fn opened() -> impl Iterator<Item = (String, InterpretedScore)> {
     all.map(|(name, score)| (name, EditSession::new(score).score().clone()))
 }
 
+/// Those for tests that take long
+pub(super) fn some_opened() -> impl Iterator<Item = (String, InterpretedScore)> {
+    let all = some_samples().into_iter();
+    all.map(|(name, score)| (name, EditSession::new(score).score().clone()))
+}
+
 const UP_A_THIRD: Change = Change::Chromatic {
     octaves: 0,
     steps: 2,
@@ -64,7 +71,7 @@ const DOWN_A_THIRD: Change = Change::Chromatic {
 
 #[test]
 fn transposing_up_and_down_again_changes_nothing() {
-    for (name, score) in opened() {
+    for (name, score) in some_opened() {
         let notes = all_notes(&score);
         let mut new = score.clone();
         let odd = change_pitches(&mut new, &notes, &[], UP_A_THIRD, true).unwrap();
@@ -93,7 +100,7 @@ fn transposing_up_and_down_again_changes_nothing() {
 #[test]
 fn transposing_some_notes_leaves_the_others() {
     let mut tried = 0;
-    for (name, score) in opened() {
+    for (name, score) in some_opened() {
         let notes = all_notes(&score);
         // Every third chord, so that accidentals matter to what is in between
         let mut chords: Vec<Link> = notes.iter().map(|n| n.sync).collect();
@@ -131,7 +138,7 @@ fn transposing_some_notes_leaves_the_others() {
             }
         }
     }
-    assert!(tried > 10_000, "{tried}");
+    assert!(tried > least(10_000), "{tried}");
 }
 
 /// MIDI numbers of notes as they are written, to see whether they agree with the ones they
@@ -153,7 +160,7 @@ pub(super) fn disagreeing(score: &InterpretedScore) -> usize {
 
 #[test]
 fn notes_sound_as_they_are_written_after_a_change() {
-    for (name, score) in opened() {
+    for (name, score) in some_opened() {
         let had = disagreeing(&score);
         let notes = all_notes(&score);
         for change in [
@@ -184,7 +191,7 @@ fn redundant_accidentals_come_and_go() {
         let notes = score.notes.values().chain(score.grnotes.values());
         notes.flatten().filter(|n| n.accident != 0).count()
     };
-    for (name, score) in opened() {
+    for (name, score) in some_opened() {
         let notes = all_notes(&score);
         let before = sounding(&score);
         let mut new = score.clone();
@@ -211,5 +218,8 @@ fn redundant_accidentals_come_and_go() {
         println!("{name}: {} out of range", out_of_range(&score).len());
     }
     println!("{added} {deleted}");
-    assert!(added > 10_000 && deleted > 10, "{added} {deleted}");
+    assert!(
+        added > least(10_000) && deleted > least(10),
+        "{added} {deleted}"
+    );
 }

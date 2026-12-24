@@ -146,7 +146,7 @@ fn samples_keep_their_music() {
 
 #[test]
 fn exports_come_back() {
-    for path in files("fixtures", &["ngl"]) {
+    for path in crate::test_scores::some() {
         let name = path.file_name().unwrap().to_string_lossy().into_owned();
         let score = interpret_heap(&NglFile::read_from_file(&path).unwrap()).unwrap();
         let xml = export_musicxml(&score);

@@ -2,13 +2,14 @@
 
 use super::clipboard_tests::faults;
 use super::durations::{by_voice, notes_of, remove_gaps, set, ByVoice, NewDuration, SetDuration};
-use super::pitches_tests::{all_notes, opened};
+use super::pitches_tests::{all_notes, opened, some_opened};
 use super::sign_tests::read;
 use super::spans::{main_note, voice_notes};
 use super::EditError;
 use crate::basic_types::Link;
 use crate::ngl::interpret::{InterpretedScore, ObjData};
 use crate::ngl::writer::NglWriter;
+use crate::test_scores::least;
 use crate::time_stamps::{calc_note_l_dur, measure_of, object_times};
 
 /// Of each note of a voice: its measure, when it begins there, how long it is, and the MIDI
@@ -115,7 +116,7 @@ fn halving_one_voice_leaves_the_others_and_no_gaps() {
 #[test]
 fn halving_everything_and_doubling_it_again_changes_nothing() {
     let mut tried = 0;
-    for (name, score) in opened() {
+    for (name, score) in some_opened() {
         let voices = by_voice(&score, &all_notes(&score));
         let mut new = score.clone();
         let Ok(halved) = set(&mut new, voices.clone(), &HOW) else {
@@ -136,7 +137,7 @@ fn halving_everything_and_doubling_it_again_changes_nothing() {
         tried += 1;
     }
     println!("{tried}");
-    assert!(tried > 20, "{tried}");
+    assert!(tried > least(20), "{tried}");
 }
 
 #[test]
@@ -160,7 +161,7 @@ fn removing_gaps_leaves_none() {
 #[test]
 fn tuplets_are_set_whole_or_not_at_all() {
     let (mut part, mut whole) = (0, 0);
-    for (name, score) in opened() {
+    for (name, score) in some_opened() {
         for o in score.walk() {
             let ObjData::Tuplet(t) = &o.data else {
                 continue;

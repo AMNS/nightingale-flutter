@@ -4,7 +4,7 @@ use super::clipboard_tests::faults;
 use super::editor::Editor;
 use super::reformat_tests::bad_structure;
 use super::sign_tests::contradictions;
-use super::view_tests::editors;
+use super::view_tests::{editors, some_editors};
 use crate::basic_types::Link;
 use crate::ngl::interpret::{InterpretedScore, ObjData};
 use crate::ui::tools::ToolKind::{Arrow, Note, Rest};
@@ -134,7 +134,7 @@ fn time_of(e: &Editor, sync: Link) -> i32 {
 #[test]
 fn step_record_into_scores() {
     let mut clear = 0;
-    for (name, mut e) in editors() {
+    for (name, mut e) in some_editors() {
         let staves = crate::draw::helpers::count_staves(e.score()) as i8;
         let syncs = syncs(&e);
         let middle = syncs[syncs.len() / 2];

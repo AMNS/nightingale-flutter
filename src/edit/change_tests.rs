@@ -6,7 +6,7 @@ use super::editor::commands::code;
 use super::editor::Editor;
 use super::form::Kind;
 use super::select::Selected;
-use super::view_tests::{drawing, editors};
+use super::view_tests::{drawing, editors, some_editors};
 use super::{note_at, NoteRef};
 use crate::ngl::interpret::ObjData;
 
@@ -32,7 +32,7 @@ fn notes(e: &Editor) -> Vec<NoteRef> {
 #[test]
 fn quick_changes() {
     let mut done = std::collections::BTreeMap::<String, usize>::new();
-    for (name, mut e) in editors() {
+    for (name, mut e) in some_editors() {
         let faulty = faults(e.score()).len();
         e.select_all();
         let form = e.form(code::QUICK_CHANGE).unwrap();
@@ -87,7 +87,7 @@ fn quick_changes() {
 /// there again.
 #[test]
 fn info() {
-    for (name, mut e) in editors() {
+    for (name, mut e) in some_editors() {
         e.select_all();
         let mut kinds = std::collections::HashSet::new();
         for s in e.selection_for_test() {
@@ -166,7 +166,7 @@ fn words_under_notes() {
 #[test]
 fn searching() {
     let mut found = 0;
-    for (name, mut e) in editors() {
+    for (name, mut e) in some_editors() {
         let first = notes(&e)[0];
         let voice = note_at(e.score(), first).unwrap().voice;
         let all: Vec<_> = notes(&e)

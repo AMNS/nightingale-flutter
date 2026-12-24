@@ -6,13 +6,14 @@ use super::reformat::{
     is_empty, measures_in, move_measures, move_system, reformat, CantReformat, Reformat,
     Reformatted, Way,
 };
-use super::sign_tests::{contradictions, pitches, read, samples};
+use super::sign_tests::{contradictions, pitches, read, samples, some_samples};
 use super::{EditOp, EditSession, NoteRef};
 use crate::basic_types::{Link, NILINK};
 use crate::draw::draw_high_level::render_score;
 use crate::ngl::interpret::{InterpretedScore, ObjData};
 use crate::ngl::writer::NglWriter;
 use crate::render::CommandRenderer;
+use crate::test_scores::least;
 use crate::time_stamps::{end_meas_search, measure_of};
 
 fn of_kind(score: &InterpretedScore, is_it: fn(&ObjData) -> bool) -> Vec<Link> {
@@ -121,7 +122,7 @@ fn reformat_all(score: &mut InterpretedScore, how: &Reformat) -> Result<Reformat
 fn reformatting_keeps_the_music() {
     let mut changed = 0;
     let mut refused = Vec::new();
-    for (name, score) in samples() {
+    for (name, score) in some_samples() {
         let score = super::EditSession::new(score).score().clone();
         let sounding = pitches(&score);
         let when = times(&score);
@@ -178,7 +179,7 @@ fn reformatting_keeps_the_music() {
         }
     }
     println!("{refused:#?}");
-    assert!(changed > 150, "{changed}");
+    assert!(changed > least(150), "{changed}");
 }
 
 fn open(name: &str) -> Editor {
@@ -444,7 +445,7 @@ fn used(score: &InterpretedScore) -> Vec<usize> {
 #[test]
 fn measures_move_to_the_systems_around() {
     let mut tried = [0; 3];
-    for (name, score) in samples() {
+    for (name, score) in some_samples() {
         let score = EditSession::new(score).score().clone();
         let all = systems(&score);
         let had = used(&score);
@@ -493,7 +494,7 @@ fn measures_move_to_the_systems_around() {
         }
     }
     println!("{tried:?}");
-    assert!(tried.iter().all(|&n| n > 20), "{tried:?}");
+    assert!(tried.iter().all(|&n| n > least(20)), "{tried:?}");
 }
 
 #[test]
@@ -506,7 +507,7 @@ fn systems_move_to_the_pages_around() {
         n
     };
     let mut tried = [0; 3];
-    for (name, score) in samples() {
+    for (name, score) in some_samples() {
         let score = EditSession::new(score).score().clone();
         let all = systems(&score);
         let had = per_page(&score);

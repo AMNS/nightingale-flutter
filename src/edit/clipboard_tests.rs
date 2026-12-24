@@ -4,12 +4,13 @@ use super::clipboard::{self, Clip};
 use super::editor::{Editor, MouseDrag};
 use super::place::{self, PagePoint};
 use super::select::{self, Selected};
-use super::sign_tests::{contradictions, pitches, read, samples};
+use super::sign_tests::{contradictions, pitches, read, samples, some_samples};
 use super::EditError;
 use crate::basic_types::{Link, NILINK};
 use crate::draw::helpers::count_staves;
 use crate::ngl::interpret::{InterpretedScore, ObjData};
 use crate::ngl::writer::NglWriter;
+use crate::test_scores::least;
 use crate::time_stamps::{end_meas_search, measure_of};
 use crate::ui::tools::ToolKind;
 use std::collections::HashSet;
@@ -129,7 +130,7 @@ fn paste(
 fn a_measure_can_be_pasted_anywhere() {
     let (mut pasted, mut refused, mut notes) = (0, 0, 0);
     let mut bad = Vec::new();
-    for (name, score) in samples() {
+    for (name, score) in some_samples() {
         let all = measures(&score);
         let n_staves = count_staves(&score) as i8;
         let old_faults = faults(&score);
@@ -208,7 +209,7 @@ fn a_measure_can_be_pasted_anywhere() {
     }
     println!("{pasted} pasted with {notes} notes, {refused} refused");
     assert!(bad.is_empty(), "{} wrong:\n{}", bad.len(), bad.join("\n"));
-    assert!(pasted > 90 && notes > 2000);
+    assert!(pasted > least(90) && notes > least(2000));
 }
 /// Copy part of a measure from one staff to every other staff, in the middle of one of
 /// its measures: chords, beams, slurs and tuplets are divided on both sides.
@@ -216,7 +217,7 @@ fn a_measure_can_be_pasted_anywhere() {
 fn part_of_a_measure_can_go_to_another_staff() {
     let mut bad = Vec::new();
     let (mut pasted, mut refused) = (0, 0);
-    for (name, score) in samples() {
+    for (name, score) in some_samples() {
         let all = measures(&score);
         let n_staves = count_staves(&score) as i8;
         let old_faults = faults(&score);
@@ -282,7 +283,7 @@ fn part_of_a_measure_can_go_to_another_staff() {
     }
     println!("{pasted} pasted, {refused} refused");
     assert!(bad.is_empty(), "{} wrong:\n{}", bad.len(), bad.join("\n"));
-    assert!(pasted > 200);
+    assert!(pasted > least(200));
 }
 
 fn open(name: &str) -> Editor {

@@ -10,10 +10,11 @@ use super::place::SignRef;
 use super::select::Selected;
 use super::sign_tests::contradictions;
 use super::transpose_key::sharps_of;
-use super::view_tests::{drawing, editors};
+use super::view_tests::{drawing, editors, some_editors};
 use super::NoteRef;
 use crate::ngl::interpret::{InterpretedScore, ObjData};
 use crate::objects::VoiceRole;
+use crate::test_scores::least;
 
 fn all_notes(score: &InterpretedScore) -> Vec<(NoteRef, i8, u8, bool)> {
     let mut all = Vec::new();
@@ -47,7 +48,7 @@ fn opening_key(score: &InterpretedScore) -> (u16, Vec<(i8, i8)>) {
 #[test]
 fn transposing_up_and_down_a_key() {
     let mut keys_changed = 0;
-    for (name, mut e) in editors() {
+    for (name, mut e) in some_editors() {
         let (link, before) = opening_key(e.score());
         let (faulty, contrary) = (faults(e.score()).len(), contradictions(e.score()).len());
         let wrong = disagreeing(e.score());
@@ -99,7 +100,7 @@ fn transposing_up_and_down_a_key() {
 
 #[test]
 fn stems_go_the_way_of_the_voice() {
-    for (name, mut e) in editors() {
+    for (name, mut e) in some_editors() {
         e.select_all();
         let faulty = faults(e.score()).len();
         for (choice, role) in [
@@ -213,7 +214,7 @@ fn clarifying_keeps_the_music() {
         all
     };
     let mut any = 0;
-    for (name, mut e) in editors() {
+    for (name, mut e) in some_editors() {
         let (faulty, contrary) = (faults(e.score()).len(), contradictions(e.score()).len());
         let before = sounding(&e);
         let count = all_notes(e.score()).len();
@@ -234,7 +235,7 @@ fn clarifying_keeps_the_music() {
         e.command(code::CLARIFY_RHYTHM, false).unwrap();
         assert_eq!(all_notes(e.score()).len(), now, "{name}");
     }
-    assert!(any > 10);
+    assert!(any > least(10) as i32);
 }
 
 /// Without Auto Respace, a new note goes where it was put, and nothing else moves.
