@@ -314,17 +314,9 @@ fn fix_beam(
     }
 
     // MakeBeamCrossSys and MakeBeamNoncrossSys: make it again, in as many parts as systems.
-    if b.cross_staff != 0 {
-        // Beams across staves can't be made again yet, so these notes get flags.
-        truncated.beams += 1;
-        truncated.note(score, link);
-    }
     for beam in old {
         spans::remove_beam(score, beam);
         done.insert(beam);
-    }
-    if b.cross_staff != 0 {
-        return;
     }
     let count = syncs.len();
     let made = spans::beam_notes(score, &syncs, b.voice).unwrap_or_default();
@@ -341,13 +333,6 @@ fn fix_beam(
                 .unwrap_or_default()
         })
         .collect();
-    if let [first, second] = made[..] {
-        for (beam, is_first) in [(first, 1), (second, 0)] {
-            if let Some(ObjData::BeamSet(b)) = score.get_mut(beam).map(|o| &mut o.data) {
-                (b.cross_system, b.first_system) = (1, is_first);
-            }
-        }
-    }
     if made.len() > 2 || parts.iter().map(Vec::len).sum::<usize>() != count {
         truncated.beams += 1;
         truncated.note(score, syncs[0]);

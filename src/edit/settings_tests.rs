@@ -140,3 +140,18 @@ fn styles_parts_and_comments() {
         assert_eq!(answers(&again, code::SCORE_INFO), ["Caf\u{e9}"], "{name}");
     }
 }
+
+/// The spacing tables are those that OG put into its files.
+#[test]
+fn spacing_tables() {
+    let mut used = std::collections::BTreeMap::new();
+    for (name, e) in super::view_tests::editors() {
+        let Some((_, h)) = super::settings::read_headers(e.score()) else {
+            continue;
+        };
+        *used.entry(h.space_table).or_insert(0) += 1;
+        let map = crate::respace::space_table(h.space_table);
+        assert_eq!(map[..], h.space_map[..9], "{name}: {}", h.space_table);
+    }
+    assert!(used.len() > 1, "{used:?}");
+}

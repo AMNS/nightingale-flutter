@@ -1,82 +1,237 @@
-//! Search for Notes/Rests (OG FilesSearch/SearchScore.cp). OG looks for what is in a window for
-//! the pattern; here it is what is selected, or else what was last copied.
+//! Search for Notes/Rests (OG FilesSearch/SearchScore.cp and SearchScoreDlog.cp).
 
+use super::commands::code;
 use super::{Clipboard, Done, Editor, PasteProblem};
-use crate::basic_types::Link;
+use crate::basic_types::{Link, NILINK};
+use crate::duration::simple_l_dur;
 use crate::edit::form::{Answers, Form};
 use crate::edit::master::measure_number;
+use crate::edit::notes::part_and_voice;
+use crate::edit::place::notes_of;
 use crate::edit::select::Selected;
 use crate::edit::NoteRef;
 use crate::ngl::interpret::{InterpretedScore, ObjData};
+use crate::obj_types::PartInfo;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
 /// How many files to list
 const MOST_FILES: usize = 20;
 
-/// What to compare
+/// `MAX_PATLEN`
+const LONGEST: usize = 35;
+/// How many matches Find All lists
+const MOST_MATCHES: usize = 200;
+
+/// `TYPE_PITCHMIDI_REL`, `TYPE_PITCHMIDI_ABS` and `TYPE_PITCHMIDI_ABS_TROCT`
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum Pitches {
-    Ignore,
-    Same,
-    /// The same intervals, from any note
-    Transposed,
+enum Pitches {
+    Relative,
+    Absolute,
+    AnyOctave,
 }
 
-/// What to look for: for each note, chord or rest of one voice its highest note, if it isn't a
-/// rest, its duration and its dots.
+/// `TYPE_DURATION_CONTOUR`, `TYPE_DURATION_REL` and `TYPE_DURATION_ABS`
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Durations {
+    Contour,
+    Relative,
+    Absolute,
+}
+
+/// Which notes of a chord can match
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Chords {
+    All,
+    Outer,
+    Top,
+}
+
+/// `SEARCHPARAMS`, with what OG begins with
+#[derive(Debug, Clone, PartialEq)]
+pub(super) struct Asked {
+    pitch: bool,
+    pitches: Pitches,
+    tolerance: i32,
+    keep_contour: bool,
+    max_transpose: i32,
+    duration: bool,
+    durations: Durations,
+    chords: Chords,
+    rests: bool,
+    /// Notes that are tied count as one, as long as all of them
+    tied_as_one: bool,
+}
+
+impl Default for Asked {
+    fn default() -> Self {
+        Self {
+            pitch: true,
+            pitches: Pitches::Relative,
+            tolerance: 0,
+            keep_contour: true,
+            max_transpose: 127,
+            duration: true,
+            durations: Durations::Relative,
+            chords: Chords::Outer,
+            rests: true,
+            tied_as_one: true,
+        }
+    }
+}
+
+/// A note or rest to look for, or that might be it
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct Look {
+    at: NoteRef,
+    rest: bool,
+    tied_l: bool,
+    num: i32,
+    duration: i32,
+}
+
+/// What a voice has at one time, from the lowest to the highest
+type Chord = Vec<Look>;
+
+/// What to look for
 #[derive(Debug, Clone, PartialEq)]
 pub(super) struct Pattern {
     notes: Vec<Look>,
-    pitches: Pitches,
-    durations: bool,
+    asked: Asked,
 }
 
-/// The highest pitch, unless it is a rest, with the duration and dots
-type Look = (Option<u8>, i8, u8);
-/// What a voice has, in order, with the notes themselves
-type Line = Vec<(Look, Vec<NoteRef>)>;
+/// `TiedLDurOrCode`: the duration of a note with all it is tied to, or if it has none, its code.
+fn duration(score: &InterpretedScore, at: NoteRef, with_tied: bool) -> i32 {
+    let Some(mut n) = notes_of(score, at.sync).get(at.index) else {
+        return 0;
+    };
+    if n.header.sub_type <= 0 {
+        return n.header.sub_type as i32;
+    }
+    let mut total = simple_l_dur(n.header.sub_type, n.ndots);
+    let mut cur = at.sync;
+    while with_tied && n.tied_r {
+        cur = score.get(cur).map_or(NILINK, |o| o.header.right);
+        let Some(obj) = score.get(cur) else { break };
+        if !matches!(obj.data, ObjData::Sync(_)) {
+            continue;
+        }
+        let mut own = notes_of(score, cur).iter().filter(|m| m.voice == n.voice);
+        if own.clone().next().is_none() {
+            continue;
+        }
+        let Some(next) = own.find(|m| m.tied_l && m.note_num == n.note_num) else {
+            break;
+        };
+        total += simple_l_dur(next.header.sub_type, next.ndots);
+        n = next;
+    }
+    total
+}
 
-fn lines(score: &InterpretedScore, only: Option<&HashSet<NoteRef>>) -> BTreeMap<i8, Line> {
-    let mut all: BTreeMap<i8, Line> = BTreeMap::new();
+/// What each voice has, in order. Of notes tied to the ones before only if those count by
+/// themselves, and rests only if they count at all.
+fn lines(
+    score: &InterpretedScore,
+    asked: &Asked,
+    only: Option<&HashSet<NoteRef>>,
+) -> BTreeMap<i8, Vec<Chord>> {
+    let mut all: BTreeMap<i8, Vec<Chord>> = BTreeMap::new();
     for o in score.walk().filter(|o| matches!(o.data, ObjData::Sync(_))) {
-        let mut here: BTreeMap<i8, (Look, Vec<NoteRef>)> = BTreeMap::new();
+        let mut here: BTreeMap<i8, Chord> = BTreeMap::new();
         for (index, n) in score.get_notes(o.header.first_sub_obj).iter().enumerate() {
             let at = NoteRef {
                 sync: o.index,
                 index,
             };
-            if only.is_some_and(|only| !only.contains(&at)) {
+            let left_out = n.rest && !asked.rests || n.tied_l && asked.tied_as_one;
+            if left_out || only.is_some_and(|only| !only.contains(&at)) {
                 continue;
             }
-            // What is tied to it goes on sounding.
-            let num = (!n.rest).then_some(n.note_num);
-            let entry = here
-                .entry(n.voice)
-                .or_insert(((num, n.header.sub_type, n.ndots), Vec::new()));
-            entry.0 .0 = entry.0 .0.max(num);
-            entry.1.push(at);
+            here.entry(n.voice).or_default().push(Look {
+                at,
+                rest: n.rest,
+                tied_l: n.tied_l,
+                num: n.note_num as i32,
+                duration: duration(score, at, asked.tied_as_one),
+            });
         }
-        for (voice, what) in here {
-            all.entry(voice).or_default().push(what);
+        for (voice, mut chord) in here {
+            chord.sort_by_key(|n| n.num);
+            all.entry(voice).or_default().push(chord);
         }
     }
     all
 }
 
-fn matches(line: &[(Look, Vec<NoteRef>)], pattern: &Pattern) -> bool {
-    let first = line[0].0 .0.zip(pattern.notes[0].0);
-    let up = first.map_or(0, |(a, b)| a as i16 - b as i16);
-    line.iter().zip(&pattern.notes).all(|((here, _), wanted)| {
-        let pitch = match (pattern.pitches, here.0, wanted.0) {
-            (_, None, None) => true,
-            (_, None, _) | (_, _, None) => false,
-            (Pitches::Ignore, ..) => true,
-            (Pitches::Same, a, b) => a == b,
-            (Pitches::Transposed, Some(a), Some(b)) => a as i16 - b as i16 == up,
+/// `NRMatch`: whether a note is the pattern's `i`th, after those that matched before it.
+fn is_it(note: &Look, before: &[Look], pattern: &Pattern) -> bool {
+    let (asked, i) = (&pattern.asked, before.len());
+    let wanted = &pattern.notes[i];
+    if (note.rest, note.tied_l) != (wanted.rest, wanted.tied_l) {
+        return false;
+    }
+    let up = note.num - wanted.num;
+    let last = |all: &[Look]| all.iter().rev().find(|n| !n.rest).map(|n| n.num);
+    if asked.pitch && !note.rest {
+        let near = match asked.pitches {
+            Pitches::Absolute => up.abs() <= asked.tolerance,
+            Pitches::AnyOctave => (up % 12).abs() <= asked.tolerance,
+            // Of what comes first, anything goes.
+            Pitches::Relative => match (last(before), last(&pattern.notes[..i])) {
+                (Some(here), Some(there)) => {
+                    let (here, there) = (note.num - here, wanted.num - there);
+                    up.abs() <= asked.max_transpose
+                        && (!asked.keep_contour || here.signum() == there.signum())
+                        && (here - there).abs() <= asked.tolerance
+                }
+                _ => true,
+            },
         };
-        pitch && (!pattern.durations || (here.1, here.2) == (wanted.1, wanted.2))
-    })
+        if !near {
+            return false;
+        }
+    }
+    if !asked.duration {
+        return true;
+    }
+    match (asked.durations, before.last()) {
+        (Durations::Absolute, _) => note.duration == wanted.duration,
+        (_, None) => true,
+        (how, Some(prev)) => {
+            let ratio = |a: i32, b: i32| a as f64 / b as f64;
+            let here = ratio(note.duration, prev.duration);
+            let there = ratio(wanted.duration, pattern.notes[i - 1].duration);
+            match how {
+                Durations::Contour => here.partial_cmp(&1.0) == there.partial_cmp(&1.0),
+                _ => (here - there).abs() < 0.001,
+            }
+        }
+    }
+}
+
+/// The notes of these chords that are the pattern, if they are it
+fn matches(line: &[Chord], before: &mut Vec<Look>, pattern: &Pattern) -> bool {
+    let Some(chord) = line.first() else {
+        return true;
+    };
+    let among = match pattern.asked.chords {
+        Chords::All => &chord[..],
+        Chords::Top => &chord[chord.len() - 1..],
+        Chords::Outer => &chord[..],
+    };
+    for (i, note) in among.iter().enumerate() {
+        let inner = i > 0 && i < among.len() - 1;
+        if inner && pattern.asked.chords == Chords::Outer || !is_it(note, before, pattern) {
+            continue;
+        }
+        before.push(*note);
+        if matches(&line[1..], before, pattern) {
+            return true;
+        }
+        before.pop();
+    }
+    false
 }
 
 fn order(score: &InterpretedScore) -> HashMap<Link, usize> {
@@ -91,12 +246,12 @@ fn places(score: &InterpretedScore, pattern: &Pattern) -> Vec<(usize, i8, Vec<No
     if pattern.notes.is_empty() {
         return found;
     }
-    for (v, line) in lines(score, None) {
+    for (v, line) in lines(score, &pattern.asked, None) {
         for part in line.windows(pattern.notes.len()) {
-            if matches(part, pattern) {
-                let place = order.get(&part[0].1[0].sync).copied().unwrap_or(0);
-                let notes = part.iter().flat_map(|n| n.1.clone()).collect();
-                found.push((place, v, notes));
+            let mut notes = Vec::new();
+            if matches(part, &mut notes, pattern) {
+                let place = order.get(&notes[0].at.sync).copied().unwrap_or(0);
+                found.push((place, v, notes.iter().map(|n| n.at).collect()));
             }
         }
     }
@@ -132,82 +287,222 @@ fn scores_in(folder: &Path) -> Vec<PathBuf> {
     files
 }
 
-impl Editor {
-    /// The notes to look for: those selected, or on the clipboard, of the first voice.
-    fn pattern(&self) -> Vec<Look> {
-        let chosen: HashSet<NoteRef> = self.selected_notes().into_iter().collect();
-        let found = match (&self.clip, chosen.is_empty()) {
-            (_, false) => lines(self.score(), Some(&chosen)),
-            (Some(Clipboard::Music(clip)), true) => lines(&clip.score, None),
-            _ => BTreeMap::new(),
-        };
-        let first = found.into_values().next().unwrap_or_default();
-        first.into_iter().map(|n| n.0).collect()
-    }
+/// `SearchDialog`
+fn dialog(form: Form, asked: &Asked) -> Form {
+    form.check("Match pitch (via MIDI note number)", asked.pitch)
+        .radio(
+            "Pitch",
+            &["relative", "absolute", "absolute, any octave"],
+            asked.pitches as usize,
+        )
+        .number("Tolerance", asked.tolerance, 0, 127)
+        .after("semitone(s)")
+        .check(
+            "always preserve contour (relative only)",
+            asked.keep_contour,
+        )
+        .number(
+            "Max. transposition (relative only)",
+            asked.max_transpose,
+            0,
+            127,
+        )
+        .after("semitone(s)")
+        .check("Match duration (notated, ignoring tuplets)", asked.duration)
+        .radio(
+            "Duration",
+            &["preserve contour", "relative", "absolute"],
+            asked.durations as usize,
+        )
+        .radio(
+            "In chords, consider",
+            &["all notes", "outer notes only", "top note only"],
+            asked.chords as usize,
+        )
+        .radio("Rests", &["Ignore", "Match"], asked.rests as usize)
+        .radio(
+            "Tied notes",
+            &["Extend first note", "Match"],
+            !asked.tied_as_one as usize,
+        )
+}
 
-    pub(super) fn can_search(&self) -> bool {
-        !self.selected_notes().is_empty() || matches!(self.clip, Some(Clipboard::Music(_)))
+fn answers(asked: &mut Answers) -> Asked {
+    Asked {
+        pitch: asked.is_on(),
+        pitches: match asked.choice() {
+            0 => Pitches::Relative,
+            1 => Pitches::Absolute,
+            _ => Pitches::AnyOctave,
+        },
+        tolerance: asked.number(),
+        keep_contour: asked.is_on(),
+        max_transpose: asked.number(),
+        duration: asked.is_on(),
+        durations: match asked.choice() {
+            0 => Durations::Contour,
+            1 => Durations::Relative,
+            _ => Durations::Absolute,
+        },
+        chords: match asked.choice() {
+            0 => Chords::All,
+            1 => Chords::Outer,
+            _ => Chords::Top,
+        },
+        rests: asked.choice() == 1,
+        tied_as_one: asked.choice() == 0,
+    }
+}
+
+const SHOW_IT: &str = "(To see and/or set it, use the Show Search Pattern command.)";
+
+impl Editor {
+    /// `N_SearchScore2Pattern`: the notes to look for. Those are what is in the first voice of
+    /// the Search Pattern. If it is empty, they are what is selected, or was copied last.
+    fn wanted(&self, asked: &Asked) -> (Vec<Look>, &'static str) {
+        let chosen: HashSet<NoteRef> = self.selected_notes().into_iter().collect();
+        let pattern = self.pattern_score.as_ref().map(|p| p.score());
+        let pattern = pattern.and_then(|p| lines(p, asked, None).remove(&1));
+        let (found, what) = match (pattern, &self.clip, chosen.is_empty()) {
+            (Some(found), ..) => (Some(found), "in the Search Pattern"),
+            (_, _, false) => {
+                let mut all = lines(self.score(), asked, Some(&chosen));
+                (all.pop_first().map(|f| f.1), "selected")
+            }
+            (_, Some(Clipboard::Music(clip)), _) => {
+                let mut all = lines(&clip.score, asked, None);
+                (all.pop_first().map(|f| f.1), "copied last")
+            }
+            _ => (None, ""),
+        };
+        let mut found = found.unwrap_or_default();
+        found.truncate(LONGEST);
+        let top = |chord: Chord| chord.last().copied();
+        (found.into_iter().filter_map(top).collect(), what)
     }
 
     pub(super) fn can_search_again(&self) -> bool {
-        self.pattern.is_some()
+        self.pattern.is_some() && self.aside.is_none()
+    }
+
+    fn describe_search(&self) -> Form {
+        let (wanted, what) = self.wanted(&self.last_search);
+        let form = Form::new("Search for Notes/Rests");
+        let form = match wanted.len() {
+            0 => form.note("The Search Pattern is empty, and nothing is selected."),
+            n => form.note(format!(
+                "Search for the {n} note(s), chord(s) and/or rest(s) {what}, in any voice."
+            )),
+        };
+        form.note("Note: To view and/or change it, use the Show Search Pattern command.")
     }
 
     pub(super) fn search_form(&self) -> Option<Form> {
-        let n = self.pattern().len();
-        (n > 0).then(|| {
-            let what = match self.selected_notes().is_empty() {
-                true => "copied last",
-                false => "selected",
-            };
-            Form::new("Search for Notes/Rests")
-                .note(format!(
-                    "Search for the {n} note(s), chord(s) and rest(s) {what}, in any voice."
+        if self.aside.is_some() {
+            return None;
+        }
+        let form = dialog(self.describe_search(), &self.last_search);
+        Some(form.check("Find All", false).ok("Find"))
+    }
+
+    /// `SearchIsLegal`
+    fn asked_pattern(&mut self, asked: &mut Answers) -> Result<Pattern, PasteProblem> {
+        let asked = answers(asked);
+        self.last_search = asked.clone();
+        let alert = |text: String| Err(PasteProblem::Alert(text));
+        let (notes, _) = self.wanted(&asked);
+        match notes.len() {
+            0 => {
+                return alert(format!(
+                    "There's nothing to search for: the Search Pattern score is empty. {SHOW_IT}"
                 ))
-                .radio(
-                    "Pitch",
-                    &["Ignore", "The same", "The same, or transposed"],
-                    1,
-                )
-                .check("Match durations", true)
-                .ok("Search")
-        })
+            }
+            1 => {
+                return alert(format!(
+                    "The Search Pattern score contains only one note/chord; the minimum is two. \
+                     {SHOW_IT}"
+                ))
+            }
+            _ => {}
+        }
+        if !asked.pitch && !asked.duration {
+            return alert(
+                "Can't search: neither pitch nor duration matching was specified.".into(),
+            );
+        }
+        Ok(Pattern { notes, asked })
     }
 
     pub(super) fn search(&mut self, mut asked: Answers) -> Result<Done, PasteProblem> {
-        self.pattern = Some(self.asked_pattern(&mut asked));
+        let pattern = self.asked_pattern(&mut asked)?;
+        self.pattern = Some(pattern);
+        if asked.is_on() {
+            // `DoIRSearchScore`
+            self.next = Some(code::FOUND);
+            return Ok(Done::default());
+        }
         self.search_again()
     }
 
-    fn asked_pattern(&self, asked: &mut Answers) -> Pattern {
-        let pitches = match asked.choice() {
-            0 => Pitches::Ignore,
-            1 => Pitches::Same,
-            _ => Pitches::Transposed,
-        };
-        Pattern {
-            notes: self.pattern(),
-            pitches,
-            durations: asked.is_on(),
+    /// `ListMatches`: all that was found, to go to one of them
+    pub(super) fn found_form(&self) -> Option<Form> {
+        let score = self.score();
+        let found = places(score, self.pattern.as_ref()?);
+        let count = found.len();
+        let form = Form::new(match count {
+            1 => "Found 1 match".to_string(),
+            n => format!("Found {n} matches"),
+        });
+        if count == 0 {
+            return Some(form.note("The pattern was not found."));
         }
+        let found = found.into_iter().take(MOST_MATCHES).map(|(_, v, notes)| {
+            let measure = measure_number(score, notes[0].sync);
+            let part = part_and_voice(score, v).and_then(|p| score.part_infos.get(p.0));
+            let part = part.map_or(String::new(), |p| format!(" of {}", PartInfo::name_str(p)));
+            let voice = crate::edit::notes::user_voice(score, v);
+            format!("m. {measure}, voice {voice}{part}")
+        });
+        Some(form.menu("Go to", found.collect(), 0).ok("Go To"))
+    }
+
+    pub(super) fn go_to_found(&mut self, mut asked: Answers) -> Done {
+        let found = self
+            .pattern
+            .as_ref()
+            .map(|pattern| places(self.score(), pattern));
+        let one = found.unwrap_or_default().into_iter().nth(asked.choice());
+        match one {
+            Some((_, _, notes)) => self.show_found(notes),
+            None => Done::default(),
+        }
+    }
+
+    /// `SelectSubobjA`
+    fn show_found(&mut self, notes: Vec<NoteRef>) -> Done {
+        self.selected = notes.into_iter().map(Selected::Note).collect();
+        self.redraw()
     }
 
     /// Search in Files: the same, and in which folder
     pub(super) fn files_form(&self) -> Option<Form> {
+        if self.aside.is_some() {
+            return None;
+        }
         let folder = self.path.as_ref().and_then(|p| p.parent());
         let home = || std::env::var_os("HOME").map(std::path::PathBuf::from);
         let folder = folder.map(Path::to_owned).or_else(home);
         let folder = folder.map_or(String::new(), |f| f.to_string_lossy().into_owned());
-        let form = self
-            .search_form()?
-            .text("In the scores in this folder", &folder);
+        let form = dialog(self.describe_search(), &self.last_search)
+            .text("In the scores in this folder", &folder)
+            .ok("Find All");
         Some(form)
     }
 
     /// `SearchFilesMelody`: which scores of a folder, and of those in it, have the pattern,
     /// and where.
     pub(super) fn search_files(&mut self, mut asked: Answers) -> Result<Done, PasteProblem> {
-        let pattern = self.asked_pattern(&mut asked);
+        let pattern = self.asked_pattern(&mut asked)?;
         let folder = Path::new(asked.text().trim());
         if !folder.is_dir() {
             return Err(PasteProblem::Alert(format!(
@@ -276,10 +571,9 @@ impl Editor {
         let Some((_, _, notes)) = next else {
             return Ok(Done {
                 page: None,
-                note: "Not found from here to the end of the score.".into(),
+                note: "The pattern was not found.".into(),
             });
         };
-        self.selected = notes.into_iter().map(Selected::Note).collect();
-        Ok(self.redraw())
+        Ok(self.show_found(notes))
     }
 }

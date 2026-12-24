@@ -14,7 +14,8 @@
 - [x] Clicks to notes, selection, undo (`src/edit/place.rs`, `src/edit/editor.rs`)
 - [x] Tool palette and its keys (`src/ui/tools.rs`, `nightingale/lib/score_editor.dart`)
 - [x] Edits inside beams, tuplets and octave signs (`src/edit/spans.rs`)
-- [ ] Beams across staves or systems; new durations inside tuplets
+- [x] Beams across staves or systems: making, changing, dragging. Beams are drawn with OG's own
+      rules, so broken and flipped secondary beams show
 - [x] Deleting notes with ties, slurs or other symbols attached (`src/edit/attached.rs`)
 - [x] Tie and slur tool; dragging a note up or down (`src/edit/slurs.rs`, `editor.rs`)
 - [x] Grace notes; clefs, key and time signatures, barlines (`grace.rs`, `signs.rs`, `barlines.rs`)
@@ -46,7 +47,7 @@
 - [x] Paste Merge, Double Selection (`merge.rs`); Extend Selection; Fill Empty Measures (`fill.rs`)
 - [x] Add, Clear, Copy and Paste System and Pages (`systems.rs`)
 - [x] Dialogs as data (`form.rs`, `nightingale/lib/form_dialog.dart`): most new commands need no Dart
-- [x] Menu bar from the original's menus (`src/ui/menu_bar.rs`, `nightingale/lib/menus.dart`); what is left: the Clipboard and Search Pattern windows
+- [x] Menu bar from the original's menus (`src/ui/menu_bar.rs`, `nightingale/lib/menus.dart`)
 - [x] Opening and saving any file, MIDI export, asking before quitting with changes
 - [x] Sound: notes as they are entered and dragged; Play Entire, Continue Play and Play Selection
       (`src/midi/performance.rs`, `player.rs`, `synth.rs`, `nightingale/rust/src/audio.rs`)
@@ -67,9 +68,11 @@ doc/DetailedVersionHistory_2012ToPresent.txt and a comparison of its resources w
 - [x] The Space tool. (Chord frames are drawn with a font, Seville, that can't be included.)
 - [x] Selecting and deleting tuplets, octave signs and beams; all of OG's Get Info; beams for
       grace notes
-- [ ] Beams across staves or systems; new durations inside tuplets
-- [ ] The Clipboard and Search Pattern windows
-- [ ] Engraver settings: stem lengths, beam slope, spacing tables
+- [x] Beams across staves or systems: making, changing, dragging. Beams are drawn with OG's own
+      rules, so broken and flipped secondary beams show
+- [x] The Clipboard and Search Pattern, shown in place of the score (`editor/windows.rs`); all of
+      OG's search options and Find All
+- [x] Engraver settings: stem lengths, beam slope, spacing tables, slur widths
 - [ ] N106, the file format of 6.0, which has room for the colours of notehead graphs
 - Left out: Combine Parts (by request); NoteScan and Finale ETF files, MIDI Map, the Test menu;
   Paste as Cue and artificial harmonics, which OG never finished

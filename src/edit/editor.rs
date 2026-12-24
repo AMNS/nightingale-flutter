@@ -26,6 +26,7 @@ mod step;
 mod systems;
 mod take;
 mod view;
+mod windows;
 
 use super::clipboard::{self, Clip};
 use super::cross_system::Truncated;
@@ -185,6 +186,12 @@ pub struct Editor {
     pub play_percent: i32,
     /// What Set Play Duration was last asked for
     legato: i32,
+    /// The score, while the clipboard or search pattern is shown in its place
+    aside: Option<(Box<Editor>, windows::Window)>,
+    /// The search pattern, while it isn't shown
+    pattern_score: Option<Box<Editor>>,
+    /// What the search dialog was last asked for
+    last_search: search::Asked,
 }
 
 /// The voice looked at.
@@ -211,9 +218,13 @@ impl Editor {
     pub fn open(bytes: &[u8]) -> Result<Self, String> {
         let file = NglFile::read_from_bytes(bytes).map_err(|e| e.to_string())?;
         let score = interpret_heap(&file).map_err(|e| e.to_string())?;
+        Ok(Self::of(score))
+    }
+
+    fn of(score: InterpretedScore) -> Self {
         let view = view::saved(&score);
         let auto_respace = respace::is_automatic(&score);
-        Ok(Self {
+        Self {
             session: EditSession::new(score),
             selected: Vec::new(),
             caret: None,
@@ -243,7 +254,10 @@ impl Editor {
             last_patch: [60, 64],
             play_percent: 100,
             legato: 95,
-        })
+            aside: None,
+            pattern_score: None,
+            last_search: search::Asked::default(),
+        }
     }
 
     /// Open the contents of a Notelist file, as a score that can be edited like any other.
@@ -348,6 +362,9 @@ impl Editor {
 
     /// Whether there are changes since the score was opened or saved.
     pub fn is_changed(&self) -> bool {
+        if let Some((score, _)) = &self.aside {
+            return score.is_changed();
+        }
         self.saved_at != Some(self.undo_pages.len())
             || self.master.as_ref().is_some_and(|m| m.is_changed())
             || self.step.as_ref().is_some_and(|s| s.any())
@@ -370,6 +387,7 @@ impl Editor {
         match self.mode() {
             1 => return self.master_selection(),
             2 => return self.format_selection(),
+            3 => return Vec::new(),
             _ => {}
         }
         if self.selected.is_empty() {
@@ -390,6 +408,7 @@ impl Editor {
         match self.mode() {
             1 => self.master_drag(down, up),
             2 => self.format_drag(down, up),
+            3 => None,
             _ => select::wipe_rect(self.score(), down, up),
         }
     }
@@ -497,6 +516,7 @@ impl Editor {
         match self.mode() {
             1 => return Ok(self.master_click(mouse).then_some(0)),
             2 => return self.format_click(mouse),
+            3 => return Ok(None),
             _ => {}
         }
         let page = mouse.down.page;
@@ -1536,8 +1556,13 @@ impl Editor {
     }
 
     /// Take over what was cut or copied from the score that was open before.
-    pub fn keep_clipboard(&mut self, before: Editor) {
+    /// `clipboard` and `searchPatDoc` are the same for all scores.
+    pub fn keep_clipboard(&mut self, mut before: Editor) {
+        before.show_score();
         self.clip = before.clip;
+        self.pattern_score = before.pattern_score;
+        self.pattern = before.pattern;
+        self.last_search = before.last_search;
     }
 
     /// `DoCopy`.
@@ -1659,13 +1684,17 @@ impl Editor {
     /// The score as the contents of a Nightingale file.
     pub fn to_bytes(&self) -> Result<Vec<u8>, String> {
         NglWriter::new()
-            .write_to_bytes(&self.with_view())
+            .write_to_bytes(&self.main().with_view())
             .map_err(|e| e.to_string())
     }
 
     /// Note that what `to_bytes` gave is safely stored.
     pub fn mark_saved(&mut self) {
-        self.saved_at = Some(self.undo_pages.len());
+        let score = match &mut self.aside {
+            Some((score, _)) => score,
+            None => self,
+        };
+        score.saved_at = Some(score.undo_pages.len());
     }
 
     /// Text of the alert for an edit that was refused; from OG's 'STR#' 266 where
@@ -1688,9 +1717,10 @@ impl Editor {
                 voice_name(voice)
             ),
             EditError::InSpan(_) => {
-                "Changing a beam across staves or systems, a beam of grace notes, or the length \
-                 of a note in a tuplet isn't ready yet."
-                    .into()
+                "The beam that this note is in can't be found.".into()
+            }
+            EditError::BeamStaves => {
+                "Nightingale cannot beam notes on non-adjacent staves.".into()
             }
             EditError::Attached(_) => {
                 "Deleting a note with a repeat ending attached isn't ready yet.".into()

@@ -391,10 +391,6 @@ pub fn arrange_chord_notes(yds: &[i16], stem_down: bool, half_ln: i16) -> Vec<bo
     result
 }
 
-/// Default horizontal step for accidental staggering.
-/// Port of HACCSTEP_DFLT from Initialize.cp:938.
-const HACCSTEP: i16 = 4;
-
 /// Compute `xmove_acc` values for each note in a chord.
 ///
 /// Port of ArrangeNCAccs from PitchUtils.cp:1517-1572.
@@ -494,13 +490,14 @@ pub fn arrange_nc_accs(notes: &[(i16, u8)], stem_down: bool) -> Vec<u8> {
     let threshold = 6 * min_step;
     let needs_stagger = closest_yd < threshold;
 
+    let hacc_step = crate::prefs::with(|p| p.engraving.accidental_offset) as i16;
     let mut result = vec![DFLT_XMOVEACC as u8; n];
     let mut acc_so_far = 0i16;
 
     for (i, &(_yd, accident)) in notes.iter().enumerate() {
         if needs_stagger {
             let diff = max_step - (mid_acc - acc_so_far).abs();
-            let xmove = (DFLT_XMOVEACC + HACCSTEP * diff).min(31);
+            let xmove = (DFLT_XMOVEACC + hacc_step * diff).min(31);
             result[i] = xmove as u8;
         }
         // else: result[i] already = DFLT_XMOVEACC

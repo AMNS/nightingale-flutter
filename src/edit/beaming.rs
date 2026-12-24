@@ -2,12 +2,11 @@
 //!
 //! Port of CFilesEditor/AutoBeam.cp, CFilesEditor/BeamBreak.cp, `DoFlipFractionalBeam`
 //! (CFilesBoth/Beam.cp) and `FlipSelDirection`.
-//!
-//! Beams across staves are left alone, since they can't be made again yet.
 
 use super::notes::arrange_chord;
 use super::spans::{
-    beam_notes, check_beam, create_beam, main_note, members, remove_beam, slant_beam, unbeam_notes,
+    beam_line, beam_notes, create_beam, lay_stems, main_note, members, remove_beam, slant_beam,
+    unbeam_notes,
 };
 use super::EditError;
 use crate::basic_types::{Link, NILINK};
@@ -89,29 +88,17 @@ fn beam_groups(
 }
 
 /// `DoAutoBeam`: beam notes of one voice by the meter, after taking apart the beams they are
-/// in. Returns how many beams were left as they were.
+/// in.
 pub fn beam_by_beat(
     score: &mut InterpretedScore,
     syncs: &[Link],
     voice: i8,
-) -> Result<usize, EditError> {
-    let mut left = 0;
-    let mut free: Vec<Link> = syncs.to_vec();
-    for beam in beams_of(score, syncs, voice) {
-        if check_beam(score, beam).is_err() {
-            left += 1;
-            let inside = members(score, beam);
-            free.retain(|s| !inside.contains(s));
-        }
-    }
-    unbeam_notes(score, &free, voice)?;
+) -> Result<(), EditError> {
+    unbeam_notes(score, syncs, voice)?;
     for group in beam_groups(score, syncs, voice, beam_rests(score)) {
-        match beam_notes(score, &group, voice) {
-            Err(EditError::InSpan(_)) => left += 1,
-            other => drop(other?),
-        }
+        beam_notes(score, &group, voice)?;
     }
-    Ok(left)
+    Ok(())
 }
 
 /// `doc->beamRests`: whether beams treat rests like notes.
@@ -142,8 +129,6 @@ pub enum CantBeam {
     Break,
     /// The fractional beam would point outside of its group.
     Flip,
-    /// It is a beam across staves, or one that goes on in another system.
-    NotReady,
 }
 
 /// The beam of a voice before or at a place (`LVSearch`), if it isn't one of grace notes.
@@ -170,9 +155,7 @@ pub fn break_beam_before(
     let Some(beam) = beam_before(score, sync, voice) else {
         return Ok(false);
     };
-    if matches!(score.get(beam).map(|o| &o.data), Some(ObjData::BeamSet(b)) if b.cross_staff != 0) {
-        return Err(CantBeam::NotReady);
-    }
+    let line = beam_line(score, beam);
     let key = score.get(beam).map_or(NILINK, |o| o.header.first_sub_obj);
     let subs = score.notebeams.get_mut(&key).ok_or(CantBeam::Break)?;
     let at = subs.iter().position(|s| s.bp_sync == sync);
@@ -185,6 +168,10 @@ pub fn break_beam_before(
     }
     subs[at - 1].startend -= 1;
     subs[at].startend += 1;
+    // `BBFixCenterSecBeams`
+    if let Some((first, last)) = line {
+        lay_stems(score, beam, first, last, false);
+    }
     Ok(true)
 }
 
@@ -212,19 +199,14 @@ pub fn flip_fractional(
 }
 
 /// `FlipSelDirection`, for notes of one voice: turn stems the other way, as long as they
-/// are. A beam goes to the other side of its notes, with new stems. Returns how many beams
-/// were left as they were.
+/// are. A beam goes to the other side of its notes, with new stems. One across staves is made
+/// again between them.
 pub fn flip_stems(
     score: &mut InterpretedScore,
     syncs: &[Link],
     voice: i8,
-) -> Result<usize, EditError> {
-    let mut left = 0;
+) -> Result<(), EditError> {
     for beam in beams_of(score, syncs, voice) {
-        if check_beam(score, beam).is_err() {
-            left += 1;
-            continue;
-        }
         let first = members(score, beam).first().copied();
         let Some(main) = first.and_then(|s| main_note(score, s, voice)) else {
             continue;
@@ -242,7 +224,7 @@ pub fn flip_stems(
     for &sync in syncs {
         flip_stem(score, sync, voice);
     }
-    Ok(left)
+    Ok(())
 }
 
 /// `SetNRCStem` and `SetGRNStem`: turn a stem that isn't beamed the other way.

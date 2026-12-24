@@ -16,12 +16,10 @@ use crate::duration::simple_l_dur;
 use crate::ngl::interpret::{InterpretedScore, ObjData};
 use crate::obj_types::{ANote, ANoteBeam, BeamSet, Context, ExtObjHeader, GrSync};
 use crate::pitch_utils::{clef_middle_c_half_ln, pitch_to_midi, qd2half_ln, NOTE_OFFSET};
+use crate::prefs;
 use crate::respace::respace_measure;
 use crate::time_stamps::{end_meas_search, measure_of};
 use crate::utility::{calc_ystem, nflags, DFLT_XMOVEACC};
-
-/// `config.stemLenGrace` in the 5.6 application's CNFG resource, in quarter-spaces.
-const STEMLEN_GRACE: i16 = 10;
 
 /// Whether an object holds grace notes.
 pub fn is_grace(score: &InterpretedScore, link: Link) -> bool {
@@ -35,7 +33,8 @@ pub(super) fn key_of(score: &InterpretedScore, link: Link) -> Link {
 fn grace_ystem(yd: Ddist, l_dur: i8, ctx: &Context, no_extend: bool) -> Ddist {
     let lines = ctx.staff_lines as i16;
     let (flags, height) = (nflags(l_dur), ctx.staff_height);
-    calc_ystem(yd, flags, false, height, lines, STEMLEN_GRACE, no_extend)
+    let stem_len = prefs::with(|p| p.engraving.stem_grace) as i16;
+    calc_ystem(yd, flags, false, height, lines, stem_len, no_extend)
 }
 
 /// `FixGRSyncForChord`, or `FixGRSyncNote` if the voice has a single note.
@@ -376,9 +375,6 @@ pub fn move_to(
         .and_then(|v| v.get(at.index))
         .cloned()
         .ok_or(EditError::NoSuchNote(at))?;
-    if note.beamed {
-        return Err(EditError::InSpan(at.sync));
-    }
     let (staffn, old) = (note.header.staffn, qd2half_ln(note.yqpit));
     del_note_fix_accs(score, at.sync, staffn, old, note.accident);
     set_pitch(score, at.sync, &mut note, half_ln, accident);
@@ -394,7 +390,13 @@ pub fn move_to(
     {
         *slot = note;
     }
-    fix_grace_voice(score, at.sync, voice);
+    if let Some(beamed) = beam_across(score, at.sync, voice) {
+        let syncs = beamed.1.clone();
+        remove_beam(score, beamed, voice);
+        beam(score, &syncs, voice);
+    } else {
+        fix_grace_voice(score, at.sync, voice);
+    }
     Ok(())
 }
 

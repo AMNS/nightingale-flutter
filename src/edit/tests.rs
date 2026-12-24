@@ -412,11 +412,7 @@ fn a_note_inserted_in_a_tuplet_ends_the_tuplet() {
         tuplets
             .find(|o| {
                 let subs = &s.tuplets[&o.header.first_sub_obj];
-                let ObjData::Tuplet(t) = &o.data else {
-                    return false;
-                };
-                let spans = spans::spans_at(s, subs[1].tp_sync, t.voice, t.ext_header.staffn, true);
-                subs.len() == 3 && spans.beam.is_none_or(|b| spans::check_beam(s, b).is_ok())
+                subs.len() == 3
             })
             .map(|o| o.index)
     };

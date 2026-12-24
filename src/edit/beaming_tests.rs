@@ -3,7 +3,7 @@
 use super::beaming::{beam_by_beat, break_beam_before, flip_fractional, flip_stems, CantBeam};
 use super::clipboard_tests::faults;
 use super::sign_tests::{pitches, samples};
-use super::spans::{check_beam, main_note, members};
+use super::spans::{main_note, members};
 use super::EditSession;
 use crate::basic_types::Link;
 use crate::ngl::interpret::{InterpretedScore, ObjData};
@@ -27,9 +27,7 @@ fn voices(score: &InterpretedScore) -> BTreeMap<i8, Vec<Link>> {
 /// The beams that can be made again: the voice and syncs of each.
 fn beams(score: &InterpretedScore) -> Vec<(i8, Vec<Link>)> {
     let all = score.walk().filter_map(|o| match &o.data {
-        ObjData::BeamSet(b) if b.grace == 0 && check_beam(score, o.index).is_ok() => {
-            Some((b.voice, members(score, o.index)))
-        }
+        ObjData::BeamSet(b) if b.grace == 0 => Some((b.voice, members(score, o.index))),
         _ => None,
     });
     all.collect()
@@ -81,9 +79,8 @@ fn stems_flip_and_flip_back() {
     for (name, score) in samples() {
         let score = EditSession::new(score).score().clone();
         let mut new = score.clone();
-        let mut left = 0;
         for (voice, syncs) in voices(&score) {
-            left += flip_stems(&mut new, &syncs, voice).unwrap();
+            flip_stems(&mut new, &syncs, voice).unwrap();
         }
         assert!(faults(&new).len() <= faults(&score).len(), "{name}");
         assert_eq!(beams(&new).len(), beams(&score).len(), "{name}");
@@ -97,7 +94,7 @@ fn stems_flip_and_flip_back() {
                 assert_eq!(a.2, -b.2, "{name}: L{}", a.0);
             }
         }
-        if left == 0 {
+        {
             // A steep beam can go through some of its notes.
             assert!(
                 same * 20 <= before.len(),

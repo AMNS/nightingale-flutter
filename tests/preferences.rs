@@ -52,6 +52,39 @@ fn preferences_are_kept_and_used() {
     assert_eq!(top(&new) - top(&plain), 36 * 16);
     assert!(!new.is_changed() && !new.can_undo());
 
+    // Longer stems for what is entered from now on, and steeper beams; another spacing table
+    let long = {
+        let mut e = open("01_me_and_lucy");
+        let mut answers = e.form(PREFERENCES).unwrap().answers();
+        assert_eq!(
+            answers[9..],
+            ["30", "14", "10", "12", "11", "25", "12", "4", "0", "1"]
+        );
+        answers[10] = "0".into();
+        assert!(e.submit(PREFERENCES, &answers).is_err());
+        answers[10] = "20".into();
+        answers[18] = "3".into();
+        e.submit(PREFERENCES, &answers).unwrap();
+        assert!(e.is_changed() && e.can_undo());
+        let bytes = e.to_bytes().unwrap();
+        let again = Editor::open(&bytes).unwrap();
+        assert_eq!(again.form(PREFERENCES).unwrap().answers(), answers);
+        e.select_all();
+        e.respace(100, true).unwrap();
+        e
+    };
+    let width = |e: &Editor| {
+        let bars = e.score().walk().filter_map(|o| match &o.data {
+            ObjData::Measure(_) => Some(o.header.xd),
+            _ => None,
+        });
+        bars.map(|x| x as i64).sum::<i64>()
+    };
+    let mut plain = open("01_me_and_lucy");
+    plain.select_all();
+    plain.respace(100, true).unwrap();
+    assert!(width(&long) > width(&plain), "proportional spacing is wide");
+
     // Louder forte, in the score too
     const F: i8 = 7;
     let mut answers = e.form(DYNAMICS).unwrap().answers();

@@ -14,14 +14,12 @@ use crate::ngl::interpret::{InterpretedScore, ObjData};
 use crate::obj_types::{ANote, Context, SubObjHeader};
 use crate::objects::{arrange_chord_notes, VoiceRole};
 use crate::pitch_utils::{clef_middle_c_half_ln, pitch_to_midi, qd2half_ln, NOTE_OFFSET};
+use crate::prefs;
 use crate::time_stamps::{end_meas_search, measure_of, time_sig_at, time_sig_dur};
 use crate::utility::{calc_ystem, nflags, DFLT_XMOVEACC};
 
 // From the CNFG resource of the Nightingale 5.6 application, which overrides the
 // fallback values in Initialize.cp. In quarter-spaces, or as noted.
-pub(super) const STEMLEN_NORMAL: i16 = 14;
-pub(super) const STEMLEN_2V: i16 = 12;
-const STEMLEN_OUTSIDE: i16 = 11;
 pub(super) const LEGATO_PCT: i32 = 95;
 const NOTEOFF_VELOCITY: u8 = 64;
 const REST_MV_OFFSET: i16 = 4; // half-spaces
@@ -82,11 +80,13 @@ fn stem_len(half_ln: i16, stem_down: bool, role: VoiceRole, ctx: &Context) -> i1
     } else {
         half_ln < 0
     };
-    match (role, outside) {
-        (VoiceRole::Single, _) => STEMLEN_NORMAL,
-        (_, true) => STEMLEN_OUTSIDE,
-        (_, false) => STEMLEN_2V,
-    }
+    let engraving = prefs::with(|p| p.engraving);
+    let len = match (role, outside) {
+        (VoiceRole::Single, _) => engraving.stem,
+        (_, true) => engraving.stem_outside,
+        (_, false) => engraving.stem_two_voices,
+    };
+    len as i16
 }
 
 /// `GetNoteYStem`: stem end for a note that is not in a chord or beamed.
@@ -449,8 +449,15 @@ pub(super) fn fix_dots_as(
     }
 }
 
-/// `FixSyncInBeamset`: end the stem of one voice of a beamed sync at `ystem`.
-pub(super) fn set_beamed_ystem(score: &mut InterpretedScore, sync: Link, voice: i8, ystem: Ddist) {
+/// `FixSyncInBeamset`: end the stem of one voice of a beamed sync at `ystem`. Unless
+/// `stem_down` says so, which of a chord's notes has it depends on where that is.
+pub(super) fn set_beamed_ystem(
+    score: &mut InterpretedScore,
+    sync: Link,
+    voice: i8,
+    ystem: Ddist,
+    stem_down: Option<bool>,
+) {
     let key = score.get(sync).map_or(NILINK, |o| o.header.first_sub_obj);
     let notes = score.notes.get(&key).map_or(&[][..], |v| &v[..]);
     let in_voice = |i: &usize| notes[*i].voice == voice;
@@ -460,7 +467,7 @@ pub(super) fn set_beamed_ystem(score: &mut InterpretedScore, sync: Link, voice: 
     let Some(&old_main) = stemmed.or(members.first()) else {
         return;
     };
-    let stem_down = notes[old_main].yd < ystem;
+    let stem_down = stem_down.unwrap_or(notes[old_main].yd < ystem);
     let ctx = get_context_at(score, sync, notes[old_main].header.staffn);
     let Some(notes) = score.notes.get_mut(&key) else {
         return;

@@ -855,7 +855,7 @@ impl MusicRenderer for PdfRenderer {
             // SLURTHICK(lnSpace) = config.slurMidLW * lnSpace / 100
             // lnSpace = music_size / 4 (4 staff spaces in music font size)
             let ln_space = self.music_size / 4.0;
-            let slur_mid_lw: f32 = 30.0; // OG SLURMIDLW_DFLT (Initialize.cp:975)
+            let slur_mid_lw = crate::prefs::with(|p| p.line_widths.slur) as f32;
 
             // Direction: determine whether slur curves up or down.
             // OG (PS_Stdio.cp:1951): up = c1y < p0y (QD coords, Y↓)

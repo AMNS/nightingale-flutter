@@ -4,7 +4,7 @@ expression: summary
 ---
 === COMMAND COUNTS ===
 BarLine: 4
-Beam: 8
+Beam: 4
 BeginPage: 1
 EndPage: 1
 LedgerLine: 2
@@ -14,7 +14,7 @@ SetMusicSize: 1
 SetWidths: 1
 Staff: 1
 TextString: 1
-TOTAL: 67
+TOTAL: 63
 
 === STAVES ===
 y=72.0 x=[72.0..558.0] lines=5 spacing=6.00
@@ -27,13 +27,9 @@ x=558.0 top=72.0 bottom=96.0
 
 === BEAMS ===
 x=[317.1..343.1] y=[69.0..70.0] slope=0.038 thick=3.00
-x=[343.1..337.1] y=[74.5..74.5] slope=-0.000 thick=3.00
 x=[357.9..383.9] y=[75.0..76.0] slope=0.038 thick=3.00
-x=[383.9..377.9] y=[80.5..80.5] slope=-0.000 thick=3.00
 x=[398.6..424.7] y=[77.0..76.0] slope=-0.038 thick=3.00
-x=[424.7..418.7] y=[80.5..80.5] slope=-0.000 thick=3.00
 x=[439.4..465.4] y=[71.0..70.0] slope=-0.038 thick=3.00
-x=[465.4..459.4] y=[74.5..74.5] slope=-0.000 thick=3.00
 
 === STEMS: 16 total ===
 

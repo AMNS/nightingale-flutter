@@ -4,16 +4,18 @@ use super::settings::alert;
 use super::{Done, Editor, PasteProblem};
 use crate::basic_types::Rect;
 use crate::doc_types::DocumentHeader;
+use crate::edit::beaming::beam_rests;
 use crate::edit::form::{Answers, Form};
 use crate::edit::master::{Dangling, Master, STAFF_SIZES};
 use crate::edit::record;
 use crate::edit::reformat::{self, Reformat};
-use crate::edit::settings::change_headers;
+use crate::edit::settings::{change_headers, read_headers};
 use crate::edit::EditError;
 use crate::midi::export::dynamic_to_velocity;
 use crate::midi::performance;
 use crate::ngl::interpret::{InterpretedScore, ObjData};
-use crate::prefs::{self, LineWidths, Recording, Velocities};
+use crate::prefs::{self, Engraving, LineWidths, Recording, Velocities};
+use crate::respace::{space_table, SPACE_TABLES};
 use std::collections::HashMap;
 
 pub mod code {
@@ -86,7 +88,8 @@ impl Editor {
         let sizes = STAFF_SIZES.iter().enumerate();
         let sizes = sizes.map(|(i, pts)| format!("{i} ({pts} points)"));
         let inches = (p.first_page_margin as f64 / 72.0 * 100.0).round() / 100.0;
-        let w = p.line_widths;
+        let (w, g) = (p.line_widths, p.engraving);
+        let tables = SPACE_TABLES.iter().map(|t| t.1.to_string());
         Form::new("Preferences")
             .ok("Save & OK")
             .note("New scores")
@@ -105,6 +108,35 @@ impl Editor {
             .number("Ledger lines", w.ledger, 0, 100)
             .number("Stems", w.stem, 0, 100)
             .number("Barlines", w.barline, 0, 100)
+            .number("Slurs/ties", w.slur, 0, 100)
+            .note("Stem lengths (quarter-spaces)")
+            .number("Normal", g.stem, 1, 99)
+            .number("Grace note", g.stem_grace, 1, 99)
+            .number("2 voices on same staff", g.stem_two_voices, 1, 99)
+            .number("2 voices, outside staff", g.stem_outside, 1, 99)
+            .note("Other engraving")
+            .number("Rel. beam slope", g.beam_slope, 0, 100)
+            .after("%")
+            .number("Space after barline", g.space_after_bar, 0, 99)
+            .number(
+                "Hor. offset so accidentals avoid overlap",
+                g.accidental_offset,
+                0,
+                31,
+            )
+            .note("This score")
+            .check(
+                "Create beams with contemporary-style rests",
+                beam_rests(self.score()),
+            )
+            .menu("Use spacing table", tables.collect(), self.space_table())
+    }
+
+    /// `doc->spaceTable`, by its place in the menu
+    fn space_table(&self) -> usize {
+        let now = read_headers(self.score()).map_or(0, |(_, h)| h.space_table);
+        let table = SPACE_TABLES.iter().position(|t| t.0 == now);
+        table.unwrap_or(0)
     }
 
     pub(super) fn set_preferences(&mut self, mut asked: Answers) -> Result<Done, PasteProblem> {
@@ -126,16 +158,50 @@ impl Editor {
             ledger: width(),
             stem: width(),
             barline: width(),
+            slur: width(),
         };
+        let engraving = Engraving {
+            stem: asked.number(),
+            stem_grace: asked.number(),
+            stem_two_voices: asked.number(),
+            stem_outside: asked.number(),
+            beam_slope: asked.number().max(0),
+            space_after_bar: asked.number().max(0),
+            accidental_offset: asked.number().clamp(0, 31),
+        };
+        let stems = [
+            engraving.stem,
+            engraving.stem_grace,
+            engraving.stem_two_voices,
+            engraving.stem_outside,
+        ];
+        if stems.iter().any(|&s| s < 1) {
+            return Err(alert("All stem lengths must be at least 1."));
+        }
         let new = prefs::Preferences {
             first_page_margin: margin.clamp(0, 360),
             time_signature: time,
             staff_size,
             backup,
             line_widths,
+            engraving,
             ..prefs::get()
         };
         prefs::set(new).map_err(alert)?;
+        let (rests, table) = (asked.is_on(), asked.choice());
+        if (rests, table) != (beam_rests(self.score()), self.space_table()) {
+            let number = SPACE_TABLES.get(table).map_or(0, |t| t.0);
+            self.change_selected(|score| {
+                change_headers(score, |_, h| {
+                    h.beam_rests = rests as u8;
+                    if number != h.space_table {
+                        h.space_table = number;
+                        h.space_map = space_table(number);
+                    }
+                })?;
+                Ok(String::new())
+            })?;
+        }
         Ok(Done::first_page())
     }
 

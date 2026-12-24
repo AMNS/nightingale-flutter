@@ -6,22 +6,21 @@
 //! and made again. OG sets stems before respacing; here `slant_beam` comes after,
 //! so that they end on the beam.
 //!
-//! Beams across staves or systems are not handled yet.
+//! A beam that goes on in the next system is two objects, each with the notes of one system.
 
-use super::notes::{fix_sync_voice, set_beamed_ystem, voice_role, STEMLEN_2V, STEMLEN_NORMAL};
+use super::notes::{fix_sync_voice, set_beamed_ystem, voice_role};
 use super::{insert_object, unlink, EditError};
 use crate::basic_types::{Ddist, Link, NILINK};
 use crate::context::get_context_at;
 use crate::defs::BEAMSET_TYPE;
+use crate::draw::draw_beam::{analyze, flag_leading};
 use crate::ngl::interpret::{InterpretedScore, ObjData};
 use crate::obj_types::{ANote, ANoteBeam, ANoteOttava, BeamSet, Context, ExtObjHeader};
 use crate::objects::VoiceRole;
+use crate::prefs;
 use crate::time_stamps::measure_of;
 use crate::utility::{calc_ystem, nflags};
 use std::collections::HashSet;
-
-/// `config.relBeamSlope` in the 5.6 application's CNFG resource, in percent.
-const REL_BEAM_SLOPE: f64 = 25.0;
 
 /// The beam, tuplet and octave sign that cover a place, if any.
 #[derive(Debug, Default, Clone, Copy, PartialEq)]
@@ -127,14 +126,8 @@ pub struct RemovedBeam {
     voice: i8,
     beam_rests: u8,
     thin: u8,
-}
-
-/// Refuse beams that can't be made again: cross-staff and cross-system ones.
-pub fn check_beam(score: &InterpretedScore, beam: Link) -> Result<(), EditError> {
-    match score.get(beam).map(|o| &o.data) {
-        Some(ObjData::BeamSet(b)) if b.cross_staff == 0 && b.cross_system == 0 => Ok(()),
-        _ => Err(EditError::InSpan(beam)),
-    }
+    /// The half in the other system
+    other: Option<Link>,
 }
 
 /// `RemoveBeam`, with stems as for notes that are not beamed.
@@ -148,9 +141,13 @@ pub fn remove_beam(score: &mut InterpretedScore, beam: Link) -> Option<RemovedBe
         voice: b.voice,
         beam_rests: b.beam_rests,
         thin: b.thin,
+        other: other_half(score, beam),
         syncs,
     };
     let key = obj.header.first_sub_obj;
+    if let Some(other) = removed.other {
+        set_half(score, other, None);
+    }
     unlink(score, beam);
     score.notebeams.remove(&key);
     for &sync in &removed.syncs {
@@ -241,9 +238,12 @@ pub(super) fn create_beam(
         .iter()
         .filter_map(|&s| main_note(score, s, voice))
         .collect();
-    let staffn = notes[0].header.staffn;
-    if notes.iter().any(|n| n.header.staffn != staffn) {
-        return Err(EditError::InSpan(syncs[0]));
+    // `CheckBeamStaves`
+    let staves = notes.iter().map(|n| n.header.staffn);
+    let staffn = staves.clone().min().unwrap_or(1);
+    let bottom = staves.max().unwrap_or(1);
+    if bottom > staffn + 1 {
+        return Err(EditError::BeamStaves);
     }
     let flags: Vec<i8> = notes
         .iter()
@@ -289,7 +289,7 @@ pub(super) fn create_beam(
             feather: 0,
             grace: 0,
             first_system: 0,
-            cross_staff: 0,
+            cross_staff: (bottom > staffn) as u8,
             cross_system: 0,
         })
     });
@@ -297,11 +297,86 @@ pub(super) fn create_beam(
     for &sync in syncs {
         for_voice(score, sync, voice, |n| n.beamed = true);
     }
+    if let Some(other) = like.other {
+        join_halves(score, beam, other);
+    }
     Ok(beam)
 }
 
+/// Say whether a beam is the first or second half of one that goes across systems, or neither.
+fn set_half(score: &mut InterpretedScore, beam: Link, is_first: Option<bool>) {
+    if let Some(ObjData::BeamSet(b)) = score.get_mut(beam).map(|o| &mut o.data) {
+        b.cross_system = is_first.is_some() as u8;
+        b.first_system = is_first.unwrap_or(false) as u8;
+    }
+}
+
+/// The half in the other system of a beam that goes across systems
+pub(crate) fn other_half(score: &InterpretedScore, beam: Link) -> Option<Link> {
+    let ObjData::BeamSet(b) = &score.get(beam)?.data else {
+        return None;
+    };
+    if b.cross_system == 0 {
+        return None;
+    }
+    let (voice, is_first) = (b.voice, b.first_system != 0);
+    let mut cur = beam;
+    loop {
+        let header = &score.get(cur)?.header;
+        cur = if is_first { header.right } else { header.left };
+        match &score.get(cur)?.data {
+            ObjData::BeamSet(b) if b.voice == voice && b.grace == 0 => {
+                let is_it = b.cross_system != 0 && (b.first_system != 0) != is_first;
+                return is_it.then_some(cur);
+            }
+            _ => {}
+        }
+    }
+}
+
+/// Make two beams the halves of one if they are in systems next to each other, with nothing
+/// of their voice between them.
+fn join_halves(score: &mut InterpretedScore, a: Link, b: Link) {
+    let ends = |beam: Link| {
+        let syncs = members(score, beam);
+        syncs.first().copied().zip(syncs.last().copied())
+    };
+    let (Some(a_ends), Some(b_ends)) = (ends(a), ends(b)) else {
+        return;
+    };
+    let voice = match score.get(a).map(|o| &o.data) {
+        Some(ObjData::BeamSet(b)) => b.voice,
+        _ => return,
+    };
+    let next_to = |from: Link, to: Link| {
+        let mut systems = 0;
+        let mut cur = score.get(from).map_or(NILINK, |o| o.header.right);
+        while let Some(obj) = score.get(cur).filter(|_| cur != to) {
+            match obj.data {
+                ObjData::System(_) => systems += 1,
+                ObjData::Sync(_) if voice_notes(score, cur, voice).iter().any(|n| !n.rest) => {
+                    return false
+                }
+                _ => {}
+            }
+            cur = obj.header.right;
+        }
+        cur == to && systems == 1
+    };
+    let (first, second) = if next_to(a_ends.1, b_ends.0) {
+        (a, b)
+    } else if next_to(b_ends.1, a_ends.0) {
+        (b, a)
+    } else {
+        return;
+    };
+    set_half(score, first, Some(true));
+    set_half(score, second, Some(false));
+}
+
 /// `CreateBeams`: beam notes of one voice, in order. Where one of the voice's that is
-/// not among them comes between, or the system ends, the beam ends.
+/// not among them comes between, the beam ends. If only the system ends, it goes on in the
+/// next, as long as there are two notes for it there.
 pub fn beam_notes(
     score: &mut InterpretedScore,
     syncs: &[Link],
@@ -326,6 +401,7 @@ pub fn beam_notes(
         voice,
         beam_rests: super::beaming::beam_rests(score) as u8,
         thin: 0,
+        other: None,
     };
     let mut beams = Vec::new();
     for run in runs {
@@ -333,6 +409,9 @@ pub fn beam_notes(
         if !run.is_empty() {
             beams.push(create_beam(score, &run, &like)?);
         }
+    }
+    for pair in beams.windows(2) {
+        join_halves(score, pair[0], pair[1]);
     }
     for &beam in &beams {
         slant_beam(score, beam, None);
@@ -360,7 +439,6 @@ pub fn unbeam_notes(
         let (Some(first), Some(last)) = (first, last) else {
             continue;
         };
-        check_beam(score, beam)?;
         let Some(old) = remove_beam(score, beam) else {
             continue;
         };
@@ -398,22 +476,34 @@ pub fn role_for_moved(score: &InterpretedScore, beam: Link) -> Option<VoiceRole>
 }
 
 /// Set the stems of a beam's notes: `CalcBeamYLevel`, `GetBeamEndYStems` and
-/// `SlantBeamNoteStems`. The voice's own role is used unless one is given.
+/// `SlantBeamNoteStems`. The voice's own role is used unless one is given. As in OG, beams
+/// across staves or systems are level.
 pub fn slant_beam(score: &mut InterpretedScore, beam: Link, role: Option<VoiceRole>) {
     let syncs = members(score, beam);
     let Some(ObjData::BeamSet(b)) = score.get(beam).map(|o| &o.data) else {
         return;
     };
     let (voice, staffn) = (b.voice, b.ext_header.staffn);
+    let (cross_staff, cross_system) = (b.cross_staff != 0, b.cross_system != 0);
+    if cross_staff {
+        // `GetCrossStaffYLevel`: halfway between the staves
+        let height = syncs
+            .first()
+            .map_or(0, |&s| get_context_at(score, s, staffn).staff_height);
+        let level = (staff_distance(score, beam) + height) / 2;
+        lay_stems(score, beam, level, level, true);
+        return;
+    }
     let role = role.unwrap_or_else(|| voice_role(score, voice, staffn));
     let (Some(&first), Some(&last)) = (syncs.first(), syncs.last()) else {
         return;
     };
     let ctx = get_context_at(score, first, staffn);
+    let engraving = prefs::with(|p| p.engraving);
     let stem_len = match role {
-        VoiceRole::Single => STEMLEN_NORMAL,
-        _ => STEMLEN_2V,
-    };
+        VoiceRole::Single => engraving.stem,
+        _ => engraving.stem_two_voices,
+    } as i16;
 
     let heads: Vec<(Link, Ddist, i8)> = syncs
         .iter()
@@ -453,24 +543,128 @@ pub fn slant_beam(score: &mut InterpretedScore, beam: Link, role: Option<VoiceRo
     let end_of = |sync: Link| {
         main_note(score, sync, voice).map_or(level, |n| stem_end(n.yd, nflags(n.header.sub_type)))
     };
-    let slope = (end_of(first) - end_of(last)) as f64 * REL_BEAM_SLOPE / 100.0;
+    if cross_system {
+        lay_stems(score, beam, level, level, false);
+        return;
+    }
+    let slope = (end_of(first) - end_of(last)) as f64 * engraving.beam_slope as f64 / 100.0;
     let xd = |link: Link| score.get(link).map_or(0, |o| o.header.xd as i32);
     let sys_xd = |link: Link| xd(link) + measure_of(score, link).map_or(0, xd);
     let start = sys_xd(first);
     let length = (sys_xd(last) - start) as f64;
     if length == 0.0 {
+        lay_stems(score, beam, level, level, false);
         return;
     }
     let along = |sync: Link| (sys_xd(sync) - start) as f64 / length;
     let first_ystem = level + (slope * along(base)) as Ddist;
     let last_ystem = first_ystem - slope as Ddist;
-    let rise = (last_ystem - first_ystem) as f64;
-    let ystems: Vec<(Link, Ddist)> = syncs
-        .iter()
-        .map(|&s| (s, first_ystem + (rise * along(s)) as Ddist))
+    lay_stems(score, beam, first_ystem, last_ystem, false);
+}
+
+/// How far the lower staff of a beam across staves is below the upper one; 0 for others
+fn staff_distance(score: &InterpretedScore, beam: Link) -> Ddist {
+    match score.get(beam).map(|o| &o.data) {
+        Some(ObjData::BeamSet(b)) if b.cross_staff != 0 => {
+            let top = |staffn| get_context_at(score, beam, staffn).staff_top;
+            top(b.ext_header.staffn + 1) - top(b.ext_header.staffn)
+        }
+        _ => 0,
+    }
+}
+
+/// The stem of each sync in a beam: its note, how far its staff is below the beam's, and how
+/// much longer than to the beam's line it is.
+struct BeamStem<'a> {
+    note: &'a ANote,
+    down: Ddist,
+    more: Ddist,
+}
+
+/// `ExtendStems`: in a center beam, which has stems in both directions, those have to overlap.
+fn beam_stems(score: &InterpretedScore, beam: Link) -> Option<Vec<BeamStem<'_>>> {
+    let obj = score.get(beam)?;
+    let ObjData::BeamSet(b) = &obj.data else {
+        return None;
+    };
+    let staffn = b.ext_header.staffn;
+    let subs = score.notebeams.get(&obj.header.first_sub_obj)?;
+    let notes = subs.iter().map(|s| main_note(score, s.bp_sync, b.voice));
+    let notes: Vec<&ANote> = notes.collect::<Option<_>>()?;
+    let stems_up: Vec<bool> = notes.iter().map(|n| n.ystem < n.yd).collect();
+    let stacking = analyze(subs, &stems_up);
+    let ctx = get_context_at(score, subs.first()?.bp_sync, staffn);
+    let space = ctx.staff_height / (ctx.staff_lines as Ddist - 1).max(1);
+    let thick = space / if b.thin != 0 { 4 } else { 2 };
+    let distance = staff_distance(score, beam);
+    let stems = notes.into_iter().enumerate().map(|(i, note)| {
+        let (above, below) = (stacking.above[i] as Ddist, stacking.below[i] as Ddist);
+        let levels = stacking.primary as Ddist - 1 + above;
+        let more = match (stacking.way, stems_up[i]) {
+            (0, true) => -(thick + levels * flag_leading(space)),
+            (0, false) => below * flag_leading(space),
+            _ => 0,
+        };
+        let down = if note.header.staffn == staffn {
+            0
+        } else {
+            distance
+        };
+        BeamStem { note, down, more }
+    });
+    Some(stems.collect())
+}
+
+/// Where the line of a beam is at its first and last stems, from the top of its staff
+pub(super) fn beam_line(score: &InterpretedScore, beam: Link) -> Option<(Ddist, Ddist)> {
+    let stems = beam_stems(score, beam)?;
+    let y = |s: &BeamStem| s.note.ystem + s.down - s.more;
+    Some((y(stems.first()?), y(stems.last()?)))
+}
+
+/// `SlantBeamNoteStems` and `ExtendStems`: end the stems on a line between two places, as
+/// `beam_line` gives them. With `by_staff`, stems on the upper staff go down and on the lower
+/// up; otherwise they go to where the line is.
+pub(super) fn lay_stems(
+    score: &mut InterpretedScore,
+    beam: Link,
+    first: Ddist,
+    last: Ddist,
+    by_staff: bool,
+) {
+    let syncs = members(score, beam);
+    let Some(stems) = beam_stems(score, beam) else {
+        return;
+    };
+    let upper = score.get(beam).map(|o| &o.data);
+    let upper = match upper {
+        Some(ObjData::BeamSet(b)) => b.ext_header.staffn,
+        _ => return,
+    };
+    let voice = stems.first().map_or(0, |s| s.note.voice);
+    let places = syncs.iter().zip(&stems);
+    let places: Vec<(Link, i32, Ddist, bool)> = places
+        .map(|(&sync, s)| {
+            let x = score.sys_rel_xd(sync) + s.note.xd as i32;
+            (sync, x, s.down, s.note.header.staffn == upper)
+        })
         .collect();
-    for (sync, ystem) in ystems {
-        set_beamed_ystem(score, sync, voice, ystem);
+    let start = places.first().map_or(0, |p| p.1);
+    let length = places.last().map_or(0, |p| p.1 - start).max(1) as f64;
+    for (sync, x, down, on_upper) in places {
+        let along = (x - start) as f64 / length;
+        let y = first + ((last - first) as f64 * along) as Ddist - down;
+        set_beamed_ystem(score, sync, voice, y, by_staff.then_some(on_upper));
+    }
+    let more = beam_stems(score, beam).unwrap_or_default();
+    let more: Vec<Ddist> = more.iter().map(|s| s.more).collect();
+    for (sync, more) in syncs.into_iter().zip(more).filter(|(_, more)| *more != 0) {
+        let main = main_note(score, sync, voice).map(|n| (n.yd, n.ystem));
+        let key = score.get(sync).map_or(NILINK, |o| o.header.first_sub_obj);
+        let mut notes = score.notes.get_mut(&key).into_iter().flatten();
+        if let Some(n) = notes.find(|n| n.voice == voice && Some((n.yd, n.ystem)) == main) {
+            n.ystem += more;
+        }
     }
 }
 

@@ -5,6 +5,7 @@ use super::format::code as format;
 use super::master::code as master;
 use super::preferences::code as preferences;
 use super::take::code as take;
+use super::windows::{self, Window};
 use super::{truncated_note, Caret, Done, EditError, Editor, PasteProblem};
 use crate::basic_types::Link;
 use crate::edit::beaming::{self, CantBeam};
@@ -25,10 +26,6 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 /// The modifier that rests can have too.
 const MOD_FERMATA: u8 = 10;
-
-/// What `Editor::flip_direction` and Beam by Beat say of beams they can't do.
-const LEFT_ALONE: &str = "Beams across staves, or that go on in another system, aren't ready \
-                          for this yet. They were left as they were.";
 
 /// Codes of the menu commands here: 100 times the menu's number, plus the place in it, as in
 /// Nightingale 6.0.
@@ -98,6 +95,10 @@ pub mod code {
     pub const SEARCH_FILES: i32 = 226;
     /// The second dialog of QuickChange
     pub const QUICK_VALUE: i32 = 10319;
+    /// The list of what Find All found
+    pub const FOUND: i32 = 10323;
+    pub const CLIPBOARD: i32 = 719;
+    pub const SEARCH_PATTERN: i32 = 721;
     pub const OCTAVE_SIGN: i32 = 1109;
     pub const TRANSPOSED_SCORE: i32 = 822;
     /// The dialog of the MIDI patch change tool
@@ -110,6 +111,7 @@ impl Editor {
         match self.mode() {
             1 => return self.master_commands(),
             2 => return self.format_commands(),
+            3 => return vec![code::CLIPBOARD, code::SEARCH_PATTERN],
             _ => {}
         }
         let can = self.can_move();
@@ -191,8 +193,10 @@ impl Editor {
             (code::QUICK_CHANGE, self.can_quick_change()),
             (code::GET_INFO, self.has_info()),
             (code::MODIFIER_INFO, self.has_modifier()),
-            (code::SEARCH, self.can_search()),
-            (code::SEARCH_FILES, self.can_search()),
+            (code::SEARCH, true),
+            (code::SEARCH_FILES, true),
+            (code::CLIPBOARD, true),
+            (code::SEARCH_PATTERN, true),
             (preferences::MIDI, true),
             (code::FLOW_IN, notes),
             (code::SEARCH_AGAIN, self.can_search_again()),
@@ -205,7 +209,11 @@ impl Editor {
                 self.has_octave_signs() || notes && !self.places_for_octave_sign().is_empty(),
             ),
         ];
-        all.into_iter().filter(|c| c.1).map(|c| c.0).collect()
+        let is_score = self.window().is_none();
+        let all = all.into_iter();
+        all.filter(|c| c.1 && (is_score || !windows::is_for_scores(c.0)))
+            .map(|c| c.0)
+            .collect()
     }
 
     /// What a menu command asks for before it does anything, if it does.
@@ -242,6 +250,7 @@ impl Editor {
             code::MODIFIER_INFO => self.modifier_form(),
             code::SEARCH => self.search_form(),
             code::SEARCH_FILES => self.files_form(),
+            code::FOUND => self.found_form(),
             preferences::MIDI => Some(self.midi_form()),
             code::FLOW_IN => Some(self.flow_form()),
             code::QUICK_VALUE => self.quick_value_form(),
@@ -294,6 +303,7 @@ impl Editor {
             code::MODIFIER_INFO => self.set_modifier(asked),
             code::SEARCH => self.search(asked),
             code::SEARCH_FILES => self.search_files(asked),
+            code::FOUND => Ok(self.go_to_found(asked)),
             preferences::MIDI => self.set_midi(asked),
             code::FLOW_IN => self.flow_in(asked),
             code::QUICK_VALUE => self.quick_change(asked),
@@ -346,6 +356,11 @@ impl Editor {
             code::ADD_PAGE => self.add_page(),
             code::REALIGN => self.realign(),
             code::SEARCH_AGAIN => self.search_again(),
+            code::SEARCH | code::SEARCH_FILES => Err(PasteProblem::Alert(
+                "The Search Pattern is the front window: you can't search it for itself!".into(),
+            )),
+            code::CLIPBOARD => self.show_window(Window::Clipboard),
+            code::SEARCH_PATTERN => self.show_window(Window::SearchPattern),
             code::AUTO_RESPACE => {
                 self.auto_respace ^= true;
                 self.keep_settings();
@@ -396,6 +411,10 @@ impl Editor {
             2 => on.push(format::PAGE_FORMAT),
             _ => {}
         }
+        on.extend(self.window().map(|w| match w {
+            Window::Clipboard => code::CLIPBOARD,
+            Window::SearchPattern => code::SEARCH_PATTERN,
+        }));
         on.extend(self.auto_respace.then_some(code::AUTO_RESPACE));
         on.extend(transposed.then_some(code::TRANSPOSED_SCORE));
         on
@@ -572,11 +591,10 @@ impl Editor {
             ));
         }
         self.change_selected(|score| {
-            let mut left = 0;
             for (voice, syncs) in voices {
-                left += beaming::beam_by_beat(score, &syncs, voice)?;
+                beaming::beam_by_beat(score, &syncs, voice)?;
             }
-            Ok(if left > 0 { LEFT_ALONE } else { "" }.into())
+            Ok(String::new())
         })
     }
 
@@ -790,11 +808,10 @@ impl Editor {
             for (slur, index) in slurs {
                 slurs::flip(score, slur, index);
             }
-            let mut left = 0;
             for (voice, syncs) in voices {
-                left += beaming::flip_stems(score, &syncs, voice)?;
+                beaming::flip_stems(score, &syncs, voice)?;
             }
-            Ok(if left > 0 { LEFT_ALONE } else { "" }.into())
+            Ok(String::new())
         })
     }
 
@@ -864,7 +881,6 @@ impl Editor {
                 "Can't flip fractional beam on note/chord in voice {voice}{part}: it would point \
                  outside of its group."
             ),
-            CantBeam::NotReady => "Breaking a beam across staves isn't ready yet.".into(),
         }
     }
 

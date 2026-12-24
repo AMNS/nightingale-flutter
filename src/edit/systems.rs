@@ -442,6 +442,12 @@ pub struct Block {
     pub count: usize,
 }
 
+impl Block {
+    pub(super) fn score(&self) -> &InterpretedScore {
+        &self.clip.score
+    }
+}
+
 /// `CopySystem`
 pub fn copy_system(score: &InterpretedScore, system: Link) -> Block {
     let mut clip = score.clone();

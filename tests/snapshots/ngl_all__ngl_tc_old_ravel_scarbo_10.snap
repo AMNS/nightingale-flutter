@@ -4,7 +4,7 @@ expression: summary
 ---
 === COMMAND COUNTS ===
 BarLine: 23
-Beam: 55
+Beam: 73
 BeginPage: 1
 Brace: 5
 ConnectorLine: 5
@@ -19,7 +19,7 @@ SetWidths: 1
 Slur: 38
 Staff: 10
 TextString: 13
-TOTAL: 1092
+TOTAL: 1110
 
 === STAVES ===
 y=88.0 x=[54.0..558.0] lines=5 spacing=4.00
@@ -35,7 +35,7 @@ y=694.0 x=[54.0..558.0] lines=5 spacing=4.00
 
 === BARLINES: 23 total ===
 
-=== BEAMS: 55 total ===
+=== BEAMS: 73 total ===
 
 === STEMS: 195 total ===
 

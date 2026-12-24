@@ -9,7 +9,7 @@
 //! MIDI number. Here the note's own MIDI number decides.
 
 use super::notes::{fix_dots, fix_sync_voice_as, ottava_offset, set_beamed_ystem};
-use super::spans::{self, check_beam, main_note, members, role_for_moved, slant_beam};
+use super::spans::{self, main_note, members, role_for_moved, slant_beam};
 use super::{grace, signs, EditError, NoteRef};
 use crate::accidentals::{
     acc_before, del_note_fix_accs, effective_acc, ins_note_fix_accs, keep_after_tied,
@@ -514,7 +514,7 @@ impl Stems {
             if !syncs.iter().any(|&s| changed.contains(&(s, b.voice))) {
                 continue;
             }
-            let as_it_is = b.grace != 0 || check_beam(score, obj.index).is_err();
+            let as_it_is = b.grace != 0;
             let ends = syncs.iter().filter_map(|&s| {
                 let notes = notes_at(score, s)?.iter().filter(|n| n.voice == b.voice);
                 let main = notes.clone().find(|n| n.ystem != n.yd);
@@ -531,7 +531,7 @@ impl Stems {
     }
 
     /// `FixVoiceForPitchChange` and `FixBeamsInVoice`. The beams don't have to be made again
-    /// for this. Beams that can't be sloped again are moved as they are.
+    /// for this. Beams of grace notes are moved as they are.
     fn fix(self, score: &mut InterpretedScore) {
         for (sync, voice, role) in self.voices {
             if grace::is_grace(score, sync) {
@@ -543,7 +543,6 @@ impl Stems {
         }
         for beam in self.beams {
             let Some(ends) = beam.ends else {
-                // One of a single note, of those that go on in the next system, isn't sloped.
                 debug_assert!(!members(score, beam.link).is_empty());
                 slant_beam(score, beam.link, beam.role);
                 continue;
@@ -564,7 +563,7 @@ impl Stems {
                 if grace::is_grace(score, sync) {
                     grace::arrange(score, sync, beam.voice, ystem);
                 } else {
-                    set_beamed_ystem(score, sync, beam.voice, ystem);
+                    set_beamed_ystem(score, sync, beam.voice, ystem, None);
                 }
             }
         }
@@ -628,7 +627,7 @@ fn arrange_accidentals(score: &mut InterpretedScore, notes: &[NoteRef]) {
         if grace::is_grace(score, at.sync) {
             grace::arrange(score, at.sync, voice, ystem);
         } else {
-            set_beamed_ystem(score, at.sync, voice, ystem);
+            set_beamed_ystem(score, at.sync, voice, ystem, None);
         }
     }
 }

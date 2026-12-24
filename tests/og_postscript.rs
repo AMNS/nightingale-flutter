@@ -272,7 +272,7 @@ fn symbols_are_where_og_drew_them() {
         (Kind::Barline, 0.0, 100.0),
         (Kind::LedgerLine, 2.0, 99.8),
         (Kind::Stem, 24.0, 100.0),
-        (Kind::Beam, 4.0, 98.9),
+        (Kind::Beam, 4.0, 99.5),
         (Kind::Slur, 9.0, 99.0),
         (Kind::Glyph(0xE0A2), 0.0, 100.0),  // whole notes
         (Kind::Glyph(0xE0A3), 0.0, 100.0),  // half notes

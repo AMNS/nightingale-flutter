@@ -888,7 +888,7 @@ impl MusicRenderer for BitmapRenderer {
         } else {
             // Solid slur: filled region between two offset Bezier curves
             let ln_space = self.state.music_size / 4.0;
-            let slur_mid_lw: f32 = 30.0;
+            let slur_mid_lw = crate::prefs::with(|p| p.line_widths.slur) as f32;
             let up = c1.y < p0.y;
             let thick = if up {
                 slur_mid_lw * ln_space / 100.0

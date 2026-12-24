@@ -217,3 +217,108 @@ fn space_before_the_first_measure() {
     assert_eq!(bar(&e), now + 40);
     assert!(faults(e.score()).is_empty());
 }
+
+/// The Clipboard and the Search Pattern, shown in place of the score
+#[test]
+fn clipboard_and_search_pattern() {
+    use super::select::items;
+    let bytes = std::fs::read("tests/fixtures/03_holed_up_in_penjinskya.ngl").unwrap();
+    let mut e = Editor::open(&bytes).unwrap();
+    let before = e.to_bytes().unwrap();
+    let notes = |e: &Editor| -> Vec<Selected> {
+        let all = items(e.score(), None).into_iter().map(|i| i.what);
+        all.filter(|w| matches!(w, Selected::Note(_))).collect()
+    };
+    let numbers = |e: &Editor| -> Vec<u8> {
+        let all = notes(e).into_iter();
+        let nums = all.filter_map(|w| match w {
+            Selected::Note(n) => super::note_at(e.score(), n).ok(),
+            _ => None,
+        });
+        nums.filter(|n| !n.rest).map(|n| n.note_num).collect()
+    };
+    let count = notes(&e).len();
+    let some: Vec<Selected> = notes(&e).into_iter().skip(10).take(6).collect();
+    e.set_selected(some.clone());
+    let wanted = {
+        let nums = some.iter().filter_map(|w| match w {
+            Selected::Note(n) => super::note_at(e.score(), *n).ok(),
+            _ => None,
+        });
+        let mut nums: Vec<u8> = nums.filter(|n| !n.rest).map(|n| n.note_num).collect();
+        nums.sort_unstable();
+        nums
+    };
+    e.copy().unwrap();
+
+    // The clipboard has just those, and nothing can be done to it.
+    e.command(code::CLIPBOARD, false).unwrap();
+    assert_eq!(e.mode(), 3);
+    let mut there = numbers(&e);
+    there.sort_unstable();
+    assert_eq!(there, wanted);
+    assert_eq!(e.commands(), [code::CLIPBOARD, code::SEARCH_PATTERN]);
+    assert!(e.checked().contains(&code::CLIPBOARD));
+    assert!(e.to_bytes().unwrap()[8..] == before[8..], "what is saved");
+    e.command(code::CLIPBOARD, false).unwrap();
+    assert_eq!((e.mode(), notes(&e).len()), (0, count));
+
+    // The search pattern is a score of its own. It has two staves.
+    let on_first = items(e.score(), None).into_iter();
+    let on_first = on_first.filter(|i| i.staffn == 1).map(|i| i.what);
+    let on_first = on_first.filter(|w| matches!(w, Selected::Note(_)));
+    // The first isn't tied to one that is left out.
+    e.set_selected(on_first.skip(11).take(5).collect());
+    e.copy().unwrap();
+    e.command(code::SEARCH_PATTERN, false).unwrap();
+    assert!(notes(&e).is_empty());
+    assert!(e.command(code::SEARCH, false).is_err());
+    let tail = e.score().walk().last().unwrap().index;
+    e.put_caret(tail, 1);
+    e.paste(true).unwrap();
+    assert!(e.can_undo() && !e.is_changed());
+    let pattern = notes(&e).len();
+    e.command(code::SEARCH_PATTERN, false).unwrap();
+    assert!(notes(&e).len() == count && !e.can_undo());
+    e.command(code::SEARCH_PATTERN, false).unwrap();
+    assert_eq!(notes(&e).len(), pattern, "it is still there");
+    e.command(code::SEARCH_PATTERN, false).unwrap();
+
+    // Searching for it finds at least where it came from.
+    let start = e.score().walk().next().unwrap().index;
+    e.put_caret(start, 1);
+    let mut answers = e.form(code::SEARCH).unwrap().answers();
+    e.submit(code::SEARCH, &answers).unwrap();
+    assert!(!e.selection().is_empty());
+    *answers.last_mut().unwrap() = "1".into();
+    e.submit(code::SEARCH, &answers).unwrap();
+    assert_eq!(e.take_next(), Some(code::FOUND));
+    let found = e.form(code::FOUND).unwrap();
+    let all = match &found.fields[0].kind {
+        super::form::Kind::Menu(all) => all.len(),
+        other => panic!("{other:?}"),
+    };
+    assert!(all >= 1, "{found:?}");
+    e.submit(code::FOUND, &found.answers()).unwrap();
+    // Without pitch, there is more of it; without either, nothing to look for.
+    let with = |e: &mut Editor, pitch: &str, duration: &str| {
+        let mut a = answers.clone();
+        (a[0], a[5]) = (pitch.into(), duration.into());
+        e.submit(code::SEARCH, &a).map(|_| {
+            e.take_next();
+            match e.form(code::FOUND).unwrap().fields.first().map(|f| &f.kind) {
+                Some(super::form::Kind::Menu(all)) => all.len(),
+                _ => 0,
+            }
+        })
+    };
+    assert!(with(&mut e, "0", "1").unwrap() >= all);
+    assert!(with(&mut e, "1", "0").unwrap() >= all);
+    assert!(with(&mut e, "0", "0").is_err());
+
+    // It is kept for the next score.
+    let mut next = Editor::new_score().unwrap();
+    next.keep_clipboard(e);
+    next.command(code::SEARCH_PATTERN, false).unwrap();
+    assert_eq!(notes(&next).len(), pattern);
+}
