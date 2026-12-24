@@ -4,7 +4,13 @@
 //! an edit that cannot be done shows an alert and changes nothing.
 
 pub(crate) mod commands;
+mod files;
+pub use files::write_file;
+mod info;
+mod lyrics;
 mod notes;
+mod quick;
+mod search;
 mod settings;
 mod systems;
 mod view;
@@ -137,6 +143,11 @@ pub struct Editor {
     style: usize,
     /// The command that goes on after the last one, for what takes two dialogs
     next: Option<i32>,
+    /// What QuickChange changed last
+    quick: String,
+    /// What was searched for last
+    pattern: Option<search::Pattern>,
+    path: Option<std::path::PathBuf>,
 }
 
 /// The voice looked at.
@@ -170,6 +181,9 @@ impl Editor {
             auto_respace,
             style: 0,
             next: None,
+            quick: String::new(),
+            pattern: None,
+            path: None,
         })
     }
 

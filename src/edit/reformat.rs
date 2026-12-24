@@ -1513,6 +1513,14 @@ pub(super) fn has_hidden_staves(score: &InterpretedScore, system: Link) -> bool 
 }
 
 /// Set `doc->spacePercent`.
+/// `doc->spacePercent`
+pub(super) fn space_percent(score: &InterpretedScore) -> i16 {
+    match header_i16(score.score_header_raw.as_ref(), SPACE_PERCENT) {
+        n if n > 0 => n,
+        _ => 100,
+    }
+}
+
 pub(super) fn set_space_percent(score: &mut InterpretedScore, percent: i16) {
     put_i16(score.score_header_raw.as_mut(), SPACE_PERCENT, percent);
 }

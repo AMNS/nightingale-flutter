@@ -130,6 +130,24 @@ pub(crate) fn store(score: &mut InterpretedScore, text: &str) -> Result<i32, Edi
     Ok(used as i32)
 }
 
+/// `ApplyDocStyle`: give a graphic the look of a style. For text, `style` is its number.
+pub(super) fn set_style(score: &mut InterpretedScore, graphic: Link, style: u8, look: &TextStyle) {
+    let font_ind = font_index(score, &look.font_name);
+    let Some(ObjData::Graphic(g)) = score.get_mut(graphic).map(|o| &mut o.data) else {
+        return;
+    };
+    g.font_ind = font_ind;
+    g.rel_f_size = look.rel_f_size as u8;
+    g.font_size = look.font_size;
+    g.font_style = look.font_style;
+    g.enclosure = look.enclosure;
+    let kinds = [GraphicType::GrString as i8, GraphicType::GrLyric as i8];
+    if kinds.contains(&g.graphic_type) {
+        g.info = style as i16;
+        g.graphic_type = kinds[look.lyric as usize];
+    }
+}
+
 /// Give a graphic another text.
 pub(super) fn set_text(
     score: &mut InterpretedScore,

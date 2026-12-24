@@ -2726,7 +2726,6 @@ pub fn notelist_to_score_with_config(
         dur: i8,
     }
 
-    let mut beam_counter: Link = note_sub_counter; // Continue from where notes left off
     let mut beam_groups: Vec<(Link, Vec<BeamableNote>)> = Vec::new(); // (beamset_link, [notes])
 
     // Build a list of beamable notes in order
@@ -2850,8 +2849,7 @@ pub fn notelist_to_score_with_config(
             } else {
                 // Save old group and start new
                 if current_group.len() >= 2 {
-                    let beamset_link = beam_counter;
-                    beam_counter += 1;
+                    let beamset_link = next_link();
                     beam_groups.push((beamset_link, current_group.clone()));
                 }
                 current_group = vec![note.clone()];
@@ -2861,7 +2859,7 @@ pub fn notelist_to_score_with_config(
 
     // Save final group if valid
     if current_group.len() >= 2 {
-        let beamset_link = beam_counter;
+        let beamset_link = next_link();
         beam_groups.push((beamset_link, current_group));
     }
 
@@ -3179,7 +3177,6 @@ pub fn notelist_to_score_with_config(
     // 3. Compute bracket Y from stem extremes (SetTupletYPos logic)
     // 4. Create a Tuplet object and insert it after the last sync of the group
     {
-        let mut tuplet_link_counter: Link = beam_counter + 100; // Fresh namespace
         let mut tuplet_sub_counter: Link = notebeam_sub_counter + 100;
 
         // STD_LINEHT constants for bracket margin (from style.h)
@@ -3300,8 +3297,7 @@ pub fn notelist_to_score_with_config(
             }
 
             if tuplet_sync_links.len() >= 2 {
-                let tuplet_link = tuplet_link_counter;
-                tuplet_link_counter += 1;
+                let tuplet_link = next_link();
                 let tuplet_sub_link = tuplet_sub_counter;
                 tuplet_sub_counter += 1;
 
@@ -3480,8 +3476,6 @@ pub fn notelist_to_score_with_config(
     //
     // Reference: NotelistOpen.cp ConvertTempo, DrawObject.cp DrawTEMPO
     {
-        let mut tempo_link_counter: Link = beam_counter + 200; // Fresh namespace
-
         for (rec_idx, record) in notelist.records.iter().enumerate() {
             let (tempo_staff, tempo_str, beat_char, dotted, mm_str) =
                 if let NotelistRecord::Tempo {
@@ -3551,8 +3545,7 @@ pub fn notelist_to_score_with_config(
             let line_space = config.layout.staff_height / 4;
             let yd: Ddist = -(line_space * 2);
 
-            let tempo_link = tempo_link_counter;
-            tempo_link_counter += 1;
+            let tempo_link = next_link();
 
             let tempo_obj = InterpretedObject {
                 index: tempo_link,

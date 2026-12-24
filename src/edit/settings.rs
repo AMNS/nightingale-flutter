@@ -271,6 +271,11 @@ pub fn set_page_numbers(score: &mut InterpretedScore, new: &PageNumbers) -> Resu
 
 // ── Text styles ─────────────────────────────────────────────────
 
+/// Whether a graphic is text whose style has a number in it.
+fn text_style(g: &crate::obj_types::Graphic) -> bool {
+    [GraphicType::GrString as i8, GraphicType::GrLyric as i8].contains(&g.graphic_type)
+}
+
 /// `DefineStyleDialog`: change a style, which counts from 1, and the texts that have it.
 pub fn set_text_style(
     score: &mut InterpretedScore,
@@ -281,7 +286,7 @@ pub fn set_text_style(
     /// Where the styles are in the score header
     const STYLES: usize = 310;
     const SIZE: usize = 36;
-    let font = font_index(score, &new.font_name);
+    font_index(score, &new.font_name);
     let name: Vec<u8> = {
         let chars = new.font_name.chars();
         let bytes = chars.filter_map(crate::draw::draw_utils::utf8_char_to_mac_roman);
@@ -305,31 +310,27 @@ pub fn set_text_style(
     change_headers(score, |_, _| {})?;
 
     // ApplyDocStyle
-    for o in &mut score.objects {
-        let ObjData::Graphic(g) = &mut o.data else {
+    let mut wearing = Vec::new();
+    for o in &score.objects {
+        let ObjData::Graphic(g) = &o.data else {
             continue;
         };
         let is = |kind: GraphicType| g.graphic_type == kind as i8;
-        let text = is(GraphicType::GrString) || is(GraphicType::GrLyric);
         let has_it = match style {
             FONT_CS => is(GraphicType::GrChordSym),
             FONT_RM => is(GraphicType::GrRehearsal),
-            _ => text && g.info == style as i16,
+            _ => text_style(g) && g.info == style as i16,
         };
         if has_it {
-            g.font_ind = font;
-            g.rel_f_size = new.rel_f_size as u8;
-            g.font_size = new.font_size;
-            g.font_style = new.font_style;
-            g.enclosure = new.enclosure;
-            if text {
-                let kind = match new.lyric {
-                    true => GraphicType::GrLyric,
-                    false => GraphicType::GrString,
-                };
-                g.graphic_type = kind as i8;
-            }
+            wearing.push(o.index);
         }
+    }
+    for link in wearing {
+        let named = score.get(link).map_or(0, |o| match &o.data {
+            ObjData::Graphic(g) if text_style(g) => g.info as u8,
+            _ => 0,
+        });
+        super::texts::set_style(score, link, named, new);
     }
     Ok(())
 }

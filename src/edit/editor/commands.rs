@@ -80,6 +80,15 @@ pub mod code {
     pub const TRANSPOSE_KEY: i32 = 611;
     pub const MULTIVOICE: i32 = 620;
     pub const FANCY_TUPLET: i32 = 1107;
+    pub const EXTRACT: i32 = 210;
+    pub const QUICK_CHANGE: i32 = 319;
+    pub const GET_INFO: i32 = 320;
+    pub const MODIFIER_INFO: i32 = 321;
+    pub const SEARCH: i32 = 323;
+    pub const FLOW_IN: i32 = 513;
+    pub const SEARCH_AGAIN: i32 = 324;
+    /// The second dialog of QuickChange
+    pub const QUICK_VALUE: i32 = 10319;
     pub const OCTAVE_SIGN: i32 = 1109;
     pub const TRANSPOSED_SCORE: i32 = 821;
 }
@@ -148,6 +157,13 @@ impl Editor {
             (code::TRANSPOSE_KEY, self.is_before_first()),
             (code::MULTIVOICE, notes),
             (code::FANCY_TUPLET, self.fancy_tuplet().is_some()),
+            (code::EXTRACT, self.can_extract()),
+            (code::QUICK_CHANGE, self.can_quick_change()),
+            (code::GET_INFO, self.has_info()),
+            (code::MODIFIER_INFO, self.has_modifier()),
+            (code::SEARCH, self.can_search()),
+            (code::FLOW_IN, notes),
+            (code::SEARCH_AGAIN, self.can_search_again()),
             (code::TRANSPOSED_SCORE, true),
             (code::BEAM_BY_BEAT, notes),
             (code::BREAK_BEAM, beamed),
@@ -167,6 +183,13 @@ impl Editor {
             code::ADD_SYSTEM => self.add_system_form(),
             code::FILL_EMPTY => self.fill_form(),
             code::LOOK_AT => self.look_form(),
+            code::EXTRACT => Some(self.extract_form()),
+            code::QUICK_CHANGE => self.quick_form(),
+            code::GET_INFO => self.info_form(),
+            code::MODIFIER_INFO => self.modifier_form(),
+            code::SEARCH => self.search_form(),
+            code::FLOW_IN => Some(self.flow_form()),
+            code::QUICK_VALUE => self.quick_value_form(),
             code::MULTIBAR_RESTS => Some(self.multibar_form()),
             code::TRANSPOSE_KEY => self.transpose_key_form(),
             code::MULTIVOICE => Some(self.multivoice_form()),
@@ -193,6 +216,13 @@ impl Editor {
             code::DOUBLE => self.double(asked),
             code::FILL_EMPTY => self.fill_empty(asked),
             code::LOOK_AT => self.look_at(asked),
+            code::EXTRACT => self.extract_parts(asked),
+            code::QUICK_CHANGE => self.choose_quick(asked),
+            code::GET_INFO => self.set_info(asked),
+            code::MODIFIER_INFO => self.set_modifier(asked),
+            code::SEARCH => self.search(asked),
+            code::FLOW_IN => self.flow_in(asked),
+            code::QUICK_VALUE => self.quick_change(asked),
             code::MULTIBAR_RESTS => self.set_multibar_rests(asked),
             code::TRANSPOSE_KEY => self.transpose_key(asked),
             code::MULTIVOICE => self.set_multivoice(asked),
@@ -233,6 +263,7 @@ impl Editor {
             code::ADD_SYSTEM => self.add_system(None),
             code::ADD_PAGE => self.add_page(),
             code::REALIGN => self.realign(),
+            code::SEARCH_AGAIN => self.search_again(),
             code::AUTO_RESPACE => {
                 self.auto_respace ^= true;
                 self.keep_settings();

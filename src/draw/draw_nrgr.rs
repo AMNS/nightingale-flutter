@@ -283,12 +283,14 @@ fn draw_note(
     half_sp: f32,
     renderer: &mut dyn MusicRenderer,
 ) {
+    // Small notes, SMALLSIZE
+    let size = size_of(anote);
     // Draw notehead (use head_shape to select glyph)
     // Reference: DrawNRGR.cp DrawNote() line 722, GetNoteheadInfo()
     let notehead = notehead_glyph(anote.head_shape, l_dur);
 
     if notehead != 0 {
-        renderer.music_char(note_x, note_y, MusicGlyph::smufl(notehead), 100.0);
+        renderer.music_char(note_x, note_y, MusicGlyph::smufl(notehead), size);
     } else if anote.head_shape == crate::obj_types::HeadShape::SlashShape as u8 {
         // Slash notehead: drawn as a steep filled parallelogram
         // via line_horizontal_thick (PS_LineHT).
@@ -332,7 +334,7 @@ fn draw_note(
             // If chord is downstemmed with notes to the left of the stem,
             // shift accidental left by one head width.
             // Reference: DrawNRGR.cp line 341-342
-            let head_width = 1.125 * lnspace;
+            let head_width = 1.125 * lnspace * size / 100.0;
             let chord_note_to_l = chord_note_to_left(anote, anote_list);
             let acc_anchor = if chord_note_to_l {
                 xd_norm - head_width
@@ -352,7 +354,7 @@ fn draw_note(
             // Reference: utility.rs acc_x_offset() implements AccXDOffset from DrawUtils.cp:1519-1527
             let offset_ddist =
                 acc_x_offset(xmove, note_ctx.staff_height, note_ctx.staff_lines as i16);
-            let mut acc_x = acc_anchor - ddist_to_render(offset_ddist);
+            let mut acc_x = acc_anchor - ddist_to_render(offset_ddist) * size / 100.0;
             if anote.courtesy_acc != 0 {
                 // In parentheses, from `config.courtesyAccLXD` and `courtesyAccRXD`, in
                 // eighths of a space. STD_ACCWIDTH and COURTESYACC_PARENWID
@@ -360,10 +362,10 @@ fn draw_note(
                 let right = acc_x + acc_width - 4.0 * acc_width / 5.0;
                 acc_x = right - lnspace;
                 let left = acc_x - 6.0 / 8.0 * lnspace;
-                renderer.music_char(left, note_y, MusicGlyph::smufl(0xE26A), 100.0);
-                renderer.music_char(right, note_y, MusicGlyph::smufl(0xE26B), 100.0);
+                renderer.music_char(left, note_y, MusicGlyph::smufl(0xE26A), size);
+                renderer.music_char(right, note_y, MusicGlyph::smufl(0xE26B), size);
             }
-            renderer.music_char(acc_x, note_y, MusicGlyph::smufl(acc_glyph), 100.0);
+            renderer.music_char(acc_x, note_y, MusicGlyph::smufl(acc_glyph), size);
         }
     }
 
@@ -392,7 +394,7 @@ fn draw_note(
         let stem_x = if stem_down {
             xd_norm // Stems down: left edge of normal column
         } else {
-            xd_norm + head_width // Stems up: right edge of normal column
+            xd_norm + head_width * size / 100.0 // Stems up: right edge of normal column
         };
 
         // For chords, the stem should span from the near note's yd
@@ -476,7 +478,7 @@ fn draw_note(
                 } else {
                     (stem_x, d2r_sum(note_ctx.staff_top, anote.ystem)) // SMuFL: stem X, stem tip Y
                 };
-                renderer.music_char(flag_x, flag_y, MusicGlyph::smufl(flag), 100.0);
+                renderer.music_char(flag_x, flag_y, MusicGlyph::smufl(flag), size);
             }
         }
     }
@@ -526,12 +528,22 @@ fn draw_aug_dots_note(
     // Y offset: (yMoveDots-2)*dhalfSp from note yd
     let yd_dots = note_y + (anote.y_move_dots as f32 - 2.0) * half_sp;
 
+    let size = size_of(anote);
     let dot_glyph = 0xE1E7_u32; // SMuFL augmentationDot
 
     let mut dot_x = note_x + xd_offset;
     for _ in 0..anote.ndots {
         dot_x += lnspace; // OG: xdDots += 2*dhalfSp before draw
-        renderer.music_char(dot_x, yd_dots, MusicGlyph::smufl(dot_glyph), 100.0);
+        renderer.music_char(dot_x, yd_dots, MusicGlyph::smufl(dot_glyph), size);
+    }
+}
+
+/// How large to draw a note or rest, in percent: `SMALLSIZE`
+fn size_of(note: &ANote) -> f32 {
+    if note.small {
+        75.0
+    } else {
+        100.0
     }
 }
 
@@ -580,8 +592,9 @@ fn draw_rest(
     let rest_y = note_y + rest_y_off + smufl_rest_correction;
 
     // Draw rest glyph
+    let size = size_of(anote);
     let rest_glyph = rest_glyph_for_duration(draw_l_dur);
-    renderer.music_char(note_x, rest_y, MusicGlyph::smufl(rest_glyph), 100.0);
+    renderer.music_char(note_x, rest_y, MusicGlyph::smufl(rest_glyph), size);
 
     // Draw pseudo-ledger line for whole/half rests outside the staff.
     // OG Nightingale draws a short horizontal line when the rest sits on or
@@ -639,7 +652,7 @@ fn draw_rest(
         let mut dot_x = note_x + xd_offset;
         for _ in 0..anote.ndots {
             dot_x += lnspace; // OG: += 2*dhalfSp before each draw
-            renderer.music_char(dot_x, yd_dots, MusicGlyph::smufl(dot_glyph), 100.0);
+            renderer.music_char(dot_x, yd_dots, MusicGlyph::smufl(dot_glyph), size);
         }
     }
 }

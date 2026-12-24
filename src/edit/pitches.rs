@@ -192,7 +192,7 @@ fn in_order(score: &InterpretedScore, notes: &[NoteRef]) -> Vec<NoteRef> {
 }
 
 /// `EffectiveAcc`, also for notes that are tied to one in the measure before.
-fn sounding_acc(score: &InterpretedScore, at: NoteRef) -> u8 {
+pub(crate) fn sounding_acc(score: &InterpretedScore, at: NoteRef) -> u8 {
     let Some(n) = note(score, at) else {
         return AC_NATURAL;
     };

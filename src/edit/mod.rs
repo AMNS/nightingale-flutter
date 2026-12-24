@@ -25,6 +25,7 @@ pub mod merge;
 pub mod multivoice;
 pub mod notes;
 pub mod ottavas;
+pub mod parts;
 pub mod pitches;
 pub mod place;
 pub mod reformat;
@@ -47,7 +48,7 @@ use crate::pitch_utils::qd2half_ln;
 use crate::respace::respace_measure;
 use crate::time_stamps::{end_meas_search, fix_time_stamps, measure_of};
 use marks::HairpinEnd;
-use place::{MarkRef, SignRef};
+pub(crate) use place::{MarkRef, SignRef};
 use select::Selected;
 use signs::SignPlace;
 use texts::{NewEnding, NewTempo, NewText, TextPlace};
@@ -560,7 +561,7 @@ fn sync_key(score: &InterpretedScore, sync: Link) -> Result<Link, EditError> {
     }
 }
 
-fn note_at(score: &InterpretedScore, note: NoteRef) -> Result<&ANote, EditError> {
+pub(crate) fn note_at(score: &InterpretedScore, note: NoteRef) -> Result<&ANote, EditError> {
     score
         .notes
         .get(&sync_key(score, note.sync)?)
@@ -1033,6 +1034,8 @@ mod tests;
 #[cfg(test)]
 mod beaming_tests;
 #[cfg(test)]
+mod change_tests;
+#[cfg(test)]
 mod clipboard_tests;
 #[cfg(test)]
 mod durations_tests;
@@ -1046,6 +1049,8 @@ mod note_command_tests;
 mod notelist_tests;
 #[cfg(test)]
 mod ottavas_tests;
+#[cfg(test)]
+mod parts_tests;
 #[cfg(test)]
 mod pitches_tests;
 #[cfg(test)]
