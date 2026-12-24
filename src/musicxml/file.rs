@@ -35,7 +35,7 @@ pub fn is_musicxml(bytes: &[u8]) -> bool {
 
 fn decode(bytes: &[u8]) -> String {
     let wide = |read: fn([u8; 2]) -> u16, bytes: &[u8]| {
-        let units = bytes.chunks_exact(2).map(|b| read([b[0], b[1]]));
+        let units = bytes.as_chunks::<2>().0.iter().map(|b| read(*b));
         String::from_utf16_lossy(&units.collect::<Vec<u16>>())
     };
     match bytes {

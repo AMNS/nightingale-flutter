@@ -2020,11 +2020,9 @@ impl Music {
     /// The syncs from one time on, and before another
     fn syncs_between(&self, places: &Places, from: (usize, i32), to: (usize, i32)) -> Vec<Link> {
         let mut found = Vec::new();
-        for bar in from.0..=to.0.min(self.bars.len() - 1) {
-            let Some(placed) = places.bars.get(bar) else {
-                break;
-            };
-            for (time, sync) in self.bars[bar].times.iter().zip(&placed.syncs) {
+        let bars = self.bars.iter().zip(&places.bars).enumerate();
+        for (bar, (own, placed)) in bars.take(to.0 + 1).skip(from.0) {
+            for (time, sync) in own.times.iter().zip(&placed.syncs) {
                 if (bar, *time + NEAR) >= from && (bar, *time + NEAR) < to {
                     found.push(*sync);
                 }
