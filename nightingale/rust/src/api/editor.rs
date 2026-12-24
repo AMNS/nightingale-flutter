@@ -75,6 +75,7 @@ pub struct EditorStateDto {
     pub can_paste: bool,
     /// Whether any note is selected, any that is beamed, and any in a tuplet.
     pub has_notes: bool,
+    pub can_beam: bool,
     pub has_beamed: bool,
     pub has_tupled: bool,
     /// Whether any selected note is in an octave sign.
@@ -185,7 +186,8 @@ fn act(action: impl FnOnce(&mut Editor) -> Result<Option<usize>, String>) -> Edi
         caret: open.and_then(|e| e.caret()).map(rect_dto),
         can_paste: open.is_some_and(|e| e.can_paste()),
         has_notes: open.is_some_and(|e| e.has_notes()),
-        has_beamed: open.is_some_and(|e| e.has_beamed()),
+        can_beam: open.is_some_and(|e| e.can_beam()),
+        has_beamed: open.is_some_and(|e| e.would_unbeam()),
         has_tupled: open.is_some_and(|e| e.has_tupled()),
         has_octave_signs: open.is_some_and(|e| e.has_octave_signs()),
         commands: open.map_or(Vec::new(), |e| e.commands()),

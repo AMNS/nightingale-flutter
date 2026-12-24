@@ -15,6 +15,9 @@ const int threaderTool = 0x64;
 const int patchTool = 0x7A;
 const int panTool = 0x7C;
 
+/// Code of the one that makes space where it is dragged.
+const int spaceTool = 0x4F;
+
 /// Codes of the hairpin tools, and of the one that asks how many slashes.
 const int crescendoTool = 0x3C;
 const Set<int> hairpinTools = {crescendoTool, 0x3E};

@@ -11,9 +11,11 @@ use super::{find_insert_pt, grace, insert_object, spans, EditError};
 use crate::accidentals::keep_pitches_in_key;
 use crate::basic_types::{Ddist, KsInfo, Link, NILINK};
 use crate::context::get_context_at;
-use crate::defs::{CLEF_TYPE, KEYSIG_TYPE, TIMESIG_TYPE, WHOLEMR_L_DUR};
+use crate::defs::{CLEF_TYPE, KEYSIG_TYPE, SPACER_TYPE, TIMESIG_TYPE, WHOLEMR_L_DUR};
 use crate::ngl::interpret::{InterpretedScore, ObjData};
-use crate::obj_types::{AClef, AKeySig, ATimeSig, Clef, KeySig, SubObjHeader, TimeSig};
+use crate::obj_types::{
+    AClef, AKeySig, ATimeSig, Clef, ExtObjHeader, KeySig, Spacer, SubObjHeader, TimeSig,
+};
 use crate::objects::{setup_ks_info, VoiceRole};
 use crate::pitch_utils::clef_middle_c_half_ln;
 use crate::respace::{move_system_start, respace_measure, respace_measures};
@@ -714,6 +716,27 @@ pub fn insert_time_sig(
     if place != SignPlace::Opening {
         make_space(score, link);
     }
+    Ok(())
+}
+
+/// `NewSpace`: blank space on some staves, in STDIST. It is in the way of what comes after it on
+/// all staves.
+pub fn insert_space(
+    score: &mut InterpretedScore,
+    before: Link,
+    (top, bottom): (i8, i8),
+    width: i16,
+) -> Result<(), EditError> {
+    let before = insert_point(score, before)?;
+    let link = insert_object(score, before, SPACER_TYPE, NILINK, 0, |header| {
+        ObjData::Spacer(Spacer {
+            header,
+            ext_header: ExtObjHeader { staffn: top },
+            bottom_staff: bottom,
+            sp_width: width,
+        })
+    });
+    make_space(score, link);
     Ok(())
 }
 

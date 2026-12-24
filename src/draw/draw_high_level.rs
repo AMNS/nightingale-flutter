@@ -19,8 +19,8 @@ use super::draw_object::{
 use super::draw_tuplet::draw_tuplet;
 use super::helpers::{count_staves, first_staff_lnspace, TieEndpoint};
 use super::view::{
-    draw_sync_line, frame_system, shade_measure, voice_color, voice_of, with_invisibles,
-    ColorVoices, GraphMode, View,
+    draw_space, draw_sync_line, frame_system, shade_measure, voice_color, voice_of,
+    with_invisibles, ColorVoices, GraphMode, View,
 };
 
 /// Render an entire score through a MusicRenderer.
@@ -201,6 +201,8 @@ fn render(score: &InterpretedScore, view: &View, renderer: &mut dyn MusicRendere
             ObjData::Ottava(_) if obj.header.visible => draw_ottava(score, obj, &ctx, renderer),
             ObjData::GrSync(_) if obj.header.visible => draw_grsync(score, obj, &ctx, renderer),
             ObjData::PsMeas(_) if obj.header.visible => draw_psmeas(score, obj, &ctx, renderer),
+            // DrawSPACER
+            ObjData::Spacer(_) if view.invisibles => draw_space(obj, &ctx, renderer),
             _ => {}
         }
         if color.is_some() {

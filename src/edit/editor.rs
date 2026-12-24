@@ -6,6 +6,7 @@
 pub(crate) mod commands;
 mod drag;
 use crate::edit::form::Form;
+use crate::edit::MarkRef;
 use crate::notelist::NotelistRecord;
 use crate::obj_types::GraphicType;
 pub use drag::Pulled;
@@ -377,7 +378,11 @@ impl Editor {
         let selected: HashSet<Selected> = self.selected.iter().copied().collect();
         let all = select::items(self.score(), None).into_iter();
         let all = all.filter(|i| selected.contains(&i.what));
-        all.map(|i| i.rect).collect()
+        let spans = self.selected.iter().filter_map(|s| match s {
+            Selected::Mark(MarkRef::Span(link)) => super::drag::span_rect(self.score(), *link),
+            _ => None,
+        });
+        all.map(|i| i.rect).chain(spans).collect()
     }
 
     /// What to show inverted while the arrow is dragged
@@ -405,15 +410,21 @@ impl Editor {
         let new = if (mouse.up.x - mouse.down.x).abs() >= select::WIPE_SLOP {
             select::wipe(score, &all, mouse.down, mouse.up)
         } else {
-            select::at_point(&all, mouse.down).into_iter().collect()
+            let space = |s: &Selected| matches!(s, Selected::Mark(MarkRef::Space(_)));
+            let slur = |s: &Selected| matches!(s, Selected::Mark(MarkRef::Slur(..)));
+            let found = select::at_point(&all, mouse.down);
+            let first = found.filter(|s| !space(s) && !slur(s));
+            let first = first.or_else(|| super::drag::span_at(score, &all, mouse.down));
+            first.or(found).into_iter().collect()
         };
         let new: Vec<Selected> = new.into_iter().filter(|s| self.is_looked_at(s)).collect();
-        if mouse.extend {
+        let is_span = |s: &Selected| matches!(s, Selected::Mark(MarkRef::Span(_)));
+        if mouse.extend && !new.iter().any(is_span) {
             if !new.is_empty() {
                 let both = [&self.selected[..], &new[..]].concat();
                 self.selected = select::extend(score, &all, &both);
             }
-        } else if mouse.add {
+        } else if mouse.add || mouse.extend {
             select::toggle(&mut self.selected, &new);
         } else {
             self.selected = new;
@@ -469,7 +480,7 @@ impl Editor {
         if notes.is_empty() {
             return Ok(None);
         }
-        let op = if self.has_beamed() {
+        let op = if self.would_unbeam() {
             EditOp::Unbeam(notes)
         } else {
             EditOp::Beam(notes)
@@ -512,6 +523,7 @@ impl Editor {
             ToolKind::Tempo | ToolKind::Ending => return Ok(None),
             ToolKind::ChordSlash => return self.add_chord_slash(mouse),
             ToolKind::Pedal(down) => return self.add_pedal(mouse, down),
+            ToolKind::Space => return self.add_space(mouse),
             // The front end asks which, or says all that it was dragged over.
             ToolKind::Patch | ToolKind::Pan | ToolKind::Threader => return Ok(None),
             ToolKind::NotYet => return Err(format!("The {} tool isn't ready yet.", tool.name)),
@@ -586,6 +598,34 @@ impl Editor {
         let entered = entered.map_err(|e| self.alert(e))?;
         self.selected = entered.into_iter().map(Selected::Note).collect();
         self.changed(mouse.down.page);
+        Ok(Some(mouse.down.page))
+    }
+
+    /// `InsertSpace` and `NewSpace`
+    fn add_space(&mut self, mouse: MouseDrag) -> Result<Option<usize>, String> {
+        let score = self.score();
+        let Some((top, bottom)) = select::wiped_staves(score, mouse.down, mouse.up) else {
+            return Ok(None);
+        };
+        let left = PagePoint {
+            x: mouse.down.x.min(mouse.up.x),
+            ..mouse.down
+        };
+        let Some((before, _)) = place::insertion_place(score, left) else {
+            return Ok(None);
+        };
+        let ctx = crate::context::get_context_at(score, before, top);
+        let space = ctx.staff_height as f32 / 16.0 / (ctx.staff_lines as f32 - 1.0).max(1.0);
+        let width = ((mouse.up.x - mouse.down.x).abs() / space * 8.0).round() as i16;
+        if width == 0 {
+            return Ok(None);
+        }
+        let entered = self
+            .session
+            .change(|score| super::signs::insert_space(score, before, (top, bottom), width));
+        entered.map_err(|e| self.alert(e))?;
+        self.changed(mouse.down.page);
+        self.selected.clear();
         Ok(Some(mouse.down.page))
     }
 
@@ -1456,6 +1496,26 @@ impl Editor {
             _ => None,
         });
         notes.any(is_it)
+    }
+
+    /// The grace notes that are selected
+    fn grace_notes(&self) -> impl Iterator<Item = &crate::obj_types::ANote> {
+        let score = self.score();
+        self.selected.iter().filter_map(move |s| match s {
+            Selected::Note(n) if super::grace::is_grace(score, n.sync) => {
+                place::notes_of(score, n.sync).get(n.index)
+            }
+            _ => None,
+        })
+    }
+
+    /// Whether Beam Notes has anything to do, and whether that is to unbeam
+    pub fn can_beam(&self) -> bool {
+        self.has_notes() || self.grace_notes().next().is_some()
+    }
+
+    pub fn would_unbeam(&self) -> bool {
+        self.has_beamed() || self.grace_notes().any(|n| n.beamed)
     }
 
     /// Whether the commands to beam and to make a tuplet would undo that instead.

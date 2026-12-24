@@ -64,9 +64,10 @@ doc/DetailedVersionHistory_2012ToPresent.txt and a comparison of its resources w
 
 - [x] Pedal and pan when playing and in MIDI files, patches in MIDI files; muted parts left out of
       them; the pedal's own symbols and the MIDI pan tool
-- [ ] The Space tool. (Chord frames are drawn with a font, Seville, that can't be included.)
-- [ ] Beams across staves or systems; new durations inside tuplets; beams for grace notes
-- [ ] Selecting and deleting tuplets, octave signs and beams
+- [x] The Space tool. (Chord frames are drawn with a font, Seville, that can't be included.)
+- [x] Selecting and deleting tuplets, octave signs and beams; all of OG's Get Info; beams for
+      grace notes
+- [ ] Beams across staves or systems; new durations inside tuplets
 - [ ] The Clipboard and Search Pattern windows
 - [ ] Engraver settings: stem lengths, beam slope, spacing tables
 - [ ] N106, the file format of 6.0, which has room for the colours of notehead graphs

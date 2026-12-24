@@ -459,6 +459,9 @@ fn apply_to(score: &mut InterpretedScore, op: EditOp) -> Result<Option<NoteRef>,
             for (voice, syncs) in by_voice(score, &notes)? {
                 any |= !spans::beam_notes(score, &syncs, voice)?.is_empty();
             }
+            for (voice, syncs) in grace_by_voice(score, &notes) {
+                any |= grace::beam(score, &syncs, voice);
+            }
             any.then_some(None).ok_or(EditError::NothingToBeam)
         }
         EditOp::Tuple(notes) => {
@@ -486,6 +489,9 @@ fn apply_to(score: &mut InterpretedScore, op: EditOp) -> Result<Option<NoteRef>,
         EditOp::Unbeam(notes) => {
             for (voice, syncs) in by_voice(score, &notes)? {
                 spans::unbeam_notes(score, &syncs, voice)?;
+            }
+            for (voice, syncs) in grace_by_voice(score, &notes) {
+                grace::unbeam(score, &syncs, voice);
             }
             Ok(None)
         }
@@ -622,6 +628,52 @@ fn by_voice(
     Ok(found)
 }
 
+/// The voices of the grace notes among some notes, and the syncs they are at
+fn grace_by_voice(
+    score: &InterpretedScore,
+    notes: &[NoteRef],
+) -> std::collections::BTreeMap<i8, Vec<Link>> {
+    let mut found = std::collections::BTreeMap::<i8, Vec<Link>>::new();
+    for &at in notes.iter().filter(|n| grace::is_grace(score, n.sync)) {
+        if let Some(note) = place::notes_of(score, at.sync).get(at.index) {
+            found.entry(note.voice).or_default().push(at.sync);
+        }
+    }
+    found
+}
+
+/// Take away a tuplet, an octave sign or a beam, and leave its notes.
+fn remove_span(score: &mut InterpretedScore, link: Link) -> Result<(), EditError> {
+    let syncs = spans::members(score, link);
+    match score.get(link).map(|o| &o.data) {
+        Some(ObjData::Tuplet(_)) => {
+            spans::remove_tuplet(score, link, true);
+            if let Some(&first) = syncs.first() {
+                finish(score, first);
+            }
+        }
+        Some(ObjData::Ottava(_)) => {
+            let syncs = ottavas::remove(score, link)?;
+            for measure in ottavas::measures_of(score, &syncs) {
+                respace_measure(score, measure);
+            }
+        }
+        Some(ObjData::BeamSet(b)) if b.grace != 0 => {
+            let voice = b.voice;
+            let beams = grace::grace_beams(score, voice);
+            for beam in beams.into_iter().filter(|b| b.0 == link) {
+                grace::remove_beam(score, beam, voice);
+            }
+        }
+        Some(ObjData::BeamSet(b)) => {
+            let voice = b.voice;
+            spans::unbeam_notes(score, &syncs, voice)?;
+        }
+        _ => {}
+    }
+    Ok(())
+}
+
 /// `DeleteSelection`: first what is attached to notes, then notes and signs, and bars
 /// last, since taking those away joins measures.
 fn remove_all(score: &mut InterpretedScore, mut all: Vec<Selected>) -> Result<(), EditError> {
@@ -637,6 +689,7 @@ fn remove_all(score: &mut InterpretedScore, mut all: Vec<Selected>) -> Result<()
             Selected::Mark(MarkRef::Modifier(n, i)) => (0, n.sync, (n.index, i)),
             Selected::Mark(MarkRef::Dynamic(l) | MarkRef::Text(l)) => (1, l, (0, 0)),
             Selected::Mark(MarkRef::Slur(l, i)) => (1, l, (i, 0)),
+            Selected::Mark(MarkRef::Span(l) | MarkRef::Space(l)) => (0, l, (0, 0)),
             Selected::Note(n) => (2, n.sync, (n.index, 0)),
             Selected::Sign(s) if is_bar(s.link) => (4, s.link, (0, 0)),
             Selected::Sign(s) => (3, s.link, (s.staves.0 as usize, 0)),
@@ -654,6 +707,19 @@ fn remove_all(score: &mut InterpretedScore, mut all: Vec<Selected>) -> Result<()
             }
             Selected::Mark(MarkRef::Text(link)) => EditOp::RemoveText { link },
             Selected::Mark(MarkRef::Slur(link, _)) => EditOp::RemoveSlur { link },
+            Selected::Mark(MarkRef::Span(link)) => {
+                remove_span(score, link)?;
+                continue;
+            }
+            Selected::Mark(MarkRef::Space(link)) => {
+                let measure = measure_of(score, link);
+                attached::remove_from_sign(score, link, &[], true);
+                unlink(score, link);
+                if let Some(measure) = measure {
+                    respace_measure(score, measure);
+                }
+                continue;
+            }
         };
         apply_to(score, op)?;
     }
@@ -1069,6 +1135,8 @@ mod reformat_tests;
 mod settings_tests;
 #[cfg(test)]
 mod sign_tests;
+#[cfg(test)]
+mod span_tests;
 #[cfg(test)]
 mod systems_tests;
 #[cfg(test)]

@@ -161,6 +161,11 @@ impl Editor {
                 ObjData::Slur(s) => Some(s.voice),
                 _ => None,
             },
+            Selected::Mark(MarkRef::Span(link)) => match &score.get(*link)?.data {
+                ObjData::Tuplet(t) => Some(t.voice),
+                ObjData::BeamSet(b) => Some(b.voice),
+                _ => None,
+            },
             _ => None,
         }
     }

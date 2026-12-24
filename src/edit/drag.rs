@@ -174,7 +174,8 @@ pub fn thing_at(score: &InterpretedScore, items: &[select::Item], p: PagePoint) 
     let found = select::at_point(items, p);
     // There can be anything under a slur.
     let slur = found.filter(|f| matches!(f, Selected::Mark(MarkRef::Slur(..))));
-    if let Some(found) = found.filter(|_| slur.is_none()) {
+    let space = found.filter(|f| matches!(f, Selected::Mark(MarkRef::Space(_))));
+    if let Some(found) = found.filter(|_| slur.is_none() && space.is_none()) {
         return Some(Thing::Item(found));
     }
     let heads = items.iter().filter_map(|i| match i.what {
@@ -224,6 +225,45 @@ pub fn thing_at(score: &InterpretedScore, items: &[select::Item], p: PagePoint) 
         }
     }
     slur.map(Thing::Item)
+}
+
+/// Around a tuplet, an octave sign or a beam, to show it as selected
+pub fn span_rect(score: &InterpretedScore, link: Link) -> Option<PageRect> {
+    let page = super::place::page_of(score, link);
+    let obj = score.get(link)?;
+    if !matches!(obj.data, ObjData::BeamSet(_)) {
+        return drawn_rect(score, obj, page);
+    }
+    let [a, b] = beam_ends(score, link)?;
+    Some(PageRect {
+        page,
+        left: a.0.min(b.0),
+        top: a.1.min(b.1) - SLOP,
+        right: a.0.max(b.0),
+        bottom: a.1.max(b.1) + SLOP,
+    })
+}
+
+/// `CheckTUPLET`, `CheckOTTAVA` and `CheckBEAMSET`
+pub fn span_at(score: &InterpretedScore, items: &[select::Item], p: PagePoint) -> Option<Selected> {
+    match thing_at(score, items, p)? {
+        Thing::Tuplet(l) | Thing::Ottava(l) | Thing::Beam(l) => {
+            Some(Selected::Mark(MarkRef::Span(l)))
+        }
+        _ => None,
+    }
+}
+
+/// Something selected, as something to drag
+pub fn thing_of(score: &InterpretedScore, what: Selected) -> Thing {
+    let Selected::Mark(MarkRef::Span(link)) = what else {
+        return Thing::Item(what);
+    };
+    match score.get(link).map(|o| &o.data) {
+        Some(ObjData::Tuplet(_)) => Thing::Tuplet(link),
+        Some(ObjData::Ottava(_)) => Thing::Ottava(link),
+        _ => Thing::Beam(link),
+    }
 }
 
 /// The handles of something that is being shaped, and where they are.
@@ -494,6 +534,8 @@ pub fn drag(
             move_dynamic(score, link, grip, (dx, dy))
         }
         Thing::Item(Selected::Mark(MarkRef::Text(_))) => move_text(score, link, grip, (dx, dy)),
+        // They can't be dragged.
+        Thing::Item(Selected::Mark(MarkRef::Space(_) | MarkRef::Span(_))) => {}
         Thing::Accidental(at) => move_accidental(score, at, dx),
         Thing::Tuplet(_) | Thing::Ottava(_) => move_span(score, link, (dx, dy)),
         Thing::Beam(_) => move_beam(score, link, grip, dy),

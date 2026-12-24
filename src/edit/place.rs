@@ -1173,6 +1173,11 @@ pub enum MarkRef {
     Text(Link),
     /// A slur, or which of a set of ties.
     Slur(Link, usize),
+    /// A space
+    Space(Link),
+    /// A tuplet, octave sign or beam. These are selected only by a click right on them, as
+    /// what else is done to notes is done to them too.
+    Span(Link),
 }
 
 /// About where the marks of an object are.
@@ -1183,6 +1188,26 @@ pub(super) fn mark_rects(
     page: usize,
 ) -> Vec<(MarkRef, i8, PageRect)> {
     let key = &obj.header.first_sub_obj;
+    if let ObjData::Spacer(space) = &obj.data {
+        // `DrawSPACER`
+        let staffn = space.ext_header.staffn;
+        let rect = context.get(staffn).map(|ctx| {
+            let left = pt(ctx.measure_left) + pt(obj.header.xd);
+            let top = pt(ctx.staff_top);
+            PageRect {
+                page,
+                left,
+                top,
+                right: left + space.sp_width as f32 / 8.0 * ln_space(ctx),
+                bottom: top + pt(ctx.staff_height),
+            }
+        });
+        let found = rect.filter(|_| obj.header.visible);
+        return found
+            .map(|r| (MarkRef::Space(obj.index), staffn, r))
+            .into_iter()
+            .collect();
+    }
     match &obj.data {
         ObjData::Dynamic(d) => {
             let sub = score.dynamics.get(key).and_then(|v| v.first());

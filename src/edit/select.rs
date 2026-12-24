@@ -32,6 +32,7 @@ impl Selected {
             Selected::Note(n) => n.sync,
             Selected::Sign(s) => s.link,
             Selected::Mark(MarkRef::Dynamic(l) | MarkRef::Text(l) | MarkRef::Slur(l, _)) => l,
+            Selected::Mark(MarkRef::Space(l) | MarkRef::Span(l)) => l,
             Selected::Mark(MarkRef::Modifier(n, _)) => n.sync,
         }
     }
@@ -145,6 +146,8 @@ pub fn at_point(items: &[Item], p: PagePoint) -> Option<Selected> {
         Selected::Note(_) => 0,
         // There can be anything under a slur.
         Selected::Mark(MarkRef::Slur(..)) => 3,
+        // There is always something at the end of a space.
+        Selected::Mark(MarkRef::Space(_)) => 4,
         Selected::Mark(_) => 1,
         Selected::Sign(_) => 2,
     };
@@ -188,6 +191,15 @@ struct Wipe {
     staves: (i8, i8),
     all_staves: bool,
     rect: PageRect,
+}
+
+/// The first and last staff of a wipe
+pub(super) fn wiped_staves(
+    score: &InterpretedScore,
+    down: PagePoint,
+    up: PagePoint,
+) -> Option<(i8, i8)> {
+    wiped(score, down, up).map(|w| w.staves)
 }
 
 /// What to show inverted while wiping.

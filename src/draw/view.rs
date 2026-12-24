@@ -188,6 +188,28 @@ pub(super) fn frame_system(obj: &InterpretedObject, renderer: &mut dyn MusicRend
     renderer.set_color(Color::BLACK);
 }
 
+/// A frame around a space
+pub(super) fn draw_space(
+    obj: &InterpretedObject,
+    ctx: &ContextState,
+    renderer: &mut dyn MusicRenderer,
+) {
+    let ObjData::Spacer(space) = &obj.data else {
+        return;
+    };
+    let Some(c) = ctx.get(space.ext_header.staffn).filter(|c| c.visible) else {
+        return;
+    };
+    let line_space = c.staff_height as f32 / 16.0 / (c.staff_lines as f32 - 1.0).max(1.0);
+    let rect = RenderRect {
+        x: d2r_sum3(c.measure_left, obj.header.xd, 0),
+        y: c.staff_top as f32 / 16.0,
+        width: space.sp_width as f32 / 8.0 * line_space,
+        height: c.staff_height as f32 / 16.0,
+    };
+    renderer.frame_rect(&rect, 0.5);
+}
+
 /// `ShowNGRSync`: a line from a sync's highest note to its lowest.
 pub(super) fn draw_sync_line(
     score: &InterpretedScore,
