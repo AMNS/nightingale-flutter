@@ -42,6 +42,7 @@ use crate::ngl::interpret::InterpretedScore;
 use crate::ngl::reader::NglVersion;
 
 use super::error::Result;
+use super::n106;
 use super::pack_headers::{pack_document_header_n105, pack_score_header_n105};
 use super::rebuild::rebuild_heaps;
 
@@ -626,7 +627,19 @@ impl NglWriter {
     ///
     /// This is the core serialization logic that converts an InterpretedScore to N105 binary format.
     /// Used by both write_to_file() and for testing/roundtrip operations.
+    ///
+    /// A score with coloured notehead graphs is written as N106, the only format that has room
+    /// for them.
     pub fn write_to_bytes(&self, score: &InterpretedScore) -> Result<Vec<u8>> {
+        let bytes = self.write_n105(score)?;
+        if !n106::has_segments(score) {
+            return Ok(bytes);
+        }
+        let segments = n106::segments_of(score, &bytes)?;
+        n106::from_n105(&bytes, &segments)
+    }
+
+    fn write_n105(&self, score: &InterpretedScore) -> Result<Vec<u8>> {
         let mut buf = Vec::new();
 
         // N101 and N102 score headers are a different size. Those files are written

@@ -1114,6 +1114,8 @@ mod master_tests;
 #[cfg(test)]
 mod merge_tests;
 #[cfg(test)]
+mod n106_tests;
+#[cfg(test)]
 mod note_command_tests;
 #[cfg(test)]
 mod notelist_tests;

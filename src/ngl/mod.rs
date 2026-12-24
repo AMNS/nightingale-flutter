@@ -28,6 +28,8 @@
 pub mod doc_header;
 pub mod error;
 pub mod interpret;
+pub mod n106;
+mod n106_layouts;
 pub mod pack_headers;
 pub mod pack_objects;
 pub mod pack_subobjects;
