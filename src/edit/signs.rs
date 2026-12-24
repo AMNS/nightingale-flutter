@@ -285,11 +285,10 @@ pub(super) fn clef_changed(
     let ctx = get_context_at(score, from, staffn);
     let down = (half_lines as i32 * ctx.staff_height as i32
         / (2 * (ctx.staff_lines as i32 - 1)).max(1)) as Ddist;
-    // Beams that can't be made again keep their shape and move with the notes.
+    // Beams of grace notes keep their shape and move with the notes.
     let here: HashSet<Link> = range.iter().copied().collect();
     let mut beams = Vec::new();
     let mut kept: HashSet<(Link, i8)> = HashSet::new();
-    let mut cross_staff: HashSet<(Link, i8)> = HashSet::new();
     for obj in score.walk() {
         let ObjData::BeamSet(b) = &obj.data else {
             continue;
@@ -300,11 +299,10 @@ pub(super) fn clef_changed(
             continue;
         }
         let members = syncs.iter().map(|&s| (s, b.voice));
-        if b.cross_staff != 0 {
-            cross_staff.extend(members);
-        } else if b.grace != 0 || spans::check_beam(score, obj.index).is_err() {
+        let staves = b.ext_header.staffn..=b.ext_header.staffn + (b.cross_staff != 0) as i8;
+        if b.grace != 0 {
             kept.extend(members);
-        } else if b.ext_header.staffn == staffn {
+        } else if staves.contains(&staffn) {
             beams.push((obj.index, syncs[0]));
         }
     }
@@ -326,9 +324,7 @@ pub(super) fn clef_changed(
             // Rhythm slashes have no stem, and get none.
             let no_stem = n.ystem == n.yd;
             n.yd += down;
-            if !cross_staff.contains(&(link, n.voice)) {
-                n.ystem += down;
-            }
+            n.ystem += down;
             if half_lines % 2 != 0 && !is_grace {
                 // ToggleAugDotPos
                 n.y_move_dots = match n.y_move_dots {
@@ -341,7 +337,7 @@ pub(super) fn clef_changed(
                 mods.push(n.first_mod);
             }
             let fixed = n.beamed || no_stem && !n.in_chord;
-            let by_beam = kept.contains(&(link, n.voice)) || cross_staff.contains(&(link, n.voice));
+            let by_beam = kept.contains(&(link, n.voice));
             if !fixed && !by_beam && !voices.contains(&n.voice) {
                 voices.push(n.voice);
             }

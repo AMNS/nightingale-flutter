@@ -129,29 +129,29 @@ fn drawn_rect(score: &InterpretedScore, obj: &InterpretedObject, page: usize) ->
     })
 }
 
-/// The ends of a beam: of its first and last notes' stems. Not of one across staves or
-/// systems.
+/// The ends of a beam: of its first and last notes' stems
 fn beam_ends(score: &InterpretedScore, beam: Link) -> Option<[(f32, f32); 2]> {
     let ObjData::BeamSet(b) = &score.get(beam)?.data else {
         return None;
     };
-    if b.cross_staff != 0 || b.cross_system != 0 {
-        return None;
-    }
     let syncs = beamed(score, beam);
     let ctx = get_context_at(score, *syncs.first()?, b.ext_header.staffn);
     let size = if b.grace != 0 { GRACE_SIZE } else { 1.0 };
     let width = 1.125 * space_of(&ctx) * size;
     let end = |sync: Link| {
-        let notes = notes_of(score, sync).iter();
-        let n = notes
-            .clone()
-            .find(|n| n.voice == b.voice && n.ystem != n.yd)?;
+        let mut own = notes_of(score, sync).iter().filter(|n| n.voice == b.voice);
+        let n = own.clone().find(|n| n.ystem != n.yd).or(own.next())?;
         let x = (ctx.staff_left as i32 + score.sys_rel_xd(sync) + n.xd as i32) as f32 / 16.0;
         let right = if n.ystem < n.yd { width } else { 0.0 };
-        Some((x + right, (ctx.staff_top + n.ystem) as f32 / 16.0))
+        Some((x + right, n.ystem))
     };
-    Some([end(*syncs.first()?)?, end(*syncs.last()?)?])
+    let (first, last) = (end(*syncs.first()?)?, end(*syncs.last()?)?);
+    let (y0, y1) = match b.grace {
+        0 => spans::beam_line(score, beam)?,
+        _ => (first.1, last.1),
+    };
+    let y = |y: Ddist| (ctx.staff_top + y) as f32 / 16.0;
+    Some([(first.0, y(y0)), (last.0, y(y1))])
 }
 
 fn beamed(score: &InterpretedScore, beam: Link) -> Vec<Link> {
@@ -655,11 +655,19 @@ fn beamed_at(score: &InterpretedScore, beam: &InterpretedObject, sync: Link) -> 
 }
 
 /// `FixStemLengths`: move one end of a beam up or down, or all of it, and its stems with it.
-fn move_beam(score: &mut InterpretedScore, beam: Link, grip: Grip, dy: Ddist) {
+pub(super) fn move_beam(score: &mut InterpretedScore, beam: Link, grip: Grip, dy: Ddist) {
     let voice = match score.get(beam).map(|o| &o.data) {
-        Some(ObjData::BeamSet(b)) if b.cross_staff == 0 && b.cross_system == 0 => b.voice,
-        _ => return,
+        Some(ObjData::BeamSet(b)) if b.grace != 0 => b.voice,
+        _ => {
+            if let Some((first, last)) = spans::beam_line(score, beam) {
+                let first = first + if grip == Grip::Last { 0 } else { dy };
+                let last = last + if grip == Grip::First { 0 } else { dy };
+                spans::lay_stems(score, beam, first, last, false);
+            }
+            return;
+        }
     };
+    // Those of grace notes
     let syncs = beamed(score, beam);
     let main = |score: &InterpretedScore, sync: Link| {
         let notes = notes_of(score, sync).iter().enumerate();
@@ -697,16 +705,26 @@ pub fn settle_beam(score: &mut InterpretedScore, beam: Link) {
     let Some(ObjData::BeamSet(b)) = score.get(beam).map(|o| &o.data) else {
         return;
     };
-    let (voice, staffn) = (b.voice, b.ext_header.staffn);
+    let (voice, staffn, grace) = (b.voice, b.ext_header.staffn, b.grace != 0);
     let syncs = beamed(score, beam);
     let (Some(&first), Some(&last)) = (syncs.first(), syncs.last()) else {
         return;
     };
     let ctx = get_context_at(score, first, staffn);
     let quarter = (space_of(&ctx) * 4.0).max(1.0);
-    let stem = |sync: Link| spans::main_note(score, sync, voice).map_or(0, |n| n.ystem);
+    let line = match grace {
+        true => {
+            let stem = |sync: Link| {
+                let mut own = notes_of(score, sync).iter().filter(|n| n.voice == voice);
+                own.find(|n| n.ystem != n.yd).map(|n| n.ystem)
+            };
+            stem(first).zip(stem(last))
+        }
+        false => spans::beam_line(score, beam),
+    };
+    let Some((first, last)) = line else { return };
     let to_quarter = |y: Ddist| ((y as f32 / quarter).round() * quarter).round() as Ddist - y;
-    let (up, down) = (to_quarter(stem(first)), to_quarter(stem(last)));
+    let (up, down) = (to_quarter(first), to_quarter(last));
     move_beam(score, beam, Grip::First, up);
     move_beam(score, beam, Grip::Last, down);
 }

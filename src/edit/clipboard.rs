@@ -255,7 +255,7 @@ pub fn copy(score: &InterpretedScore, selected: &[Selected]) -> Result<Clip, Edi
             }
             fix_sync_voice(&mut clip, sync, voice);
             if let Some(ystem) = ystem {
-                set_beamed_ystem(&mut clip, sync, voice, ystem);
+                set_beamed_ystem(&mut clip, sync, voice, ystem, None);
             }
         }
     }
@@ -610,7 +610,6 @@ pub fn paste(
                 } else if b.grace != 0 {
                     grace_beams.push((obj.index, syncs, b.voice));
                 } else {
-                    spans::check_beam(score, obj.index)?;
                     divided.push((obj.index, b.voice));
                 }
             }

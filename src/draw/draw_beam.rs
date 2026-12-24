@@ -1,549 +1,319 @@
-//! Beam drawing — port of DrawBeam.cp.
+//! Beam drawing: port of `DrawBEAMSET`, `AnalyzeBeamset`, `BuildBeamDrawTable` (OG
+//! CFilesBoth/Beam.cp) and `DrawGRBEAMSET` (GRBeam.cp).
 //!
-//! Draws BeamSet objects: primary and secondary beam segments connecting
-//! notes in a beam group.
-//!
-//! Reference: Nightingale/src/CFilesBoth/DrawBeam.cp
+//! Which notes the beams of a set go between is in its subobjects: how many start or end at a
+//! note, and how many fractional ones it has.
 
+use super::helpers::{d2r_sum, lnspace_for_staff};
+use crate::basic_types::{Ddist, Link};
 use crate::context::ContextState;
-use crate::defs::{SIXTEENTH_L_DUR, THIRTY2ND_L_DUR};
 use crate::ngl::interpret::{InterpretedObject, InterpretedScore, ObjData};
+use crate::obj_types::{ANote, ANoteBeam};
 use crate::render::types::ddist_to_render;
 use crate::render::MusicRenderer;
 
-use super::helpers::{d2r_sum, d2r_sum3, lnspace_for_staff};
+/// How far a beam goes on towards the other system, in quarters of a space:
+/// `config.crossStaffBeamExt`
+const CROSS_SYSTEM_EXTENSION: f32 = 5.0;
 
-/// Draw a BeamSet object (beam lines connecting notes).
-///
-/// Port of DrawBeam.cp DrawBEAMSET() (line 89).
-///
-/// A BeamSet contains ANoteBeam subobjects that link to syncs in the beam group.
-/// We resolve each bp_sync link to find the beamed note's stem endpoint, then
-/// draw horizontal (or slightly angled) beam segments connecting them.
-///
-/// The beam is drawn at the stem endpoints (ystem) of the notes in the group.
-/// Primary beam connects all notes; secondary beams connect subgroups.
-///
-/// Reference: DrawBeam.cp, DrawBEAMSET(), line 89
+/// One line of a beam set: `BEAMINFO`. Levels are from the ends of the stems.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct Segment {
+    start: usize,
+    stop: usize,
+    start_level: i32,
+    stop_level: i32,
+    /// If it starts and stops at the same note
+    go_left: bool,
+}
+
+/// How the beams of a set are arranged: `AnalyzeBeamset`
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct Stacking {
+    pub(crate) primary: i32,
+    /// How many secondary beams there are above and below the primary ones at each note
+    pub(crate) above: Vec<i32>,
+    pub(crate) below: Vec<i32>,
+    /// 1 if all stems are up, -1 if all are down, 0 if there are both, so that it is a center
+    /// beam
+    pub(crate) way: i32,
+}
+
+/// `AnalyzeBeamset`
+pub(crate) fn analyze(subs: &[ANoteBeam], stems_up: &[bool]) -> Stacking {
+    let last = subs.len() - 1;
+    let mut nest = subs[0].startend as i32;
+    let mut primary = nest;
+    for sub in &subs[1..last] {
+        nest += sub.startend as i32;
+        primary = primary.min(nest);
+    }
+    let way = match stems_up {
+        all if all.iter().all(|&up| up) => 1,
+        all if all.iter().any(|&up| up) => 0,
+        _ => -1,
+    };
+
+    let mut starts: Vec<i32> = subs.iter().map(|s| (s.startend as i32).max(0)).collect();
+    let mut ends: Vec<i32> = subs.iter().map(|s| (-s.startend as i32).max(0)).collect();
+    starts[0] -= primary;
+    ends[last] -= primary;
+
+    // Each goes on the side of the stem of its last note, or of its first if it ends with the
+    // set, which avoids corners.
+    let (mut above, mut below) = (vec![0; subs.len()], vec![0; subs.len()]);
+    for i in 0..subs.len() {
+        for _ in 0..ends[i].max(0) {
+            let start = (1..=i).rev().find(|&j| starts[j] != 0).unwrap_or(0);
+            starts[start] -= 1;
+            let up = stems_up[if i == last { start } else { i }];
+            let side = if up { &mut below } else { &mut above };
+            side[start..=i].iter_mut().for_each(|n| *n += 1);
+        }
+    }
+    Stacking {
+        primary,
+        above,
+        below,
+        way,
+    }
+}
+
+/// `BuildBeamDrawTable`. Nothing if the subobjects contradict each other.
+fn segments(subs: &[ANoteBeam], stems_up: &[bool], s: &Stacking) -> Option<Vec<Segment>> {
+    let mut direction = if s.way != 0 { s.way } else { -1 };
+    let mut found: Vec<(Segment, bool)> = Vec::new();
+    let segment = |start: usize, stop: usize, level: i32, go_left: bool| Segment {
+        start,
+        stop,
+        start_level: level,
+        stop_level: level,
+        go_left,
+    };
+    for i in 0..s.primary {
+        found.push((segment(0, 0, i * direction, false), false));
+    }
+    let (mut lowest, mut highest) = match direction > 0 {
+        true => (0, s.primary - 1),
+        false => (1 - s.primary, 0),
+    };
+    for (i, sub) in subs.iter().enumerate() {
+        let startend = sub.startend as i32 - if i == 0 { s.primary } else { 0 };
+        if startend > 0 {
+            let before = |side: &[i32]| i.checked_sub(1).map_or(0, |j| side[j]);
+            if s.above[i] > before(&s.above) {
+                direction = -1;
+            } else if s.below[i] > before(&s.below) {
+                direction = 1;
+            }
+            for _ in 0..startend {
+                let level = if direction > 0 {
+                    highest += 1;
+                    highest
+                } else {
+                    lowest -= 1;
+                    lowest
+                };
+                found.push((segment(i, i, level, false), false));
+            }
+        }
+        for n in 1..=sub.fracs as i32 {
+            direction = if stems_up[i] { 1 } else { -1 };
+            let level = if stems_up[i] { highest + n } else { lowest - n };
+            found.push((segment(i, i, level, sub.frac_go_left != 0), true));
+        }
+        for _ in 0..-startend {
+            let (open, done) = found.iter_mut().rev().find(|(_, done)| !done)?;
+            match open.start_level >= 0 {
+                true => highest -= 1,
+                false => lowest += 1,
+            }
+            (open.stop, *done) = (i, true);
+        }
+    }
+
+    // From the top primary beam to the ends of the stems
+    let offset = |i: usize| match stems_up[i] {
+        true => s.above[i],
+        false => -s.below[i],
+    };
+    let done = found.into_iter().filter(|(_, done)| *done);
+    let done = done.map(|(s, _)| Segment {
+        start_level: s.start_level + offset(s.start),
+        stop_level: s.stop_level + offset(s.stop),
+        ..s
+    });
+    Some(done.collect())
+}
+
+/// `FlagLeading`: from one beam to the next
+pub(crate) fn flag_leading(space: Ddist) -> Ddist {
+    3 * space * 4 / 16
+}
+
+/// Where a beam meets a stem
+struct StemEnd {
+    x: f32,
+    y: f32,
+    up: bool,
+}
+
+/// `DrawBEAMSET` and `DrawGRBEAMSET`
 pub fn draw_beamset(
     score: &InterpretedScore,
     obj: &InterpretedObject,
     ctx: &ContextState,
     renderer: &mut dyn MusicRenderer,
 ) {
-    let beamset = match &obj.data {
-        ObjData::BeamSet(bs) => bs,
-        _ => return,
-    };
-
-    let notebeam_list = match score.notebeams.get(&obj.header.first_sub_obj) {
-        Some(list) => list,
-        None => return,
-    };
-
-    if notebeam_list.is_empty() {
+    let ObjData::BeamSet(set) = &obj.data else {
         return;
-    }
+    };
+    let subs = score.notebeams.get(&obj.header.first_sub_obj);
+    let subs = subs.map_or(&[][..], |s| s);
+    let staffn = set.ext_header.staffn;
+    let (Some(staff), true) = (ctx.get(staffn), subs.len() > 1) else {
+        return;
+    };
+    // N105 files don't always say that a beam is one of grace notes.
+    let is_grace =
+        |link: Link| matches!(score.get(link).map(|o| &o.data), Some(ObjData::GrSync(_)));
+    let grace = set.grace != 0 || is_grace(subs[0].bp_sync);
 
-    // Grace note beams use a separate code path with 70% scaling (Beam.cp:1693-1700, GRBeam.cp)
-    // N105 files may not reliably set the grace flag, so also check if ANoteBeams point to GRSYNC objects
-    let is_grace_beam = beamset.grace != 0 || {
-        notebeam_list.iter().any(|nb| {
-            score
-                .objects
-                .iter()
-                .find(|o| o.index == nb.bp_sync)
-                .map(|o| o.header.obj_type as u8 == crate::defs::GRSYNC_TYPE)
-                .unwrap_or(false)
+    // Stems on the lower staff of a cross-staff beam: `Staff2TopStaff`
+    let other = ctx.get(staffn + 1).filter(|_| set.cross_staff != 0);
+    let down = other.map_or(0, |c| c.staff_top - staff.staff_top);
+
+    let lnspace = lnspace_for_staff(staff.staff_height, staff.staff_lines);
+    let size = if grace { 0.7 } else { 1.0 };
+    let head_width = 1.125 * lnspace * size;
+    let stem_end = |sync: Link| {
+        let key = &score.get(sync)?.header.first_sub_obj;
+        let notes = if grace {
+            score.grnotes.get(key)?
+        } else {
+            score.notes.get(key)?
+        };
+        let of_voice = |n: &&ANote| n.voice == set.voice;
+        let stemmed = notes.iter().find(|n| of_voice(n) && n.ystem != n.yd);
+        let n = stemmed.or_else(|| notes.iter().find(of_voice))?;
+        let up = n.ystem < n.yd;
+        let down = if n.header.staffn == staffn { 0 } else { down };
+        let x = ddist_to_render(staff.staff_left)
+            + (score.sys_rel_xd(sync) + n.xd as i32) as f32 / 16.0;
+        // `SMALLSIZE`
+        let head_width = head_width * if n.small { 0.75 } else { 1.0 };
+        Some(StemEnd {
+            x: x + if up { head_width } else { 0.0 },
+            y: d2r_sum(staff.staff_top, n.ystem + down),
+            up,
         })
     };
+    let ends: Option<Vec<StemEnd>> = subs.iter().map(|s| stem_end(s.bp_sync)).collect();
+    let Some(ends) = ends else { return };
 
-    if is_grace_beam {
-        return draw_grace_beamset(score, beamset, notebeam_list, obj, ctx, renderer);
-    }
-
-    // Resolve each ANoteBeam to (x, ystem_y) position.
-    // We need the stem endpoint position and the note's l_dur for secondary beams.
-    #[allow(dead_code)]
-    struct BeamPoint {
-        x: f32,
-        ystem_y: f32,
-        note_yd: f32, // Notehead Y — needed to determine stem direction (ystem > yd → stem down)
-        l_dur: i8,
-        startend: i8,
-    }
-
-    let mut points: Vec<BeamPoint> = Vec::new();
-
-    // Cross-staff beam handling (port of Beam.cp DrawBEAMSET cross-staff logic).
-    // For cross-staff beams, beamset.ext_header.staffn is the TOP staff.
-    // Notes on the bottom staff have their ystem values transformed to the top
-    // staff's coordinate system by adding heightDiff (the Y distance between
-    // the two staves' staff_top values).
-    // Reference: Beam.cp Staff2TopStaff() line 275, NoteXStfYStem() line 1332
-    let is_cross_staff = beamset.cross_staff != 0;
-    let top_staffn = beamset.ext_header.staffn;
-
-    // For cross-staff beams, compute heightDiff = bottom_staff_top - top_staff_top
-    // (in DDIST, positive because bottom staff is lower on the page = larger Y)
-    let height_diff_ddist: i16 = if is_cross_staff {
-        let bottom_staffn = top_staffn + 1; // Cross-staff always spans adjacent staves
-        match (ctx.get(top_staffn), ctx.get(bottom_staffn)) {
-            (Some(top_ctx), Some(bot_ctx)) => bot_ctx.staff_top - top_ctx.staff_top,
-            _ => 0,
-        }
-    } else {
-        0
-    };
-
-    for notebeam in notebeam_list {
-        // Find the Sync object for bp_sync
-        let sync_obj = match score.objects.iter().find(|o| o.index == notebeam.bp_sync) {
-            Some(o) => o,
-            None => continue,
-        };
-
-        // Get the staff context for the top staff (beam's reference staff)
-        let staff_ctx = match ctx.get(top_staffn) {
-            Some(c) => c,
-            None => continue,
-        };
-
-        // Find the stem-bearing beamed note in this sync for the beamset voice.
-        // In chords, multiple notes share beamed=true but only the "far" note
-        // (farthest from the beam) has a meaningful ystem != yd. Prefer that note
-        // so beam endpoints connect to actual stem tips.
-        //
-        // For cross-staff beams, don't filter by staffn — include notes on either
-        // staff (they share the same voice). For normal beams, filter to the beam's staff.
-        // Reference: Beam.cp DrawBEAMSET() line 1680 — GetBeamNotes collects from all staves
-        if let Some(anote_list) = score.notes.get(&sync_obj.header.first_sub_obj) {
-            let matching: Vec<&_> = anote_list
-                .iter()
-                .filter(|n| {
-                    n.beamed
-                        && n.voice == beamset.voice
-                        && (is_cross_staff || n.header.staffn == top_staffn)
-                })
-                .collect();
-            // Prefer the note with a real stem (ystem != yd); fall back to first match
-            if let Some(note) = matching
-                .iter()
-                .find(|n| n.ystem != n.yd)
-                .or(matching.first())
-                .copied()
-            {
-                let lnspace = lnspace_for_staff(staff_ctx.staff_height, staff_ctx.staff_lines);
-
-                // Stem direction: stem_down = (ystem > yd)
-                let stem_down = note.ystem > note.yd;
-
-                // CalcXStem (Beam.cp:1238): PostScript path
-                // HeadWidth (defs.h:355): 9*lnSp*4/32 = 1.125 * lnSpace
-                let head_width = 1.125 * lnspace;
-
-                // X position: same calculation as in draw_sync
-                // For cross-staff notes, use top staff's measure_left (same system, same X)
-                let note_x = d2r_sum3(staff_ctx.measure_left, sync_obj.header.xd, note.xd);
-                let stem_x = if stem_down {
-                    note_x
-                } else {
-                    note_x + head_width
-                };
-
-                // Y position at stem endpoint and notehead.
-                // For cross-staff beams, transform ystem/yd to the top staff's coordinate
-                // system using Staff2TopStaff: if note is on the bottom staff, add heightDiff.
-                // Reference: Beam.cp NoteXStfYStem() line 1332, Staff2TopStaff() line 275
-                let ystem_ddist = if is_cross_staff && note.header.staffn != top_staffn {
-                    note.ystem + height_diff_ddist
-                } else {
-                    note.ystem
-                };
-                let yd_ddist = if is_cross_staff && note.header.staffn != top_staffn {
-                    note.yd + height_diff_ddist
-                } else {
-                    note.yd
-                };
-                let ystem_y = d2r_sum(staff_ctx.staff_top, ystem_ddist);
-                let note_yd_y = d2r_sum(staff_ctx.staff_top, yd_ddist);
-
-                points.push(BeamPoint {
-                    x: stem_x,
-                    ystem_y,
-                    note_yd: note_yd_y,
-                    l_dur: note.header.sub_type,
-                    startend: notebeam.startend,
-                });
-            }
-        }
-    }
-
-    if points.len() < 2 {
+    let stems_up: Vec<bool> = ends.iter().map(|e| e.up).collect();
+    let stacking = analyze(subs, &stems_up);
+    let Some(all) = segments(subs, &stems_up, &stacking) else {
         return;
+    };
+    let mut thick = lnspace * 0.5 * size;
+    if set.thin != 0 {
+        thick /= 2.0;
     }
-
-    // Beam thickness: standard is ~0.5 * lnspace
-    let staff_ctx = match ctx.get(beamset.ext_header.staffn) {
-        Some(c) => c,
-        None => return,
+    let leading = lnspace * 0.75;
+    // Stems of a center beam overlap: `ExtendStems` made those that go up longer.
+    let one_way = stacking.way != 0;
+    let extension = match one_way {
+        true => 0.0,
+        false => thick + (stacking.primary - 1) as f32 * leading,
     };
-    let lnspace = if staff_ctx.staff_lines > 1 {
-        ddist_to_render(staff_ctx.staff_height) / (staff_ctx.staff_lines as f32 - 1.0)
-    } else {
-        8.0
+    let y_of = |end: &StemEnd, level: i32| {
+        let extension = if end.up { extension } else { 0.0 };
+        end.y + extension + leading * level as f32
     };
-    let beam_thickness = lnspace * if beamset.thin != 0 { 0.25 } else { 0.5 };
-    let beam_gap = lnspace * 0.25; // Gap between primary and secondary beams
-
-    // Determine stem direction from first note's ystem vs yd.
-    // stem_down = (ystem > yd) in DDIST coords, which means (ystem_y > note_yd) in render coords
-    // (Y increases downward). This matches the OG Nightingale convention used in draw_sync.
-    let stem_up = points[0].ystem_y < points[0].note_yd;
-
-    // Draw primary beam: connects first point to last point
-    // OG Beam.cp lines 1693-1700: For downstems, ystem is the BOTTOM of the beam;
-    // for upstems, ystem is the TOP. PS_Beam always expects TOP edge Y coordinates.
-    // OG Draw1Beam line 1921: if (!topEdge) { yl -= beamThick; }
-    let first = &points[0];
-    let last = &points[points.len() - 1];
-    let y0_top = if stem_up {
-        first.ystem_y
-    } else {
-        first.ystem_y - beam_thickness
+    let mut draw = |x0: f32, y0: f32, x1: f32, y1: f32, start_up: bool, stop_up: bool| {
+        // Beams hang from stems that go up, and sit on others.
+        let above = if stop_up && one_way { 0.0 } else { thick };
+        renderer.beam(x0, y0 - above, x1, y1 - above, thick, start_up, stop_up);
     };
-    let y1_top = if stem_up {
-        last.ystem_y
-    } else {
-        last.ystem_y - beam_thickness
-    };
-    renderer.beam(
-        first.x,
-        y0_top,
-        last.x,
-        y1_top,
-        beam_thickness,
-        stem_up,
-        stem_up,
-    );
 
-    // Draw secondary beams for 16th notes (l_dur >= SIXTEENTH_L_DUR)
-    // A secondary beam connects consecutive notes that both have l_dur >= 6
-    let mut i = 0;
-    while i < points.len() {
-        if points[i].l_dur >= SIXTEENTH_L_DUR {
-            // Find extent of consecutive 16th+ notes
-            let start = i;
-            while i < points.len() && points[i].l_dur >= SIXTEENTH_L_DUR {
-                i += 1;
+    let last = subs.len() - 1;
+    let mut slope = 0.0;
+    for s in all.iter().filter(|s| s.start != s.stop) {
+        let (start, stop) = (&ends[s.start], &ends[s.stop]);
+        let (mut x0, mut x1) = (start.x, stop.x);
+        let is_primary = (s.start, s.stop) == (0, last);
+        if set.cross_system != 0 && is_primary {
+            let more = CROSS_SYSTEM_EXTENSION * lnspace / 4.0;
+            match set.first_system != 0 {
+                true => x1 += more,
+                false => x0 -= more,
             }
-            let end = i - 1;
-
-            if start < end {
-                // Draw secondary beam segment
-                let y_offset = if stem_up {
-                    beam_thickness + beam_gap
-                } else {
-                    -(beam_thickness + beam_gap)
-                };
-
-                // Interpolate Y positions along the primary beam
-                let p0 = &points[start];
-                let p1 = &points[end];
-                // Convert to top edge if downstems
-                let y0_base = if stem_up {
-                    p0.ystem_y
-                } else {
-                    p0.ystem_y - beam_thickness
-                };
-                let y1_base = if stem_up {
-                    p1.ystem_y
-                } else {
-                    p1.ystem_y - beam_thickness
-                };
-                renderer.beam(
-                    p0.x,
-                    y0_base + y_offset,
-                    p1.x,
-                    y1_base + y_offset,
-                    beam_thickness,
-                    stem_up,
-                    stem_up,
-                );
-            } else {
-                // Single 16th note — draw fractional beam
-                // Point toward the adjacent note
-                let p = &points[start];
-                let (frac_x, frac_y) = if start > 0 {
-                    // Point left toward previous note
-                    let prev = &points[start - 1];
-                    let frac_len = (p.x - prev.x).min(lnspace);
-                    (p.x - frac_len, p.ystem_y) // Simplified: horizontal frac beam
-                } else if start + 1 < points.len() {
-                    // Point right toward next note
-                    let next = &points[start + 1];
-                    let frac_len = (next.x - p.x).min(lnspace);
-                    (p.x + frac_len, p.ystem_y)
-                } else {
-                    continue;
-                };
-
-                let y_offset = if stem_up {
-                    beam_thickness + beam_gap
-                } else {
-                    -(beam_thickness + beam_gap)
-                };
-
-                // Convert to top edge if downstems
-                let y_base = if stem_up {
-                    p.ystem_y
-                } else {
-                    p.ystem_y - beam_thickness
-                };
-                let fy_base = if stem_up {
-                    frac_y
-                } else {
-                    frac_y - beam_thickness
-                };
-                renderer.beam(
-                    p.x,
-                    y_base + y_offset,
-                    frac_x,
-                    fy_base + y_offset,
-                    beam_thickness,
-                    stem_up,
-                    stem_up,
-                );
-            }
-        } else {
-            i += 1;
         }
+        let (y0, y1) = (y_of(start, s.start_level), y_of(stop, s.stop_level));
+        if is_primary && x1 != x0 {
+            slope = (y1 - y0) / (x1 - x0);
+        }
+        draw(x0, y0, x1, y1, start.up, stop.up);
+    }
+    for s in all.iter().filter(|s| s.start == s.stop) {
+        let end = &ends[s.start];
+        let y = y_of(end, s.start_level);
+        // `FracBeamWidth`
+        let length = if s.go_left { -lnspace } else { lnspace };
+        draw(end.x, y, end.x + length, y + length * slope, end.up, end.up);
     }
 }
 
-/// Draw a BeamSet for grace notes (beamset.grace == true).
-///
-/// Grace note beams are similar to regular beams but use 70% scaling.
-/// Reference: GRBeam.cp DrawGRBEAMSET(), Beam.cp:1693-1700
-fn draw_grace_beamset(
-    score: &InterpretedScore,
-    beamset: &crate::obj_types::BeamSet,
-    notebeam_list: &[crate::obj_types::ANoteBeam],
-    _obj: &InterpretedObject,
-    ctx: &ContextState,
-    renderer: &mut dyn MusicRenderer,
-) {
-    // Resolve each ANoteBeam to (x, ystem_y) position using grace notes
-    #[allow(dead_code)]
-    struct BeamPoint {
-        x: f32,
-        ystem_y: f32,
-        note_yd: f32,
-        l_dur: i8,
-        startend: i8,
-    }
+#[cfg(test)]
+mod tests {
+    use super::*;
 
-    let mut points: Vec<BeamPoint> = Vec::new();
-
-    for notebeam in notebeam_list {
-        // For grace notes, find the GRSYNC object at bp_sync
-        let grsync_obj = match score.objects.iter().find(|o| o.index == notebeam.bp_sync) {
-            Some(o) => o,
-            None => continue,
+    fn subs(of: &[(i8, u8)]) -> Vec<ANoteBeam> {
+        let sub = |&(startend, fracs): &(i8, u8)| ANoteBeam {
+            next: 0,
+            bp_sync: 0,
+            startend,
+            fracs,
+            frac_go_left: 1,
+            filler: 0,
         };
-
-        // Get the staff context for this beamset
-        let staff_ctx = match ctx.get(beamset.ext_header.staffn) {
-            Some(c) => c,
-            None => continue,
-        };
-
-        // Find the grace note(s) in this GRSYNC for the beamset voice
-        if let Some(grnote_list) = score.grnotes.get(&grsync_obj.header.first_sub_obj) {
-            let matching: Vec<&_> = grnote_list
-                .iter()
-                .filter(|n| {
-                    n.beamed
-                        && n.voice == beamset.voice
-                        && n.header.staffn == beamset.ext_header.staffn
-                })
-                .collect();
-
-            // Use the note with a real stem (ystem != yd) if available
-            if let Some(note) = matching
-                .iter()
-                .find(|n| n.ystem != n.yd)
-                .or(matching.first())
-                .copied()
-            {
-                let lnspace = lnspace_for_staff(staff_ctx.staff_height, staff_ctx.staff_lines);
-
-                // Stem direction: stem_down = (ystem > yd)
-                let stem_down = note.ystem > note.yd;
-
-                // Grace note head width is 70% of regular (Defs.h GRACESIZE macro = 7*size/10)
-                let head_width = 1.125 * lnspace * 0.7;
-
-                // X position: same calculation as regular beams
-                let note_x = d2r_sum3(staff_ctx.measure_left, grsync_obj.header.xd, note.xd);
-                let stem_x = if stem_down {
-                    note_x
-                } else {
-                    note_x + head_width
-                };
-
-                // Y position at stem endpoint and notehead
-                let ystem_y = d2r_sum(staff_ctx.staff_top, note.ystem);
-                let note_yd_y = d2r_sum(staff_ctx.staff_top, note.yd);
-
-                points.push(BeamPoint {
-                    x: stem_x,
-                    ystem_y,
-                    note_yd: note_yd_y,
-                    l_dur: note.header.sub_type,
-                    startend: notebeam.startend,
-                });
-            }
-        }
+        of.iter().map(sub).collect()
     }
 
-    if points.len() < 2 {
-        return;
+    fn table(of: &[(i8, u8)], stems_up: &[bool]) -> Vec<(usize, usize, i32, i32)> {
+        let subs = subs(of);
+        let stacking = analyze(&subs, stems_up);
+        let all = segments(&subs, stems_up, &stacking).unwrap();
+        let all = all.iter();
+        all.map(|s| (s.start, s.stop, s.start_level, s.stop_level))
+            .collect()
     }
 
-    // Beam thickness for grace notes: 70% of regular thickness (GRBeam.cp:882)
-    let staff_ctx = match ctx.get(beamset.ext_header.staffn) {
-        Some(c) => c,
-        None => return,
-    };
-    let lnspace = if staff_ctx.staff_lines > 1 {
-        ddist_to_render(staff_ctx.staff_height) / (staff_ctx.staff_lines as f32 - 1.0)
-    } else {
-        8.0
-    };
-    let beam_thickness = lnspace * 0.5 * 0.7; // 70% of regular beam thickness
+    #[test]
+    fn beams_of_one_direction() {
+        // An eighth and two sixteenths, stems up, then down
+        let notes = [(1, 0), (1, 0), (-2, 0)];
+        let up = table(&notes, &[true; 3]);
+        assert_eq!(up, [(0, 2, 0, 0), (1, 2, 1, 1)]);
+        let down = table(&notes, &[false; 3]);
+        assert_eq!(down, [(0, 2, 0, 0), (1, 2, -1, -1)]);
+        // A dotted eighth and a sixteenth: a fractional beam
+        let dotted = table(&[(1, 0), (-1, 1)], &[true; 2]);
+        assert_eq!(dotted, [(0, 1, 0, 0), (1, 1, 1, 1)]);
+        // Four sixteenths, the secondary beam broken in the middle
+        let broken = table(&[(2, 0), (-1, 0), (1, 0), (-2, 0)], &[true; 4]);
+        assert_eq!(broken, [(0, 3, 0, 0), (0, 1, 1, 1), (2, 3, 1, 1)]);
+    }
 
-    // Determine stem direction
-    let stem_up = points[0].ystem_y < points[0].note_yd;
-
-    let beam_gap = (lnspace * 0.25) * 0.7; // Gap between primary and secondary beams (70% scaled)
-
-    // Draw primary beam connecting first to last point
-    let first = &points[0];
-    let last = &points[points.len() - 1];
-    let y0_top = if stem_up {
-        first.ystem_y
-    } else {
-        first.ystem_y - beam_thickness
-    };
-    let y1_top = if stem_up {
-        last.ystem_y
-    } else {
-        last.ystem_y - beam_thickness
-    };
-    renderer.beam(
-        first.x,
-        y0_top,
-        last.x,
-        y1_top,
-        beam_thickness,
-        stem_up,
-        stem_up,
-    );
-
-    // Helper function to draw secondary or tertiary beams at a given offset level
-    let mut draw_secondary_tertiary_beams = |min_dur: i8, y_level: i32| {
-        let mut i = 0;
-        while i < points.len() {
-            if points[i].l_dur >= min_dur {
-                // Find extent of consecutive notes at this level
-                let start = i;
-                while i < points.len() && points[i].l_dur >= min_dur {
-                    i += 1;
-                }
-                let end = i - 1;
-
-                if start < end {
-                    // Draw beam segment at this level
-                    let y_offset = if stem_up {
-                        (y_level as f32) * (beam_thickness + beam_gap)
-                    } else {
-                        -((y_level as f32) * (beam_thickness + beam_gap))
-                    };
-
-                    // Interpolate Y positions
-                    let p0 = &points[start];
-                    let p1 = &points[end];
-                    let y0_base = if stem_up {
-                        p0.ystem_y
-                    } else {
-                        p0.ystem_y - beam_thickness
-                    };
-                    let y1_base = if stem_up {
-                        p1.ystem_y
-                    } else {
-                        p1.ystem_y - beam_thickness
-                    };
-                    renderer.beam(
-                        p0.x,
-                        y0_base + y_offset,
-                        p1.x,
-                        y1_base + y_offset,
-                        beam_thickness,
-                        stem_up,
-                        stem_up,
-                    );
-                } else {
-                    // Single note at this level — draw fractional beam
-                    let p = &points[start];
-                    let (frac_x, frac_y) = if start > 0 {
-                        let prev = &points[start - 1];
-                        let frac_len = (p.x - prev.x).min(lnspace * 0.7);
-                        (p.x - frac_len, p.ystem_y)
-                    } else if start + 1 < points.len() {
-                        let next = &points[start + 1];
-                        let frac_len = (next.x - p.x).min(lnspace * 0.7);
-                        (p.x + frac_len, p.ystem_y)
-                    } else {
-                        i += 1;
-                        continue;
-                    };
-
-                    let y_offset = if stem_up {
-                        (y_level as f32) * (beam_thickness + beam_gap)
-                    } else {
-                        -((y_level as f32) * (beam_thickness + beam_gap))
-                    };
-
-                    let y_base = if stem_up {
-                        p.ystem_y
-                    } else {
-                        p.ystem_y - beam_thickness
-                    };
-                    let fy_base = if stem_up {
-                        frac_y
-                    } else {
-                        frac_y - beam_thickness
-                    };
-                    renderer.beam(
-                        p.x,
-                        y_base + y_offset,
-                        frac_x,
-                        fy_base + y_offset,
-                        beam_thickness,
-                        stem_up,
-                        stem_up,
-                    );
-                }
-            } else {
-                i += 1;
-            }
-        }
-    };
-
-    // Draw secondary beams for 16th+ notes (SIXTEENTH_L_DUR = 6)
-    draw_secondary_tertiary_beams(SIXTEENTH_L_DUR, 1);
-
-    // Draw tertiary beams for 32nd+ notes (THIRTY2ND_L_DUR = 7)
-    draw_secondary_tertiary_beams(THIRTY2ND_L_DUR, 2);
+    #[test]
+    fn beams_between_stems_of_both_directions() {
+        let s = analyze(&subs(&[(1, 0), (1, 0), (-2, 0)]), &[false, true, true]);
+        assert_eq!((s.primary, s.way), (1, 0));
+        assert_eq!((s.above, s.below), (vec![0; 3], vec![0, 1, 1]));
+        // The secondary beam is below the primary one, on the side that stems that go up have
+        // their notes.
+        let all = table(&[(1, 0), (1, 0), (-2, 0)], &[false, true, true]);
+        assert_eq!(all, [(0, 2, 0, 0), (1, 2, 1, 1)]);
+    }
 }

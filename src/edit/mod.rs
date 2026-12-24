@@ -274,8 +274,10 @@ pub enum EditError {
     VoiceHasRest(i8),
     /// The voice has something in this sync on another staff.
     VoiceOnStaff { voice: i8, staffn: i8 },
-    /// The place or note is in this beam or tuplet, which can't be changed yet.
+    /// The place or note is in this beam, but it isn't there.
     InSpan(Link),
+    /// A beam would be on staves that aren't next to each other.
+    BeamStaves,
     /// This object, attached to the note, stands in the way.
     Attached(Link),
     /// There is nothing at that place for a slur to end at.
@@ -754,14 +756,13 @@ fn finish_with_beam(
     Ok(())
 }
 
-/// The beam a note is in, if it can be made again.
+/// The beam a note is in.
 fn beam_of(score: &InterpretedScore, at: NoteRef, note: &ANote) -> Result<Option<Link>, EditError> {
     if !note.beamed {
         return Ok(None);
     }
     let around = spans::spans_at(score, at.sync, note.voice, note.header.staffn, true);
     let beam = around.beam.ok_or(EditError::InSpan(at.sync))?;
-    spans::check_beam(score, beam)?;
     Ok(Some(beam))
 }
 
@@ -837,9 +838,6 @@ fn insert_sync(
         return Err(EditError::NotInMeasure(before));
     }
     let around = spans::spans_at(score, before, new.voice, new.staffn, false);
-    if let Some(beam) = around.beam {
-        spans::check_beam(score, beam)?;
-    }
 
     let key = score.notes.keys().max().map_or(1, |k| k + 1);
     let link = insert_object(score, before, SYNC_TYPE, key, 1, |header| {
@@ -873,9 +871,6 @@ fn add_note_to_sync(
 ) -> Result<NoteRef, EditError> {
     let key = sync_key(score, sync)?;
     let around = spans::spans_at(score, sync, new.voice, new.staffn, true);
-    if let Some(beam) = around.beam {
-        spans::check_beam(score, beam)?;
-    }
     let existing = score.notes.get(&key).map_or(&[][..], |v| &v[..]);
     let chord = existing.iter().find(|n| n.voice == new.voice).cloned();
     if let Some(n) = &chord {
@@ -1010,8 +1005,7 @@ fn set_note_duration(
     let (voice, staffn) = (note.voice, note.header.staffn);
     let only_dots = note.header.sub_type == l_dur;
     if note.in_tuplet && !only_dots {
-        let around = spans::spans_at(score, at.sync, voice, staffn, true);
-        return Err(EditError::InSpan(around.tuplet.unwrap_or(at.sync)));
+        return Err(EditError::DurationInTuplet);
     }
     // Dots don't change a beam.
     let beam = if only_dots {
@@ -1107,6 +1101,8 @@ mod beaming_tests;
 mod change_tests;
 #[cfg(test)]
 mod clipboard_tests;
+#[cfg(test)]
+mod cross_beam_tests;
 #[cfg(test)]
 mod drag_tests;
 #[cfg(test)]

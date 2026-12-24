@@ -227,9 +227,6 @@ fn beams() {
                 continue;
             }
             beams += 1;
-            if spans::check_beam(&original, obj.index).is_err() {
-                continue;
-            }
             let role = spans::role_for_moved(&score, obj.index);
             let old_subs = original.notebeams[&obj.header.first_sub_obj].clone();
             let removed = spans::remove_beam(&mut score, obj.index).unwrap();

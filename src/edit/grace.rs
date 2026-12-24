@@ -376,9 +376,6 @@ pub fn move_to(
         .and_then(|v| v.get(at.index))
         .cloned()
         .ok_or(EditError::NoSuchNote(at))?;
-    if note.beamed {
-        return Err(EditError::InSpan(at.sync));
-    }
     let (staffn, old) = (note.header.staffn, qd2half_ln(note.yqpit));
     del_note_fix_accs(score, at.sync, staffn, old, note.accident);
     set_pitch(score, at.sync, &mut note, half_ln, accident);
@@ -394,7 +391,13 @@ pub fn move_to(
     {
         *slot = note;
     }
-    fix_grace_voice(score, at.sync, voice);
+    if let Some(beamed) = beam_across(score, at.sync, voice) {
+        let syncs = beamed.1.clone();
+        remove_beam(score, beamed, voice);
+        beam(score, &syncs, voice);
+    } else {
+        fix_grace_voice(score, at.sync, voice);
+    }
     Ok(())
 }
 

@@ -14,7 +14,8 @@
 - [x] Clicks to notes, selection, undo (`src/edit/place.rs`, `src/edit/editor.rs`)
 - [x] Tool palette and its keys (`src/ui/tools.rs`, `nightingale/lib/score_editor.dart`)
 - [x] Edits inside beams, tuplets and octave signs (`src/edit/spans.rs`)
-- [ ] Beams across staves or systems; new durations inside tuplets
+- [x] Beams across staves or systems: making, changing, dragging. Beams are drawn with OG's own
+      rules, so broken and flipped secondary beams show
 - [x] Deleting notes with ties, slurs or other symbols attached (`src/edit/attached.rs`)
 - [x] Tie and slur tool; dragging a note up or down (`src/edit/slurs.rs`, `editor.rs`)
 - [x] Grace notes; clefs, key and time signatures, barlines (`grace.rs`, `signs.rs`, `barlines.rs`)
@@ -67,7 +68,8 @@ doc/DetailedVersionHistory_2012ToPresent.txt and a comparison of its resources w
 - [x] The Space tool. (Chord frames are drawn with a font, Seville, that can't be included.)
 - [x] Selecting and deleting tuplets, octave signs and beams; all of OG's Get Info; beams for
       grace notes
-- [ ] Beams across staves or systems; new durations inside tuplets
+- [x] Beams across staves or systems: making, changing, dragging. Beams are drawn with OG's own
+      rules, so broken and flipped secondary beams show
 - [ ] The Clipboard and Search Pattern windows
 - [ ] Engraver settings: stem lengths, beam slope, spacing tables
 - [ ] N106, the file format of 6.0, which has room for the colours of notehead graphs

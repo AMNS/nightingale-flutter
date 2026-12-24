@@ -26,10 +26,6 @@ use std::sync::atomic::{AtomicBool, Ordering};
 /// The modifier that rests can have too.
 const MOD_FERMATA: u8 = 10;
 
-/// What `Editor::flip_direction` and Beam by Beat say of beams they can't do.
-const LEFT_ALONE: &str = "Beams across staves, or that go on in another system, aren't ready \
-                          for this yet. They were left as they were.";
-
 /// Codes of the menu commands here: 100 times the menu's number, plus the place in it, as in
 /// Nightingale 6.0.
 pub mod code {
@@ -572,11 +568,10 @@ impl Editor {
             ));
         }
         self.change_selected(|score| {
-            let mut left = 0;
             for (voice, syncs) in voices {
-                left += beaming::beam_by_beat(score, &syncs, voice)?;
+                beaming::beam_by_beat(score, &syncs, voice)?;
             }
-            Ok(if left > 0 { LEFT_ALONE } else { "" }.into())
+            Ok(String::new())
         })
     }
 
@@ -790,11 +785,10 @@ impl Editor {
             for (slur, index) in slurs {
                 slurs::flip(score, slur, index);
             }
-            let mut left = 0;
             for (voice, syncs) in voices {
-                left += beaming::flip_stems(score, &syncs, voice)?;
+                beaming::flip_stems(score, &syncs, voice)?;
             }
-            Ok(if left > 0 { LEFT_ALONE } else { "" }.into())
+            Ok(String::new())
         })
     }
 
@@ -864,7 +858,6 @@ impl Editor {
                 "Can't flip fractional beam on note/chord in voice {voice}{part}: it would point \
                  outside of its group."
             ),
-            CantBeam::NotReady => "Breaking a beam across staves isn't ready yet.".into(),
         }
     }
 

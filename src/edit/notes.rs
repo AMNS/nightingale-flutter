@@ -449,8 +449,15 @@ pub(super) fn fix_dots_as(
     }
 }
 
-/// `FixSyncInBeamset`: end the stem of one voice of a beamed sync at `ystem`.
-pub(super) fn set_beamed_ystem(score: &mut InterpretedScore, sync: Link, voice: i8, ystem: Ddist) {
+/// `FixSyncInBeamset`: end the stem of one voice of a beamed sync at `ystem`. Unless
+/// `stem_down` says so, which of a chord's notes has it depends on where that is.
+pub(super) fn set_beamed_ystem(
+    score: &mut InterpretedScore,
+    sync: Link,
+    voice: i8,
+    ystem: Ddist,
+    stem_down: Option<bool>,
+) {
     let key = score.get(sync).map_or(NILINK, |o| o.header.first_sub_obj);
     let notes = score.notes.get(&key).map_or(&[][..], |v| &v[..]);
     let in_voice = |i: &usize| notes[*i].voice == voice;
@@ -460,7 +467,7 @@ pub(super) fn set_beamed_ystem(score: &mut InterpretedScore, sync: Link, voice: 
     let Some(&old_main) = stemmed.or(members.first()) else {
         return;
     };
-    let stem_down = notes[old_main].yd < ystem;
+    let stem_down = stem_down.unwrap_or(notes[old_main].yd < ystem);
     let ctx = get_context_at(score, sync, notes[old_main].header.staffn);
     let Some(notes) = score.notes.get_mut(&key) else {
         return;

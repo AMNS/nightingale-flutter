@@ -1688,9 +1688,10 @@ impl Editor {
                 voice_name(voice)
             ),
             EditError::InSpan(_) => {
-                "Changing a beam across staves or systems, a beam of grace notes, or the length \
-                 of a note in a tuplet isn't ready yet."
-                    .into()
+                "The beam that this note is in can't be found.".into()
+            }
+            EditError::BeamStaves => {
+                "Nightingale cannot beam notes on non-adjacent staves.".into()
             }
             EditError::Attached(_) => {
                 "Deleting a note with a repeat ending attached isn't ready yet.".into()

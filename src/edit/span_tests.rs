@@ -49,7 +49,7 @@ fn spans_can_be_selected_and_deleted() {
     let kinds: [fn(&ObjData) -> bool; 3] = [
         |d| matches!(d, ObjData::Tuplet(_)),
         |d| matches!(d, ObjData::Ottava(_)),
-        |d| matches!(d, ObjData::BeamSet(b) if b.cross_staff == 0 && b.cross_system == 0),
+        |d| matches!(d, ObjData::BeamSet(_)),
     ];
     let mut done = [0; 3];
     for (name, e) in editors() {

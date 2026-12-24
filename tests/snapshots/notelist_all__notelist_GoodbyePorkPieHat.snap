@@ -4,7 +4,7 @@ expression: summary
 ---
 === COMMAND COUNTS ===
 BarLine: 16
-Beam: 13
+Beam: 14
 BeginPage: 1
 Brace: 4
 ConnectorLine: 4
@@ -17,7 +17,7 @@ SetWidths: 1
 Slur: 18
 Staff: 8
 TextString: 3
-TOTAL: 756
+TOTAL: 757
 
 === STAVES ===
 y=72.0 x=[72.0..558.0] lines=5 spacing=6.00
@@ -53,7 +53,8 @@ x=[241.8..254.7] y=[72.0..74.0] slope=0.155 thick=3.00
 x=[312.5..325.3] y=[72.0..74.0] slope=0.156 thick=3.00
 x=[438.3..451.2] y=[72.0..74.0] slope=0.155 thick=3.00
 x=[477.3..499.6] y=[61.2..63.2] slope=0.090 thick=3.00
-x=[477.3..490.6] y=[65.7..66.9] slope=0.090 thick=3.00
+x=[477.3..499.6] y=[65.7..67.7] slope=0.090 thick=3.00
+x=[477.3..499.6] y=[70.2..72.2] slope=0.090 thick=3.00
 x=[528.2..541.1] y=[72.0..74.0] slope=0.155 thick=3.00
 x=[133.2..144.4] y=[247.0..249.0] slope=0.179 thick=3.00
 x=[246.1..257.3] y=[235.0..240.9] slope=0.531 thick=3.00
