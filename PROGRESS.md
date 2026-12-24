@@ -98,15 +98,21 @@ doc/DetailedVersionHistory_2012ToPresent.txt and a comparison of its resources w
   Paste as Cue and artificial harmonics, which OG never finished
 
 ### Priority 2: MusicXML
-**Status**: Export done, import next
+**Status**: Done, but for trying it with Sibelius and Dorico
 - [x] Export MusicXML File (`src/musicxml/export.rs`): everything but lines, chord frames, and
       changes of patch and pan. All the test scores are valid by the DTD, sound the same, and
       open in MuseScore 3
-- [ ] Import: make a real score that can be edited, by way of what Notelists use
-      (`src/notelist/editable.rs`). The importer there is makes scores to look at, but its beams, slurs and
-      dynamics are not as in files, and it guesses how notes are spelled. Tests that wait for
-      this are ignored
+- [x] Open MusicXML File (`src/musicxml/import.rs`), compressed or not: the music goes through a
+      Notelist, as MIDI files do, and marks, texts, lyrics, chord symbols, brackets, and the look of
+      the page are added to that. A message says what couldn't come along: slurs in slurs, slurs
+      from grace notes, and scripts that OG's fonts don't have. All the samples and our own exports
+      come back with the same notes, ties, and beams
+- [x] Ties and slurs of Notelists are objects, as in OG (`CreateAllTies`, `IICreateAllSlurs`)
 - [ ] Try both ways with Sibelius and Dorico
+
+### Later: Optical Music Recognition
+- [ ] Open a scan, by way of a program that writes MusicXML (Audiveris, for one, run as a program of
+      its own: it has another license), or a recognizer of our own
 
 ### Priority 3: Score Formatting Engine
 **Status**: NOT STARTED
@@ -173,7 +179,7 @@ doc/DetailedVersionHistory_2012ToPresent.txt and a comparison of its resources w
 - OG Comparison screen (modern vs OG reference PDFs)
 - Main score view uses BitmapRenderer
 
-### Phase 5: MusicXML — IN PROGRESS
+### Phase 5: MusicXML — COMPLETE
 
 See Priority 2 above.
 

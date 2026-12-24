@@ -470,22 +470,21 @@ impl PdfRenderer {
         // Reference: PDF spec 1.7, Table 5.17 — Standard Type 1 Fonts
         //
         // Sans-serif (Helvetica family): F1, F1B, F1I, F1BI
-        pdf.type1_font(text_font_ref).base_font(Name(b"Helvetica"));
-        pdf.type1_font(text_font_bold_ref)
-            .base_font(Name(b"Helvetica-Bold"));
-        pdf.type1_font(text_font_italic_ref)
-            .base_font(Name(b"Helvetica-Oblique"));
-        pdf.type1_font(text_font_bold_italic_ref)
-            .base_font(Name(b"Helvetica-BoldOblique"));
-        // Serif (Times-Roman family): F2, F2B, F2I, F2BI
-        pdf.type1_font(serif_font_ref)
-            .base_font(Name(b"Times-Roman"));
-        pdf.type1_font(serif_font_bold_ref)
-            .base_font(Name(b"Times-Bold"));
-        pdf.type1_font(serif_font_italic_ref)
-            .base_font(Name(b"Times-Italic"));
-        pdf.type1_font(serif_font_bold_italic_ref)
-            .base_font(Name(b"Times-BoldItalic"));
+        // Without their encoding, letters with accents are left out.
+        for (font, name) in [
+            (text_font_ref, "Helvetica"),
+            (text_font_bold_ref, "Helvetica-Bold"),
+            (text_font_italic_ref, "Helvetica-Oblique"),
+            (text_font_bold_italic_ref, "Helvetica-BoldOblique"),
+            (serif_font_ref, "Times-Roman"),
+            (serif_font_bold_ref, "Times-Bold"),
+            (serif_font_italic_ref, "Times-Italic"),
+            (serif_font_bold_italic_ref, "Times-BoldItalic"),
+        ] {
+            pdf.type1_font(font)
+                .base_font(Name(name.as_bytes()))
+                .encoding_predefined(Name(b"WinAnsiEncoding"));
+        }
 
         pdf.finish()
     }

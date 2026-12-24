@@ -234,6 +234,33 @@ void main() {
     await t.until(() => !t.scores.contains(empty), 'it is closed');
   });
 
+  testWidgets('MusicXML is exported and opened', (t) async {
+    await t.start();
+    final first = t.front;
+    final path = '${folder.path}/exported.musicxml';
+    expect(await t.choose(Command.exportMusicXml), 'Export MusicXML File…');
+    await t.until(() => find.byType(TextField).evaluate().isNotEmpty, 'a dialog');
+    await t.enterText(find.byType(TextField), path);
+    await t.pump();
+    await t.tap(find.text('Save').last);
+    final file = File(path);
+    await t.until(() => file.existsSync() && file.lengthSync() > 1000, 'the file');
+
+    expect(await t.choose(Command.openMusicXml), 'Open MusicXML File…');
+    await t.until(() => find.byType(TextField).evaluate().isNotEmpty, 'a dialog');
+    await t.enterText(find.byType(TextField), path);
+    await t.pump();
+    await t.tap(find.text('Open').last);
+    await t.until(() => t.front != first, 'a score from it');
+    // It says so if something couldn't come along.
+    await t.pump(const Duration(milliseconds: 500));
+    if (find.text('OK').evaluate().isNotEmpty) await t.tap(find.text('OK'));
+    expect(t.front.title, 'exported');
+    expect(t.front.path, isNull, reason: 'it has no file of its own yet');
+    await t.until(() => t.front.unsaved, 'that it is not saved');
+    await t.picture('5b-musicxml');
+  });
+
   testWidgets('Go To, and scrolling along with a drag', (t) async {
     await t.start();
     await t.until(() => t.page.caret != null, 'an insertion point');

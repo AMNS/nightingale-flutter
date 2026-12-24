@@ -1048,6 +1048,7 @@ dependencies = [
  "binrw",
  "core-foundation",
  "core-graphics",
+ "miniz_oxide 0.8.9",
  "pdf-writer",
  "quick-xml",
  "rustysynth-ext",

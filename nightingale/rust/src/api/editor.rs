@@ -15,6 +15,7 @@ use nightingale_core::edit::reformat::Reformat;
 use nightingale_core::edit::texts::{self, NewTempo, NewText, TextPlace};
 use nightingale_core::midi::import::{is_midi, MidiFile};
 use nightingale_core::midi::player::{Request, Sequence};
+use nightingale_core::musicxml::is_musicxml;
 use nightingale_core::ngl::interpret::TextStyle;
 use nightingale_core::obj_types::GraphicType;
 use nightingale_core::prefs;
@@ -254,22 +255,30 @@ fn act(action: impl FnOnce(&mut Editor) -> Result<Option<usize>, String>) -> Edi
     }
 }
 
-/// Open the contents of an .ngl or Notelist file, or a new score if there are none, in front of
+/// Open the contents of an .ngl, Notelist, or MusicXML file, or a new score if there are none, in front of
 /// any others. If that can't be done, the score in front stays there. For a MIDI file, `answers`
-/// are those to `midi_form`.
+/// are those to `midi_form`. If there is an alert and a new score in front, it is about what
+/// couldn't be brought into the score.
 pub fn editor_open(data: Vec<u8>, answers: Vec<String>) -> EditorStateDto {
     // Notelists are text that starts with a percent sign.
+    let mut lost = String::new();
     let opened = match data.first() {
         None => Editor::new_score(),
         Some(b'%') => Editor::open_notelist(&data),
         _ if is_midi(&data) => Editor::open_midi(&data, &answers),
+        _ if is_musicxml(&data) => Editor::open_musicxml(&data).map(|(new, message)| {
+            lost = message;
+            new
+        }),
         _ => Editor::open(&data),
     };
     match opened {
         Ok(new) => {
             let id = next_id();
             bring_to_front(&mut editor(), Some((id, new)));
-            act(|_| Ok(None))
+            let mut state = act(|_| Ok(None));
+            state.alert = lost;
+            state
         }
         Err(e) => {
             let mut state = act(|_| Ok(None));

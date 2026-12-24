@@ -777,6 +777,7 @@ dependencies = [
  "core-graphics",
  "image",
  "insta",
+ "miniz_oxide",
  "pdf-writer",
  "quick-xml",
  "rustysynth-ext",

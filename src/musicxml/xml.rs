@@ -1,17 +1,20 @@
-//! A small XML tree to build a MusicXML file with.
+//! A small XML tree, to build a MusicXML file with and to read one into.
+
+use quick_xml::events::{BytesStart, Event};
+use std::borrow::Cow;
 
 /// An element with its attributes, and either text or other elements in it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct El {
-    name: &'static str,
-    attrs: Vec<(&'static str, String)>,
+    name: Cow<'static, str>,
+    attrs: Vec<(Cow<'static, str>, String)>,
     text: String,
     inside: Vec<El>,
 }
 
 pub(super) fn el(name: &'static str) -> El {
     El {
-        name,
+        name: name.into(),
         attrs: Vec::new(),
         text: String::new(),
         inside: Vec::new(),
@@ -27,7 +30,7 @@ pub(super) fn text(name: &'static str, value: impl ToString) -> El {
 
 impl El {
     pub(super) fn attr(mut self, name: &'static str, value: impl ToString) -> Self {
-        self.attrs.push((name, value.to_string()));
+        self.attrs.push((name.into(), value.to_string()));
         self
     }
 
@@ -40,29 +43,51 @@ impl El {
         self.inside.push(inside);
     }
 
+    /// Another with its name and attributes, and nothing in it
+    pub(super) fn like(&self) -> El {
+        El {
+            text: String::new(),
+            inside: Vec::new(),
+            ..self.clone()
+        }
+    }
+
     pub(super) fn is_empty(&self) -> bool {
         self.inside.is_empty() && self.text.is_empty()
     }
 
-    #[cfg(test)]
     pub(super) fn is(&self, name: &str) -> bool {
         self.name == name
     }
 
-    #[cfg(test)]
     pub(super) fn get(&self, attr: &str) -> Option<&str> {
         let found = self.attrs.iter().find(|(name, _)| *name == attr);
         found.map(|(_, value)| &**value)
     }
 
     /// Those of this name directly in it
-    #[cfg(test)]
     pub(super) fn all<'a>(&'a self, name: &'a str) -> impl Iterator<Item = &'a El> {
         self.inside.iter().filter(move |e| e.name == name)
     }
 
+    /// The first of this name directly in it
+    pub(super) fn first(&self, name: &str) -> Option<&El> {
+        self.inside.iter().find(|e| e.name == name)
+    }
+
+    pub(super) fn has(&self, name: &str) -> bool {
+        self.first(name).is_some()
+    }
+
+    pub(super) fn name(&self) -> &str {
+        &self.name
+    }
+
+    pub(super) fn text(&self) -> &str {
+        &self.text
+    }
+
     /// The text of the first of this name directly in it
-    #[cfg(test)]
     pub(super) fn text_of(&self, name: &str) -> Option<&str> {
         self.inside
             .iter()
@@ -70,7 +95,6 @@ impl El {
             .map(|e| &*e.text)
     }
 
-    #[cfg(test)]
     pub(super) fn inside(&self) -> &[El] {
         &self.inside
     }
@@ -91,7 +115,7 @@ impl El {
         let indent = "  ".repeat(depth);
         out.push_str(&indent);
         out.push('<');
-        out.push_str(self.name);
+        out.push_str(&self.name);
         for (name, value) in &self.attrs {
             out.push_str(&format!(" {name}=\""));
             escape(value, out);
@@ -113,6 +137,53 @@ impl El {
     }
 }
 
+/// Read a tree. Comments and whitespace between elements are left out.
+pub(super) fn parse(xml: &str) -> Result<El, String> {
+    let mut reader = quick_xml::Reader::from_str(xml);
+    // Files by hand can have a wrong end here and there.
+    reader.config_mut().check_end_names = false;
+    let mut open: Vec<El> = vec![el("")];
+    let start = |e: &BytesStart| {
+        let string = |b: &[u8]| String::from_utf8_lossy(b).into_owned();
+        let attrs = e.attributes().flatten().map(|a| {
+            let raw = string(&a.value);
+            let value = quick_xml::escape::unescape(&raw).map(Cow::into_owned);
+            (string(a.key.as_ref()).into(), value.unwrap_or(raw))
+        });
+        El {
+            attrs: attrs.collect(),
+            ..El {
+                name: string(e.name().as_ref()).into(),
+                attrs: Vec::new(),
+                text: String::new(),
+                inside: Vec::new(),
+            }
+        }
+    };
+    loop {
+        let top = open.len() - 1;
+        match reader.read_event().map_err(|e| e.to_string())? {
+            Event::Start(e) => open.push(start(&e)),
+            Event::Empty(e) => open[top].inside.push(start(&e)),
+            Event::End(_) => {
+                if let Some(done) = open.pop_if(|_| top > 0) {
+                    open[top - 1].inside.push(done);
+                }
+            }
+            Event::Text(t) => {
+                let raw = String::from_utf8_lossy(&t).into_owned();
+                let text = quick_xml::escape::unescape(&raw).map(Cow::into_owned);
+                open[top].text.push_str(&text.unwrap_or(raw));
+            }
+            Event::CData(t) => open[top].text.push_str(&String::from_utf8_lossy(&t)),
+            Event::Eof => break,
+            _ => {}
+        }
+    }
+    let root = open.swap_remove(0).inside.into_iter().next();
+    root.ok_or_else(|| "There is nothing in it.".into())
+}
+
 /// Also leaves out what XML can't have in it at all, such as OG's delimiters in chord symbols.
 fn escape(text: &str, out: &mut String) {
     for c in text.chars() {
@@ -132,6 +203,19 @@ fn escape(text: &str, out: &mut String) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn reads_what_it_writes() {
+        let tree = el("a")
+            .attr("b", "\"1\" & 2")
+            .with([el("c"), text("d", "x < y & z")]);
+        let mut out = String::from("<?xml version=\"1.0\"?><!DOCTYPE a><!-- no -->");
+        tree.write(&mut out, 0);
+        let read = parse(&out).unwrap();
+        assert_eq!(read.get("b"), Some("\"1\" & 2"));
+        assert!(read.has("c") && read.text_of("d") == Some("x < y & z"));
+        assert!(parse("").is_err() && parse("no").is_err());
+    }
 
     #[test]
     fn writes_elements_and_escapes_text() {

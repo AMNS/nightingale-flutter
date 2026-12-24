@@ -45,6 +45,8 @@ pub struct Clip {
     pitches: HashMap<NoteRef, u8>,
     /// What was in effect before the first object, from staff 1 on.
     context: Vec<Context>,
+    /// Whether its ties can go into others, as those of what is recorded do in OG
+    pub(super) may_nest: bool,
 }
 
 impl Clip {
@@ -63,6 +65,7 @@ impl Clip {
             links: Vec::new(),
             pitches: HashMap::new(),
             score,
+            may_nest: false,
         }
     }
 }
@@ -309,6 +312,7 @@ pub fn copy(score: &InterpretedScore, selected: &[Selected]) -> Result<Clip, Edi
         links,
         pitches,
         context,
+        may_nest: false,
     })
 }
 
@@ -594,7 +598,7 @@ pub fn paste(
         let n = syncs.iter().filter(|s| earlier.contains(s)).count();
         n > 0 && n < syncs.len()
     };
-    if nests_slurs(score, clip, &earlier, &voices) {
+    if !clip.may_nest && nests_slurs(score, clip, &earlier, &voices) {
         return Err(EditError::NestedSlurs);
     }
 

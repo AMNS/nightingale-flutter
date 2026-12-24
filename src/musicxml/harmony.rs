@@ -230,6 +230,90 @@ pub(super) fn harmony(symbol: &str) -> Option<El> {
     Some(new.with(extra.unwrap_or_default()))
 }
 
+/// `<harmony>` as OG has it
+pub(super) fn symbol(xml: &El) -> Option<String> {
+    let name = |of: &El, step: &str, alter: &str| {
+        let letter = of.text_of(step)?.trim().to_owned();
+        let alter: f32 = of
+            .text_of(alter)
+            .and_then(|a| a.trim().parse().ok())
+            .unwrap_or(0.0);
+        let sign = match alter as i32 {
+            -2 => "\u{ba}",
+            -1 => "b",
+            1 => "#",
+            2 => "\u{dc}",
+            _ => "",
+        };
+        Some(letter + sign)
+    };
+    let root = name(xml.first("root")?, "root-step", "root-alter")?;
+    let kind = xml.first("kind")?;
+    let quality = match kind.get("text") {
+        Some(text) => text.trim().to_owned(),
+        None => match kind.text().trim() {
+            "major" | "other" => "",
+            "minor" => "m",
+            "augmented" => "+",
+            "diminished" => "dim",
+            "dominant" => "7",
+            "major-seventh" => "Maj7",
+            "minor-seventh" => "m7",
+            "diminished-seventh" => "dim7",
+            "augmented-seventh" => "+7",
+            "half-diminished" => "m7b5",
+            "major-minor" => "m(Maj7)",
+            "major-sixth" => "6",
+            "minor-sixth" => "m6",
+            "dominant-ninth" => "9",
+            "major-ninth" => "Maj9",
+            "minor-ninth" => "m9",
+            "dominant-11th" => "11",
+            "major-11th" => "Maj11",
+            "minor-11th" => "m11",
+            "dominant-13th" => "13",
+            "major-13th" => "Maj13",
+            "minor-13th" => "m13",
+            "suspended-second" => "sus2",
+            "suspended-fourth" => "sus4",
+            "power" => "5",
+            "none" => return Some("N.C.".into()),
+            _ => "",
+        }
+        .to_owned(),
+    };
+    let mut stacked: Vec<String> = Vec::new();
+    for degree in xml.all("degree") {
+        let value = degree.text_of("degree-value").unwrap_or_default().trim();
+        // The text can have it already.
+        if value.is_empty() || kind.get("text").is_some_and(|t| t.contains(value)) {
+            continue;
+        }
+        let alter: f32 = (degree.text_of("degree-alter"))
+            .and_then(|a| a.trim().parse().ok())
+            .unwrap_or(0.0);
+        let sign = match alter as i32 {
+            ..=-1 => "b",
+            0 => "",
+            _ => "#",
+        };
+        let word = match degree.text_of("degree-type").unwrap_or_default().trim() {
+            "subtract" => "no ",
+            "add" if sign.is_empty() => "add ",
+            _ => "",
+        };
+        stacked.push(format!("{word}{sign}{value}"));
+    }
+    stacked.resize(3, String::new());
+    let bass = xml
+        .first("bass")
+        .and_then(|b| name(b, "bass-step", "bass-alter"));
+    let mut fields = vec![root, quality, String::new()];
+    fields.extend(stacked);
+    fields.push(bass.unwrap_or_default());
+    Some(fields.join(&DELIMITER.to_string()))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

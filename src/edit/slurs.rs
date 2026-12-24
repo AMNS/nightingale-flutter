@@ -14,7 +14,7 @@ use crate::obj_types::{ANote, ASlur, ExtObjHeader, Slur, SplineSeg};
 use crate::respace::{has_graphs, width_info};
 use crate::space_time::{stdist_to_ddist, sync_width_right, STD_LINEHT_F};
 use crate::time_stamps::measure_of;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 /// `config.slurCurvature` and `config.tieCurvature` in the 5.6 application's CNFG
 /// resource, in percent.
@@ -153,6 +153,16 @@ fn matching(
 /// Add a tie or slur from a note to the sync `last`, which may come before it.
 /// Between chords, a tie joins each pair of notes that match.
 pub fn add_slur(score: &mut InterpretedScore, note: NoteRef, last: Link) -> Result<(), EditError> {
+    connect(score, note, last, true)
+}
+
+/// `add_slur`, but only make a tie if `may_tie`.
+pub(crate) fn connect(
+    score: &mut InterpretedScore,
+    note: NoteRef,
+    last: Link,
+    may_tie: bool,
+) -> Result<(), EditError> {
     let clicked = super::note_at(score, note)?;
     let (voice, staffn) = (clicked.voice, clicked.header.staffn);
     let (mut first, mut last) = (note.sync, last);
@@ -179,7 +189,7 @@ pub fn add_slur(score: &mut InterpretedScore, note: NoteRef, last: Link) -> Resu
     // NewSlurOrTie
     let (can_tie, can_slur) = allowed(score, first, last, voice);
     let neighbors = next_in_voice(score, first, voice) == Some(last);
-    let pairs = if neighbors {
+    let pairs = if neighbors && may_tie {
         matching(score, first, last, voice)
     } else {
         Vec::new()
@@ -228,7 +238,102 @@ pub fn add_slur(score: &mut InterpretedScore, note: NoteRef, last: Link) -> Resu
         }
     }
 
-    // One object, or one in each system.
+    put(score, [first, last], staffn, voice, tie, &indices)
+}
+
+/// `CreateAllTies` and `IICreateAllSlurs`, for a score from a Notelist: that only says which
+/// notes have them. Notes for which there is no other end don't any more
+/// (`IIFixAllNoteSlurTieFlags`).
+pub(crate) fn create_all(score: &mut InterpretedScore) {
+    type Flag = fn(&mut ANote) -> &mut bool;
+    let of: [Flag; 4] = [
+        |n| &mut n.tied_r,
+        |n| &mut n.tied_l,
+        |n| &mut n.slurred_r,
+        |n| &mut n.slurred_l,
+    ];
+    let syncs = score.walk().filter(|o| matches!(o.data, ObjData::Sync(_)));
+    let syncs: Vec<Link> = syncs.map(|o| o.index).collect();
+    // Which notes of which syncs have each of the flags, and which can keep it
+    let mut have: [HashSet<NoteRef>; 4] = Default::default();
+    let mut keep: [HashSet<NoteRef>; 4] = Default::default();
+    // Voices with a tie or a slur from a sync, and the staff
+    let mut from: Vec<(Link, i8, i8, bool)> = Vec::new();
+    for &sync in &syncs {
+        let key = score.get(sync).map_or(NILINK, |o| o.header.first_sub_obj);
+        for (index, n) in (score.notes.get_mut(&key).into_iter().flatten()).enumerate() {
+            for (have, flag) in have.iter_mut().zip(of) {
+                if std::mem::take(flag(n)) {
+                    have.insert(NoteRef { sync, index });
+                }
+            }
+            for (have, tie) in [(&have[0], true), (&have[2], false)] {
+                let new = (sync, n.voice, n.header.staffn, tie);
+                let is_new = !from.iter().rev().take(64).any(|f| *f == new);
+                if have.contains(&NoteRef { sync, index }) && is_new {
+                    from.push(new);
+                }
+            }
+        }
+    }
+    // A slur can go around ties, so they are first.
+    from.sort_by_key(|f| !f.3);
+    for (first, voice, staffn, tie) in from {
+        let mut last = next_in_voice(score, first, voice);
+        let ends = if tie {
+            let Some(last) = last else { continue };
+            let is = |sync, index, flag: usize| have[flag].contains(&NoteRef { sync, index });
+            let mut pairs = matching(score, first, last, voice);
+            pairs.retain(|(a, b)| is(first, a.1, 0) && is(last, b.1, 1));
+            for (a, b) in &pairs {
+                keep[0].insert(NoteRef {
+                    sync: first,
+                    index: a.1,
+                });
+                keep[1].insert(NoteRef {
+                    sync: last,
+                    index: b.1,
+                });
+            }
+            pairs.iter().map(|(a, b)| (a.0 as i8, b.0 as i8)).collect()
+        } else {
+            let of_voice = |score: &InterpretedScore, sync: Link, flag: &HashSet<NoteRef>| {
+                let notes = voice_notes(score, sync, voice).into_iter();
+                let notes = notes.map(|(index, _)| NoteRef { sync, index });
+                notes.filter(|n| flag.contains(n)).collect::<Vec<_>>()
+            };
+            while let Some(l) = last.filter(|&l| of_voice(score, l, &have[3]).is_empty()) {
+                last = next_in_voice(score, l, voice);
+            }
+            let Some(last) = last else { continue };
+            keep[2].extend(of_voice(score, first, &have[2]));
+            keep[3].extend(of_voice(score, last, &have[3]));
+            vec![(0, 0)]
+        };
+        if let Some(last) = last.filter(|_| !ends.is_empty()) {
+            // The flags are as good as it gets if it can't be.
+            let _ = put(score, [first, last], staffn, voice, tie, &ends);
+        }
+    }
+    for (keep, flag) in keep.iter().zip(of) {
+        for &n in keep {
+            let key = score.get(n.sync).map_or(NILINK, |o| o.header.first_sub_obj);
+            if let Some(n) = (score.notes.get_mut(&key)).and_then(|all| all.get_mut(n.index)) {
+                *flag(n) = true;
+            }
+        }
+    }
+}
+
+/// Make the objects: one, or one in each system.
+fn put(
+    score: &mut InterpretedScore,
+    [first, last]: [Link; 2],
+    staffn: i8,
+    voice: i8,
+    tie: bool,
+    indices: &[(i8, i8)],
+) -> Result<(), EditError> {
     let systems = [first, last].map(|l| system_of(score, l));
     if systems[0] == systems[1] {
         insert(
@@ -239,7 +344,7 @@ pub fn add_slur(score: &mut InterpretedScore, note: NoteRef, last: Link) -> Resu
             voice,
             tie,
             false,
-            &indices,
+            indices,
         );
     } else {
         let (Some(old), Some(new)) = (systems[0], systems[1]) else {
@@ -261,7 +366,7 @@ pub fn add_slur(score: &mut InterpretedScore, note: NoteRef, last: Link) -> Resu
             voice,
             tie,
             true,
-            &indices,
+            indices,
         );
         insert(
             score,
@@ -271,7 +376,7 @@ pub fn add_slur(score: &mut InterpretedScore, note: NoteRef, last: Link) -> Resu
             voice,
             tie,
             true,
-            &indices,
+            indices,
         );
     }
     Ok(())

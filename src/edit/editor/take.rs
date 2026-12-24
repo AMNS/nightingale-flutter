@@ -175,7 +175,9 @@ fn written(
         Selected::Mark(_) => false,
     });
     let wanted: Vec<Selected> = wanted.map(|i| i.what).collect();
-    clipboard::copy(score, &wanted).map_err(|e| new.alert(e))
+    let mut clip = clipboard::copy(score, &wanted).map_err(|e| new.alert(e))?;
+    clip.may_nest = true;
+    Ok(clip)
 }
 
 /// All notes and rests from the object `from` up to `to`
