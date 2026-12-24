@@ -4,9 +4,11 @@ use super::{truncated_note, Caret, Done, EditError, Editor, PasteProblem};
 use crate::basic_types::Link;
 use crate::edit::beaming::{self, CantBeam};
 use crate::edit::durations::{self, SetDuration};
+use crate::edit::form::{Answers, Form};
 use crate::edit::pitches::{self, Change};
 use crate::edit::reformat::{self, CantReformat, Way};
 use crate::edit::select::Selected;
+use crate::edit::systems::Overflow;
 use crate::edit::{marks, ottavas, place, slurs, spans, MarkRef, NoteRef};
 use crate::midi::performance;
 use crate::ngl::interpret::{InterpretedScore, ObjData};
@@ -26,6 +28,17 @@ const LEFT_ALONE: &str = "Beams across staves, or that go on in another system, 
 /// Codes of the menu commands here: 100 times the menu's number, plus the place in it, as in
 /// Nightingale 5.6.
 pub mod code {
+    pub const PASTE: i32 = 305;
+    pub const PASTE_MERGE: i32 = 306;
+    pub const DOUBLE: i32 = 309;
+    pub const CLEAR_SYSTEM: i32 = 311;
+    pub const COPY_SYSTEM: i32 = 312;
+    pub const CLEAR_PAGES: i32 = 313;
+    pub const COPY_PAGES: i32 = 314;
+    pub const EXTEND_SELECTION: i32 = 317;
+    pub const ADD_SYSTEM: i32 = 510;
+    pub const ADD_PAGE: i32 = 511;
+    pub const FILL_EMPTY: i32 = 607;
     pub const MOVE_MEASURES_UP: i32 = 521;
     pub const MOVE_MEASURES_DOWN: i32 = 522;
     pub const MOVE_SYSTEM_UP: i32 = 523;
@@ -56,6 +69,22 @@ impl Editor {
         let notes = self.has_notes();
         let chord_symbols = !self.selected_chord_symbols().is_empty();
         let all = [
+            (code::PASTE_MERGE, self.can_merge()),
+            (code::DOUBLE, !self.selected.is_empty()),
+            (
+                code::CLEAR_SYSTEM,
+                self.has_place() && !self.is_before_first(),
+            ),
+            (code::COPY_SYSTEM, self.has_place()),
+            (
+                code::CLEAR_PAGES,
+                self.has_place() && !self.is_before_first(),
+            ),
+            (code::COPY_PAGES, self.has_place()),
+            (code::EXTEND_SELECTION, !self.selected.is_empty()),
+            (code::ADD_SYSTEM, true),
+            (code::ADD_PAGE, true),
+            (code::FILL_EMPTY, true),
             (code::MOVE_MEASURES_UP, can.move_meas_up),
             (code::MOVE_MEASURES_DOWN, can.move_meas_down),
             (code::MOVE_SYSTEM_UP, can.move_system_up),
@@ -87,9 +116,50 @@ impl Editor {
         all.into_iter().filter(|c| c.1).map(|c| c.0).collect()
     }
 
+    /// What a menu command asks for before it does anything, if it does.
+    pub fn form(&self, code: i32) -> Option<Form> {
+        match code {
+            code::DOUBLE => self.double_form(),
+            code::ADD_SYSTEM => self.add_system_form(),
+            code::FILL_EMPTY => self.fill_form(),
+            _ => None,
+        }
+    }
+
+    /// Do a menu command with the answers to its form.
+    pub fn submit(&mut self, code: i32, answers: &[String]) -> Result<Done, PasteProblem> {
+        let mut asked = Answers::new(answers);
+        match code {
+            code::ADD_SYSTEM => self.add_system(Some(match asked.choice() {
+                0 => Overflow::Page,
+                _ => Overflow::Score,
+            })),
+            code::DOUBLE => self.double(asked),
+            code::FILL_EMPTY => self.fill_empty(asked),
+            _ => Ok(Done::default()),
+        }
+    }
+
     /// Do a menu command. `anyway` is the answer to its question, if it has one.
     pub fn command(&mut self, code: i32, anyway: bool) -> Result<Done, PasteProblem> {
         match code {
+            code::PASTE_MERGE => self.paste_merge(anyway),
+            code::CLEAR_SYSTEM => self.clear_system(),
+            code::COPY_SYSTEM => {
+                self.copy_system();
+                Ok(Done::default())
+            }
+            code::CLEAR_PAGES => self.clear_pages(),
+            code::COPY_PAGES => {
+                self.copy_pages();
+                Ok(Done::default())
+            }
+            code::EXTEND_SELECTION => {
+                self.extend_selection();
+                Ok(Done::default())
+            }
+            code::ADD_SYSTEM => self.add_system(None),
+            code::ADD_PAGE => self.add_page(),
             code::MOVE_MEASURES_UP => self.move_measures(Way::Up),
             code::MOVE_MEASURES_DOWN => self.move_measures(Way::Down),
             code::MOVE_SYSTEM_UP => self.move_system(Way::Up),
@@ -843,7 +913,8 @@ mod tests {
     #[test]
     fn commands_are_offered_when_they_do_something() {
         let mut editor = open("wedding_12_swiss_ann");
-        let on_selection = |&c: &i32| c >= 600 && c != code::TRANSPOSED_SCORE;
+        let on_selection =
+            |&c: &i32| c >= 600 && ![code::TRANSPOSED_SCORE, code::FILL_EMPTY].contains(&c);
         assert!(!editor.commands().iter().any(on_selection));
         for system in systems(editor.score()) {
             let measures = reformat::measures_in(editor.score(), system);

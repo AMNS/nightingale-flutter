@@ -37,7 +37,7 @@ pub fn key_signature(sharps: i8) -> KsInfo {
     setup_ks_info(sharps.unsigned_abs().min(7), sharps > 0)
 }
 
-fn same_key(a: &KsInfo, b: &KsInfo) -> bool {
+pub(super) fn same_key(a: &KsInfo, b: &KsInfo) -> bool {
     let items = |k: &KsInfo| -> Vec<_> {
         let n = k.n_ks_items.clamp(0, 7) as usize;
         let items = k.ks_item[..n].iter();

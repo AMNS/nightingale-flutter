@@ -38,13 +38,28 @@ const SINGLE: u8 = 6;
 pub struct Clip {
     /// The score it is from, without the notes and parts of signs that were not copied
     /// at the objects that were.
-    score: InterpretedScore,
+    pub(super) score: InterpretedScore,
     /// What was copied, in order.
-    links: Vec<Link>,
+    pub(super) links: Vec<Link>,
     /// The accidental in effect on each note.
     pitches: HashMap<NoteRef, u8>,
     /// What was in effect before the first object, from staff 1 on.
     context: Vec<Context>,
+}
+
+impl Clip {
+    /// All of a score, for `insert_some`.
+    pub(super) fn whole(score: InterpretedScore) -> Self {
+        let staves = 1..=count_staves(&score) as i8;
+        let first = score.walk().find(|o| matches!(o.data, ObjData::Measure(_)));
+        let first = first.map_or(NILINK, |o| o.index);
+        Self {
+            context: staves.map(|s| get_context_at(&score, first, s)).collect(),
+            links: Vec::new(),
+            pitches: HashMap::new(),
+            score,
+        }
+    }
 }
 
 /// What `Clip` and pasting need to know about an object's subobjects of one kind.
@@ -63,7 +78,7 @@ fn is_mark(kind: i8) -> bool {
 }
 
 /// Notes or grace notes at an object.
-fn notes_mut(score: &mut InterpretedScore, link: Link) -> Option<&mut Vec<ANote>> {
+pub(super) fn notes_mut(score: &mut InterpretedScore, link: Link) -> Option<&mut Vec<ANote>> {
     let key = key_of(score, link);
     match score.get(link)?.data {
         ObjData::Sync(_) => score.notes.get_mut(&key),
@@ -293,7 +308,7 @@ pub fn copy(score: &InterpretedScore, selected: &[Selected]) -> Result<Clip, Edi
 
 impl Clip {
     /// The staves something is on, but for bars, which are on all.
-    fn staves(&self) -> BTreeSet<i8> {
+    pub(super) fn staves(&self) -> BTreeSet<i8> {
         let mut found = BTreeSet::new();
         for obj in self.links.iter().filter_map(|&l| self.score.get(l)) {
             let key = obj.header.first_sub_obj;
@@ -324,7 +339,7 @@ impl Clip {
     }
 
     /// The voices of its notes, with the staff each is first on.
-    fn voices(&self) -> BTreeMap<i8, i8> {
+    pub(super) fn voices(&self) -> BTreeMap<i8, i8> {
         let mut found = BTreeMap::new();
         for &link in &self.links {
             for n in place::notes_of(&self.score, link) {
@@ -346,7 +361,7 @@ impl Clip {
 }
 
 /// `Staff2Part`.
-fn part_of(score: &InterpretedScore, staffn: i8) -> usize {
+pub(super) fn part_of(score: &InterpretedScore, staffn: i8) -> usize {
     let has = |p: &crate::obj_types::PartInfo| (p.first_staff..=p.last_staff).contains(&staffn);
     score.part_infos.iter().position(has).unwrap_or(0)
 }
@@ -377,7 +392,7 @@ fn voice_in_part(score: &mut InterpretedScore, part: usize, number: i8) -> i8 {
 /// `InitVMapTable` and `NewVoice`: the voice for each of the clipboard's, `down` staves
 /// lower. A staff's own voice goes to a staff's own voice, and others to the lowest
 /// numbers left in the part.
-fn map_voices(score: &mut InterpretedScore, clip: &Clip, down: i8) -> HashMap<i8, i8> {
+pub(super) fn map_voices(score: &mut InterpretedScore, clip: &Clip, down: i8) -> HashMap<i8, i8> {
     let mut table: BTreeMap<i8, (usize, i8)> = BTreeMap::new();
     let staves = 1..=count_staves(score) as i8;
     for voice in 1..=count_staves(&clip.score) as i8 {
@@ -403,7 +418,7 @@ fn map_voices(score: &mut InterpretedScore, clip: &Clip, down: i8) -> HashMap<i8
 
 /// How far down the clipboard's staves go if pasted at a staff: `GetAnyStfDiff` and
 /// `CheckStaffMapping`. With `pin`, all go as far down as they fit.
-fn staves_down(
+pub(super) fn staves_down(
     score: &InterpretedScore,
     clip: &Clip,
     staffn: i8,
@@ -433,7 +448,7 @@ fn staves_down(
 }
 
 /// Whether anything goes from one staff to another that would be in two parts.
-fn crosses_parts(score: &InterpretedScore, clip: &Clip, down: i8) -> bool {
+pub(super) fn crosses_parts(score: &InterpretedScore, clip: &Clip, down: i8) -> bool {
     clip.links.iter().any(|&link| {
         let staves: Vec<i8> = match clip.score.get(link).map(|o| &o.data) {
             Some(ObjData::BeamSet(b)) if b.cross_staff != 0 => {
@@ -531,7 +546,7 @@ pub(super) fn keep_slurs_flat(
 }
 
 /// Give a note the accidental that makes `wanted` the one in effect on it.
-fn show_pitch(score: &mut InterpretedScore, at: NoteRef, wanted: u8) {
+pub(super) fn show_pitch(score: &mut InterpretedScore, at: NoteRef, wanted: u8) {
     let Some(note) = place::notes_of(score, at.sync).get(at.index) else {
         return;
     };
@@ -813,8 +828,24 @@ fn insert_objects(
     down: i8,
     voices: &HashMap<i8, i8>,
 ) -> Result<HashMap<Link, Link>, EditError> {
+    let mut map = HashMap::new();
+    insert_some(score, clip, &clip.links, before, down, voices, &mut map)?;
+    fix_cross_links(score, &map);
+    Ok(map)
+}
+
+/// Copies of some of the clipboard's objects, which are added to `map`. They still refer to
+/// objects of the clipboard: `fix_cross_links`.
+pub(super) fn insert_some(
+    score: &mut InterpretedScore,
+    clip: &Clip,
+    links: &[Link],
+    before: Link,
+    down: i8,
+    voices: &HashMap<i8, i8>,
+    map: &mut HashMap<Link, Link>,
+) -> Result<(), EditError> {
     let from = &clip.score;
-    let mut map: HashMap<Link, Link> = HashMap::new();
     let voice_for = |v: i8| voices.get(&v).copied().unwrap_or(v);
     let on = |h: &mut SubObjHeader| {
         h.staffn += down;
@@ -846,7 +877,7 @@ fn insert_objects(
         }};
     }
 
-    for &link in &clip.links {
+    for &link in links {
         let Some(obj) = from.get(link) else { continue };
         let old_key = obj.header.first_sub_obj;
         let mut data = obj.data.clone();
@@ -1016,8 +1047,11 @@ fn insert_objects(
         }
         map.insert(link, new);
     }
+    Ok(())
+}
 
-    // FixCrossLinks
+/// `FixCrossLinks`: make copies refer to each other, as what they are copies of did.
+pub(super) fn fix_cross_links(score: &mut InterpretedScore, map: &HashMap<Link, Link>) {
     let to = |l: &mut Link| *l = map.get(l).copied().unwrap_or(NILINK);
     for &new in map.values() {
         let key = key_of(score, new);
@@ -1046,5 +1080,4 @@ fn insert_objects(
             _ => [(), ()],
         };
     }
-    Ok(map)
 }

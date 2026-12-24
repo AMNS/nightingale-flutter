@@ -16,8 +16,11 @@ pub mod clipboard;
 pub mod cross_system;
 pub mod durations;
 pub mod editor;
+pub mod fill;
+pub mod form;
 pub mod grace;
 pub mod marks;
+pub mod merge;
 pub mod notes;
 pub mod ottavas;
 pub mod pitches;
@@ -27,6 +30,7 @@ pub mod select;
 pub mod signs;
 pub mod slurs;
 pub mod spans;
+pub mod systems;
 pub mod texts;
 pub mod tuplets;
 
@@ -288,6 +292,10 @@ pub enum EditError {
     NotMacRoman(char),
     /// Text can be 255 characters long at most.
     TooLong,
+    /// This voice of the clipboard would be where there is something already.
+    MergeConflict(i8),
+    /// The command for systems or pages can't do this.
+    CantEditSystem(systems::CantEditSystem),
     /// There is no such page, or nothing on it.
     NoSuchPlace,
     /// There is nothing to copy but things attached to what would not be.
@@ -1018,6 +1026,8 @@ mod durations_tests;
 #[cfg(test)]
 mod mark_tests;
 #[cfg(test)]
+mod merge_tests;
+#[cfg(test)]
 mod notelist_tests;
 #[cfg(test)]
 mod ottavas_tests;
@@ -1027,6 +1037,8 @@ mod pitches_tests;
 mod reformat_tests;
 #[cfg(test)]
 mod sign_tests;
+#[cfg(test)]
+mod systems_tests;
 #[cfg(test)]
 mod text_tests;
 #[cfg(test)]

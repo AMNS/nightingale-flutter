@@ -20,11 +20,11 @@ fn of_kind(score: &InterpretedScore, is_it: fn(&ObjData) -> bool) -> Vec<Link> {
     all.map(|o| o.index).collect()
 }
 
-fn systems(score: &InterpretedScore) -> Vec<Link> {
+pub(super) fn systems(score: &InterpretedScore) -> Vec<Link> {
     of_kind(score, |d| matches!(d, ObjData::System(_)))
 }
 
-fn pages(score: &InterpretedScore) -> Vec<Link> {
+pub(super) fn pages(score: &InterpretedScore) -> Vec<Link> {
     of_kind(score, |d| matches!(d, ObjData::Page(_)))
 }
 
@@ -43,7 +43,7 @@ fn times(score: &InterpretedScore) -> Vec<(Link, i32)> {
 }
 
 /// Everything that is drawn.
-fn drawing(score: &InterpretedScore) -> Vec<String> {
+pub(super) fn drawing(score: &InterpretedScore) -> Vec<String> {
     let mut renderer = CommandRenderer::new();
     render_score(score, &mut renderer);
     let all = renderer.commands().iter();
@@ -51,7 +51,7 @@ fn drawing(score: &InterpretedScore) -> Vec<String> {
 }
 
 /// The links of pages, systems, staves and measures that are wrong.
-fn bad_structure(score: &InterpretedScore) -> Vec<String> {
+pub(super) fn bad_structure(score: &InterpretedScore) -> Vec<String> {
     let mut wrong = Vec::new();
     let (mut page, mut system, mut measure) = (NILINK, NILINK, NILINK);
     for o in score.walk() {

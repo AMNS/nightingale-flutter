@@ -1,0 +1,76 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:nightingale/form_dialog.dart';
+import 'package:nightingale/src/rust/api/editor.dart';
+
+FieldDto _field(
+  int kind, {
+  String label = '',
+  String value = '',
+  List<String> options = const [],
+  double min = 0,
+  double max = 0,
+}) => FieldDto(
+  kind: kind,
+  label: label,
+  after: '',
+  value: value,
+  options: options,
+  min: min,
+  max: max,
+);
+
+void main() {
+  List<String>? answers;
+
+  Future<void> show(WidgetTester tester, List<FieldDto> fields) async {
+    answers = null;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Builder(
+          builder: (context) => TextButton(
+            onPressed: () async => answers = await askForm(
+              context,
+              FormDto(title: 'Title', fields: fields, ok: 'Do It'),
+            ),
+            child: const Text('open'),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('open'));
+    await tester.pumpAndSettle();
+  }
+
+  testWidgets('answers are for what is asked', (tester) async {
+    await show(tester, [
+      _field(FieldKind.note, label: 'Read this'),
+      _field(FieldKind.number, label: 'from', value: '3', min: 1, max: 9),
+      _field(FieldKind.check, label: 'really', value: '0'),
+      _field(FieldKind.radio, value: '0', options: ['this', 'that']),
+    ]);
+    expect(find.text('Read this'), findsOneWidget);
+    await tester.enterText(find.byType(TextField), '7');
+    await tester.tap(find.text('really'));
+    await tester.tap(find.text('that'));
+    await tester.pump();
+    await tester.tap(find.text('Do It'));
+    await tester.pumpAndSettle();
+    expect(answers, ['7', '1', '1']);
+  });
+
+  testWidgets('numbers have limits', (tester) async {
+    await show(tester, [
+      _field(FieldKind.number, value: '3', min: 1, max: 9),
+    ]);
+    await tester.enterText(find.byType(TextField), '10');
+    await tester.pump();
+    expect(find.text('From 1 to 9'), findsOneWidget);
+    await tester.tap(find.text('Do It'));
+    await tester.pumpAndSettle();
+    expect(answers, isNull);
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+    expect(find.text('Title'), findsNothing);
+  });
+}

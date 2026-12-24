@@ -7,7 +7,7 @@ import '../frb_generated.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
 // These functions are ignored because they are not marked as `pub`: `act_or_ask`, `act`, `drag`, `editor`, `look`, `point`, `rect_dto`, `take_fonts`, `tool_for`, `write_file`
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
 
 /// Open the contents of an .ngl or Notelist file, or a new score if there are none, in place of any score open before.
 Future<EditorStateDto> editorOpen({required List<int> data}) =>
@@ -97,6 +97,16 @@ Future<AskedDto> editorReformat(
 Future<AskedDto> editorCommand({required int code, required bool anyway}) =>
     RustLib.instance.api
         .crateApiEditorEditorCommand(code: code, anyway: anyway);
+
+/// What a menu command asks for before it does anything, or null.
+FormDto? editorForm({required int code}) =>
+    RustLib.instance.api.crateApiEditorEditorForm(code: code);
+
+/// Do a menu command with the answers to its form: one for each field but text to read.
+Future<AskedDto> editorSubmit(
+        {required int code, required List<String> answers}) =>
+    RustLib.instance.api
+        .crateApiEditorEditorSubmit(code: code, answers: answers);
 
 /// Transpose the selected notes and chord symbols. Down is negative. If `diatonic`, by steps
 /// within the key, and `semitones` doesn't matter. With `slashes`, also chord slashes.
@@ -399,13 +409,17 @@ class AskedDto {
   /// tell it so. Or empty.
   final String question;
 
+  /// Nothing was done, and the state's alert says why.
+  final bool refused;
+
   const AskedDto({
     required this.state,
     required this.question,
+    required this.refused,
   });
 
   @override
-  int get hashCode => state.hashCode ^ question.hashCode;
+  int get hashCode => state.hashCode ^ question.hashCode ^ refused.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -413,7 +427,30 @@ class AskedDto {
       other is AskedDto &&
           runtimeType == other.runtimeType &&
           state == other.state &&
-          question == other.question;
+          question == other.question &&
+          refused == other.refused;
+}
+
+/// What a menu command is called now.
+class CommandNameDto {
+  final int code;
+  final String text;
+
+  const CommandNameDto({
+    required this.code,
+    required this.text,
+  });
+
+  @override
+  int get hashCode => code.hashCode ^ text.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is CommandNameDto &&
+          runtimeType == other.runtimeType &&
+          code == other.code &&
+          text == other.text;
 }
 
 /// A page of the open score, as drawn.
@@ -508,6 +545,9 @@ class EditorStateDto {
 
   /// Those of them for something that is on now.
   final Int32List checked;
+
+  /// Those that are called something else than usual now.
+  final List<CommandNameDto> names;
   final bool canUndo;
   final bool canRedo;
 
@@ -527,6 +567,7 @@ class EditorStateDto {
     required this.hasOctaveSigns,
     required this.commands,
     required this.checked,
+    required this.names,
     required this.canUndo,
     required this.canRedo,
     required this.unsaved,
@@ -546,6 +587,7 @@ class EditorStateDto {
       hasOctaveSigns.hashCode ^
       commands.hashCode ^
       checked.hashCode ^
+      names.hashCode ^
       canUndo.hashCode ^
       canRedo.hashCode ^
       unsaved.hashCode;
@@ -567,6 +609,7 @@ class EditorStateDto {
           hasOctaveSigns == other.hasOctaveSigns &&
           commands == other.commands &&
           checked == other.checked &&
+          names == other.names &&
           canUndo == other.canUndo &&
           canRedo == other.canRedo &&
           unsaved == other.unsaved;
@@ -617,6 +660,78 @@ class EntryFeedbackDto {
           lineSpace == other.lineSpace &&
           staffLines == other.staffLines &&
           inside == other.inside;
+}
+
+class FieldDto {
+  /// 0 for text to read, 1 for a whole number, 2 for any number, 3 for text, 4 for a check
+  /// box, 5 for a few choices and 6 for a menu of them.
+  final int kind;
+  final String label;
+  final String after;
+
+  /// To begin with. "1" is on for a check box; for choices, it is the place in `options`.
+  final String value;
+  final List<String> options;
+  final double min;
+  final double max;
+
+  const FieldDto({
+    required this.kind,
+    required this.label,
+    required this.after,
+    required this.value,
+    required this.options,
+    required this.min,
+    required this.max,
+  });
+
+  @override
+  int get hashCode =>
+      kind.hashCode ^
+      label.hashCode ^
+      after.hashCode ^
+      value.hashCode ^
+      options.hashCode ^
+      min.hashCode ^
+      max.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is FieldDto &&
+          runtimeType == other.runtimeType &&
+          kind == other.kind &&
+          label == other.label &&
+          after == other.after &&
+          value == other.value &&
+          options == other.options &&
+          min == other.min &&
+          max == other.max;
+}
+
+/// What a dialog asks: see `nightingale_core::edit::form`.
+class FormDto {
+  final String title;
+  final List<FieldDto> fields;
+  final String ok;
+
+  const FormDto({
+    required this.title,
+    required this.fields,
+    required this.ok,
+  });
+
+  @override
+  int get hashCode => title.hashCode ^ fields.hashCode ^ ok.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is FormDto &&
+          runtimeType == other.runtimeType &&
+          title == other.title &&
+          fields == other.fields &&
+          ok == other.ok;
 }
 
 class MenuDto {

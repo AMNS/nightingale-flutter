@@ -7,6 +7,7 @@ use nightingale_core::draw::draw_high_level::render_score;
 use nightingale_core::draw::draw_object::ENDING_LABELS;
 use nightingale_core::edit::durations::{NewDuration, SetDuration};
 use nightingale_core::edit::editor::{Done, Editor, MouseDrag, PasteProblem, PlayWhat};
+use nightingale_core::edit::form::{Field, Kind};
 use nightingale_core::edit::pitches::Change;
 use nightingale_core::edit::place::{self, PagePoint, PageRect};
 use nightingale_core::edit::reformat::Reformat;
@@ -72,10 +73,19 @@ pub struct EditorStateDto {
     pub commands: Vec<i32>,
     /// Those of them for something that is on now.
     pub checked: Vec<i32>,
+    /// Those that are called something else than usual now.
+    pub names: Vec<CommandNameDto>,
     pub can_undo: bool,
     pub can_redo: bool,
     /// There are changes that have not been saved.
     pub unsaved: bool,
+}
+
+/// What a menu command is called now.
+#[derive(Debug, Clone)]
+pub struct CommandNameDto {
+    pub code: i32,
+    pub text: String,
 }
 
 /// One tool on the palette.
@@ -144,6 +154,12 @@ fn act(action: impl FnOnce(&mut Editor) -> Result<Option<usize>, String>) -> Edi
         has_octave_signs: open.is_some_and(|e| e.has_octave_signs()),
         commands: open.map_or(Vec::new(), |e| e.commands()),
         checked: open.map_or(Vec::new(), |e| e.checked()),
+        names: open.map_or(Vec::new(), |e| {
+            let names = e.names().into_iter();
+            names
+                .map(|(code, text)| CommandNameDto { code, text })
+                .collect()
+        }),
         can_undo: open.is_some_and(|e| e.can_undo()),
         can_redo: open.is_some_and(|e| e.can_redo()),
         unsaved: open.is_some_and(|e| e.is_changed()),
@@ -277,16 +293,21 @@ pub struct AskedDto {
     /// Nothing was done yet: ask this, and if the answer is yes, call the function again and
     /// tell it so. Or empty.
     pub question: String,
+    /// Nothing was done, and the state's alert says why.
+    pub refused: bool,
 }
 
 fn act_or_ask(action: impl FnOnce(&mut Editor) -> Result<Done, PasteProblem>) -> AskedDto {
-    let (mut question, mut note) = (String::new(), String::new());
+    let (mut question, mut note, mut refused) = (String::new(), String::new(), false);
     let mut state = act(|e| match action(e) {
         Ok(done) => {
             note = done.note;
             Ok(done.page)
         }
-        Err(PasteProblem::Alert(alert)) => Err(alert),
+        Err(PasteProblem::Alert(alert)) => {
+            refused = true;
+            Err(alert)
+        }
         Err(PasteProblem::Ask(ask)) => {
             question = ask;
             Ok(None)
@@ -295,7 +316,11 @@ fn act_or_ask(action: impl FnOnce(&mut Editor) -> Result<Done, PasteProblem>) ->
     if state.alert.is_empty() {
         state.alert = note;
     }
-    AskedDto { state, question }
+    AskedDto {
+        state,
+        question,
+        refused,
+    }
 }
 
 /// Paste what was last cut or copied in place of what is selected, or at the insertion
@@ -361,6 +386,77 @@ pub fn editor_reformat(how: ReformatDto, anyway: bool) -> AskedDto {
 /// question.
 pub fn editor_command(code: i32, anyway: bool) -> AskedDto {
     act_or_ask(|e| e.command(code, anyway))
+}
+
+/// What a dialog asks: see `nightingale_core::edit::form`.
+#[derive(Debug, Clone)]
+pub struct FormDto {
+    pub title: String,
+    pub fields: Vec<FieldDto>,
+    pub ok: String,
+}
+
+#[derive(Debug, Clone)]
+pub struct FieldDto {
+    /// 0 for text to read, 1 for a whole number, 2 for any number, 3 for text, 4 for a check
+    /// box, 5 for a few choices and 6 for a menu of them.
+    pub kind: i32,
+    pub label: String,
+    pub after: String,
+    /// To begin with. "1" is on for a check box; for choices, it is the place in `options`.
+    pub value: String,
+    pub options: Vec<String>,
+    pub min: f64,
+    pub max: f64,
+}
+
+/// What a menu command asks for before it does anything, or null.
+#[flutter_rust_bridge::frb(sync)]
+pub fn editor_form(code: i32) -> Option<FormDto> {
+    let form = editor().as_ref()?.form(code)?;
+    let field = |f: Field| {
+        let (mut options, mut range) = (Vec::new(), (0.0, 0.0));
+        let kind = match f.kind {
+            Kind::Note => 0,
+            Kind::Number { min, max } => {
+                range = (min as f64, max as f64);
+                1
+            }
+            Kind::Decimal { min, max } => {
+                range = (min, max);
+                2
+            }
+            Kind::Text => 3,
+            Kind::Check => 4,
+            Kind::Radio(all) => {
+                options = all;
+                5
+            }
+            Kind::Menu(all) => {
+                options = all;
+                6
+            }
+        };
+        FieldDto {
+            kind,
+            label: f.label,
+            after: f.after,
+            value: f.value,
+            options,
+            min: range.0,
+            max: range.1,
+        }
+    };
+    Some(FormDto {
+        title: form.title,
+        fields: form.fields.into_iter().map(field).collect(),
+        ok: form.ok,
+    })
+}
+
+/// Do a menu command with the answers to its form: one for each field but text to read.
+pub fn editor_submit(code: i32, answers: Vec<String>) -> AskedDto {
+    act_or_ask(|e| e.submit(code, &answers))
 }
 
 /// Transpose the selected notes and chord symbols. Down is negative. If `diatonic`, by steps
