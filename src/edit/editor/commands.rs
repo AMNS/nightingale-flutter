@@ -1,5 +1,6 @@
 //! Menu commands that beam and flip notes, and that move measures and systems.
 
+use super::drag::code::OPEN_SYMBOL;
 use super::format::code as format;
 use super::master::code as master;
 use super::preferences::code as preferences;
@@ -213,6 +214,7 @@ impl Editor {
             take::TRANSCRIBE => self.can_transcribe().then(|| self.transcribe_form()),
             take::MERGE_TRANSCRIBE => Some(self.transcribe_form()),
             take::METRONOME => Some(self.metronome_form()),
+            OPEN_SYMBOL => self.symbol_form(),
             preferences::MODIFIERS => Some(self.modifiers_form()),
             code::DOUBLE => self.double_form(),
             code::ADD_SYSTEM => self.add_system_form(),
@@ -257,6 +259,7 @@ impl Editor {
             take::TRANSCRIBE => self.transcribe(asked),
             take::MERGE_TRANSCRIBE => self.merge_take(asked),
             take::METRONOME => self.set_metronome(asked),
+            OPEN_SYMBOL => self.set_symbol(asked),
             preferences::MODIFIERS => self.set_modifiers(asked),
             code::ADD_SYSTEM => self.add_system(Some(match asked.choice() {
                 0 => Overflow::Page,

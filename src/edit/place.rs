@@ -72,7 +72,7 @@ pub(super) struct SystemHere {
     /// Those attached to others are left out (`J_D` objects in OG).
     lefts: Vec<(Link, f32)>,
     /// The object after the system.
-    end: Link,
+    pub(super) end: Link,
 }
 
 impl SystemHere {

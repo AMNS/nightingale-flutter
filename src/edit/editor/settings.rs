@@ -32,7 +32,7 @@ pub(super) fn alert(text: impl Into<String>) -> PasteProblem {
 }
 
 /// The styles in the order of OG's menu, and their numbers.
-fn styles() -> Vec<(String, u8)> {
+pub(super) fn styles() -> Vec<(String, u8)> {
     let regular = texts::regular_styles().enumerate();
     let mut all: Vec<(String, u8)> = regular
         .map(|(i, style)| (format!("Style {}", i + 1), style))

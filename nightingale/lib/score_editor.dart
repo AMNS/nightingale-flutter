@@ -93,6 +93,13 @@ class _Drag {
   /// For a slur: whether it curves up, or null if it does not start at a note.
   bool? curvesUp;
 
+  /// Whether a symbol is being dragged or shaped. Rust has it, and the page is drawn with
+  /// it where the mouse is.
+  bool symbol = false;
+
+  /// Where the mouse was when that was last asked for.
+  Offset? pulledTo;
+
   /// The line or space it is on, or null away from the system, and what is being heard.
   int? halfLine;
   (int, int)? heard;
@@ -202,6 +209,7 @@ class _ScoreEditorState extends State<ScoreEditor>
     hasOctaveSigns: false,
     canUndo: false,
     canRedo: false,
+    handles: const [],
     recording: '',
     unsaved: false,
   );
@@ -257,6 +265,13 @@ class _ScoreEditorState extends State<ScoreEditor>
   Future<void> _last = Future.value();
   _Drag? _drag;
   EntryMark? _mark;
+
+  /// The handles while one is being dragged
+  List<PointDto>? _pulledHandles;
+  Future<void>? _pulling;
+
+  /// When and where the button went down last, to know a double click
+  (DateTime, int, Offset)? _lastDown;
   _Playing? _playing;
 
   /// While recording: looks whether anything has been played, or it has been too long.
@@ -1219,8 +1234,25 @@ class _ScoreEditorState extends State<ScoreEditor>
       _stop(select: true);
       return;
     }
-    // As in the original, dragging a note with the Option key moves it.
+    // As in the original, dragging with the Option key moves things.
     final option = HardwareKeyboard.instance.isAltPressed;
+    if (_tool == arrowTool && _state.mode == 0) {
+      final now = DateTime.now();
+      final last = _lastDown;
+      _lastDown = (now, page, at);
+      if (last != null &&
+          last.$2 == page &&
+          (last.$3 - at).distance * widget.zoom < 4 &&
+          now.difference(last.$1) < const Duration(milliseconds: 400)) {
+        _lastDown = null;
+        unawaited(_openSymbol(page, at));
+        return;
+      }
+      if (editorGrab(page: page, x: at.dx, y: at.dy, option: option)) {
+        setState(() => _drag = _Drag(page, at, arrowTool)..symbol = true);
+        return;
+      }
+    }
     final drag = _Drag(page, at, option && _tool == arrowTool && _state.mode == 0 ? dragTool : _tool);
     if (drag.tool == slurTool) {
       drag.curvesUp = editorSlurCurvesUp(page: page, x: at.dx, y: at.dy);
@@ -1232,10 +1264,87 @@ class _ScoreEditorState extends State<ScoreEditor>
     _sound(drag);
   }
 
+  /// Double-clicking shows the handles of a slur, hairpin, line or beam, and asks how to
+  /// change most other things.
+  Future<void> _openSymbol(int page, Offset at) async {
+    var next = 0;
+    await _askThen((_) async {
+      final result = await editorOpenSymbol(page: page, x: at.dx, y: at.dy);
+      next = result.next;
+      return result;
+    });
+    if (next != 0) await _command(next);
+  }
+
+  Future<PulledDto> _pullTo(_Drag drag) {
+    final keyboard = HardwareKeyboard.instance;
+    drag.pulledTo = drag.at;
+    return editorPull(
+      page: drag.page,
+      x: drag.at.dx,
+      y: drag.at.dy,
+      shift: keyboard.isShiftPressed,
+      option: keyboard.isAltPressed,
+    );
+  }
+
+  /// Draw the page with what is being dragged where the mouse is, as often as that can be
+  /// done.
+  Future<void> _pull(_Drag drag) async {
+    // So that `_pulling` is set before this ends.
+    await Future<void>.value();
+    try {
+      while (mounted && _drag == drag && drag.pulledTo != drag.at) {
+        final pulled = await _pullTo(drag);
+        if (pulled.pitch) {
+          // A note going up or down has its own way to show it.
+          drag.symbol = false;
+          drag.tool = dragTool;
+          if (mounted && _drag == drag) _onMove(drag.at);
+          return;
+        }
+        if (!mounted || _drag != drag) break;
+        if (pulled.page < 0) continue;
+        await _drawPage(pulled.page);
+        if (mounted) setState(() => _pulledHandles = pulled.handles);
+      }
+    } finally {
+      _pulling = null;
+    }
+  }
+
+  Future<void> _letGo(_Drag drag) async {
+    setState(() => _drag = null);
+    await _pulling;
+    await _act(() async {
+      // Where the button came up.
+      if (!drag.symbol || (await _pullTo(drag)).pitch) {
+        return editorClick(
+          tool: dragTool,
+          page: drag.page,
+          x: drag.down.dx,
+          y: drag.down.dy,
+          pitchY: drag.at.dy,
+          accidental: 0,
+          upX: drag.at.dx,
+          upY: drag.at.dy,
+          extend: false,
+          add: false,
+        );
+      }
+      return (await editorLetGo()).state;
+    });
+    if (mounted) setState(() => _pulledHandles = null);
+  }
+
   void _onMove(Offset at) {
     final drag = _drag;
     if (drag == null) return;
     drag.at = at;
+    if (drag.symbol) {
+      _pulling ??= _pull(drag);
+      return;
+    }
     final keyboard = HardwareKeyboard.instance;
     // Drags with a modifier key are measured in screen pixels.
     final accidental = keyboard.isShiftPressed
@@ -1268,6 +1377,10 @@ class _ScoreEditorState extends State<ScoreEditor>
     final drag = _drag;
     if (drag == null) return;
     drag.at = at;
+    if (drag.symbol) {
+      unawaited(_letGo(drag));
+      return;
+    }
     final feedback = _feedback(drag);
     _cancelDrag();
     // Letting go of a note away from the system cancels it.
@@ -1450,6 +1563,10 @@ class _ScoreEditorState extends State<ScoreEditor>
 
   void _cancelDrag() {
     if (_drag?.heard != null) editorSilence();
+    if (_drag?.symbol ?? false) {
+      editorDrop();
+      _redrawAll();
+    }
     setState(() {
       _drag = null;
       _mark = null;
@@ -1678,7 +1795,7 @@ class _ScoreEditorState extends State<ScoreEditor>
       zoom: widget.zoom,
       selection: [
         for (final r in _state.selection)
-          if (r.page == index) Rect.fromLTRB(r.left, r.top, r.right, r.bottom),
+          if (r.page == index && !(_drag?.symbol ?? false)) Rect.fromLTRB(r.left, r.top, r.right, r.bottom),
       ],
       caret: _caret(index),
       wipe: _drag?.page == index ? _wipe(_drag!) : null,
@@ -1687,6 +1804,10 @@ class _ScoreEditorState extends State<ScoreEditor>
       slur: _drag?.page == index ? _slur(_drag!) : null,
       hairpin: _drag?.page == index ? _hairpin(_drag!) : null,
       lines: _drag?.page == index ? _lines(_drag!) : const [],
+      handles: [
+        for (final h in _pulledHandles ?? _state.handles)
+          if (h.page == index) Offset(h.x, h.y),
+      ],
       cursor: _cursor(_drag?.tool ?? _tool),
       onDown: (at) => _onDown(index, at),
       onMove: _onMove,
@@ -1716,7 +1837,7 @@ class _ScoreEditorState extends State<ScoreEditor>
 
   /// What the arrow has passed over, once it has moved sideways.
   Rect? _wipe(_Drag drag) {
-    if (drag.tool != arrowTool) return null;
+    if (drag.tool != arrowTool || drag.symbol) return null;
     // Staves and margins are dragged up and down too.
     final moved = _state.mode == 0
         ? (drag.at.dx - drag.down.dx).abs()
