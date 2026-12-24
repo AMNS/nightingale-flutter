@@ -34,10 +34,16 @@ jobs:
     defaults:
       run:
         shell: bash
-        working-directory: nightingale
+        # Windows can't build in long paths. See below.
+        working-directory: ${{ matrix.device == 'windows' && 'D:\n\nightingale' || 'nightingale' }}
 
     steps:
       - uses: actions/checkout@v4
+
+      - name: Go to a shorter path
+        if: matrix.device == 'windows'
+        working-directory: .
+        run: cp -r . /d/n
 
       - name: Install Linux build dependencies
         if: matrix.device == 'linux'
