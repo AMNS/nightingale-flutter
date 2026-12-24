@@ -304,8 +304,16 @@ void main() {
     await t.choose(Command.transpose);
     await t.until(() => find.byType(AlertDialog).evaluate().isNotEmpty, 'a dialog');
     await t.picture('9-plain-dialog');
+    // Up a minor second: the first arrow key only chooses the menu.
+    for (var i = 0; i < 4; i++) {
+      await t.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+      await t.pump(const Duration(milliseconds: 100));
+    }
+    expect(find.text('= 1 semitones'), findsOneWidget);
     await t.sendKeyEvent(LogicalKeyboardKey.enter);
-    await t.pump(const Duration(milliseconds: 500));
-    expect(find.byType(AlertDialog), findsNothing);
+    await t.pump(const Duration(seconds: 1));
+    await t.picture('10-transposed');
+    expect(find.text('Transpose Chromatic'), findsNothing);
+    expect(await t.read(Command.undo), 'Undo Transpose');
   });
 }
