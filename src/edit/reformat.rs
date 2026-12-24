@@ -94,18 +94,18 @@ pub struct Reformatted {
 }
 
 /// `pt2d`.
-fn pt2d(pt: i16) -> i32 {
+pub(super) fn pt2d(pt: i16) -> i32 {
     pt as i32 * 16
 }
 
 /// What is the same on all of the score's pages, in DDIST.
-struct Layout {
-    left: i32,
-    width: i32,
-    top: i32,
-    bottom: i32,
-    indent_first: i32,
-    indent_other: i32,
+pub(super) struct Layout {
+    pub(super) left: i32,
+    pub(super) width: i32,
+    pub(super) top: i32,
+    pub(super) bottom: i32,
+    pub(super) indent_first: i32,
+    pub(super) indent_other: i32,
     between_systems: i32,
     /// The usual staff height, `STHEIGHT`.
     staff_height: i32,
@@ -123,7 +123,7 @@ fn put_i16(raw: Option<&mut Vec<u8>>, at: usize, value: i16) {
 }
 
 impl Layout {
-    fn of(score: &InterpretedScore) -> Option<Self> {
+    pub(super) fn of(score: &InterpretedScore) -> Option<Self> {
         let raw = score.doc_header_raw.as_deref()?;
         let margin = DocumentHeader::from_n105_bytes(raw).ok()?.margin_rect;
         let header = score.score_header_raw.as_ref();
@@ -149,6 +149,11 @@ impl Layout {
         (layout.width > 0 && layout.bottom > layout.top).then_some(layout)
     }
 
+    /// `SYS_TOP`: where the first system of a page goes.
+    pub(super) fn system_top(&self) -> i32 {
+        self.top.max(pt2d(1))
+    }
+
     /// `dLineSp`: space between staff lines.
     fn line_space(&self) -> i32 {
         self.staff_height / 4
@@ -161,11 +166,11 @@ pub(super) fn is_system(data: &ObjData) -> bool {
     matches!(data, ObjData::System(_))
 }
 
-fn is_page(data: &ObjData) -> bool {
+pub(super) fn is_page(data: &ObjData) -> bool {
     matches!(data, ObjData::Page(_))
 }
 
-fn is_measure(data: &ObjData) -> bool {
+pub(super) fn is_measure(data: &ObjData) -> bool {
     matches!(data, ObjData::Measure(_))
 }
 
@@ -201,11 +206,11 @@ pub(super) fn find_right(
     None
 }
 
-fn left(score: &InterpretedScore, link: Link) -> Link {
+pub(super) fn left(score: &InterpretedScore, link: Link) -> Link {
     score.get(link).map_or(NILINK, |o| o.header.left)
 }
 
-fn right(score: &InterpretedScore, link: Link) -> Link {
+pub(super) fn right(score: &InterpretedScore, link: Link) -> Link {
     score.get(link).map_or(NILINK, |o| o.header.right)
 }
 
@@ -225,7 +230,7 @@ pub(super) fn system_end(score: &InterpretedScore, link: Link) -> Link {
     find_right(score, right(score, link), ends).unwrap_or(NILINK)
 }
 
-fn page_end(score: &InterpretedScore, link: Link) -> Link {
+pub(super) fn page_end(score: &InterpretedScore, link: Link) -> Link {
     let ends = |d: &ObjData| matches!(d, ObjData::Page(_) | ObjData::Tail(_));
     find_right(score, right(score, link), ends).unwrap_or(NILINK)
 }
@@ -276,7 +281,7 @@ fn move_range(score: &mut InterpretedScore, start: Link, end: Link, before: Link
 
 /// `DeleteRange`. The objects keep their slots, so what refers to them can still tell what
 /// they were.
-fn delete_range(score: &mut InterpretedScore, start: Link, end: Link) {
+pub(super) fn delete_range(score: &mut InterpretedScore, start: Link, end: Link) {
     for link in range(score, start, end) {
         unlink(score, link);
     }
@@ -289,7 +294,7 @@ fn measure_mut(score: &mut InterpretedScore, link: Link) -> Option<&mut Measure>
     }
 }
 
-fn system_rect(score: &InterpretedScore, link: Link) -> DRect {
+pub(super) fn system_rect(score: &InterpretedScore, link: Link) -> DRect {
     match score.get(link).map(|o| &o.data) {
         Some(ObjData::System(s)) => s.system_rect,
         _ => DRect::default(),
@@ -297,11 +302,11 @@ fn system_rect(score: &InterpretedScore, link: Link) -> DRect {
 }
 
 /// Before they are on different pages, systems can be lower than a DDIST can say.
-fn height_of(rect: &DRect) -> i32 {
+pub(super) fn height_of(rect: &DRect) -> i32 {
     rect.bottom.wrapping_sub(rect.top) as i32
 }
 
-fn system_number(score: &InterpretedScore, link: Link) -> i16 {
+pub(super) fn system_number(score: &InterpretedScore, link: Link) -> i16 {
     match score.get(link).map(|o| &o.data) {
         Some(ObjData::System(s)) => s.system_num,
         _ => 0,
@@ -357,7 +362,7 @@ pub(super) fn fix_structure(score: &mut InterpretedScore) {
 // ── New systems and pages ───────────────────────────────────────
 
 /// What is in effect on each staff before an object.
-fn contexts_at(score: &InterpretedScore, at: Link) -> Vec<Context> {
+pub(super) fn contexts_at(score: &InterpretedScore, at: Link) -> Vec<Context> {
     let staves = crate::draw::helpers::count_staves(score);
     let mut state = ContextState::new(staves);
     for obj in score.walk().take_while(|o| o.index != at) {
@@ -389,7 +394,12 @@ fn plain(staffn: i8, sub_type: i8, visible: bool) -> SubObjHeader {
 }
 
 /// `DuplicateObject`, for what is at the start of a system: a copy before `before`.
-fn duplicate(score: &mut InterpretedScore, from: Link, before: Link, obj_type: u8) -> Option<Link> {
+pub(super) fn duplicate(
+    score: &mut InterpretedScore,
+    from: Link,
+    before: Link,
+    obj_type: u8,
+) -> Option<Link> {
     let InterpretedObject { header, data, .. } = score.get(from)?.clone();
     macro_rules! copy_subs {
         ($map:ident) => {{
@@ -426,13 +436,14 @@ fn duplicate(score: &mut InterpretedScore, from: Link, before: Link, obj_type: u
 /// `CreateSystem`: a System before `before`, with its staves, connects, clefs, key
 /// signatures and first, invisible barline. If it is the score's first, it is a copy of the
 /// one that was, with the time signature. `like` is the measure whose contents go in it.
-/// Returns the System and the Measure.
-fn create_system(
+/// Returns the System and the Measure. With `signs`, those are what is in effect in it.
+pub(super) fn create_system(
     score: &mut InterpretedScore,
     layout: &Layout,
     before: Link,
     top: i32,
     like: Link,
+    signs: Option<&[Context]>,
 ) -> Option<(Link, Link)> {
     let previous = find_left(score, left(score, before), is_system);
     let model = previous.or_else(|| find_right(score, before, is_system))?;
@@ -450,6 +461,7 @@ fn create_system(
     let staff_length = layout.width - indent;
     // For the score's first system, what its own signs say.
     let contexts = match first {
+        _ if signs.is_some() => signs.unwrap_or_default().to_vec(),
         true => {
             let bar = part(score, is_measure)?;
             contexts_at(score, right(score, bar))
@@ -499,10 +511,34 @@ fn create_system(
     let bar_at = if first {
         let clef = part(score, |d| matches!(d, ObjData::Clef(_)))?;
         let key = part(score, |d| matches!(d, ObjData::KeySig(_)))?;
-        let time = part(score, |d| matches!(d, ObjData::TimeSig(_)))?;
-        duplicate(score, clef, before, CLEF_TYPE)?;
-        duplicate(score, key, before, KEYSIG_TYPE)?;
+        // One old score has two there.
+        let bar = part(score, is_measure)?;
+        let time = find_left(score, bar, |d| matches!(d, ObjData::TimeSig(_)))?;
+        let clef = duplicate(score, clef, before, CLEF_TYPE)?;
+        let key = duplicate(score, key, before, KEYSIG_TYPE)?;
         let time = duplicate(score, time, before, TIMESIG_TYPE)?;
+        if signs.is_some() {
+            let keys =
+                [clef, key, time].map(|l| score.get(l).map_or(0, |o| o.header.first_sub_obj));
+            let ctx = |staffn: i8| contexts.get((staffn as usize).wrapping_sub(1));
+            for c in score.clefs.get_mut(&keys[0]).into_iter().flatten() {
+                if let Some(ctx) = ctx(c.header.staffn) {
+                    c.header.sub_type = ctx.clef_type;
+                }
+            }
+            for k in score.keysigs.get_mut(&keys[1]).into_iter().flatten() {
+                if let Some(ctx) = ctx(k.header.staffn) {
+                    k.ks_info = ctx.ks_info;
+                    k.header.visible = ctx.ks_info.n_ks_items != 0;
+                }
+            }
+            for t in score.timesigs.get_mut(&keys[2]).into_iter().flatten() {
+                if let Some(ctx) = ctx(t.header.staffn) {
+                    t.header.sub_type = ctx.time_sig_type;
+                    (t.numerator, t.denominator) = (ctx.numerator, ctx.denominator);
+                }
+            }
+        }
         xd(score, time) + 3 * line
     } else {
         let numbered = || (1i8..).zip(&contexts);
@@ -613,21 +649,23 @@ fn create_barline(
 
 /// `CreatePage`: a Page before `before`, with a system. Returns the Page and the system's
 /// Measure.
-fn create_page(
+pub(super) fn create_page(
     score: &mut InterpretedScore,
     layout: &Layout,
     before: Link,
+    top: i32,
     like: Link,
+    signs: Option<&[Context]>,
 ) -> Option<(Link, Link)> {
-    let model = find_left(score, left(score, before), is_page)?;
+    let model = find_left(score, left(score, before), is_page);
+    let model = model.or_else(|| find_right(score, before, is_page))?;
     let ObjData::Page(old) = score.get(model)?.data.clone() else {
         return None;
     };
     let page = insert_object(score, before, PAGE_TYPE, NILINK, 0, |header| {
         ObjData::Page(Page { header, ..old })
     });
-    // SYS_TOP
-    let (_, bar) = create_system(score, layout, before, layout.top.max(pt2d(1)), like)?;
+    let (_, bar) = create_system(score, layout, before, top, like, signs)?;
     Some((page, bar))
 }
 
@@ -775,8 +813,8 @@ fn number_systems(
 }
 
 /// What a Graphic, Tempo or Ending is attached to.
-fn attached_to(score: &mut InterpretedScore, link: Link) -> Option<&mut Link> {
-    match &mut score.get_mut(link)?.data {
+pub(super) fn attached_to(data: &mut ObjData) -> Option<&mut Link> {
+    match data {
         ObjData::Graphic(g) => Some(&mut g.first_obj),
         ObjData::Tempo(t) => Some(&mut t.first_obj_l),
         ObjData::Ending(e) => Some(&mut e.first_obj_l),
@@ -798,7 +836,11 @@ fn move_opening_marks(
         return;
     };
     for link in range(score, system, end) {
-        let Some(old) = attached_to(score, link).map(|l| *l) else {
+        let Some(old) = score
+            .get_mut(link)
+            .and_then(|o| attached_to(&mut o.data))
+            .map(|l| *l)
+        else {
             continue;
         };
         let new = match score.get(old).map(|o| &o.data) {
@@ -816,7 +858,7 @@ fn move_opening_marks(
         };
         if let Some(new) = measure.or(new).filter(|&n| n != old) {
             move_before(score, link, new);
-            if let Some(to) = attached_to(score, link) {
+            if let Some(to) = score.get_mut(link).and_then(|o| attached_to(&mut o.data)) {
                 *to = new;
             }
         }
@@ -828,9 +870,13 @@ fn move_opening_marks(
 fn move_barline_marks(score: &mut InterpretedScore, old: Link, new: Link) {
     let links: Vec<Link> = score.walk().map(|o| o.index).collect();
     for link in links {
-        if attached_to(score, link).is_some_and(|l| *l == old) {
+        if score
+            .get_mut(link)
+            .and_then(|o| attached_to(&mut o.data))
+            .is_some_and(|l| *l == old)
+        {
             move_before(score, link, new);
-            if let Some(to) = attached_to(score, link) {
+            if let Some(to) = score.get_mut(link).and_then(|o| attached_to(&mut o.data)) {
                 *to = new;
             }
         }
@@ -887,7 +933,7 @@ fn rebuild_systems(
         let mut own = measure;
         if starts_new {
             number = Some(m.new_system);
-            let made = create_system(score, layout, start, layout.top, measure);
+            let made = create_system(score, layout, start, layout.top, measure, None);
             let (system, bar) = made.ok_or(CantReformat::NoLayout)?;
             systems.push(system);
             // The new system has a Measure already.
@@ -1012,7 +1058,12 @@ pub fn title_margin(score: &InterpretedScore) -> Option<i16> {
 
 /// `PageFixSysRects`: put a page's systems one below the other. With `reset_heights`, all
 /// are as high as the first one's measures are.
-fn stack_systems(score: &mut InterpretedScore, layout: &Layout, page: Link, reset_heights: bool) {
+pub(super) fn stack_systems(
+    score: &mut InterpretedScore,
+    layout: &Layout,
+    page: Link,
+    reset_heights: bool,
+) {
     let links = range(score, right(score, page), page_end(score, page));
     let mut height = 0;
     let mut bottom = None;
@@ -1126,7 +1177,7 @@ fn reformat_pages(
         if systems[i].new_page != number {
             number = systems[i].new_page;
             let old_bar = find_right(score, system, is_measure).ok_or(CantReformat::NoLayout)?;
-            let made = create_page(score, layout, end, old_bar);
+            let made = create_page(score, layout, end, layout.system_top(), old_bar, None);
             let (page, bar) = made.ok_or(CantReformat::NoLayout)?;
             if to == end {
                 to = page;
@@ -1435,7 +1486,7 @@ pub(crate) fn measures_in(score: &InterpretedScore, system: Link) -> Vec<Link> {
 }
 
 /// `FixMeasRectXs`, for one system.
-fn fix_measure_widths(score: &mut InterpretedScore, system: Link) {
+pub(super) fn fix_measure_widths(score: &mut InterpretedScore, system: Link) {
     let measures = measures_in(score, system);
     let staff_length = staff_length(score, system);
     for (i, &m) in measures.iter().enumerate() {

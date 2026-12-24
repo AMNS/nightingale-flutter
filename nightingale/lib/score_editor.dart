@@ -10,6 +10,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'compare_screen.dart' show rgbaToImage;
 import 'file_dialogs.dart';
+import 'form_dialog.dart';
 import 'layout_dialogs.dart';
 import 'menus.dart';
 import 'note_dialogs.dart';
@@ -182,6 +183,7 @@ class _ScoreEditorState extends State<ScoreEditor>
     selection: const [],
     commands: Int32List(0),
     checked: Int32List(0),
+    names: const [],
     canPaste: false,
     hasNotes: false,
     hasBeamed: false,
@@ -191,6 +193,10 @@ class _ScoreEditorState extends State<ScoreEditor>
     canRedo: false,
     unsaved: false,
   );
+
+  /// Done when the user has seen the last alert.
+  Future<void> _alerted = Future.value();
+
   int _tool = arrowTool;
 
   /// What Enter switches back to from the arrow.
@@ -256,6 +262,7 @@ class _ScoreEditorState extends State<ScoreEditor>
   void _tellCommands() {
     if (!mounted) return;
     final selected = _state.selection.isNotEmpty;
+    final names = {for (final n in _state.names) n.code: n.text};
     VoidCallback? when(bool can, Future<EditorStateDto> Function() action) =>
         can ? () => _act(action) : null;
     widget.onCommandsChanged({
@@ -265,7 +272,10 @@ class _ScoreEditorState extends State<ScoreEditor>
       Command.undo: MenuCommand(when(_state.canUndo, editorUndo)),
       Command.cut: MenuCommand(when(selected, editorCut)),
       Command.copy: MenuCommand(when(selected, editorCopy)),
-      Command.paste: MenuCommand(_state.canPaste ? _paste : null),
+      Command.paste: MenuCommand(
+        _state.canPaste ? _paste : null,
+        text: names[Command.paste],
+      ),
       Command.clear: MenuCommand(when(selected, editorDelete)),
       Command.selectAll: MenuCommand(when(true, editorSelectAll)),
       Command.respace: MenuCommand(_respace),
@@ -295,11 +305,11 @@ class _ScoreEditorState extends State<ScoreEditor>
             Command.addRedundantAccidentals => _addRedundant,
             Command.addModifiers => _addModifiers,
             Command.octaveSign when !_state.hasOctaveSigns => _addOctaveSign,
-            _ => () => _askThen((yes) => editorCommand(code: code, anyway: yes)),
+            _ => () => _command(code),
           },
           text: code == Command.octaveSign && _state.hasOctaveSigns
               ? 'Remove Octave Sign'
-              : null,
+              : names[code],
           checked: _state.checked.contains(code),
         ),
       Command.goTo: MenuCommand(_goToPage),
@@ -394,6 +404,32 @@ class _ScoreEditorState extends State<ScoreEditor>
         selectedOnly: playing.selectedOnly,
       ),
     );
+  }
+
+  /// Do a menu command, after asking what it needs to know.
+  Future<void> _command(int code) async {
+    await _last;
+    if (!mounted) return;
+    final form = editorForm(code: code);
+    if (form == null) {
+      return _askThen((yes) => editorCommand(code: code, anyway: yes));
+    }
+    List<String>? answers;
+    while (mounted) {
+      answers = await askForm(context, form, before: answers);
+      if (answers == null) break;
+      final given = answers;
+      var refused = false;
+      await _askThen((_) async {
+        final result = await editorSubmit(code: code, answers: given);
+        refused = result.refused;
+        return result;
+      });
+      if (!refused) break;
+      // Something was wrong with an answer. Let the user change it.
+      await _alerted;
+    }
+    _focus.requestFocus();
   }
 
   Future<void> _mutePart() async {
@@ -646,7 +682,7 @@ class _ScoreEditorState extends State<ScoreEditor>
       setState(() => _state = state);
       widget.onUnsavedChanged(state.unsaved);
       _tellCommands();
-      if (state.alert.isNotEmpty) _alert(state.alert);
+      if (state.alert.isNotEmpty) _alerted = _alert(state.alert);
     } catch (e) {
       // Later actions must still run.
       debugPrint('[Nightingale] Edit failed: $e');

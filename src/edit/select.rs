@@ -25,6 +25,18 @@ pub enum Selected {
     Mark(MarkRef),
 }
 
+impl Selected {
+    /// The object it is, or is part of or attached to.
+    pub fn link(&self) -> Link {
+        match *self {
+            Selected::Note(n) => n.sync,
+            Selected::Sign(s) => s.link,
+            Selected::Mark(MarkRef::Dynamic(l) | MarkRef::Text(l) | MarkRef::Slur(l, _)) => l,
+            Selected::Mark(MarkRef::Modifier(n, _)) => n.sync,
+        }
+    }
+}
+
 /// Something that can be selected, and where it is.
 #[derive(Debug, Clone, Copy)]
 pub struct Item {

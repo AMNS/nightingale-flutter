@@ -1,0 +1,261 @@
+//! Adding, clearing, copying and pasting systems and pages of the sample scores.
+
+use super::clipboard_tests::faults;
+use super::pitches_tests::opened;
+use super::place;
+use super::reformat_tests::{bad_structure, systems};
+use super::sign_tests::contradictions;
+use super::systems::{
+    add_page, add_system, clear_pages, clear_system, copy_pages, copy_system, pages_to_edit, paste,
+    Overflow,
+};
+use crate::basic_types::Link;
+use crate::ngl::interpret::{interpret_heap, InterpretedScore, ObjData};
+use crate::ngl::writer::NglWriter;
+use crate::ngl::NglFile;
+
+/// Lines, durations and accidentals of all notes in a system.
+fn music(score: &InterpretedScore, system: Link) -> Vec<(i8, i16, i8, u8, bool)> {
+    let mut all = Vec::new();
+    let links = score.walk().skip_while(|o| o.index != system).skip(1);
+    for o in links.take_while(|o| !matches!(o.data, ObjData::System(_) | ObjData::Page(_))) {
+        for n in place::notes_of(score, o.index) {
+            all.push((
+                n.header.staffn,
+                n.yd,
+                n.header.sub_type,
+                n.accident,
+                n.beamed,
+            ));
+        }
+    }
+    all
+}
+
+struct Before {
+    faults: usize,
+    contradictions: usize,
+}
+
+impl Before {
+    fn of(score: &InterpretedScore) -> Self {
+        Self {
+            faults: faults(score).len(),
+            contradictions: contradictions(score).len(),
+        }
+    }
+
+    fn check(&self, score: &InterpretedScore, what: &str) {
+        let wrong = faults(score);
+        assert!(wrong.len() <= self.faults, "{what}: {wrong:?}");
+        let wrong = contradictions(score);
+        assert!(wrong.len() <= self.contradictions, "{what}: {wrong:?}");
+        assert_eq!(bad_structure(score), Vec::<String>::new(), "{what}");
+        let mut edited = score.clone();
+        edited.heaps_raw = None;
+        let bytes = NglWriter::new().write_to_bytes(&edited);
+        let file = NglFile::read_from_bytes(&bytes.expect(what)).expect(what);
+        let again = interpret_heap(&file).expect(what);
+        assert_eq!(systems(&again).len(), systems(score).len(), "{what}");
+    }
+}
+
+/// The first, second, a middle and the last system.
+fn some(systems: &[Link]) -> Vec<usize> {
+    let mut all = vec![0, 1, systems.len() / 2, systems.len() - 1];
+    all.sort();
+    all.dedup();
+    all.retain(|&i| i < systems.len());
+    all
+}
+
+fn bar(score: &InterpretedScore, system: Link) -> Link {
+    let mut from = score.walk().skip_while(|o| o.index != system);
+    let bar = from.find(|o| matches!(o.data, ObjData::Measure(_)));
+    bar.unwrap().index
+}
+
+#[test]
+fn systems_and_pages_can_be_added_anywhere() {
+    for (name, score) in opened() {
+        let before = Before::of(&score);
+        let old = systems(&score);
+        for i in some(&old) {
+            let mut new = score.clone();
+            let added = add_system(&mut new, Some(bar(&score, old[i])), Some(Overflow::Page));
+            let added = added.unwrap_or_else(|e| panic!("{name} {i}: {e:?}"));
+            let what = format!("{name}: system after {i}");
+            before.check(&new, &what);
+            let all = systems(&new);
+            assert_eq!(all.len(), old.len() + 1, "{what}");
+            assert_eq!(all[i + 1], added.system, "{what}");
+            assert!(music(&new, added.system).is_empty());
+
+            let mut new = score.clone();
+            let added = add_page(&mut new, Some(bar(&score, old[i]))).unwrap();
+            let what = format!("{name}: page after system {i}");
+            before.check(&new, &what);
+            assert_eq!(
+                place::page_of(&new, added.system),
+                place::page_of(&score, old[i]) + 1
+            );
+        }
+        // What is wrong with the first can be there twice now.
+        let before = Before {
+            contradictions: 2 * before.contradictions,
+            ..before
+        };
+        let mut new = score.clone();
+        let added = add_system(&mut new, Some(old[0]), Some(Overflow::Score)).unwrap();
+        before.check(&new, &format!("{name}: first system"));
+        assert_eq!(systems(&new)[0], added.system);
+        let mut new = score.clone();
+        let added = add_page(&mut new, Some(old[0])).unwrap();
+        before.check(&new, &format!("{name}: first page"));
+        assert_eq!(systems(&new)[0], added.system);
+    }
+}
+
+#[test]
+fn a_cleared_system_can_be_pasted_back() {
+    for (name, score) in opened() {
+        let before = Before::of(&score);
+        let old = systems(&score);
+        for i in some(&old).into_iter().skip(1) {
+            let what = format!("{name}: system {i}");
+            let block = copy_system(&score, old[i]);
+            let mut new = score.clone();
+            // The only one on its page can't be cleared.
+            if clear_system(&mut new, old[i]).is_err() {
+                continue;
+            }
+            before.check(&new, &format!("{what} cleared"));
+            assert_eq!(systems(&new).len(), old.len() - 1);
+            let there = systems(&new)[i - 1];
+            let at = bar(&new, there);
+            paste(&mut new, &block, at).unwrap_or_else(|e| panic!("{what}: {e:?}"));
+            before.check(&new, &format!("{what} pasted"));
+            let all = systems(&new);
+            assert_eq!(all.len(), old.len(), "{what}");
+            let plain = |score: &InterpretedScore, s: Link| -> Vec<_> {
+                let all = music(score, s).into_iter();
+                all.map(|n| (n.0, n.1, n.2)).collect()
+            };
+            assert_eq!(plain(&new, all[i]), plain(&score, old[i]), "{what}");
+        }
+    }
+}
+
+#[test]
+fn a_system_can_be_pasted_first() {
+    for (name, score) in opened() {
+        let before = Before::of(&score);
+        let old = systems(&score);
+        let last = *old.last().unwrap();
+        let mut new = score.clone();
+        paste(&mut new, &copy_system(&score, last), old[0]).unwrap();
+        before.check(&new, &name);
+        let all = systems(&new);
+        assert_eq!(all.len(), old.len() + 1);
+        assert_eq!(music(&new, all[0]).len(), music(&score, last).len());
+    }
+}
+
+#[test]
+fn pages_can_be_cleared_and_pasted() {
+    let mut tried = 0;
+    for (name, score) in opened() {
+        let before = Before::of(&score);
+        let old = systems(&score);
+        let last = *old.last().unwrap();
+        let (page, _) = pages_to_edit(&score, bar(&score, last), last).unwrap();
+        let block = copy_pages(&score, page, page);
+        let mut new = score.clone();
+        if clear_pages(&mut new, page, page).is_ok() {
+            tried += 1;
+            before.check(&new, &format!("{name} cleared"));
+            let tail = new.walk().last().unwrap().index;
+            paste(&mut new, &block, tail).unwrap();
+            before.check(&new, &format!("{name} pasted"));
+            let all = systems(&new);
+            assert_eq!(all.len(), old.len(), "{name}");
+            for (a, b) in all.iter().zip(&old) {
+                assert_eq!(music(&new, *a).len(), music(&score, *b).len(), "{name}");
+            }
+        }
+        // And before the first
+        let mut new = score.clone();
+        paste(&mut new, &block, old[0]).unwrap();
+        // Something wrong in the score can be there twice now.
+        let before = Before {
+            contradictions: 2 * before.contradictions,
+            ..before
+        };
+        before.check(&new, &format!("{name} pasted first"));
+    }
+    assert!(tried > 5);
+}
+
+#[test]
+fn commands_for_systems_say_what_they_do() {
+    use super::editor::{commands::code, Editor, PasteProblem};
+    let path = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/tests/fixtures/01_me_and_lucy.ngl"
+    );
+    let mut e = Editor::open(&std::fs::read(path).unwrap()).unwrap();
+    let name = |e: &Editor, code: i32| {
+        let mut names = e.names().into_iter();
+        names.find(|n| n.0 == code).unwrap().1
+    };
+    let count = |e: &Editor| systems(e.score()).len();
+    let n = count(&e);
+    let pages = e.page_count();
+    assert!(
+        !e.commands().contains(&code::COPY_SYSTEM),
+        "there is no insertion point"
+    );
+    e.select_all();
+    assert!(name(&e, code::COPY_PAGES).ends_with(" Pages"));
+    // The first clef is selected too.
+    assert_eq!(name(&e, code::ADD_SYSTEM), "Add System Before");
+    assert!(!e.commands().contains(&code::CLEAR_SYSTEM));
+    let _ = e.command(code::ADD_PAGE, false).unwrap();
+    assert_eq!((count(&e), e.page_count()), (n + 1, pages + 1));
+    // The insertion point is after the new page.
+    let done = e.command(code::CLEAR_SYSTEM, false);
+    assert!(matches!(done, Err(PasteProblem::Alert(_))));
+    e.undo();
+    assert_eq!(count(&e), n);
+    e.select_all();
+    e.command(code::COPY_SYSTEM, false).unwrap();
+    assert_eq!(name(&e, code::PASTE), "Paste System");
+    let _ = e.paste(false).unwrap();
+    assert_eq!(count(&e), n + 1);
+}
+
+#[test]
+fn empty_measures_are_filled_once() {
+    use super::editor::{commands::code, Editor};
+    let mut e = Editor::new_score().unwrap();
+    e.command(code::ADD_SYSTEM, false).unwrap();
+    e.select_all();
+    let form = e.form(code::FILL_EMPTY).unwrap();
+    let done = e.submit(code::FILL_EMPTY, &form.answers()).unwrap();
+    assert!(done.page.is_some());
+    let rests = |e: &Editor| {
+        e.score()
+            .notes
+            .values()
+            .flatten()
+            .filter(|n| n.rest)
+            .count()
+    };
+    let made = rests(&e);
+    assert!(made >= 2);
+    let done = e.submit(code::FILL_EMPTY, &form.answers()).unwrap();
+    assert_eq!((done.page, rests(&e)), (None, made));
+    assert!(e
+        .submit(code::FILL_EMPTY, &["1".into(), "99".into()])
+        .is_err());
+}

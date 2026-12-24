@@ -1,0 +1,226 @@
+// A dialog for whatever a menu command asks. What it says and asks comes from the
+// editor, so that new commands need nothing here.
+
+import 'package:flutter/services.dart';
+import 'package:material_ui/material_ui.dart';
+
+import 'src/rust/api/editor.dart';
+
+/// The kinds of fields: see [FieldDto.kind].
+abstract final class FieldKind {
+  static const note = 0;
+  static const number = 1;
+  static const decimal = 2;
+  static const text = 3;
+  static const check = 4;
+  static const radio = 5;
+  static const menu = 6;
+}
+
+/// Show a form. The answers are one for each field that is not just text to read, or null
+/// if it was cancelled. [before] are the answers to begin with, instead of the form's.
+Future<List<String>?> askForm(
+  BuildContext context,
+  FormDto form, {
+  List<String>? before,
+}) {
+  return showDialog<List<String>>(
+    context: context,
+    builder: (_) => FormDialog(form: form, before: before),
+  );
+}
+
+class FormDialog extends StatefulWidget {
+  final FormDto form;
+  final List<String>? before;
+
+  const FormDialog({super.key, required this.form, this.before});
+
+  @override
+  State<FormDialog> createState() => _FormDialogState();
+}
+
+class _FormDialogState extends State<FormDialog> {
+  late final List<FieldDto> _asked = [
+    for (final field in widget.form.fields)
+      if (field.kind != FieldKind.note) field,
+  ];
+  late final List<String> _values = [
+    for (final (i, field) in _asked.indexed) widget.before?[i] ?? field.value,
+  ];
+  late final List<TextEditingController> _texts = [
+    for (final value in _values) TextEditingController(text: value),
+  ];
+
+  @override
+  void dispose() {
+    for (final text in _texts) {
+      text.dispose();
+    }
+    super.dispose();
+  }
+
+  bool _isValid(int i) {
+    final field = _asked[i];
+    final value = switch (field.kind) {
+      FieldKind.number => int.tryParse(_values[i])?.toDouble(),
+      FieldKind.decimal => double.tryParse(_values[i]),
+      _ => field.min,
+    };
+    return value != null && value >= field.min && value <= field.max;
+  }
+
+  bool get _allValid =>
+      [for (var i = 0; i < _asked.length; i++) i].every(_isValid);
+
+  void _done() {
+    if (_allValid) Navigator.of(context).pop(_values);
+  }
+
+  void _set(int i, String value) => setState(() => _values[i] = value);
+
+  /// How a limit is written.
+  String _limit(FieldDto field, double limit) =>
+      field.kind == FieldKind.number ? '${limit.round()}' : '$limit';
+
+  Widget _typed(int i) {
+    final field = _asked[i];
+    final isText = field.kind == FieldKind.text;
+    final box = SizedBox(
+      width: isText ? 280 : 72,
+      child: TextField(
+        controller: _texts[i],
+        autofocus: _asked.indexWhere((f) => _isTyped(f)) == i,
+        inputFormatters: [
+          if (field.kind == FieldKind.number)
+            FilteringTextInputFormatter.allow(RegExp('[-0-9]')),
+          if (field.kind == FieldKind.decimal)
+            FilteringTextInputFormatter.allow(RegExp('[-.0-9]')),
+        ],
+        onChanged: (value) => _set(i, value),
+        onSubmitted: (_) => _done(),
+      ),
+    );
+    return Wrap(
+      crossAxisAlignment: WrapCrossAlignment.center,
+      spacing: 8,
+      children: [
+        if (field.label.isNotEmpty) Text(field.label),
+        box,
+        if (field.after.isNotEmpty) Text(field.after),
+        if (!_isValid(i))
+          Text(
+            'From ${_limit(field, field.min)} to ${_limit(field, field.max)}',
+            style: TextStyle(color: Theme.of(context).colorScheme.error),
+          ),
+      ],
+    );
+  }
+
+  bool _isTyped(FieldDto field) =>
+      field.kind == FieldKind.number ||
+      field.kind == FieldKind.decimal ||
+      field.kind == FieldKind.text;
+
+  /// Something to click, with a picture that shows whether it is on.
+  Widget _choice(String text, IconData icon, VoidCallback onTap) {
+    return InkWell(
+      onTap: onTap,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 4),
+        child: Row(
+          children: [
+            Icon(icon, size: 20),
+            const SizedBox(width: 8),
+            Expanded(child: Text(text)),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _field(int i) {
+    final field = _asked[i];
+    switch (field.kind) {
+      case FieldKind.check:
+        final on = _values[i] == '1';
+        return _choice(
+          field.label,
+          on ? Icons.check_box : Icons.check_box_outline_blank,
+          () => _set(i, on ? '0' : '1'),
+        );
+      case FieldKind.radio:
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            if (field.label.isNotEmpty) Text(field.label),
+            for (final (n, option) in field.options.indexed)
+              _choice(
+                option,
+                _values[i] == '$n'
+                    ? Icons.radio_button_checked
+                    : Icons.radio_button_off,
+                () => _set(i, '$n'),
+              ),
+          ],
+        );
+      case FieldKind.menu:
+        return Wrap(
+          crossAxisAlignment: WrapCrossAlignment.center,
+          spacing: 8,
+          children: [
+            if (field.label.isNotEmpty) Text(field.label),
+            DropdownButton<String>(
+              value: _values[i],
+              items: [
+                for (final (n, option) in field.options.indexed)
+                  DropdownMenuItem(value: '$n', child: Text(option)),
+              ],
+              onChanged: (value) => _set(i, value ?? _values[i]),
+            ),
+            if (field.after.isNotEmpty) Text(field.after),
+          ],
+        );
+      default:
+        return _typed(i);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    var next = 0;
+    return AlertDialog(
+      title: widget.form.title.isEmpty ? null : Text(widget.form.title),
+      content: SizedBox(
+        width: 420,
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              for (final field in widget.form.fields)
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 4),
+                  child: field.kind == FieldKind.note
+                      ? Text(field.label)
+                      : _field(next++),
+                ),
+            ],
+          ),
+        ),
+      ),
+      actions: [
+        if (_asked.isNotEmpty)
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(),
+            child: const Text('Cancel'),
+          ),
+        TextButton(
+          autofocus: !_asked.any(_isTyped),
+          onPressed: _allValid ? _done : null,
+          child: Text(widget.form.ok),
+        ),
+      ],
+    );
+  }
+}

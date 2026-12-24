@@ -71,7 +71,11 @@ fn measures(score: &InterpretedScore) -> Vec<Link> {
 }
 
 /// Everything in a measure that can be selected, on some staves.
-fn in_measure(score: &InterpretedScore, measure: Link, staves: (i8, i8)) -> Vec<Selected> {
+pub(super) fn in_measure(
+    score: &InterpretedScore,
+    measure: Link,
+    staves: (i8, i8),
+) -> Vec<Selected> {
     let all = select::items(score, None).into_iter();
     let here = all.filter(|i| {
         i.link != measure

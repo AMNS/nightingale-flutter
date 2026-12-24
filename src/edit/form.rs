@@ -1,0 +1,143 @@
+//! Dialogs that ask for something, as data: the user interface shows them all in one way.
+
+/// What a dialog shows, and asks for.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Form {
+    pub title: String,
+    pub fields: Vec<Field>,
+    /// The text of the OK button.
+    pub ok: String,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Field {
+    pub label: String,
+    /// What goes after it, such as a unit.
+    pub after: String,
+    pub kind: Kind,
+    /// What is there to begin with. For a check box, "1" is on; for a choice, its place in
+    /// the list.
+    pub value: String,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum Kind {
+    /// Text to read.
+    Note,
+    Number {
+        min: i32,
+        max: i32,
+    },
+    /// A number that need not be whole.
+    Decimal {
+        min: f64,
+        max: f64,
+    },
+    Text,
+    Check,
+    /// One of a few, all shown.
+    Radio(Vec<String>),
+    /// One of many, in a menu.
+    Menu(Vec<String>),
+}
+
+impl Form {
+    pub fn new(title: impl Into<String>) -> Self {
+        Self {
+            title: title.into(),
+            fields: Vec::new(),
+            ok: "OK".into(),
+        }
+    }
+
+    pub fn ok(mut self, text: &str) -> Self {
+        self.ok = text.into();
+        self
+    }
+
+    fn with(mut self, label: &str, kind: Kind, value: String) -> Self {
+        self.fields.push(Field {
+            label: label.into(),
+            after: String::new(),
+            kind,
+            value,
+        });
+        self
+    }
+
+    pub fn note(self, text: impl AsRef<str>) -> Self {
+        self.with(text.as_ref(), Kind::Note, String::new())
+    }
+
+    pub fn number(self, label: &str, value: i32, min: i32, max: i32) -> Self {
+        self.with(label, Kind::Number { min, max }, value.to_string())
+    }
+
+    pub fn decimal(self, label: &str, value: f64, min: f64, max: f64) -> Self {
+        self.with(label, Kind::Decimal { min, max }, value.to_string())
+    }
+
+    pub fn text(self, label: &str, value: &str) -> Self {
+        self.with(label, Kind::Text, value.into())
+    }
+
+    pub fn check(self, label: &str, on: bool) -> Self {
+        self.with(label, Kind::Check, (on as u8).to_string())
+    }
+
+    pub fn radio(self, label: &str, options: &[&str], chosen: usize) -> Self {
+        let options = options.iter().map(|o| o.to_string()).collect();
+        self.with(label, Kind::Radio(options), chosen.to_string())
+    }
+
+    pub fn menu(self, label: &str, options: Vec<String>, chosen: usize) -> Self {
+        self.with(label, Kind::Menu(options), chosen.to_string())
+    }
+
+    /// Put something after the last field.
+    pub fn after(mut self, text: &str) -> Self {
+        if let Some(field) = self.fields.last_mut() {
+            field.after = text.into();
+        }
+        self
+    }
+
+    /// The answers if nothing is changed.
+    pub fn answers(&self) -> Vec<String> {
+        let asked = self.fields.iter().filter(|f| f.kind != Kind::Note);
+        asked.map(|f| f.value.clone()).collect()
+    }
+}
+
+/// The answers, one for each field that is not a `Note`, in order.
+pub struct Answers<'a> {
+    values: std::slice::Iter<'a, String>,
+}
+
+impl<'a> Answers<'a> {
+    pub fn new(values: &'a [String]) -> Self {
+        Self {
+            values: values.iter(),
+        }
+    }
+
+    pub fn text(&mut self) -> &'a str {
+        self.values.next().map_or("", |s| s.as_str())
+    }
+
+    pub fn number(&mut self) -> i32 {
+        self.text().trim().parse().unwrap_or(0)
+    }
+
+    pub fn decimal(&mut self) -> f64 {
+        self.text().trim().parse().unwrap_or(0.0)
+    }
+
+    pub fn is_on(&mut self) -> bool {
+        self.text() == "1"
+    }
+
+    pub fn choice(&mut self) -> usize {
+        self.text().parse().unwrap_or(0)
+    }
+}

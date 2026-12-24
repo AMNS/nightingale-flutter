@@ -34,7 +34,9 @@
 - [ ] Changing the shape of slurs
 - [x] Set Duration; Remove Rhythmic Gaps (`durations.rs`)
 - [ ] Transpose Key
-- [ ] Paste Merge; adding systems and pages
+- [x] Paste Merge, Double Selection (`merge.rs`); Extend Selection; Fill Empty Measures (`fill.rs`)
+- [x] Add, Clear, Copy and Paste System and Pages (`systems.rs`)
+- [x] Dialogs as data (`form.rs`, `nightingale/lib/form_dialog.dart`): most new commands need no Dart
 - [x] Menu bar from the original's menus (`src/ui/menu_bar.rs`, `nightingale/lib/menus.dart`); most commands still to do
 - [x] Opening and saving any file, MIDI export, asking before quitting with changes
 - [x] Sound: notes as they are entered and dragged; Play Entire, Continue Play and Play Selection

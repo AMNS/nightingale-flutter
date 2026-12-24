@@ -4,12 +4,15 @@
 //! an edit that cannot be done shows an alert and changes nothing.
 
 pub(crate) mod commands;
+mod systems;
 
 use super::clipboard::{self, Clip};
 use super::cross_system::Truncated;
 use super::marks::{MOD_FERMATA, MOD_TREMOLO1};
 use super::place::{self, NoteClick, PagePoint, PageRect};
 use super::reformat::{self, CantReformat, Reformat};
+use super::systems::CantEditSystem;
+
 use super::select::{self, Selected};
 use super::signs::SignPlace;
 use super::texts::{NewEnding, NewTempo, NewText, TextPlace};
@@ -99,13 +102,20 @@ struct Caret {
     staffn: i8,
 }
 
+/// What was cut or copied.
+#[derive(Clone)]
+enum Clipboard {
+    Music(Box<Clip>),
+    Systems(Box<super::systems::Block>),
+}
+
 pub struct Editor {
     session: EditSession,
     selected: Vec<Selected>,
     /// Where the insertion point is, when nothing is selected.
     caret: Option<Caret>,
     /// What was last cut or copied.
-    clip: Option<Clip>,
+    clip: Option<Clipboard>,
     /// Page of each change that can be undone or redone, to redraw it.
     undo_pages: Vec<usize>,
     redo_pages: Vec<usize>,
@@ -804,10 +814,7 @@ impl Editor {
             p.first_staff > 0 && (p.first_staff..=p.last_staff).contains(&staffn)
         };
         let number = parts.iter().position(has).unwrap_or(1);
-        let text = |bytes: &[u8]| {
-            let end = bytes.iter().position(|&b| b == 0).unwrap_or(bytes.len());
-            crate::ngl::reader::mac_roman_to_string(&bytes[..end])
-        };
+        let text = systems::part_name;
         let name = parts
             .get(number)
             .map_or(String::new(), |p| match text(&p.name) {
@@ -840,13 +847,7 @@ impl Editor {
     /// The first and last object selected, or the one before the insertion point twice.
     fn selected_range(&self) -> Option<(Link, Link)> {
         let score = self.score();
-        let selected: HashSet<Selected> = self.selected.iter().copied().collect();
-        let all = select::items(score, None);
-        let links: HashSet<Link> = all
-            .iter()
-            .filter(|i| selected.contains(&i.what))
-            .map(|i| i.link)
-            .collect();
+        let links: HashSet<Link> = self.selected.iter().map(|s| s.link()).collect();
         let mut chosen = score.walk().map(|o| o.index).filter(|l| links.contains(l));
         if let Some(first) = chosen.next() {
             return Some((first, chosen.last().unwrap_or(first)));
@@ -1144,7 +1145,7 @@ impl Editor {
                      symbols."
                 )
             })?;
-            self.clip = Some(clip);
+            self.clip = Some(Clipboard::Music(Box::new(clip)));
         }
         Ok(())
     }
@@ -1162,7 +1163,10 @@ impl Editor {
         let Some(clip) = self.clip.take() else {
             return Ok(None);
         };
-        let result = self.paste_clip(&clip, pin);
+        let result = match &clip {
+            Clipboard::Music(clip) => self.paste_clip(clip, pin),
+            Clipboard::Systems(block) => self.paste_systems(block),
+        };
         self.clip = Some(clip);
         result
     }
@@ -1182,20 +1186,24 @@ impl Editor {
         });
         let before = pasted.map_err(|e| {
             self.selected = old;
-            match e {
-                EditError::StavesDontFit { clip, below } => PasteProblem::Ask(format!(
-                    "There are {clip} staves in the clipboard but only {below} stave(s) from the \
-                     insertion point down in the score. Do you want to paste at the lowest level \
-                     where all staves fit?"
-                )),
-                e => PasteProblem::Alert(self.alert(e)),
-            }
+            self.paste_problem(e)
         })?;
         // The insertion point is after what was pasted.
         self.caret = Some(Caret { before, staffn });
         let page = self.caret().map_or(0, |r| r.page);
         self.changed(page);
         Ok(Some(page))
+    }
+
+    fn paste_problem(&self, error: EditError) -> PasteProblem {
+        match error {
+            EditError::StavesDontFit { clip, below } => PasteProblem::Ask(format!(
+                "There are {clip} staves in the clipboard but only {below} stave(s) from the \
+                 insertion point down in the score. Do you want to paste at the lowest level \
+                 where all staves fit?"
+            )),
+            e => PasteProblem::Alert(self.alert(e)),
+        }
     }
 
     fn apply(&mut self, op: EditOp, page: usize) -> Result<usize, String> {
@@ -1317,6 +1325,36 @@ impl Editor {
             EditError::NoKeyToCancel(staffn) => {
                 format!("Staff {staffn} has no key signature to cancel.")
             }
+            EditError::MergeConflict(voice) => format!(
+                "Nightingale can\u{2019}t merge here because the material you\u{2019}ve copied and \
+                 are now trying to merge has rhythm conflicts or barline conflicts with voice {}.\
+                 \n\nCopy that voice\u{2019}s material separately, and then Paste Merge again.",
+                voice_name(voice)
+            ),
+            EditError::CantEditSystem(why) => match why {
+                CantEditSystem::ClearFirstSystem => {
+                    "You can't Clear the first system of the score. To create a new first system, \
+                     use Add System Before. (Select the first clef.)"
+                }
+                CantEditSystem::ClearOnlySystem => {
+                    "You can't Clear the only system on the page. To remove the entire page, use \
+                     the Clear Page command."
+                }
+                CantEditSystem::PasteSystem => {
+                    "You can't Paste System into a score with a different part/staff format."
+                }
+                CantEditSystem::ClearFirstPage => {
+                    "You can't Clear the first page of the score. To create a new first page, use \
+                     Add Page Before. (Select the first clef.)"
+                }
+                CantEditSystem::PastePages => {
+                    "You can't Paste Pages into a score with a different part/staff format."
+                }
+                CantEditSystem::NoRoom => {
+                    "This page doesn\u{2019}t have room for another system."
+                }
+            }
+            .into(),
             EditError::CantReformat(CantReformat::MeasuresTooWide) => {
                 "Nightingale can't reformat this to the exact number of measures per system \
                  because some of the measures are too wide now. Try a smaller number of measures \
