@@ -138,11 +138,16 @@ fn part_of(score: &InterpretedScore, staffn: i8) -> Option<&PartInfo> {
     parts.find(|p| p.first_staff > 0 && (p.first_staff..=p.last_staff).contains(&staffn))
 }
 
+/// How many semitones above what is written a staff sounds: its part's transposition, if
+/// this is a transposed score.
+pub(crate) fn transposition(score: &InterpretedScore, staffn: i8) -> i16 {
+    let part = part_of(score, staffn).filter(|_| settings(score).transposed);
+    part.map_or(0, |p| p.transpose as i16)
+}
+
 /// The MIDI number to play for a note that is `note_num` on this staff.
 fn sounding(score: &InterpretedScore, staffn: i8, note_num: i16) -> u8 {
-    let part = part_of(score, staffn).filter(|_| settings(score).transposed);
-    let transpose = part.map_or(0, |p| p.transpose as i16);
-    (note_num + transpose).clamp(1, 127) as u8
+    (note_num + transposition(score, staffn)).clamp(1, 127) as u8
 }
 
 /// `UseMIDINoteNum`: the MIDI number to play for a note.

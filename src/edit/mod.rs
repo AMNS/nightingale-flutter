@@ -30,6 +30,7 @@ pub mod ottavas;
 pub mod parts;
 pub mod pitches;
 pub mod place;
+pub mod record;
 pub mod reformat;
 pub mod select;
 pub mod settings;
@@ -1057,6 +1058,8 @@ mod ottavas_tests;
 mod parts_tests;
 #[cfg(test)]
 mod pitches_tests;
+#[cfg(test)]
+mod record_tests;
 #[cfg(test)]
 mod reformat_tests;
 #[cfg(test)]

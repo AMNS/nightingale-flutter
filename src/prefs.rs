@@ -93,6 +93,31 @@ impl Default for LineWidths {
     }
 }
 
+/// Recording from a MIDI keyboard
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Recording {
+    /// Notes that are both shorter, in milliseconds, and softer than this are ignored:
+    /// `config.minRecDuration` and `config.minRecVelocity`
+    pub shortest: i32,
+    pub softest: i32,
+    /// `config.delRedundantAccs`
+    pub delete_redundant: bool,
+    /// Whether what is played on the keyboard is heard
+    pub thru: bool,
+}
+
+impl Default for Recording {
+    fn default() -> Self {
+        Self {
+            shortest: 50,
+            softest: 10,
+            delete_redundant: true,
+            thru: true,
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Preferences {
@@ -109,6 +134,7 @@ pub struct Preferences {
     pub modifiers: Modifiers,
     /// `config.useModNREffects`
     pub use_modifiers: bool,
+    pub recording: Recording,
 }
 
 impl Default for Preferences {
@@ -122,6 +148,7 @@ impl Default for Preferences {
             velocities: Velocities::default(),
             modifiers: Modifiers::default(),
             use_modifiers: true,
+            recording: Recording::default(),
         }
     }
 }

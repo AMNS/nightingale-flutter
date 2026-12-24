@@ -214,7 +214,9 @@ fn midi_preferences() {
     let mut answers = e.form(814).unwrap().answers();
     e.submit(814, &answers).unwrap();
     assert!(!e.is_changed());
-    answers[0] = "-12".into();
+    answers[2] = "80".into();
+    answers[3] = "1".into();
+    answers[5] = "-12".into();
     e.submit(814, &answers).unwrap();
     let e = Editor::open(&e.to_bytes().unwrap()).unwrap();
     assert_eq!(e.form(814).unwrap().answers(), answers);

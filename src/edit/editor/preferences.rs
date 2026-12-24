@@ -6,13 +6,14 @@ use crate::basic_types::Rect;
 use crate::doc_types::DocumentHeader;
 use crate::edit::form::{Answers, Form};
 use crate::edit::master::{Dangling, Master, STAFF_SIZES};
+use crate::edit::record;
 use crate::edit::reformat::{self, Reformat};
 use crate::edit::settings::change_headers;
 use crate::edit::EditError;
 use crate::midi::export::dynamic_to_velocity;
 use crate::midi::performance;
 use crate::ngl::interpret::{InterpretedScore, ObjData};
-use crate::prefs::{self, LineWidths, Velocities};
+use crate::prefs::{self, LineWidths, Recording, Velocities};
 use std::collections::HashMap;
 
 pub mod code {
@@ -137,10 +138,26 @@ impl Editor {
         Ok(Done::first_page())
     }
 
-    /// MIDI Preferences, but for recording. All but the last are the score's.
+    /// MIDI Preferences. Some are the score's, and others the same for all.
     pub(super) fn midi_form(&self) -> Form {
         let now = performance::settings(self.score());
-        Form::new("MIDI Playback Preferences")
+        let recording = prefs::with(|p| p.recording);
+        let (within, flats) = record::settings(self.score());
+        let blacks = ["Sharps", "Flats"];
+        Form::new("MIDI Preferences")
+            .note("Recording")
+            .number("Ignore notes shorter than", recording.shortest, 1, 999)
+            .after("milliseconds")
+            .number("and below velocity", recording.softest, 1, 127)
+            .number("Chord notes within", within, 1, 999)
+            .after("milliseconds")
+            .radio(
+                "If no key signature, black keys use:",
+                &blacks,
+                flats as usize,
+            )
+            .check("Delete redundant accidentals", recording.delete_redundant)
+            .note("Playback")
             .number("Master velocity", now.velocity, -127, 127)
             .check("Ignore Parts' settings: their balance", !now.poly_timbral)
             .check("Feedback on note Insert and Drag", now.feedback)
@@ -151,10 +168,22 @@ impl Editor {
     }
 
     pub(super) fn set_midi(&mut self, mut asked: Answers) -> Result<Done, PasteProblem> {
+        let recording = Recording {
+            shortest: asked.number().clamp(1, 999),
+            softest: asked.number().clamp(1, 127),
+            ..prefs::with(|p| p.recording)
+        };
+        let within = asked.number().clamp(1, 999);
+        let flats = asked.choice() == 1;
+        let recording = Recording {
+            delete_redundant: asked.is_on(),
+            ..recording
+        };
         let velocity = asked.number().clamp(-127, 127);
         let (ignore, feedback, use_modifiers) = (asked.is_on(), asked.is_on(), asked.is_on());
         let new = prefs::Preferences {
             use_modifiers,
+            recording,
             ..prefs::get()
         };
         prefs::set(new).map_err(alert)?;
@@ -165,10 +194,17 @@ impl Editor {
             poly_timbral: !ignore,
             ..old
         };
-        if new == old {
+        let same = record::settings(self.score()) == (within, flats);
+        if new == old && same {
             return Ok(Done::default());
         }
         self.change_selected(|score| {
+            if !same {
+                change_headers(score, |_, h| {
+                    h.deflam_time = within as i16;
+                    h.record_flats = flats as u8;
+                })?;
+            }
             performance::set_settings(score, &new);
             Ok(String::new())
         })
