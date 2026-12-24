@@ -29,13 +29,12 @@ pub(super) fn drawing(e: &Editor) -> Vec<RenderCommand> {
     r.commands().to_vec()
 }
 
-const TOGGLES: [i32; 6] = [
+const TOGGLES: [i32; 5] = [
     code::DURATION_PROBLEMS,
     code::SYNC_LINES,
     code::INVISIBLES,
     code::SYSTEM_BOXES,
     code::COLOR_VOICES,
-    code::PIANOROLL,
 ];
 
 /// Each can be turned on and off again, which leaves the drawing as it was and nothing to

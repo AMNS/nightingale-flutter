@@ -93,6 +93,33 @@ fn modifiers() -> Vec<(u8, String)> {
 }
 
 impl Editor {
+    /// The arrow keys with the Command key: move the one thing that is selected by a pixel,
+    /// or a tuplet or octave sign that is being shaped. The error is for a beep.
+    pub fn nudge(&mut self, right: i32, down: i32, zoom: f64) -> Result<Done, PasteProblem> {
+        let things: Vec<Thing> = match self.shaping {
+            Some(thing) => vec![thing],
+            None => self.selected.iter().map(|s| Thing::Item(*s)).collect(),
+        };
+        let one = things.windows(2).all(|t| t[0].link() == t[1].link());
+        if self.mode() != 0 || self.is_stepping() || self.is_taking() || things.is_empty() || !one {
+            return Ok(Done::default());
+        }
+        let pixel = (16.0 / zoom.max(0.1)).round().max(1.0) as i32;
+        let by = ((right * pixel) as i16, (down * pixel) as i16);
+        let mut score = self.score().clone();
+        let moved = drag::nudge(&mut score, &things, by);
+        if !moved.map_err(|e| PasteProblem::Alert(self.alert(e)))? {
+            return Ok(Done::default());
+        }
+        let shaping = self.shaping;
+        let done = self.change_selected(|old| {
+            *old = score;
+            Ok(String::new())
+        });
+        self.shaping = shaping;
+        done
+    }
+
     pub(super) fn dragged_score(&self) -> Option<&InterpretedScore> {
         self.dragging.as_ref()?.score.as_ref()
     }

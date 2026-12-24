@@ -13,9 +13,20 @@ const BAR: [i16; 7] = [2, 3, 5, 6, 11, 7, 8];
 const SUBMENU: char = '\u{1b}';
 
 /// Keys with the Shift or the Option key beside the Command key, from the `xmnu`
-/// resources: menu, item, and the modifier.
-const SHIFT: [(i16, usize); 6] = [(2, 8), (2, 19), (5, 11), (6, 6), (6, 11), (11, 3)];
-const OPTION: [(i16, usize); 20] = [
+/// resources: menu, item, and the modifier. In 6.0, 821 has lost its Option key, which was
+/// left at 820, so that it has the same key as 620; here it still has it.
+const SHIFT: [(i16, usize); 9] = [
+    (2, 8),
+    (2, 19),
+    (5, 11),
+    (6, 6),
+    (6, 11),
+    (8, 4),
+    (8, 5),
+    (8, 6),
+    (11, 3),
+];
+const OPTION: [(i16, usize); 22] = [
     (2, 3),
     (2, 5),
     (2, 10),
@@ -25,6 +36,8 @@ const OPTION: [(i16, usize); 20] = [
     (3, 12),
     (3, 17),
     (3, 21),
+    (3, 23),
+    (3, 24),
     (5, 2),
     (5, 8),
     (5, 18),
@@ -34,7 +47,7 @@ const OPTION: [(i16, usize); 20] = [
     (7, 2),
     (7, 9),
     (7, 12),
-    (8, 20),
+    (8, 21),
     (11, 1),
 ];
 
@@ -155,10 +168,7 @@ mod tests {
             .filter(|i| i.key.is_some())
         {
             let before = seen.insert((i.key, i.shift, i.option), &i.text);
-            // OG has these two pairs.
-            let both = [before.map_or("", |t| t.as_str()), i.text.as_str()];
-            let known = ["Justify Systems", "Remove Modifiers"];
-            assert!(before.is_none() || known.contains(&both[1]), "{both:?}");
+            assert!(before.is_none(), "{before:?}, {}", i.text);
         }
     }
 }

@@ -5,6 +5,7 @@
 
 pub(crate) mod commands;
 mod drag;
+use crate::notelist::NotelistRecord;
 pub use drag::Pulled;
 mod files;
 mod format;
@@ -46,7 +47,7 @@ use crate::prefs;
 use crate::respace;
 use crate::time_stamps::{time_sig_dur, MAX_SAFE_MEASDUR};
 use crate::ui::tools::{Tool, ToolKind};
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 /// `MAX_L_DUR`: code of the shortest duration, a 128th.
 const MAX_L_DUR: i8 = 9;
@@ -177,6 +178,8 @@ pub struct Editor {
     patch_at: Option<MouseDrag>,
     /// `playTempoPercent`: how fast to play while recording
     pub play_percent: i32,
+    /// What Set Play Duration was last asked for
+    legato: i32,
 }
 
 /// The voice looked at.
@@ -233,6 +236,7 @@ impl Editor {
             opened: None,
             patch_at: None,
             play_percent: 100,
+            legato: 95,
         })
     }
 
@@ -243,6 +247,23 @@ impl Editor {
         let notelist = notelist.map_err(|e| e.to_string())?;
         let mut score = Self::open(&crate::notelist::editable::notelist_to_ngl(&notelist)?)?;
         score.space_out();
+        // The file format of 5.8, which this goes through, has no room for them.
+        let segments = notelist.records.iter().filter_map(|r| match r {
+            NotelistRecord::Note {
+                time,
+                staff,
+                note_num,
+                segments,
+                ..
+            } if segments[0] != 0 => Some(((*time, *staff, *note_num), *segments)),
+            _ => None,
+        });
+        let segments: HashMap<_, _> = segments.collect();
+        if !segments.is_empty() {
+            score
+                .session
+                .change_quietly(|s| super::notes::set_segments(s, &segments));
+        }
         Ok(score)
     }
 

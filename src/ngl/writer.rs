@@ -565,9 +565,9 @@ fn reconstruct_score_header_from_interpreted(score: &InterpretedScore) -> ScoreH
         show_syncs: 0,
         frame_systems: 0,
         filler_em: 0,
-        color_voices: 0,
+        color_voices: 2, // COLORVOICES_ALL
         show_invis: 0,
-        show_dur_prob: 0,
+        show_dur_prob: 1,
         record_flats: 0,
 
         // Spacing map

@@ -23,7 +23,9 @@
 - [x] Quick redraws: optimized debug builds, fonts kept, unchanged pages skipped
 - [x] Text, rehearsal marks, chord symbols, tempo marks, endings, lines, arpeggios (`texts.rs`)
 - [x] Chord slash, pedal, MIDI patch change and threader tools
-- [ ] The other tools: spacer, chord frame, MIDI pan (the last two are newer than 5.6)
+- [x] What 6.0 has in its menus and 5.6 doesn't: Add Cautionary Time Signatures, Set Play
+      Duration, Graph Mode with notehead graphs; nudging with the arrow keys; Respace for the
+      start of a system
 - [x] Selecting many things at once; deleting them; beaming notes (`select.rs`)
 - [x] Making and removing tuplets (`tuplets.rs`)
 - [x] Insertion point; cut, copy and paste (`clipboard.rs`)
@@ -53,9 +55,24 @@
 - [x] MIDI keyboards: Step Record Insert and Merge, MIDI Thru (`src/edit/record.rs`,
       `src/edit/editor/step.rs`, `nightingale/rust/src/keyboard.rs`)
 - [x] Record Insert, Record Merge, Transcribe Recording and the metronome (`src/edit/editor/take.rs`)
-- [ ] Patches, pedal, pan; other sounds than the built-in one; muted parts in MIDI files
 - [ ] N101 and N102 files: settings in the header are lost when they are saved, and those with
       dynamics can't be saved once edited
+
+### What is left of Nightingale 6.0
+The version to match is the last of `develop` (15 June 2024, "to be build 52" of 6.0), from
+doc/DetailedVersionHistory_2012ToPresent.txt and a comparison of its resources with 5.6's.
+
+- [ ] MIDI: patches, pedal and pan when playing and in MIDI files; muted parts left out of MIDI
+      files; notes of the same number on a channel held until the last ends
+- [ ] The pedal's own symbols (GRSusPedalDown and Up); chord frame, MIDI pan and Space tools
+- [ ] Beams across staves or systems; new durations inside tuplets; beams for grace notes
+- [ ] Selecting and deleting tuplets, octave signs and beams
+- [ ] The Clipboard and Search Pattern windows
+- [ ] Extracted parts: the mean of 100 and the score's spacing; no names on later systems
+- [ ] Engraver settings: stem lengths, beam slope, spacing tables
+- [ ] N106, the file format of 6.0, which has room for the colours of notehead graphs
+- Left out: Combine Parts (by request); NoteScan and Finale ETF files, MIDI Map, the Test menu;
+  Paste as Cue and artificial harmonics, which OG never finished
 
 ### Priority 2: MusicXML Import Polish
 **Status**: IN PROGRESS (parsing complete, rendering issues remain)

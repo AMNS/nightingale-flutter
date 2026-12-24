@@ -31,7 +31,7 @@ const LEFT_ALONE: &str = "Beams across staves, or that go on in another system, 
                           for this yet. They were left as they were.";
 
 /// Codes of the menu commands here: 100 times the menu's number, plus the place in it, as in
-/// Nightingale 5.6.
+/// Nightingale 6.0.
 pub mod code {
     pub const PASTE: i32 = 305;
     pub const PASTE_MERGE: i32 = 306;
@@ -69,13 +69,16 @@ pub mod code {
     pub const INVISIBLES: i32 = 712;
     pub const SYSTEM_BOXES: i32 = 713;
     pub const COLOR_VOICES: i32 = 714;
-    pub const PIANOROLL: i32 = 715;
+    pub const GRAPH_MODE: i32 = 715;
+    pub const CAUTIONARY: i32 = 326;
+    pub const PLAY_DURATION: i32 = 806;
+    pub const RESPACE: i32 = 515;
     pub const SCORE_INFO: i32 = 224;
     pub const LEFT_END: i32 = 505;
     pub const TEXT_STYLES: i32 = 506;
     pub const MEASURE_NUMBERS: i32 = 507;
     pub const PAGE_NUMBERS: i32 = 508;
-    pub const PART_MIDI: i32 = 820;
+    pub const PART_MIDI: i32 = 821;
     /// The second dialog of Define Text Styles
     pub const TEXT_STYLE: i32 = 10506;
     pub const AUTO_RESPACE: i32 = 519;
@@ -96,7 +99,7 @@ pub mod code {
     /// The second dialog of QuickChange
     pub const QUICK_VALUE: i32 = 10319;
     pub const OCTAVE_SIGN: i32 = 1109;
-    pub const TRANSPOSED_SCORE: i32 = 821;
+    pub const TRANSPOSED_SCORE: i32 = 822;
     /// The dialog of the MIDI patch change tool
     pub const PATCH: i32 = 10002;
 }
@@ -168,7 +171,9 @@ impl Editor {
             (code::INVISIBLES, true),
             (code::SYSTEM_BOXES, true),
             (code::COLOR_VOICES, true),
-            (code::PIANOROLL, true),
+            (code::GRAPH_MODE, true),
+            (code::CAUTIONARY, true),
+            (code::PLAY_DURATION, notes),
             (code::SCORE_INFO, true),
             (code::LEFT_END, true),
             (code::TEXT_STYLES, true),
@@ -220,6 +225,14 @@ impl Editor {
             code::PATCH => Some(Form::new("MIDI Patch Change").number("Patch number", 60, 0, 128)),
             preferences::MODIFIERS => Some(self.modifiers_form()),
             code::DOUBLE => self.double_form(),
+            code::GRAPH_MODE => self.graph_form(),
+            code::PLAY_DURATION => Some(
+                // `config.legatoPct`
+                Form::new("Set Play Duration")
+                    .number("Set play durations to", self.legato, 1, 500)
+                    .after("%"),
+            ),
+            code::RESPACE => self.before_first_form(),
             code::ADD_SYSTEM => self.add_system_form(),
             code::FILL_EMPTY => self.fill_form(),
             code::LOOK_AT => self.look_form(),
@@ -270,6 +283,9 @@ impl Editor {
                 _ => Overflow::Score,
             })),
             code::DOUBLE => self.double(asked),
+            code::GRAPH_MODE => Ok(self.set_graph(Some(asked))),
+            code::PLAY_DURATION => self.set_play_duration(asked.number()),
+            code::RESPACE => self.set_before_first(asked.number()),
             code::FILL_EMPTY => self.fill_empty(asked),
             code::LOOK_AT => self.look_at(asked),
             code::EXTRACT => self.extract_parts(asked),
@@ -347,8 +363,9 @@ impl Editor {
             | code::SYNC_LINES
             | code::INVISIBLES
             | code::SYSTEM_BOXES
-            | code::COLOR_VOICES
-            | code::PIANOROLL => Ok(self.toggle_view(code)),
+            | code::COLOR_VOICES => Ok(self.toggle_view(code)),
+            code::GRAPH_MODE => Ok(self.set_graph(None)),
+            code::CAUTIONARY => self.add_cautionary(),
             code::MOVE_MEASURES_UP => self.move_measures(Way::Up),
             code::MOVE_MEASURES_DOWN => self.move_measures(Way::Down),
             code::MOVE_SYSTEM_UP => self.move_system(Way::Up),
@@ -634,6 +651,17 @@ impl Editor {
         })?;
         self.selected = notes.into_iter().map(Selected::Note).collect();
         Ok(done)
+    }
+
+    /// `PLSetPlayDuration`
+    fn set_play_duration(&mut self, percent: i32) -> Result<Done, PasteProblem> {
+        self.legato = percent.clamp(1, 500);
+        let how = SetDuration {
+            written: None,
+            compact: false,
+            played: Some(self.legato),
+        };
+        self.set_duration(&how, false)
     }
 
     /// `DoCompactVoices`: remove the gaps from the voices with anything selected, in all

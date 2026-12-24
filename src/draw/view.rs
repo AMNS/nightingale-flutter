@@ -22,6 +22,39 @@ pub enum ColorVoices {
     All,
 }
 
+/// `doc->graphMode`
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum GraphMode {
+    #[default]
+    Normal,
+    /// Notes as bars that are as long as they sound
+    Pianoroll,
+    /// Noteheads as little graphs, of up to six colours, and otherwise normal notation
+    NoteheadGraphs,
+}
+
+/// Where the score header has `graphMode`
+const GRAPH_MODE: usize = 1591;
+
+impl GraphMode {
+    /// What a score says that it is shown as.
+    pub fn of(score: &InterpretedScore) -> Self {
+        let raw = score.score_header_raw.as_ref();
+        match raw.and_then(|h| h.get(GRAPH_MODE)) {
+            None | Some(0) => Self::Normal,
+            Some(2) => Self::NoteheadGraphs,
+            Some(_) => Self::Pianoroll,
+        }
+    }
+
+    pub fn keep(self, score: &mut InterpretedScore) {
+        let raw = score.score_header_raw.as_mut();
+        if let Some(b) = raw.and_then(|h| h.get_mut(GRAPH_MODE)) {
+            *b = self as u8;
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct View {
     pub color_voices: ColorVoices,
@@ -32,8 +65,7 @@ pub struct View {
     pub sync_lines: bool,
     /// A box around each system
     pub system_boxes: bool,
-    /// Notes as bars that are as long as they sound
-    pub pianoroll: bool,
+    pub graph: GraphMode,
     /// Shade measures whose durations don't add up to the time signature.
     pub duration_problems: bool,
 }

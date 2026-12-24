@@ -495,31 +495,76 @@ pub fn drag(
         }
         Thing::Item(Selected::Mark(MarkRef::Text(_))) => move_text(score, link, grip, (dx, dy)),
         Thing::Accidental(at) => move_accidental(score, at, dx),
-        Thing::Tuplet(_) | Thing::Ottava(_) => {
-            let ends = match score.get_mut(link).map(|o| &mut o.data) {
-                Some(ObjData::Tuplet(t)) => [
-                    &mut t.xd_first,
-                    &mut t.xd_last,
-                    &mut t.yd_first,
-                    &mut t.yd_last,
-                ],
-                Some(ObjData::Ottava(o)) => [
-                    &mut o.xd_first,
-                    &mut o.xd_last,
-                    &mut o.yd_first,
-                    &mut o.yd_last,
-                ],
-                _ => return Ok(()),
-            };
-            let by = [dx, dx, dy, dy];
-            ends.into_iter().zip(by).for_each(|(d, by)| add(d, by));
-        }
+        Thing::Tuplet(_) | Thing::Ottava(_) => move_span(score, link, (dx, dy)),
         Thing::Beam(_) => move_beam(score, link, grip, dy),
     }
     if let Some(o) = score.get_mut(link) {
         o.header.tweaked = true;
     }
     Ok(())
+}
+
+/// `Nudge`: move something a little. Notes and rests go only sideways, and only those of a
+/// chord that are selected. Returns whether it is something that can be.
+pub fn nudge(
+    score: &mut InterpretedScore,
+    things: &[Thing],
+    (dx, dy): (Ddist, Ddist),
+) -> Result<bool, EditError> {
+    let Some(&first) = things.first() else {
+        return Ok(false);
+    };
+    for &thing in things {
+        match thing {
+            Thing::Item(Selected::Note(at)) if dy == 0 => {
+                let note = notes_mut(score, at.sync).and_then(|v| v.get_mut(at.index));
+                if let Some(n) = note {
+                    add(&mut n.xd, dx);
+                }
+            }
+            Thing::Item(Selected::Mark(MarkRef::Slur(link, index))) => {
+                move_slur(score, link, index, Grip::Whole, (dx, dy), false)
+            }
+            Thing::Item(Selected::Mark(MarkRef::Dynamic(link))) => {
+                move_dynamic(score, link, Grip::Whole, (dx, dy))
+            }
+            Thing::Item(Selected::Mark(MarkRef::Text(link))) => {
+                let kind = score.get(link).map(|o| &o.data);
+                if !matches!(kind, Some(ObjData::Graphic(_) | ObjData::Tempo(_))) {
+                    return Ok(false);
+                }
+                // The other end of a line is from this one.
+                move_text(score, link, Grip::First, (dx, dy));
+            }
+            Thing::Tuplet(_) | Thing::Ottava(_) => move_span(score, thing.link(), (dx, dy)),
+            _ => return Ok(false),
+        }
+    }
+    if let Some(o) = score.get_mut(first.link()) {
+        o.header.tweaked = true;
+    }
+    Ok(true)
+}
+
+/// A tuplet's bracket and numbers, or an octave sign
+fn move_span(score: &mut InterpretedScore, link: Link, (dx, dy): (Ddist, Ddist)) {
+    let ends = match score.get_mut(link).map(|o| &mut o.data) {
+        Some(ObjData::Tuplet(t)) => [
+            &mut t.xd_first,
+            &mut t.xd_last,
+            &mut t.yd_first,
+            &mut t.yd_last,
+        ],
+        Some(ObjData::Ottava(o)) => [
+            &mut o.xd_first,
+            &mut o.xd_last,
+            &mut o.yd_first,
+            &mut o.yd_last,
+        ],
+        _ => return,
+    };
+    let by = [dx, dx, dy, dy];
+    ends.into_iter().zip(by).for_each(|(d, by)| add(d, by));
 }
 
 fn add(to: &mut Ddist, by: Ddist) {

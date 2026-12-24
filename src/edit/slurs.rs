@@ -11,7 +11,7 @@ use crate::context::get_context_at;
 use crate::defs::SLUR_TYPE;
 use crate::ngl::interpret::{InterpretedScore, ObjData};
 use crate::obj_types::{ANote, ASlur, ExtObjHeader, Slur, SplineSeg};
-use crate::respace::width_info;
+use crate::respace::{has_graphs, width_info};
 use crate::space_time::{stdist_to_ddist, sync_width_right, STD_LINEHT_F};
 use crate::time_stamps::measure_of;
 use std::collections::HashMap;
@@ -407,7 +407,7 @@ pub fn shape_slur(score: &mut InterpretedScore, slur: Link) {
         let key = score.get(sync).map_or(NILINK, |o| o.header.first_sub_obj);
         let notes = score.notes.get(&key).into_iter().flatten();
         let here = notes.filter(|n| n.header.staffn == staffn);
-        let widths: Vec<_> = here.map(width_info).collect();
+        let widths: Vec<_> = here.map(|n| width_info(n, has_graphs(score))).collect();
         stdist_to_ddist(sync_width_right(&widths, true) as f32, ctx.staff_height) as i32
     };
 

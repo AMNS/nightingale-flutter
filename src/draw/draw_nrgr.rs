@@ -19,7 +19,7 @@ use super::draw_utils::{
     REST_Y_OFFSET,
 };
 use super::helpers::{d2r_sum, d2r_sum3, lnspace_for_staff, TieEndpoint};
-use super::view::voice_color;
+use super::view::{voice_color, GraphMode, View};
 
 /// Compute which ledger lines are needed for a note at a given Y position.
 ///
@@ -122,15 +122,24 @@ pub fn draw_sync(
                     // Half-space for dot positioning
                     let half_sp = lnspace / 2.0;
 
-                    if ctx.view.pianoroll {
+                    if ctx.view.graph == GraphMode::Pianoroll {
                         if !anote.rest {
                             draw_pianoroll_note(anote, note_x, note_y, lnspace, renderer);
                         }
                     } else if !anote.rest {
                         // === NOTES ===
                         draw_note(
-                            anote, anote_list, note_ctx, note_x, xd_norm, note_y, l_dur, lnspace,
-                            half_sp, renderer,
+                            anote,
+                            anote_list,
+                            note_ctx,
+                            note_x,
+                            xd_norm,
+                            note_y,
+                            l_dur,
+                            lnspace,
+                            half_sp,
+                            (color, &ctx.view),
+                            renderer,
                         );
                     } else {
                         // === RESTS ===
@@ -257,11 +266,62 @@ fn draw_pianoroll_note(
     renderer: &mut dyn MusicRenderer,
 ) {
     /// `config.pianorollLenFact`, in percent
-    const LENGTH: f32 = 75.0;
+    const LENGTH: f32 = 55.0;
     let ideal = crate::space_time::ideal_space_pdur(note.play_dur as i32) / 8.0;
     let length = (ideal * LENGTH / 100.0).max(1.0) * lnspace;
     let middle = x + length / 2.0;
     renderer.line_horizontal_thick(middle, y - lnspace / 2.0, middle, y + lnspace / 2.0, length);
+}
+
+/// `GetNoteheadGraphDWidth`, in points
+pub(crate) fn graph_width_pt(l_dur: i8, lnspace: f32) -> f32 {
+    crate::space_time::graph_width(l_dur) as f32 / 8.0 * lnspace
+}
+
+/// `DrawNoteheadGraph`: bars side by side in the colours of the note's segments, or one black
+/// one. OG rounds their corners. Those of half notes and longer are hollow.
+fn draw_notehead_graph(
+    note: &ANote,
+    x: f32,
+    y: f32,
+    l_dur: i8,
+    lnspace: f32,
+    color: Color,
+    renderer: &mut dyn MusicRenderer,
+) {
+    /// `segColors`, with the colours of old QuickDraw
+    const COLORS: [Color; 9] = [
+        Color::BLACK,
+        Color::rgb(0.86, 0.03, 0.02),
+        Color::rgb(0.0, 0.39, 0.07),
+        Color::rgb(0.0, 0.0, 0.83),
+        Color::rgb(0.0, 0.67, 0.92),
+        Color::rgb(0.95, 0.03, 0.52),
+        Color::rgb(0.99, 0.95, 0.02),
+        Color::BLACK,
+        Color::rgb(1.0, 1.0, 1.0),
+    ];
+    let mut bar = |left: f32, width: f32, half_height: f32, y: f32, color: Color| {
+        let middle = left + width / 2.0;
+        renderer.set_color(color);
+        renderer.line_horizontal_thick(middle, y - half_height, middle, y + half_height, width);
+    };
+    // Those of breves aren't nearly as tall as normal ones, so OG moves them up.
+    let y = if l_dur == BREVE_L_DUR { y - lnspace } else { y };
+    let width = graph_width_pt(l_dur, lnspace);
+    let segments: Vec<u8> = note.nh_segment.into_iter().take_while(|&s| s > 0).collect();
+    let count = segments.len().max(1);
+    let stripe = width / count as f32;
+    for i in 0..count {
+        let at = segments.get(i).copied().unwrap_or(0) as usize;
+        let of_segment = COLORS.get(at).copied().unwrap_or(Color::BLACK);
+        bar(x + i as f32 * stripe, stripe, lnspace / 2.0, y, of_segment);
+    }
+    if l_dur <= HALF_L_DUR {
+        let hole = width - lnspace;
+        bar(x + lnspace / 2.0, hole, lnspace / 4.0, y, COLORS[8]);
+    }
+    renderer.set_color(color);
 }
 
 /// Draw a single note (notehead, accidental, ledger lines, stem, flag, dots).
@@ -281,15 +341,19 @@ fn draw_note(
     l_dur: i8,
     lnspace: f32,
     half_sp: f32,
+    (color, view): (Color, &View),
     renderer: &mut dyn MusicRenderer,
 ) {
+    let graphs = view.graph == GraphMode::NoteheadGraphs;
     // Small notes, SMALLSIZE
     let size = size_of(anote);
     // Draw notehead (use head_shape to select glyph)
     // Reference: DrawNRGR.cp DrawNote() line 722, GetNoteheadInfo()
     let notehead = notehead_glyph(anote.head_shape, l_dur);
 
-    if notehead != 0 {
+    if graphs {
+        // Below: over the stem, which would show in its hole
+    } else if notehead != 0 {
         renderer.music_char(note_x, note_y, MusicGlyph::smufl(notehead), size);
     } else if anote.head_shape == crate::obj_types::HeadShape::SlashShape as u8 {
         // Slash notehead: drawn as a steep filled parallelogram
@@ -483,11 +547,23 @@ fn draw_note(
         }
     }
 
+    if graphs {
+        draw_notehead_graph(anote, note_x, note_y, l_dur, lnspace, color, renderer);
+    }
+
     // Draw augmentation dots if any
     // Faithful port of DrawAugDots (DrawNRGR.cp:248-307)
     //                  + AugDotXDOffset (DrawUtils.cp:1532-1582)
     if anote.ndots > 0 && anote.y_move_dots != 0 {
-        draw_aug_dots_note(anote, note_x, note_y, l_dur, lnspace, half_sp, renderer);
+        // AugDotXDOffset: graphs are of other widths than noteheads. The two points for whole
+        // notes are its "empirical correction".
+        let past_graph = match (graphs, l_dur) {
+            (false, _) => 0.0,
+            (true, ..=WHOLE_L_DUR) => graph_width_pt(l_dur, lnspace) - 1.125 * lnspace - 2.0,
+            (true, _) => graph_width_pt(l_dur, lnspace) - 1.125 * lnspace,
+        };
+        let dots_x = note_x + past_graph;
+        draw_aug_dots_note(anote, dots_x, note_y, l_dur, lnspace, half_sp, renderer);
     }
 }
 

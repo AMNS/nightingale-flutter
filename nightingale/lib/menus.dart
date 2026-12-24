@@ -55,11 +55,11 @@ abstract final class Command {
   static const playSelection = 803;
   static const mutePart = 804;
   static const playbackSpeed = 805;
-  static const allNotesOff = 806;
-  static const recordInsert = 808;
-  static const recordMerge = 810;
-  static const stepRecordInsert = 811;
-  static const stepRecordMerge = 812;
+  static const allNotesOff = 807;
+  static const recordInsert = 809;
+  static const recordMerge = 811;
+  static const stepRecordInsert = 812;
+  static const stepRecordMerge = 813;
 
   /// The first of the sizes, and what they are.
   static const firstSize = 2501;

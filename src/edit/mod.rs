@@ -1078,4 +1078,6 @@ mod tool_tests;
 #[cfg(test)]
 mod tuplet_tests;
 #[cfg(test)]
+mod version6_tests;
+#[cfg(test)]
 pub(crate) mod view_tests;

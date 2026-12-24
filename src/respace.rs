@@ -10,6 +10,7 @@
 use crate::basic_types::{Ddist, Link, NILINK};
 use crate::context::get_context_at;
 use crate::defs::WHOLEMR_L_DUR;
+use crate::draw::view::GraphMode;
 use crate::ngl::interpret::{InterpretedScore, ObjData};
 use crate::obj_types::{ANote, ATimeSig, PsMeasType};
 use crate::space_time::{
@@ -45,7 +46,12 @@ fn space_map(score: &InterpretedScore) -> [f32; 9] {
     map
 }
 
-pub(crate) fn width_info(n: &ANote) -> NoteWidthInfo {
+/// Whether noteheads are graphs, which are of other widths.
+pub(crate) fn has_graphs(score: &InterpretedScore) -> bool {
+    GraphMode::of(score) == GraphMode::NoteheadGraphs
+}
+
+pub(crate) fn width_info(n: &ANote, graph: bool) -> NoteWidthInfo {
     NoteWidthInfo {
         l_dur: n.header.sub_type,
         ndots: n.ndots,
@@ -58,6 +64,7 @@ pub(crate) fn width_info(n: &ANote) -> NoteWidthInfo {
         courtesy_acc: n.courtesy_acc != 0,
         note_to_left: n.other_stem_side && n.ystem > n.yd,
         note_to_right: n.other_stem_side && n.ystem <= n.yd,
+        graph,
     }
 }
 
@@ -128,7 +135,7 @@ impl Item {
 }
 
 /// Widths of the notes of a sync, by staff.
-fn sync_extents(notes: &[ANote]) -> BTreeMap<i8, Extent> {
+fn sync_extents(notes: &[ANote], graphs: bool) -> BTreeMap<i8, Extent> {
     let mut staves: BTreeMap<i8, Vec<&ANote>> = BTreeMap::new();
     for n in notes {
         staves.entry(n.header.staffn).or_default().push(n);
@@ -143,7 +150,7 @@ fn sync_extents(notes: &[ANote]) -> BTreeMap<i8, Extent> {
                 NoteWidthInfo {
                     note_to_left: n.other_stem_side && stem_down,
                     note_to_right: n.other_stem_side && !stem_down,
-                    ..width_info(n)
+                    ..width_info(n, graphs)
                 }
             })
             .collect();
@@ -166,14 +173,14 @@ fn extents(score: &InterpretedScore, link: Link) -> BTreeMap<i8, Extent> {
     match &obj.data {
         ObjData::Sync(_) => {
             let notes = score.notes.get(key).map_or(&[][..], |v| v);
-            sync_extents(notes)
+            sync_extents(notes, has_graphs(score))
         }
         ObjData::GrSync(_) => {
             let notes = score.grnotes.get(key).map_or(&[][..], |v| v);
             let mut staves: BTreeMap<i8, Vec<NoteWidthInfo>> = BTreeMap::new();
             for n in notes {
                 let on_staff = staves.entry(n.header.staffn).or_default();
-                on_staff.push(width_info(n));
+                on_staff.push(width_info(n, false));
             }
             let widths = staves.into_iter();
             widths
@@ -503,7 +510,7 @@ fn heads_width(score: &InterpretedScore, sync: Link) -> i16 {
             .or_default()
             .push(NoteWidthInfo {
                 note_to_right: n.other_stem_side && !stem_down,
-                ..width_info(n)
+                ..width_info(n, has_graphs(score))
             });
     }
     let widths = staves.values().map(|w| sync_width_right(w, true));
@@ -774,7 +781,7 @@ fn center_whole_meas_rests(
                 };
                 for n in score.notes.get_mut(&key).into_iter().flatten() {
                     if n.rest && n.header.sub_type <= WHOLEMR_L_DUR {
-                        let rest_width = to_ddist(sync_width_right(&[width_info(n)], false));
+                        let rest_width = to_ddist(sync_width_right(&[width_info(n, false)], false));
                         n.xd = (center - rest_width / 2 - xd) as Ddist;
                     }
                 }

@@ -792,6 +792,7 @@ pub fn notelist_to_score_with_config(
                     courtesy_acc: false,
                     note_to_left: false,
                     note_to_right: false,
+                    graph: false,
                 })
                 .collect();
 

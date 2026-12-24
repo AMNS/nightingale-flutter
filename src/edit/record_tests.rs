@@ -199,9 +199,9 @@ fn step_record_merge() {
     assert!(faults(e.score()).is_empty());
 }
 
-const RECORD_INSERT: i32 = 808;
-const TRANSCRIBE: i32 = 809;
-const RECORD_MERGE: i32 = 810;
+const RECORD_INSERT: i32 = 809;
+const TRANSCRIBE: i32 = 810;
+const RECORD_MERGE: i32 = 811;
 
 /// A melody of (start, end, key), in milliseconds, as messages
 fn played(notes: &[(f64, f64, u8)]) -> Vec<(f64, Vec<u8>)> {

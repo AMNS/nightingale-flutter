@@ -17,7 +17,7 @@ text = "-"
 id = 3
 title = "Edit"
 mdef_id = 19999
-enable_flags = 4290476795
+enable_flags = 4256922363
 
 [[menu.items]]
 text = "Undo"
@@ -109,6 +109,12 @@ key = "J"
 [[menu.items]]
 text = "Search Again"
 key = "K"
+
+[[menu.items]]
+text = "-"
+
+[[menu.items]]
+text = "Add Cautionary Time Signatures"
 
 [[menu]]
 id = 4
@@ -305,7 +311,7 @@ text = "Show System Boxes"
 text = "Color Voices"
 
 [[menu.items]]
-text = "Pianoroll"
+text = "Graph Mode"
 
 [[menu.items]]
 text = "-"
@@ -333,11 +339,11 @@ mdef_id = 19999
 enable_flags = 4294962935
 
 [[menu.items]]
-text = "Add Part/Staff..."
+text = "Add Parts..."
 key = "A"
 
 [[menu.items]]
-text = "Delete Part/Staff"
+text = "Delete Part"
 key = "D"
 
 [[menu.items]]
@@ -1442,10 +1448,10 @@ mdef_id = 129
 enable_flags = 4294967295
 
 [[menu.items]]
-text = "Visibility"
+text = "Normal"
 
 [[menu.items]]
-text = "Size"
+text = "Small"
 
 [[menu]]
 id = 142
@@ -1562,7 +1568,7 @@ text = "Combine Parts..."
 text = "-"
 
 [[menu.items]]
-text = "Left End of Systems…"
+text = "System Left-End Labels…"
 
 [[menu.items]]
 text = "Define Text Styles…"
@@ -1742,7 +1748,7 @@ key = "Q"
 [[menu]]
 id = 8
 title = "Play/Rec"
-enable_flags = 4294434687
+enable_flags = 4293902079
 
 [[menu.items]]
 text = "Play Entire"
@@ -1762,6 +1768,10 @@ text = "Mute Part..."
 [[menu.items]]
 text = "Relative Playback Speed..."
 key = "0"
+
+[[menu.items]]
+text = "Set Play Duration..."
+key = "D"
 
 [[menu.items]]
 text = "ALL NOTES OFF"
@@ -1982,8 +1992,8 @@ text = "1"
 [[dialog.items]]
 kind = 8
 disabled = true
-rect = [44, 88, 59, 135]
-text = "parts"
+rect = [44, 88, 60, 135]
+text = "part(s)"
 
 [[dialog.items]]
 kind = 8
@@ -2000,14 +2010,14 @@ text = "1"
 [[dialog.items]]
 kind = 8
 disabled = true
-rect = [69, 87, 86, 177]
-text = "staves each"
+rect = [69, 87, 86, 168]
+text = "staff/staves each"
 
 [[dialog.items]]
 kind = 8
 disabled = true
-rect = [12, 74, 28, 178]
-text = "Add Part/Staff"
+rect = [12, 100, 28, 168]
+text = "Add Parts"
 
 [[dialog]]
 id = 457
@@ -3495,64 +3505,70 @@ data = ""
 [[dialog]]
 id = 653
 items_id = 653
-bounds = [70, 135, 172, 429]
+bounds = [70, 135, 204, 431]
 proc_id = 1
 title = "  (Crowding dialog)"
 
 [[dialog.items]]
 kind = 4
-rect = [75, 156, 95, 282]
+rect = [105, 182, 125, 282]
 text = "OK"
 
 [[dialog.items]]
 kind = 4
-rect = [75, 12, 95, 138]
+rect = [105, 68, 125, 168]
 text = "Cancel"
 
 [[dialog.items]]
 kind = 16
 disabled = true
-rect = [30, 157, 45, 192]
+rect = [34, 157, 49, 192]
 text = " "
 
 [[dialog.items]]
 kind = 64
 disabled = true
-rect = [25, 136, 51, 153]
+rect = [29, 136, 55, 153]
 data = "0320"
 
 [[dialog.items]]
 kind = 0
-rect = [29, 139, 38, 150]
+rect = [33, 139, 42, 150]
 data = ""
 
 [[dialog.items]]
 kind = 0
-rect = [38, 139, 47, 150]
+rect = [42, 139, 51, 150]
 data = ""
 
 [[dialog.items]]
 kind = 8
 disabled = true
-rect = [30, 199, 45, 284]
+rect = [34, 199, 49, 284]
 text = "% of normal"
 
 [[dialog.items]]
 kind = 8
 disabled = true
-rect = [30, 9, 45, 93]
+rect = [34, 9, 49, 93]
 text = "Respace to:"
 
 [[dialog.items]]
 kind = 64
-rect = [24, 111, 51, 138]
+rect = [28, 111, 55, 138]
 data = "032a"
 
 [[dialog.items]]
 kind = 8
 disabled = true
-rect = [5, 5, 23, 293]
+rect = [9, 9, 27, 293]
 text = 'Selected measures" spacing is xxx to yyy%.'
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [60, 9, 92, 262]
+text = "Regardless of percent, Nightingale will try to prevent overlapping symbols."
 
 [[dialog]]
 id = 660
@@ -3600,25 +3616,25 @@ text = "OK"
 
 [[dialog.items]]
 kind = 0
-rect = [25, 221, 121, 417]
+rect = [29, 235, 125, 431]
 data = ""
 
 [[dialog.items]]
 kind = 8
 disabled = true
-rect = [25, 4, 121, 214]
-text = 'Nightingale can"t merge here because the material you"ve copied and are now trying to merge has rhythm conflicts or barline conflicts with the voice(s) in this list.'
+rect = [29, 6, 125, 228]
+text = 'Nightingale can"t merge here because the material you"re trying to merge has rhythm conflicts with the voice(s) in this list, or the voice(s) is/are already in use here.'
 
 [[dialog.items]]
 kind = 8
 disabled = true
-rect = [132, 5, 183, 416]
+rect = [136, 7, 186, 418]
 text = "For each voice listed, Copy its material separately; use Look at One Voice to select a new or unused voice; and then Paste Merge again."
 
 [[dialog.items]]
 kind = 8
 disabled = true
-rect = [3, 93, 19, 331]
+rect = [7, 103, 23, 341]
 text = 'Can"t Paste Merge: Rhythm Conflict'
 
 [[dialog]]
@@ -3754,162 +3770,6 @@ kind = 8
 disabled = true
 rect = [11, 252, 29, 322]
 text = "measures"
-
-[[dialog]]
-id = 699
-items_id = 699
-bounds = [45, 8, 311, 562]
-proc_id = 1
-go_away = true
-title = "   Title"
-
-[[dialog.items]]
-kind = 4
-rect = [233, 474, 254, 541]
-text = "OK"
-
-[[dialog.items]]
-kind = 4
-rect = [200, 474, 223, 541]
-text = "Cancel"
-
-[[dialog.items]]
-kind = 8
-disabled = true
-rect = [4, 365, 20, 528]
-text = "Transposition and Range\r        "
-
-[[dialog.items]]
-kind = 6
-rect = [74, 386, 90, 458]
-text = "top:"
-
-[[dialog.items]]
-kind = 6
-rect = [99, 370, 114, 460]
-text = "transpose:"
-
-[[dialog.items]]
-kind = 6
-rect = [124, 386, 140, 458]
-text = "bottom:"
-
-[[dialog.items]]
-kind = 8
-disabled = true
-rect = [170, 8, 185, 100]
-text = "Part name"
-
-[[dialog.items]]
-kind = 16
-rect = [189, 8, 205, 200]
-text = ""
-
-[[dialog.items]]
-kind = 8
-disabled = true
-rect = [214, 8, 230, 101]
-text = "Abbreviation"
-
-[[dialog.items]]
-kind = 16
-rect = [233, 8, 249, 162]
-text = "   "
-
-[[dialog.items]]
-kind = 0
-rect = [21, 8, 167, 200]
-data = ""
-
-[[dialog.items]]
-kind = 4
-rect = [80, 249, 100, 292]
-text = "Up"
-
-[[dialog.items]]
-kind = 4
-rect = [112, 249, 132, 292]
-text = "Down"
-
-[[dialog.items]]
-kind = 8
-disabled = true
-rect = [3, 8, 18, 130]
-text = "Instruments"
-
-[[dialog.items]]
-kind = 5
-rect = [161, 16704, 181, 16802]
-text = "Nonpitched"
-
-[[dialog.items]]
-kind = 16
-rect = [164, 16600, 180, 16624]
-text = "UNUSED"
-
-[[dialog.items]]
-kind = 16
-rect = [164, 16641, 180, 16669]
-text = "UNUSED"
-
-[[dialog.items]]
-kind = 16
-rect = [234, 415, 250, 449]
-text = "-128"
-
-[[dialog.items]]
-kind = 8
-disabled = true
-rect = [144, 16592, 159, 16633]
-text = "Chan.UNUSED"
-
-[[dialog.items]]
-kind = 8
-disabled = true
-rect = [214, 290, 230, 333]
-text = "Sound"
-
-[[dialog.items]]
-kind = 8
-disabled = true
-rect = [201, 406, 215, 460]
-text = "Balance"
-
-[[dialog.items]]
-kind = 0
-disabled = true
-rect = [6, 299, 198, 363]
-data = ""
-
-[[dialog.items]]
-kind = 0
-disabled = true
-rect = [74, 461, 149, 485]
-data = ""
-
-[[dialog.items]]
-kind = 8
-disabled = true
-rect = [213, 404, 229, 460]
-text = "Velocity"
-
-[[dialog.items]]
-kind = 0
-disabled = true
-rect = [232, 170, 251, 286]
-data = ""
-
-[[dialog.items]]
-kind = 8
-disabled = true
-rect = [214, 170, 230, 221]
-text = "Device"
-
-[[dialog.items]]
-kind = 0
-disabled = true
-rect = [232, 290, 251, 406]
-data = ""
 
 [[dialog]]
 id = 700
@@ -4247,94 +4107,6 @@ kind = 8
 disabled = true
 rect = [31, 199, 47, 288]
 text = "(range)"
-
-[[dialog]]
-id = 706
-items_id = 706
-bounds = [66, 47, 266, 415]
-proc_id = 1
-go_away = true
-title = "   Title"
-
-[[dialog.items]]
-kind = 4
-rect = [168, 280, 188, 352]
-text = "OK"
-
-[[dialog.items]]
-kind = 4
-rect = [168, 196, 188, 268]
-text = "Cancel"
-
-[[dialog.items]]
-kind = 8
-disabled = true
-rect = [6, 104, 22, 265]
-text = "Instrument MIDI Settings"
-
-[[dialog.items]]
-kind = 8
-disabled = true
-rect = [38, 12, 54, 104]
-text = "Part name:"
-
-[[dialog.items]]
-kind = 8
-disabled = true
-rect = [38, 106, 54, 298]
-text = ""
-
-[[dialog.items]]
-kind = 8
-disabled = true
-rect = [57, 12, 73, 104]
-text = "Abbreviation:"
-
-[[dialog.items]]
-kind = 8
-disabled = true
-rect = [57, 106, 73, 298]
-text = "   "
-
-[[dialog.items]]
-kind = 0
-rect = [124, 160, 143, 292]
-data = ""
-
-[[dialog.items]]
-kind = 0
-disabled = true
-rect = [124, 12, 143, 144]
-data = ""
-
-[[dialog.items]]
-kind = 16
-rect = [126, 312, 142, 346]
-text = "-128"
-
-[[dialog.items]]
-kind = 8
-disabled = true
-rect = [104, 160, 119, 217]
-text = "Sound"
-
-[[dialog.items]]
-kind = 8
-disabled = true
-rect = [104, 12, 120, 87]
-text = "Device"
-
-[[dialog.items]]
-kind = 8
-disabled = true
-rect = [86, 304, 102, 360]
-text = "Balance"
-
-[[dialog.items]]
-kind = 8
-disabled = true
-rect = [104, 304, 120, 362]
-text = "Velocity"
 
 [[dialog]]
 id = 711
@@ -4832,19 +4604,19 @@ text = "Alternate left/right"
 [[dialog]]
 id = 736
 items_id = 736
-bounds = [29, 39, 487, 425]
+bounds = [29, 39, 495, 435]
 proc_id = 1
 go_away = true
 title = ""
 
 [[dialog.items]]
 kind = 4
-rect = [427, 296, 447, 374]
+rect = [435, 300, 453, 378]
 text = "OK"
 
 [[dialog.items]]
 kind = 4
-rect = [427, 204, 447, 278]
+rect = [435, 208, 453, 282]
 text = "Cancel"
 
 [[dialog.items]]
@@ -4966,97 +4738,97 @@ text = "1234"
 
 [[dialog.items]]
 kind = 7
-rect = [182, 280, 202, 376]
+rect = [190, 280, 208, 376]
 data = "00cc"
 
 [[dialog.items]]
 kind = 64
 disabled = true
-rect = [205, 20, 210, 374]
+rect = [213, 20, 218, 380]
 data = "0096"
 
 [[dialog.items]]
 kind = 8
 disabled = true
-rect = [210, 19, 223, 70]
+rect = [218, 19, 231, 70]
 text = "Header"
 
 [[dialog.items]]
 kind = 8
 disabled = true
-rect = [228, 30, 244, 74]
+rect = [236, 30, 252, 74]
 text = "Left"
 
 [[dialog.items]]
 kind = 8
 disabled = true
-rect = [249, 30, 265, 74]
+rect = [257, 30, 273, 74]
 text = "Center"
 
 [[dialog.items]]
 kind = 8
 disabled = true
-rect = [270, 30, 286, 74]
+rect = [278, 30, 294, 74]
 text = "Right"
 
 [[dialog.items]]
 kind = 16
-rect = [228, 80, 241, 359]
+rect = [236, 80, 249, 359]
 text = ""
 
 [[dialog.items]]
 kind = 16
-rect = [249, 80, 262, 359]
+rect = [257, 80, 270, 359]
 text = ""
 
 [[dialog.items]]
 kind = 16
-rect = [270, 80, 283, 359]
+rect = [278, 80, 291, 359]
 text = ""
 
 [[dialog.items]]
 kind = 8
 disabled = true
-rect = [293, 19, 306, 68]
+rect = [301, 19, 314, 68]
 text = "Footer"
 
 [[dialog.items]]
 kind = 8
 disabled = true
-rect = [311, 30, 327, 74]
+rect = [319, 30, 335, 74]
 text = "Left"
 
 [[dialog.items]]
 kind = 8
 disabled = true
-rect = [332, 30, 348, 74]
+rect = [340, 30, 356, 74]
 text = "Center"
 
 [[dialog.items]]
 kind = 8
 disabled = true
-rect = [353, 30, 369, 74]
+rect = [361, 30, 377, 74]
 text = "Right"
 
 [[dialog.items]]
 kind = 16
-rect = [311, 80, 324, 359]
+rect = [319, 80, 332, 359]
 text = ""
 
 [[dialog.items]]
 kind = 16
-rect = [332, 80, 345, 359]
+rect = [340, 80, 353, 359]
 text = ""
 
 [[dialog.items]]
 kind = 16
-rect = [353, 80, 366, 359]
+rect = [361, 80, 374, 359]
 text = ""
 
 [[dialog.items]]
 kind = 8
 disabled = true
-rect = [380, 20, 416, 319]
+rect = [388, 20, 424, 319]
 text = 'Type "%" in any text box to show the current page number.'
 
 [[dialog]]
@@ -5079,8 +4851,13 @@ text = "Cancel"
 [[dialog.items]]
 kind = 8
 disabled = true
-rect = [3, 99, 19, 185]
+rect = [6, 99, 22, 185]
 text = "Fancy Tuplet"
+
+[[dialog.items]]
+kind = 0
+rect = [25, 42, 52, 68]
+data = ""
 
 [[dialog.items]]
 kind = 8
@@ -5091,22 +4868,22 @@ text = "99"
 [[dialog.items]]
 kind = 8
 disabled = true
-rect = [29, 129, 45, 225]
+rect = [29, 125, 45, 221]
 text = "in the time of"
 
 [[dialog.items]]
 kind = 16
-rect = [29, 233, 45, 261]
+rect = [29, 229, 45, 257]
 text = "99"
 
 [[dialog.items]]
 kind = 6
-rect = [64, 8, 80, 131]
+rect = [64, 8, 80, 128]
 text = "Show both"
 
 [[dialog.items]]
 kind = 6
-rect = [81, 8, 97, 129]
+rect = [81, 8, 97, 128]
 text = "Show left only"
 
 [[dialog.items]]
@@ -5115,26 +4892,20 @@ rect = [98, 8, 114, 126]
 text = "Show neither"
 
 [[dialog.items]]
-kind = 0
-disabled = true
-rect = [64, 134, 136, 278]
-data = ""
-
-[[dialog.items]]
 kind = 5
-rect = [120, 8, 136, 129]
+rect = [120, 8, 136, 128]
 text = "Show bracket"
 
 [[dialog.items]]
 kind = 0
 disabled = true
-rect = [25, 42, 52, 74]
+rect = [64, 130, 136, 274]
 data = ""
 
 [[dialog.items]]
 kind = 8
 disabled = true
-rect = [29, 230, 45, 258]
+rect = [29, 226, 45, 254]
 text = "xx"
 
 [[dialog.items]]
@@ -5292,60 +5063,50 @@ text = "Notation Style for Future Entries only:"
 [[dialog]]
 id = 761
 items_id = 761
-bounds = [115, 198, 350, 479]
+bounds = [115, 198, 395, 520]
 proc_id = 1
 title = ""
 
 [[dialog.items]]
 kind = 4
-rect = [205, 196, 225, 266]
+rect = [249, 240, 269, 310]
 text = "OK"
 
 [[dialog.items]]
 kind = 4
-rect = [205, 112, 225, 182]
+rect = [249, 164, 269, 234]
 text = "Cancel"
 
 [[dialog.items]]
-kind = 5
+kind = 8
 rect = [10, 7, 26, 238]
 text = "Set durations of selected notes"
 
 [[dialog.items]]
-kind = 0
-rect = [91, 69, 118, 99]
-data = ""
+kind = 16
+rect = [215, 173, 231, 199]
+text = "199"
 
 [[dialog.items]]
 kind = 5
-rect = [96, 126, 112, 212]
-text = ""
-
-[[dialog.items]]
-kind = 5
-rect = [130, 24, 146, 273]
+rect = [182, 24, 198, 273]
 text = "Remove gaps in voices afterwards"
 
 [[dialog.items]]
 kind = 5
-rect = [166, 7, 184, 168]
+rect = [214, 7, 232, 168]
 text = "Set play durations to"
 
 [[dialog.items]]
-kind = 16
-rect = [167, 173, 183, 199]
-text = "199"
+kind = 0
+rect = [91, 61, 169, 277]
+data = ""
 
 [[dialog.items]]
 kind = 8
 disabled = true
-rect = [167, 204, 182, 224]
+rect = [215, 204, 230, 224]
 text = "%"
-
-[[dialog.items]]
-kind = 64
-rect = [100, 144, 109, 211]
-data = "01f4"
 
 [[dialog.items]]
 kind = 16
@@ -5370,36 +5131,35 @@ text = "Set durations to:       \u0011S"
 [[dialog]]
 id = 763
 items_id = 763
-bounds = [102, 100, 202, 338]
+bounds = [102, 100, 268, 420]
 proc_id = 1
 title = ""
 
 [[dialog.items]]
 kind = 4
-rect = [70, 136, 90, 224]
+rect = [134, 218, 154, 306]
 text = "OK"
 
 [[dialog.items]]
 kind = 4
-rect = [70, 34, 90, 122]
+rect = [134, 116, 154, 204]
 text = "Cancel"
 
 [[dialog.items]]
 kind = 8
 disabled = true
-rect = [26, 20, 42, 160]
+rect = [18, 20, 34, 160]
 text = "Change modifier to:"
 
 [[dialog.items]]
 kind = 0
-disabled = true
-rect = [22, 168, 49, 198]
+rect = [14, 160, 118, 304]
 data = ""
 
 [[dialog]]
 id = 765
 items_id = 765
-bounds = [102, 100, 246, 432]
+bounds = [102, 100, 246, 426]
 proc_id = 1
 title = ""
 
@@ -5421,8 +5181,7 @@ text = "Transcribe Recording in measures ^0 thru ^1:"
 
 [[dialog.items]]
 kind = 0
-disabled = true
-rect = [26, 69, 53, 99]
+rect = [26, 69, 53, 95]
 data = ""
 
 [[dialog.items]]
@@ -5621,129 +5380,128 @@ text = "(tempo=^3)"
 [[dialog]]
 id = 778
 items_id = 778
-bounds = [59, 120, 328, 412]
+bounds = [59, 120, 330, 418]
 proc_id = 1
 title = ""
 
 [[dialog.items]]
 kind = 4
-rect = [237, 211, 257, 277]
+rect = [241, 213, 261, 279]
 text = "OK"
 
 [[dialog.items]]
 kind = 4
-rect = [237, 128, 257, 198]
+rect = [241, 130, 261, 200]
 text = "Cancel"
 
 [[dialog.items]]
 kind = 8
 disabled = true
-rect = [6, 7, 22, 77]
+rect = [10, 9, 26, 79]
 text = 'MIDI file "'
 
 [[dialog.items]]
 kind = 0
-disabled = true
-rect = [87, 109, 114, 139]
+rect = [91, 111, 118, 137]
 data = ""
 
 [[dialog.items]]
 kind = 5
-rect = [137, 22, 153, 183]
+rect = [141, 24, 157, 185]
 text = "Guess beams by beat"
 
 [[dialog.items]]
 kind = 6
-rect = [92, 6, 110, 106]
+rect = [96, 8, 114, 108]
 text = "Quantize to:"
 
 [[dialog.items]]
 kind = 6
-rect = [158, 6, 176, 134]
+rect = [162, 8, 180, 136]
 text = "No quantization"
 
 [[dialog.items]]
 kind = 8
 disabled = true
-rect = [22, 14, 38, 75]
+rect = [26, 16, 42, 77]
 text = "contains"
 
 [[dialog.items]]
 kind = 8
 disabled = true
-rect = [6, 76, 22, 277]
+rect = [10, 78, 26, 279]
 text = "fnfnfn"
 
 [[dialog.items]]
 kind = 8
 disabled = true
-rect = [22, 74, 37, 116]
+rect = [26, 76, 41, 112]
 text = "nnn"
 
 [[dialog.items]]
 kind = 8
 disabled = true
-rect = [22, 118, 37, 176]
+rect = [26, 118, 41, 176]
 text = "notes in"
 
 [[dialog.items]]
 kind = 8
 disabled = true
-rect = [22, 177, 37, 195]
+rect = [26, 177, 41, 195]
 text = "tt"
 
 [[dialog.items]]
 kind = 8
 disabled = true
-rect = [22, 197, 37, 249]
+rect = [26, 197, 41, 249]
 text = "tracks."
 
 [[dialog.items]]
 kind = 8
 disabled = true
-rect = [41, 7, 73, 279]
+rect = [45, 9, 77, 281]
 text = "(Note attack grid)"
 
 [[dialog.items]]
 kind = 64
-rect = [75, 7, 80, 283]
+rect = [79, 9, 84, 285]
 data = "0096"
 
 [[dialog.items]]
 kind = 4
-rect = [237, 9, 257, 80]
+rect = [241, 11, 261, 82]
 text = "Info…"
 
 [[dialog.items]]
 kind = 5
-rect = [120, 22, 136, 183]
+rect = [124, 24, 140, 185]
 text = "Recognize triplets"
 
 [[dialog.items]]
 kind = 8
 disabled = true
-rect = [204, 8, 220, 166]
+rect = [208, 10, 224, 168]
 text = "Transcribe only the first"
 
 [[dialog.items]]
 kind = 16
-rect = [204, 169, 220, 207]
+rect = [208, 171, 224, 209]
 text = ""
 
 [[dialog.items]]
 kind = 8
 disabled = true
-rect = [204, 214, 220, 258]
+rect = [208, 216, 224, 260]
 text = "bars."
 
 [[dialog.items]]
 kind = 5
-rect = [183, 6, 199, 166]
+rect = [187, 8, 203, 168]
 text = "Add clef changes"
 
 [[dialog.items]]
 kind = 16
-rect = [101, 16593, 117, 16646]
+rect = [105, 16595, 121, 16648]
 text = "dummy"
 
 [[dialog]]
@@ -6546,57 +6304,57 @@ text = "/"
 [[dialog]]
 id = 836
 items_id = 836
-bounds = [92, 131, 172, 335]
+bounds = [92, 131, 172, 327]
 proc_id = 1
 title = ""
 
 [[dialog.items]]
 kind = 4
-rect = [49, 110, 69, 188]
+rect = [49, 108, 69, 172]
 text = "OK"
 
 [[dialog.items]]
 kind = 4
-rect = [49, 12, 69, 90]
+rect = [49, 12, 69, 88]
 text = "Cancel"
 
 [[dialog.items]]
 kind = 8
 disabled = true
-rect = [11, 6, 29, 118]
-text = "Patch Change"
+rect = [11, 10, 27, 122]
+text = "Change to patch"
 
 [[dialog.items]]
 kind = 16
-rect = [11, 126, 27, 186]
+rect = [11, 132, 27, 172]
 text = "127"
 
 [[dialog]]
 id = 837
 items_id = 837
-bounds = [92, 131, 172, 335]
+bounds = [92, 131, 172, 329]
 proc_id = 1
 title = ""
 
 [[dialog.items]]
 kind = 4
-rect = [49, 110, 69, 188]
+rect = [49, 110, 69, 174]
 text = "OK"
 
 [[dialog.items]]
 kind = 4
-rect = [49, 12, 69, 90]
+rect = [49, 12, 69, 88]
 text = "Cancel"
 
 [[dialog.items]]
 kind = 8
 disabled = true
-rect = [11, 6, 29, 118]
+rect = [11, 8, 30, 114]
 text = "Pan Setting"
 
 [[dialog.items]]
 kind = 16
-rect = [11, 126, 27, 186]
+rect = [11, 126, 27, 176]
 text = "127"
 
 [[dialog]]
@@ -6921,44 +6679,44 @@ text = "Cancel"
 [[dialog.items]]
 kind = 8
 disabled = true
-rect = [28, 7, 44, 90]
+rect = [32, 11, 48, 94]
 text = "in measures"
 
 [[dialog.items]]
 kind = 16
 disabled = true
-rect = [28, 96, 44, 126]
+rect = [32, 100, 48, 130]
 text = "99"
 
 [[dialog.items]]
 kind = 8
 disabled = true
-rect = [28, 131, 43, 188]
+rect = [32, 135, 47, 192]
 text = "through"
 
 [[dialog.items]]
 kind = 16
 disabled = true
-rect = [28, 193, 44, 223]
+rect = [32, 197, 48, 227]
 text = "99"
 
 [[dialog.items]]
 kind = 8
 disabled = true
-rect = [3, 5, 19, 326]
+rect = [7, 9, 23, 324]
 text = "Fill Empty Measures with whole-measure rests"
 
 [[dialog]]
 id = 880
 items_id = 880
-bounds = [105, 80, 314, 420]
+bounds = [105, 80, 314, 424]
 proc_id = 1
 go_away = true
 title = ""
 
 [[dialog.items]]
 kind = 4
-rect = [179, 250, 199, 324]
+rect = [179, 256, 199, 326]
 text = "OK"
 
 [[dialog.items]]
@@ -6981,36 +6739,36 @@ data = ""
 [[dialog]]
 id = 890
 items_id = 890
-bounds = [133, 85, 358, 498]
+bounds = [133, 85, 413, 511]
 proc_id = 1
 go_away = true
 title = ""
 
 [[dialog.items]]
 kind = 4
-rect = [194, 335, 214, 403]
+rect = [250, 339, 270, 407]
 text = "OK"
 
 [[dialog.items]]
 kind = 0
 disabled = true
-rect = [2, 4, 186, 408]
+rect = [2, 4, 242, 420]
 data = ""
 
 [[dialog.items]]
 kind = 4
-rect = [194, 6, 214, 78]
+rect = [250, 6, 270, 78]
 text = "Previous"
 
 [[dialog.items]]
 kind = 4
-rect = [194, 86, 214, 158]
+rect = [250, 86, 270, 158]
 text = "Next"
 
 [[dialog.items]]
 kind = 0
 disabled = true
-rect = [194, 168, 216, 319]
+rect = [250, 168, 272, 319]
 data = ""
 
 [[dialog]]
@@ -7343,19 +7101,19 @@ text = "789"
 [[dialog]]
 id = 960
 items_id = 960
-bounds = [72, 92, 444, 496]
+bounds = [72, 92, 448, 496]
 proc_id = 1
 go_away = true
 title = ""
 
 [[dialog.items]]
 kind = 4
-rect = [344, 307, 362, 387]
+rect = [348, 307, 366, 387]
 text = "Find Next"
 
 [[dialog.items]]
 kind = 4
-rect = [344, 230, 362, 294]
+rect = [348, 230, 366, 294]
 text = "Cancel"
 
 [[dialog.items]]
@@ -7399,133 +7157,133 @@ text = "absolute, any octave"
 [[dialog.items]]
 kind = 8
 disabled = true
-rect = [146, 40, 162, 108]
+rect = [148, 40, 164, 108]
 text = "Tolerance"
 
 [[dialog.items]]
 kind = 16
-rect = [146, 113, 162, 143]
+rect = [148, 113, 164, 143]
 text = ""
 
 [[dialog.items]]
 kind = 8
 disabled = true
-rect = [145, 150, 161, 222]
-text = "semitones"
+rect = [147, 150, 163, 222]
+text = "semitone(s)"
 
 [[dialog.items]]
 kind = 5
-rect = [166, 60, 182, 360]
+rect = [170, 60, 186, 360]
 text = "always preserve contour"
 
 [[dialog.items]]
 kind = 8
 disabled = true
-rect = [186, 42, 202, 164]
+rect = [190, 42, 206, 164]
 text = "Max. transposition"
 
 [[dialog.items]]
 kind = 16
-rect = [187, 170, 201, 200]
+rect = [191, 170, 205, 200]
 text = ""
 
 [[dialog.items]]
 kind = 8
 disabled = true
-rect = [186, 207, 202, 370]
-text = "semitones"
+rect = [190, 207, 206, 370]
+text = "semitone(s)"
 
 [[dialog.items]]
 kind = 5
-rect = [209, 20, 225, 354]
+rect = [213, 20, 229, 354]
 text = "Match duration (notated, ignoring tuplets)"
 
 [[dialog.items]]
 kind = 6
-rect = [229, 40, 245, 172]
+rect = [233, 40, 249, 172]
 text = "preserve contour"
 
 [[dialog.items]]
 kind = 6
-rect = [229, 183, 245, 263]
+rect = [233, 183, 249, 263]
 text = "relative"
 
 [[dialog.items]]
 kind = 6
-rect = [230, 276, 246, 354]
+rect = [234, 276, 250, 354]
 text = "absolute"
 
 [[dialog.items]]
 kind = 8
 disabled = true
-rect = [254, 20, 270, 158]
+rect = [258, 20, 274, 158]
 text = "In chords, consider:"
 
 [[dialog.items]]
 kind = 6
-rect = [271, 40, 287, 123]
+rect = [275, 40, 291, 123]
 text = "all notes"
 
 [[dialog.items]]
 kind = 6
-rect = [271, 127, 287, 257]
+rect = [275, 127, 291, 257]
 text = "outer notes only"
 
 [[dialog.items]]
 kind = 6
-rect = [271, 267, 287, 380]
+rect = [275, 267, 291, 380]
 text = "top note only"
 
 [[dialog.items]]
 kind = 8
 disabled = true
-rect = [294, 20, 310, 98]
+rect = [298, 20, 314, 98]
 text = "Rests:"
 
 [[dialog.items]]
 kind = 6
-rect = [294, 120, 310, 248]
+rect = [298, 120, 314, 248]
 text = "Ignore"
 
 [[dialog.items]]
 kind = 6
-rect = [294, 259, 310, 325]
+rect = [298, 259, 314, 325]
 text = "Match"
 
 [[dialog.items]]
 kind = 8
 disabled = true
-rect = [315, 20, 331, 98]
+rect = [319, 20, 335, 98]
 text = "Tied notes:"
 
 [[dialog.items]]
 kind = 6
-rect = [315, 120, 331, 248]
+rect = [319, 120, 335, 248]
 text = "Extend first note"
 
 [[dialog.items]]
 kind = 6
-rect = [315, 259, 331, 325]
+rect = [319, 259, 335, 325]
 text = "Match"
 
 [[dialog.items]]
 kind = 0
-rect = [125, 34, 207, 374]
+rect = [125, 34, 211, 374]
 data = ""
 
 [[dialog.items]]
 kind = 0
-rect = [226, 34, 252, 374]
+rect = [230, 34, 256, 374]
 data = ""
 
 [[dialog.items]]
 kind = 0
-rect = [165, 42, 205, 370]
+rect = [169, 42, 209, 370]
 data = ""
 
 [[dialog.items]]
 kind = 4
-rect = [344, 21, 362, 101]
+rect = [348, 21, 366, 101]
 text = "Find All"
 
 [[dialog]]
@@ -7744,55 +7502,55 @@ text = "(Static text)"
 [[dialog]]
 id = 985
 items_id = 985
-bounds = [109, 136, 304, 471]
+bounds = [109, 136, 255, 466]
 proc_id = 1
 go_away = true
 title = ""
 
 [[dialog.items]]
 kind = 4
-rect = [139, 231, 159, 318]
+rect = [115, 231, 135, 318]
 text = "OK"
 
 [[dialog.items]]
 kind = 4
-rect = [139, 134, 159, 221]
+rect = [115, 134, 135, 221]
 text = "Cancel"
 
 [[dialog.items]]
 kind = 8
 disabled = true
-rect = [6, 50, 21, 283]
-text = "Combine Consecutive Parts Between:"
+rect = [6, 10, 24, 168]
+text = "Combine parts between:"
 
 [[dialog.items]]
 kind = 8
 disabled = true
-rect = [40, 12, 61, 83]
-text = "First Part:"
+rect = [32, 20, 52, 91]
+text = "Top part:"
 
 [[dialog.items]]
 kind = 8
 disabled = true
-rect = [93, 12, 114, 85]
-text = "Last Part:"
+rect = [73, 20, 92, 104]
+text = "Bottom part:"
 
 [[dialog.items]]
 kind = 8
 disabled = true
-rect = [41, 84, 73, 319]
-text = "First part:"
+rect = [33, 104, 65, 328]
+text = "Top part"
 
 [[dialog.items]]
 kind = 8
 disabled = true
-rect = [93, 84, 125, 319]
-text = "Last Part:"
+rect = [74, 104, 108, 328]
+text = "Bottom part"
 
 [[dialog.items]]
 kind = 8
 disabled = true
-rect = [67, 12, 87, 55]
+rect = [52, 20, 70, 56]
 text = "and"
 
 [[dialog]]
@@ -7880,126 +7638,131 @@ data = ""
 [[dialog]]
 id = 1024
 items_id = 1024
-bounds = [80, 80, 280, 455]
+bounds = [80, 80, 296, 460]
 proc_id = 1
 visible = true
 title = "  (Debug dialog)"
 
 [[dialog.items]]
 kind = 4
-rect = [169, 200, 189, 350]
+rect = [185, 202, 205, 352]
 text = "OK"
 
 [[dialog.items]]
 kind = 4
-rect = [169, 26, 189, 176]
+rect = [185, 28, 205, 178]
 text = "Cancel"
 
 [[dialog.items]]
 kind = 6
-rect = [23, 8, 39, 82]
+rect = [25, 10, 41, 84]
 text = "Full  \u0011F"
 
 [[dialog.items]]
 kind = 6
-rect = [23, 89, 39, 173]
+rect = [25, 91, 41, 175]
 text = "Selection"
 
 [[dialog.items]]
 kind = 6
-rect = [23, 182, 39, 266]
+rect = [25, 184, 41, 268]
 text = "Clipboard"
 
 [[dialog.items]]
 kind = 6
-rect = [23, 276, 39, 377]
+rect = [25, 278, 42, 374]
 text = "Undo Clip"
 
 [[dialog.items]]
 kind = 6
-rect = [111, 7, 127, 201]
+rect = [117, 9, 133, 203]
 text = "Check all possible  \u00111"
 
 [[dialog.items]]
 kind = 6
-rect = [127, 7, 143, 201]
+rect = [135, 9, 151, 203]
 text = "Check standard things  \u00112"
 
 [[dialog.items]]
 kind = 6
-rect = [143, 7, 159, 201]
+rect = [153, 9, 169, 203]
 text = "Check minimum  \u00113"
 
 [[dialog.items]]
 kind = 6
-rect = [111, 206, 127, 344]
+rect = [117, 208, 133, 346]
 text = "Display index"
 
 [[dialog.items]]
 kind = 6
-rect = [127, 206, 143, 360]
+rect = [135, 208, 151, 362]
 text = "Display memory use"
+
+[[dialog.items]]
+kind = 6
+rect = [153, 208, 169, 362]
+text = "Display voice table"
 
 [[dialog.items]]
 kind = 8
 disabled = true
-rect = [48, 43, 64, 87]
+rect = [50, 45, 66, 89]
 text = "Items"
 
 [[dialog.items]]
 kind = 16
 disabled = true
-rect = [49, 94, 65, 136]
+rect = [51, 96, 67, 138]
 text = "0"
 
 [[dialog.items]]
 kind = 8
 disabled = true
-rect = [48, 143, 64, 199]
+rect = [50, 145, 66, 201]
 text = "through"
 
 [[dialog.items]]
 kind = 16
 disabled = true
-rect = [48, 207, 64, 249]
+rect = [50, 209, 66, 251]
 text = "99"
 
 [[dialog.items]]
 kind = 5
-rect = [73, 43, 89, 163]
+rect = [77, 45, 93, 165]
 text = "Display"
 
 [[dialog.items]]
 kind = 5
-rect = [73, 182, 89, 344]
+rect = [77, 184, 93, 346]
 text = "Check"
 
 [[dialog.items]]
 kind = 5
-rect = [89, 43, 105, 163]
+rect = [95, 45, 111, 165]
 text = "Show links  \u0011L"
 
 [[dialog.items]]
 kind = 5
-rect = [89, 182, 105, 344]
+rect = [95, 184, 111, 346]
 text = "Show subobjects  \u0011O"
 
 [[dialog.items]]
 kind = 8
 disabled = true
-rect = [1, 8, 17, 132]
+rect = [2, 10, 18, 134]
 text = "Nightingale Debug"
 
 [[dialog.items]]
 kind = 8
 disabled = true
-rect = [1, 134, 17, 259]
+rect = [2, 136, 18, 261]
 text = "mmmmmmmmm"
 
 [[dialog]]
 id = 1910
 items_id = 1910
-bounds = [32, 14, 324, 263]
+bounds = [32, 14, 344, 281]
 proc_id = 1
 visible = true
 go_away = true
@@ -8007,13 +7770,13 @@ title = "New Dialog"
 
 [[dialog.items]]
 kind = 4
-rect = [9, 165, 29, 225]
+rect = [14, 195, 34, 259]
 text = "Done"
 
 [[dialog.items]]
 kind = 0
 disabled = true
-rect = [47, 3, 288, 246]
+rect = [54, 6, 306, 260]
 data = ""
 
 [[dialog.items]]
@@ -8049,7 +7812,7 @@ data = ""
 [[dialog.items]]
 kind = 64
 disabled = true
-rect = [4, 37, 39, 86]
+rect = [8, 37, 43, 86]
 data = "0136"
 
 [[dialog]]
@@ -8164,18 +7927,18 @@ text = "Screen 1 of 1"
 [[dialog]]
 id = 762
 items_id = 762
-bounds = [103, 97, 201, 339]
+bounds = [103, 97, 219, 395]
 proc_id = 1
 title = ""
 
 [[dialog.items]]
 kind = 4
-rect = [64, 138, 84, 226]
+rect = [84, 194, 104, 282]
 text = "OK"
 
 [[dialog.items]]
 kind = 4
-rect = [64, 36, 84, 124]
+rect = [84, 92, 104, 180]
 text = "Cancel"
 
 [[dialog.items]]
@@ -8187,88 +7950,107 @@ text = "Change dynamic to:"
 [[dialog.items]]
 kind = 0
 disabled = true
-rect = [14, 168, 41, 198]
+rect = [14, 160, 66, 280]
 data = ""
 
 [[dialog]]
 id = 764
 items_id = 764
-bounds = [102, 100, 204, 464]
+bounds = [102, 100, 264, 438]
 proc_id = 1
 title = ""
 
 [[dialog.items]]
 kind = 4
-rect = [70, 258, 90, 346]
+rect = [132, 236, 152, 324]
 text = "OK"
 
 [[dialog.items]]
 kind = 4
-rect = [70, 154, 90, 242]
+rect = [132, 132, 152, 220]
 text = "Cancel"
 
 [[dialog.items]]
 kind = 8
 disabled = true
-rect = [26, 16, 44, 300]
+rect = [14, 16, 52, 176]
 text = "Attach this modifier to selected notes/rests:"
 
 [[dialog.items]]
 kind = 0
-disabled = true
-rect = [20, 306, 47, 336]
+rect = [12, 178, 116, 322]
 data = ""
 
 [[dialog]]
 id = 1010
 items_id = 1010
-bounds = [70, 81, 150, 465]
+bounds = [70, 81, 176, 463]
 proc_id = 1
 title = "  (Change Playback Speed dialog)"
 
 [[dialog.items]]
 kind = 4
-rect = [50, 277, 70, 367]
+rect = [78, 281, 98, 371]
 text = "OK"
 
 [[dialog.items]]
 kind = 4
-rect = [50, 169, 70, 259]
+rect = [78, 165, 98, 255]
 text = "Cancel"
 
 [[dialog.items]]
 kind = 16
 disabled = true
-rect = [11, 191, 26, 222]
+rect = [11, 187, 26, 218]
 text = " "
 
 [[dialog.items]]
 kind = 64
 disabled = true
-rect = [6, 226, 32, 239]
+rect = [6, 222, 32, 235]
 data = "0320"
 
 [[dialog.items]]
 kind = 0
-rect = [10, 230, 19, 237]
+rect = [10, 226, 19, 233]
 data = ""
 
 [[dialog.items]]
 kind = 0
-rect = [19, 230, 28, 237]
+rect = [19, 226, 28, 233]
 data = ""
 
 [[dialog.items]]
 kind = 8
 disabled = true
-rect = [11, 10, 28, 188]
+rect = [11, 10, 28, 184]
 text = "Change playback speed to"
 
 [[dialog.items]]
 kind = 8
 disabled = true
-rect = [11, 244, 28, 376]
+rect = [11, 240, 28, 372]
 text = "% of tempos marked"
+
+[[dialog.items]]
+kind = 4
+rect = [36, 84, 56, 144]
+text = "70 \u00111"
+
+[[dialog.items]]
+kind = 4
+rect = [36, 152, 56, 226]
+text = "100 \u00112"
+
+[[dialog.items]]
+kind = 4
+rect = [37, 232, 57, 298]
+text = "150 \u00113"
+
+[[dialog.items]]
+kind = 4
+rect = [38, 304, 58, 368]
+text = "200 \u00114"
 
 [[dialog]]
 id = 862
@@ -8801,7 +8583,7 @@ text = "Choose Char"
 kind = 8
 disabled = true
 rect = [315, 19, 349, 336]
-text = 'Press the return key to go to the next line of text. Use the enter key or click "OK" to close the dialog.'
+text = 'Press the return key to start another line. Use the enter key or click "OK" to close the dialog.'
 
 [[dialog]]
 id = 597
@@ -8823,19 +8605,19 @@ text = "Cancel"
 [[dialog.items]]
 kind = 8
 disabled = true
-rect = [8, 10, 26, 44]
+rect = [7, 10, 25, 44]
 text = "Type"
 
 [[dialog.items]]
 kind = 8
 disabled = true
-rect = [8, 55, 24, 157]
+rect = [7, 55, 23, 157]
 text = "--"
 
 [[dialog.items]]
 kind = 8
 disabled = true
-rect = [8, 163, 24, 179]
+rect = [7, 163, 23, 179]
 text = "--"
 
 [[dialog.items]]
@@ -9291,30 +9073,30 @@ title = " Object Info"
 
 [[dialog.items]]
 kind = 4
-rect = [149, 210, 169, 290]
+rect = [149, 211, 169, 291]
 text = "OK"
 
 [[dialog.items]]
 kind = 4
-rect = [121, 210, 141, 290]
+rect = [121, 211, 141, 291]
 text = "Cancel"
 
 [[dialog.items]]
 kind = 8
 disabled = true
-rect = [8, 10, 26, 44]
+rect = [7, 10, 25, 44]
 text = "Type"
 
 [[dialog.items]]
 kind = 8
 disabled = true
-rect = [8, 52, 24, 162]
+rect = [7, 52, 23, 194]
 text = "--"
 
 [[dialog.items]]
 kind = 8
 disabled = true
-rect = [8, 168, 24, 180]
+rect = [7, 198, 23, 210]
 text = "--"
 
 [[dialog.items]]
@@ -9326,19 +9108,19 @@ text = "Group Horiz.*"
 [[dialog.items]]
 kind = 16
 disabled = true
-rect = [29, 98, 43, 131]
+rect = [29, 102, 43, 135]
 text = "---"
 
 [[dialog.items]]
 kind = 8
 disabled = true
 rect = [51, 10, 69, 96]
-text = "Symbol Horiz.*"
+text = "Symbol Hor.*"
 
 [[dialog.items]]
 kind = 16
 disabled = true
-rect = [53, 98, 67, 128]
+rect = [53, 102, 67, 132]
 text = "---"
 
 [[dialog.items]]
@@ -9350,7 +9132,7 @@ text = "Vertical*"
 [[dialog.items]]
 kind = 16
 disabled = true
-rect = [76, 98, 90, 128]
+rect = [76, 102, 90, 132]
 text = "---"
 
 [[dialog.items]]
@@ -9362,7 +9144,7 @@ text = "Staff no."
 [[dialog.items]]
 kind = 8
 disabled = true
-rect = [97, 98, 110, 123]
+rect = [97, 102, 110, 127]
 text = "----"
 
 [[dialog.items]]
@@ -9374,7 +9156,7 @@ text = "Voice no."
 [[dialog.items]]
 kind = 8
 disabled = true
-rect = [117, 98, 130, 123]
+rect = [117, 102, 130, 127]
 text = "----"
 
 [[dialog.items]]
@@ -9464,19 +9246,19 @@ text = "To add or change accidentals on notes, use the shift key."
 [[dialog.items]]
 kind = 8
 disabled = true
-rect = [23, 270, 42, 334]
-text = "v.xxxx"
+rect = [23, 254, 41, 366]
+text = "v. xxxx"
 
 [[dialog.items]]
 kind = 8
 disabled = true
-rect = [60, 220, 80, 383]
-text = "Copyright ©1993-2016"
+rect = [62, 218, 80, 378]
+text = "Copyright ©1993-2023"
 
 [[dialog.items]]
 kind = 8
 disabled = true
-rect = [80, 22, 100, 376]
+rect = [80, 26, 98, 376]
 text = "Avian Music Notation Foundation. All Rights Reserved."
 
 [[dialog.items]]
@@ -9487,11 +9269,6 @@ text = "^0"
 
 [[dialog.items]]
 kind = 64
-rect = [311, 20, 319, 283]
-data = "01c5"
-
-[[dialog.items]]
-kind = 64
 disabled = true
 rect = [5, 6, 65, 222]
 data = "01c3"
@@ -9499,18 +9276,18 @@ data = "01c3"
 [[dialog]]
 id = 832
 items_id = 832
-bounds = [136, 98, 296, 462]
+bounds = [136, 98, 316, 462]
 proc_id = 1
 title = ""
 
 [[dialog.items]]
 kind = 4
-rect = [130, 248, 150, 352]
+rect = [150, 248, 170, 352]
 text = "OK"
 
 [[dialog.items]]
 kind = 4
-rect = [130, 126, 150, 230]
+rect = [150, 126, 170, 230]
 text = "Cancel"
 
 [[dialog.items]]
@@ -9521,17 +9298,17 @@ text = ""
 [[dialog.items]]
 kind = 0
 disabled = true
-rect = [63, 78, 90, 108]
+rect = [85, 78, 112, 104]
 data = ""
 
 [[dialog.items]]
 kind = 16
-rect = [67, 152, 83, 350]
+rect = [89, 152, 105, 350]
 text = ""
 
 [[dialog.items]]
 kind = 5
-rect = [98, 29, 114, 115]
+rect = [120, 29, 136, 115]
 text = "Show M.M."
 
 [[dialog.items]]
@@ -9548,13 +9325,13 @@ text = "Verbal:"
 
 [[dialog.items]]
 kind = 5
-rect = [70, 9, 87, 65]
+rect = [89, 9, 107, 65]
 text = "M.M.:"
 
 [[dialog.items]]
 kind = 8
 disabled = true
-rect = [67, 131, 85, 144]
+rect = [89, 131, 107, 144]
 text = "="
 
 [[dialog.items]]
@@ -9564,200 +9341,211 @@ text = "dummy"
 
 [[dialog.items]]
 kind = 5
-rect = [98, 210, 114, 350]
+rect = [120, 210, 136, 350]
 text = "E x p a n d  Verbal"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [56, 78, 74, 342]
+text = 'Use "#" to start a new line.'
 
 [[dialog]]
 id = 1901
 items_id = 1901
-bounds = [32, 14, 306, 270]
+bounds = [32, 14, 314, 278]
 proc_id = 1
 title = "New Dialog"
 
 [[dialog.items]]
 kind = 4
-rect = [8, 183, 28, 243]
+rect = [8, 189, 28, 249]
 text = "Done"
 
 [[dialog.items]]
 kind = 0
 disabled = true
-rect = [37, 3, 243, 253]
+rect = [37, 7, 273, 257]
 data = ""
 
 [[dialog]]
 id = 640
 items_id = 640
-bounds = [40, 185, 478, 463]
+bounds = [40, 185, 490, 467]
 proc_id = 1
 title = ""
 
 [[dialog.items]]
 kind = 4
-rect = [413, 183, 431, 263]
+rect = [423, 185, 441, 265]
 text = "OK"
 
 [[dialog.items]]
 kind = 4
-rect = [413, 5, 431, 85]
+rect = [423, 9, 441, 89]
 text = "Cancel"
 
 [[dialog.items]]
 kind = 0
 disabled = true
-rect = [4, 6, 312, 272]
+rect = [6, 8, 314, 274]
 data = ""
 
 [[dialog.items]]
 kind = 8
 disabled = true
-rect = [316, 4, 332, 77]
+rect = [324, 6, 340, 79]
 text = "Comment"
 
 [[dialog.items]]
 kind = 16
-rect = [335, 10, 407, 270]
+rect = [343, 10, 415, 270]
 text = "1line\r2line\r3line\r4\r5line"
 
 [[dialog]]
 id = 1900
 items_id = 1900
-bounds = [109, 377, 575, 693]
+bounds = [109, 377, 577, 701]
 proc_id = 5
 visible = true
 title = "Browser"
 
 [[dialog.items]]
 kind = 4
-rect = [8, 212, 28, 304]
+rect = [8, 216, 28, 308]
 text = "Done"
 
 [[dialog.items]]
 kind = 0
 disabled = true
-rect = [96, 5, 459, 310]
+rect = [98, 9, 461, 317]
 data = ""
 
 [[dialog.items]]
 kind = 0
-rect = [37, 118, 48, 126]
+rect = [37, 124, 48, 132]
 data = ""
 
 [[dialog.items]]
 kind = 0
-rect = [37, 126, 48, 134]
+rect = [37, 132, 48, 140]
 data = ""
 
 [[dialog.items]]
 kind = 0
-rect = [37, 147, 48, 155]
+rect = [37, 153, 48, 161]
 data = ""
 
 [[dialog.items]]
 kind = 0
-rect = [37, 155, 48, 163]
+rect = [37, 161, 48, 169]
 data = ""
 
 [[dialog.items]]
 kind = 0
-rect = [27, 135, 37, 146]
+rect = [27, 141, 37, 152]
 data = ""
 
 [[dialog.items]]
 kind = 0
-rect = [49, 135, 58, 146]
+rect = [49, 141, 58, 152]
 data = ""
 
 [[dialog.items]]
 kind = 4
-rect = [53, 8, 72, 80]
+rect = [38, 10, 58, 82]
 text = "Deselect"
 
 [[dialog.items]]
 kind = 4
-rect = [24, 8, 43, 80]
+rect = [10, 10, 30, 82]
 text = "Select"
 
 [[dialog.items]]
 kind = 0
-rect = [59, 153, 71, 167]
+rect = [59, 159, 71, 173]
 data = ""
 
 [[dialog.items]]
 kind = 0
-rect = [57, 116, 69, 129]
+rect = [57, 122, 69, 135]
 data = ""
 
 [[dialog.items]]
 kind = 0
-rect = [49, 165, 61, 177]
+rect = [49, 171, 61, 183]
 data = ""
 
 [[dialog.items]]
 kind = 0
-rect = [25, 164, 35, 177]
+rect = [25, 170, 35, 183]
 data = ""
 
 [[dialog.items]]
 kind = 0
-rect = [37, 134, 48, 140]
+rect = [37, 140, 48, 146]
 data = ""
 
 [[dialog.items]]
 kind = 0
-rect = [37, 140, 48, 147]
+rect = [37, 146, 48, 153]
 data = ""
 
 [[dialog.items]]
 kind = 64
 disabled = true
-rect = [25, 116, 69, 174]
+rect = [25, 122, 69, 180]
 data = "012c"
 
 [[dialog.items]]
 kind = 16
 disabled = true
-rect = [68, 216, 84, 300]
+rect = [68, 220, 84, 304]
 text = ""
 
 [[dialog.items]]
 kind = 4
-rect = [36, 212, 56, 304]
+rect = [36, 216, 56, 308]
 text = "Go \u0011G"
+
+[[dialog.items]]
+kind = 4
+rect = [69, 10, 89, 102]
+text = "Copy to Log"
 
 [[dialog]]
 id = 596
 items_id = 596
-bounds = [175, 77, 373, 555]
+bounds = [175, 67, 383, 603]
 proc_id = 4
 title = "Sync Info"
 
 [[dialog.items]]
 kind = 4
-rect = [167, 399, 187, 465]
+rect = [179, 453, 199, 523]
 text = "OK"
 
 [[dialog.items]]
 kind = 4
-rect = [167, 321, 187, 387]
+rect = [179, 373, 199, 443]
 text = "Cancel"
 
 [[dialog.items]]
 kind = 8
 disabled = true
-rect = [9, 8, 27, 42]
+rect = [6, 8, 24, 42]
 text = "Type"
 
 [[dialog.items]]
 kind = 8
 disabled = true
-rect = [9, 44, 25, 118]
-text = "------"
+rect = [6, 44, 24, 122]
+text = "--------"
 
 [[dialog.items]]
 kind = 8
 disabled = true
-rect = [9, 118, 25, 132]
+rect = [6, 126, 24, 140]
 text = "--"
 
 [[dialog.items]]
@@ -9823,251 +9611,279 @@ text = "---"
 [[dialog.items]]
 kind = 8
 disabled = true
-rect = [12, 146, 30, 215]
+rect = [12, 150, 30, 219]
 text = "Accidental"
 
 [[dialog.items]]
 kind = 16
 disabled = true
-rect = [13, 220, 26, 237]
+rect = [13, 224, 26, 241]
 text = "---"
 
 [[dialog.items]]
 kind = 64
-rect = [8, 248, 33, 257]
+rect = [8, 252, 33, 261]
 data = "02f8"
 
 [[dialog.items]]
 kind = 8
 disabled = true
-rect = [6, 257, 18, 273]
+rect = [6, 261, 18, 277]
 text = "H-"
 
 [[dialog.items]]
 kind = 16
 disabled = true
-rect = [6, 276, 18, 292]
+rect = [6, 280, 18, 296]
 text = "---"
 
 [[dialog.items]]
 kind = 8
 disabled = true
-rect = [21, 257, 35, 273]
+rect = [21, 261, 35, 277]
 text = "(.)"
 
 [[dialog.items]]
 kind = 16
 disabled = true
-rect = [22, 276, 34, 292]
+rect = [22, 280, 34, 296]
 text = "---"
 
 [[dialog.items]]
 kind = 8
 disabled = true
-rect = [33, 146, 51, 215]
+rect = [33, 150, 51, 219]
 text = "CMN dur."
 
 [[dialog.items]]
 kind = 16
 disabled = true
-rect = [34, 220, 47, 243]
+rect = [34, 224, 47, 247]
 text = "---"
 
 [[dialog.items]]
 kind = 8
 disabled = true
-rect = [54, 146, 72, 215]
+rect = [54, 150, 72, 219]
 text = "Aug. dots"
 
 [[dialog.items]]
 kind = 16
 disabled = true
-rect = [56, 220, 69, 237]
+rect = [56, 224, 69, 241]
 text = "---"
 
 [[dialog.items]]
 kind = 64
-rect = [50, 251, 75, 260]
+rect = [50, 255, 75, 264]
 data = "02f8"
 
 [[dialog.items]]
 kind = 8
 disabled = true
-rect = [47, 261, 60, 277]
+rect = [47, 265, 60, 281]
 text = "H"
 
 [[dialog.items]]
 kind = 16
 disabled = true
-rect = [48, 277, 60, 291]
+rect = [48, 281, 60, 295]
 text = "---"
 
 [[dialog.items]]
 kind = 8
 disabled = true
-rect = [63, 261, 76, 277]
+rect = [63, 265, 76, 281]
 text = "V"
 
 [[dialog.items]]
 kind = 16
 disabled = true
-rect = [64, 277, 76, 291]
+rect = [64, 281, 76, 295]
 text = "---"
 
 [[dialog.items]]
 kind = 8
 disabled = true
-rect = [77, 146, 95, 215]
+rect = [77, 150, 95, 219]
 text = "Stem vert.*"
 
 [[dialog.items]]
 kind = 16
 disabled = true
-rect = [79, 220, 92, 245]
+rect = [79, 224, 92, 249]
 text = "---"
 
 [[dialog.items]]
 kind = 8
 disabled = true
-rect = [100, 118, 116, 215]
+rect = [100, 122, 116, 219]
 text = "Head stem side"
 
 [[dialog.items]]
 kind = 16
 disabled = true
-rect = [101, 220, 114, 230]
+rect = [101, 224, 114, 234]
 text = "---"
 
 [[dialog.items]]
 kind = 8
 disabled = true
-rect = [100, 245, 119, 282]
+rect = [100, 249, 119, 286]
 text = "Shape"
 
 [[dialog.items]]
 kind = 16
 disabled = true
-rect = [101, 289, 114, 301]
+rect = [101, 293, 114, 305]
 text = "---"
 
 [[dialog.items]]
 kind = 8
 disabled = true
-rect = [122, 148, 140, 210]
+rect = [122, 152, 140, 214]
 text = "Small?"
 
 [[dialog.items]]
 kind = 16
 disabled = true
-rect = [123, 220, 136, 230]
+rect = [123, 224, 136, 234]
 text = "---"
 
 [[dialog.items]]
 kind = 8
 disabled = true
-rect = [122, 239, 136, 283]
+rect = [122, 243, 136, 287]
 text = "Double"
 
 [[dialog.items]]
 kind = 16
 disabled = true
-rect = [123, 289, 136, 301]
+rect = [123, 293, 136, 305]
 text = "---"
 
 [[dialog.items]]
 kind = 8
 disabled = true
-rect = [12, 308, 30, 372]
+rect = [12, 342, 30, 406]
 text = "Play delay"
 
 [[dialog.items]]
 kind = 16
 disabled = true
-rect = [14, 389, 27, 427]
+rect = [14, 423, 27, 461]
 text = "---"
 
 [[dialog.items]]
 kind = 8
 disabled = true
-rect = [34, 308, 52, 377]
+rect = [34, 342, 52, 411]
 text = "Play dur."
 
 [[dialog.items]]
 kind = 16
 disabled = true
-rect = [35, 389, 48, 419]
+rect = [35, 423, 48, 453]
 text = "---"
 
 [[dialog.items]]
 kind = 8
 disabled = true
-rect = [56, 308, 74, 375]
+rect = [56, 342, 74, 409]
 text = "MIDI note no."
 
 [[dialog.items]]
 kind = 16
 disabled = true
-rect = [57, 389, 70, 411]
+rect = [57, 423, 70, 445]
 text = "---"
 
 [[dialog.items]]
 kind = 8
 disabled = true
-rect = [77, 308, 95, 384]
+rect = [77, 342, 95, 418]
 text = "Velocity: On"
 
 [[dialog.items]]
 kind = 16
 disabled = true
-rect = [78, 389, 91, 411]
+rect = [78, 423, 91, 445]
 text = "---"
 
 [[dialog.items]]
 kind = 8
 disabled = true
-rect = [77, 420, 95, 442]
+rect = [77, 454, 95, 476]
 text = "Off"
 
 [[dialog.items]]
 kind = 16
 disabled = true
-rect = [78, 445, 91, 465]
+rect = [78, 479, 91, 499]
 text = "---"
 
 [[dialog.items]]
 kind = 8
 disabled = true
-rect = [170, 10, 188, 94]
+rect = [172, 10, 190, 94]
 text = "*These are in"
 
 [[dialog.items]]
 kind = 8
 disabled = true
-rect = [170, 96, 188, 289]
+rect = [172, 98, 190, 291]
 text = "uuuuuu"
 
 [[dialog.items]]
 kind = 8
 disabled = true
-rect = [113, 331, 131, 401]
+rect = [109, 342, 127, 413]
 text = "Onset time"
 
 [[dialog.items]]
 kind = 8
 disabled = true
-rect = [113, 407, 129, 461]
+rect = [109, 419, 125, 473]
 text = "-----"
 
 [[dialog.items]]
 kind = 8
 disabled = true
-rect = [135, 16530, 152, 16646]
-text = "Respace ignores?"
+rect = [144, 148, 161, 216]
+text = "Segments"
 
 [[dialog.items]]
 kind = 16
 disabled = true
-rect = [137, 16655, 149, 16667]
+rect = [146, 223, 159, 237]
+text = "---"
+
+[[dialog.items]]
+kind = 16
+disabled = true
+rect = [146, 248, 159, 262]
+text = "---"
+
+[[dialog.items]]
+kind = 16
+rect = [146, 273, 159, 287]
+text = "---"
+
+[[dialog.items]]
+kind = 16
+disabled = true
+rect = [146, 298, 159, 312]
+text = "---"
+
+[[dialog.items]]
+kind = 16
+rect = [146, 323, 159, 337]
+text = "---"
+
+[[dialog.items]]
+kind = 16
+disabled = true
+rect = [146, 348, 159, 362]
 text = "---"
 
 [[dialog]]
@@ -10202,25 +10018,25 @@ text = "Apply to this score"
 [[dialog]]
 id = 704
 items_id = 704
-bounds = [66, 47, 228, 473]
+bounds = [66, 47, 232, 485]
 proc_id = 1
 go_away = true
 title = "   Title"
 
 [[dialog.items]]
 kind = 4
-rect = [136, 210, 156, 340]
+rect = [138, 206, 158, 336]
 text = "To This Part Only"
 
 [[dialog.items]]
 kind = 4
-rect = [136, 348, 156, 420]
+rect = [138, 356, 158, 428]
 text = "Cancel"
 
 [[dialog.items]]
 kind = 8
 disabled = true
-rect = [4, 125, 20, 290]
+rect = [4, 129, 20, 294]
 text = "Instrument MIDI Settings"
 
 [[dialog.items]]
@@ -10289,7 +10105,7 @@ text = "Velocity"
 [[dialog.items]]
 kind = 8
 disabled = true
-rect = [138, 12, 158, 84]
+rect = [140, 12, 160, 82]
 text = "Set Device"
 
 [[dialog.items]]
@@ -10300,7 +10116,7 @@ data = ""
 
 [[dialog.items]]
 kind = 4
-rect = [136, 86, 156, 180]
+rect = [138, 84, 158, 178]
 text = "To All Parts"
 
 [[dialog.items]]
@@ -10312,5 +10128,244 @@ text = "Select a device in the option box \rbelow, then press either button."
 [[dialog.items]]
 kind = 8
 disabled = true
-rect = [138, 188, 158, 208]
-text = "Or"
+rect = [140, 186, 160, 204]
+text = "or"
+
+[[dialog]]
+id = 812
+items_id = 812
+bounds = [112, 100, 256, 458]
+proc_id = 1
+title = ""
+
+[[dialog.items]]
+kind = 4
+rect = [115, 250, 135, 342]
+text = "OK"
+
+[[dialog.items]]
+kind = 32
+disabled = true
+rect = [8, 8, 40, 40]
+data = "0001"
+
+[[dialog.items]]
+kind = 6
+rect = [64, 50, 80, 188]
+text = "Notehead graphs"
+
+[[dialog.items]]
+kind = 6
+rect = [64, 230, 80, 316]
+text = "Pianoroll"
+
+[[dialog.items]]
+kind = 8
+rect = [8, 48, 58, 352]
+text = "Draw noteheads as graphs (but conventional notation otherwise) or display pianoroll (fully graphic)?"
+
+[[dialog.items]]
+kind = 5
+rect = [85, 50, 105, 352]
+text = 'Don"t ask again until I restart Nightingale'
+
+[[dialog]]
+id = 816
+items_id = 816
+bounds = [117, 143, 241, 467]
+proc_id = 1
+go_away = true
+title = ""
+
+[[dialog.items]]
+kind = 4
+rect = [93, 236, 113, 308]
+text = "OK"
+
+[[dialog.items]]
+kind = 32
+disabled = true
+rect = [8, 8, 40, 40]
+data = "0001"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [6, 48, 66, 320]
+text = "The search pattern contains one or more chords. Nightingale will match only one note in each chord."
+
+[[dialog.items]]
+kind = 5
+rect = [70, 48, 90, 316]
+text = 'Don"t warn again'
+
+[[dialog]]
+id = 874
+items_id = 874
+bounds = [94, 105, 194, 437]
+proc_id = 1
+title = "  (Fill empty measures)"
+
+[[dialog.items]]
+kind = 4
+rect = [71, 233, 91, 321]
+text = "OK"
+
+[[dialog.items]]
+kind = 4
+rect = [71, 130, 91, 218]
+text = "Cancel"
+
+[[dialog.items]]
+kind = 16
+disabled = true
+rect = [32, 100, 48, 130]
+text = "99"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [7, 9, 23, 324]
+text = 'Respace area before system"s first measure'
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [32, 11, 48, 94]
+text = "to a width of"
+
+[[dialog]]
+id = 884
+items_id = 884
+bounds = [103, 97, 191, 423]
+proc_id = 1
+title = ""
+
+[[dialog.items]]
+kind = 4
+rect = [60, 240, 80, 312]
+text = "OK"
+
+[[dialog.items]]
+kind = 4
+rect = [60, 158, 80, 230]
+text = "Cancel"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [20, 18, 35, 96]
+text = "Duration:"
+
+[[dialog.items]]
+kind = 0
+disabled = true
+rect = [14, 96, 40, 312]
+data = ""
+
+[[dialog]]
+id = 886
+items_id = 886
+bounds = [103, 97, 217, 423]
+proc_id = 1
+title = ""
+
+[[dialog.items]]
+kind = 4
+rect = [84, 240, 104, 312]
+text = "OK"
+
+[[dialog.items]]
+kind = 4
+rect = [84, 158, 104, 230]
+text = "Cancel"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [20, 18, 35, 96]
+text = "Duration:"
+
+[[dialog.items]]
+kind = 0
+disabled = true
+rect = [14, 96, 66, 312]
+data = ""
+
+[[dialog]]
+id = 990
+items_id = 990
+bounds = [90, 93, 172, 305]
+proc_id = 1
+title = "  (Tightness dialog)"
+
+[[dialog.items]]
+kind = 4
+rect = [50, 115, 70, 197]
+text = "OK"
+
+[[dialog.items]]
+kind = 4
+rect = [50, 12, 70, 100]
+text = "Cancel"
+
+[[dialog.items]]
+kind = 16
+disabled = true
+rect = [10, 130, 25, 173]
+text = " "
+
+[[dialog.items]]
+kind = 64
+disabled = true
+rect = [5, 178, 31, 195]
+data = "0320"
+
+[[dialog.items]]
+kind = 0
+rect = [9, 190, 18, 201]
+data = ""
+
+[[dialog.items]]
+kind = 0
+rect = [18, 182, 27, 193]
+data = ""
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [10, 13, 24, 124]
+text = "DEBUG LEVEL"
+
+[[dialog]]
+id = 871
+items_id = 871
+bounds = [115, 198, 183, 428]
+proc_id = 1
+title = ""
+
+[[dialog.items]]
+kind = 4
+rect = [41, 144, 59, 212]
+text = "OK"
+
+[[dialog.items]]
+kind = 4
+rect = [41, 68, 59, 136]
+text = "Cancel"
+
+[[dialog.items]]
+kind = 8
+rect = [10, 7, 28, 156]
+text = "Set play durations to"
+
+[[dialog.items]]
+kind = 16
+rect = [11, 165, 27, 191]
+text = "199"
+
+[[dialog.items]]
+kind = 8
+disabled = true
+rect = [11, 196, 26, 216]
+text = "%"

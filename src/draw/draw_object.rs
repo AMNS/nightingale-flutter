@@ -3282,7 +3282,9 @@ pub fn draw_ottava(
         });
         let notes = notes.into_iter().flatten();
         let ours = notes.filter(|n| n.header.staffn == staffn);
-        let widths: Vec<_> = ours.map(crate::respace::width_info).collect();
+        let widths: Vec<_> = ours
+            .map(|n| crate::respace::width_info(n, crate::respace::has_graphs(score)))
+            .collect();
         let width = crate::space_time::sync_width_right(&widths, false);
         // std2d
         width as i32 * ln_space as i32 / 8

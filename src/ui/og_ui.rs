@@ -258,7 +258,7 @@ mod tests {
     fn embedded_data_parses() {
         let ui = load().expect("embedded og-ui.toml parses");
         assert_eq!(ui.menu.len(), 58);
-        assert_eq!(ui.dialog.len(), 106);
+        assert_eq!(ui.dialog.len(), 111);
     }
 
     #[test]

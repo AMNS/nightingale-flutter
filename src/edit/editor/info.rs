@@ -1,5 +1,6 @@
 //! Get Info and Modifier Info (OG CFilesEditor/InfoDialog.cp): the numbers behind a symbol.
 
+use super::settings::alert;
 use super::{Done, Editor, PasteProblem};
 use crate::basic_types::{Ddist, NILINK};
 use crate::context::get_context_at;
@@ -12,6 +13,8 @@ use crate::obj_types::{AModNr, ANote};
 
 /// `XSTD_OFFSET`
 const NO_OFFSET: i32 = 16;
+/// The last of the colours of notehead graphs, which is white
+const NHGRAPH_COLORS: i32 = 8;
 
 /// A distance that can be changed: what it is called, and where it is
 type Distance = (
@@ -32,6 +35,11 @@ enum Sub<'a> {
     One(&'a mut Ddist),
     Dynamic(&'a mut crate::obj_types::ADynamic),
     Slur(&'a mut crate::obj_types::ASlur),
+}
+
+/// The colours of a note's graph
+fn segments(asked: &mut Answers) -> [u8; 6] {
+    std::array::from_fn(|_| asked.number().clamp(0, NHGRAPH_COLORS) as u8)
 }
 
 fn group<'a>(p: &'a mut Place<'_>) -> Option<&'a mut Ddist> {
@@ -238,6 +246,10 @@ impl Editor {
                 form = number(form, "MIDI note no.", n.note_num as i32, 1, 127);
                 form = number(form, "Velocity: On", n.on_velocity as i32, 0, 127);
                 form = number(form, "Velocity: Off", n.off_velocity as i32, 0, 127);
+                for (i, &segment) in n.nh_segment.iter().enumerate() {
+                    let label = if i == 0 { "Segments" } else { "" };
+                    form = number(form, label, segment as i32, 0, NHGRAPH_COLORS);
+                }
             }
             form = number(form, "Aug. dots H", n.x_move_dots as i32, 0, 7);
             form = number(form, "Aug. dots V", n.y_move_dots as i32, 0, 3);
@@ -253,6 +265,22 @@ impl Editor {
         };
         let unit = self.unit(&what);
         let which = distances(self.score(), &what);
+        let is_note = match &what {
+            Selected::Note(n) => note_at(self.score(), *n).is_ok_and(|n| !n.rest),
+            _ => false,
+        };
+        if is_note {
+            // They come after the distances, whether it is small, and five more numbers.
+            let mut rest = asked.clone();
+            (0..which.len() + 6).for_each(|_| {
+                rest.text();
+            });
+            if segments(&mut rest)[0] == NHGRAPH_COLORS as u8 {
+                return Err(alert(
+                    "The first notehead segment value must be less than 8.",
+                ));
+            }
+        }
         self.change_selected(|score| {
             if let Some(mut at) = place(score, &what) {
                 for &i in which {
@@ -273,6 +301,7 @@ impl Editor {
                         n.note_num = asked.number().clamp(1, 127) as u8;
                         n.on_velocity = asked.number().clamp(0, 127) as u8;
                         n.off_velocity = asked.number().clamp(0, 127) as u8;
+                        n.nh_segment = segments(&mut asked);
                     }
                     n.x_move_dots = asked.number().clamp(0, 7) as u8;
                     n.y_move_dots = asked.number().clamp(0, 3) as u8;

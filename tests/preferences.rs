@@ -8,8 +8,8 @@ use nightingale_core::ngl::interpret::ObjData;
 use nightingale_core::prefs::{self, Preferences};
 
 const PREFERENCES: i32 = 225;
-const DYNAMICS: i32 = 817;
-const MODIFIERS: i32 = 818;
+const DYNAMICS: i32 = 818;
+const MODIFIERS: i32 = 819;
 
 fn open(name: &str) -> Editor {
     Editor::open(&std::fs::read(format!("tests/fixtures/{name}.ngl")).unwrap()).unwrap()

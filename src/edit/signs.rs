@@ -717,6 +717,59 @@ pub fn insert_time_sig(
     Ok(())
 }
 
+/// `AddCautionaryTimeSigs`: where a system starts with a time signature, before any note, put
+/// the same after the barline that ends the system before it. Returns how many were added,
+/// and the number of a measure whose time signature isn't the same on all staves, if it came
+/// to one: it does nothing after that.
+pub fn add_cautionary(score: &mut InterpretedScore) -> Result<(usize, Option<i16>), EditError> {
+    let mut places = Vec::new();
+    let mut stopped = None;
+    let (mut system, mut systems, mut at_start) = (NILINK, 0, true);
+    for o in score.walk() {
+        match &o.data {
+            ObjData::System(_) => {
+                (system, at_start) = (o.index, true);
+                systems += 1;
+            }
+            ObjData::Sync(_) | ObjData::GrSync(_) => at_start = false,
+            ObjData::TimeSig(_) if systems > 1 && at_start => {
+                let subs = score.timesigs.get(&o.header.first_sub_obj);
+                let Some(first) = subs.and_then(|s| s.first()) else {
+                    continue;
+                };
+                let time = |t: &ATimeSig| (t.header.sub_type, t.numerator, t.denominator);
+                let all = subs.map_or(0, Vec::len);
+                let same = subs.into_iter().flatten().all(|t| time(t) == time(first));
+                if !same || all != staves(score, None).len() {
+                    let measure = measure_of(score, o.index);
+                    let numbers = super::fill::measures(score).into_iter();
+                    stopped = numbers.clone().find(|m| Some(m.0) == measure).map(|m| m.1);
+                    stopped = stopped.or(Some(0));
+                    break;
+                }
+                let mut before = left_of(score, system);
+                let mut after = system;
+                if matches!(score.get(before).map(|o| &o.data), Some(ObjData::Page(_))) {
+                    (after, before) = (before, left_of(score, before));
+                }
+                if matches!(
+                    score.get(before).map(|o| &o.data),
+                    Some(ObjData::Measure(_))
+                ) {
+                    places.push((after, time(first)));
+                }
+            }
+            _ => {}
+        }
+    }
+    let count = places.len();
+    for (before, (kind, numerator, denominator)) in places {
+        let place = SignPlace::Before(before);
+        insert_time_sig(score, place, None, kind, numerator, denominator)?;
+    }
+    Ok((count, stopped))
+}
+
 fn set_time_context(score: &mut InterpretedScore, link: Link, staffn: i8, time: (i8, i8, i8)) {
     let key = score.get(link).map_or(NILINK, |o| o.header.first_sub_obj);
     match score.get(link).map(|o| &o.data) {

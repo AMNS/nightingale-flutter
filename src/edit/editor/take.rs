@@ -27,10 +27,10 @@ use crate::time_stamps::{
 use std::sync::Mutex;
 
 pub mod code {
-    pub const RECORD_INSERT: i32 = 808;
-    pub const TRANSCRIBE: i32 = 809;
-    pub const RECORD_MERGE: i32 = 810;
-    pub const METRONOME: i32 = 815;
+    pub const RECORD_INSERT: i32 = 809;
+    pub const TRANSCRIBE: i32 = 810;
+    pub const RECORD_MERGE: i32 = 811;
+    pub const METRONOME: i32 = 816;
     /// The second dialog of Record Merge
     pub const MERGE_TRANSCRIBE: i32 = 10810;
 }

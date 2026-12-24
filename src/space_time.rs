@@ -234,12 +234,46 @@ pub struct NoteWidthInfo {
     pub note_to_left: bool,
     /// Note is to the right of stem (upstem chord with seconds).
     pub note_to_right: bool,
+    /// Its notehead is drawn as a graph.
+    pub graph: bool,
 }
 
 // ============================================================================
 // SymWidthRight — right-side extent of objects
 // Port of SpaceTime.cp:215-467
 // ============================================================================
+
+/// `GetNoteheadGraphWidth`: how wide the graph for a notehead is, in STDIST. OG gives rests
+/// this width too.
+pub fn graph_width(l_dur: i8) -> i16 {
+    /// `NOTEHEAD_GRAPH_WIDTH`
+    const NOMINAL: f32 = 16.0;
+    let factor = match l_dur {
+        1 => 2.0,
+        2 => 1.5,
+        4 => 0.9,
+        5 => 0.8,
+        6 => 0.7,
+        7..=9 => 0.6,
+        _ => 1.0,
+    };
+    ((factor * NOMINAL) as i16).max(STD_LINEHT)
+}
+
+/// `AugDotXDOffset` with notehead graphs, but for the correction of two points for whole
+/// notes, in STDIST.
+fn dots_after_graph(note: &NoteWidthInfo) -> i16 {
+    const HALF_SPACE: i16 = STD_LINEHT / 2;
+    let wide = match (note.rest, note.l_dur) {
+        (true, ..=2) => HALF_SPACE,
+        (true, _) => 0,
+        (false, ..=2) => HALF_SPACE,
+        (false, _) => HALF_SPACE / 2,
+    };
+    let chord = if note.note_to_right { 9 } else { 0 };
+    let moved = STD_LINEHT * (note.x_move_dots as i16 - 3) / 4;
+    chord + HALF_SPACE + wide + moved + graph_width(note.l_dur) - 9
+}
 
 /// Compute right-side width of a Sync (note/rest) in STDIST.
 ///
@@ -261,12 +295,18 @@ pub fn sync_width_right(notes: &[NoteWidthInfo], to_head: bool) -> i16 {
         if !note.rest && !note.beamed && nflags(note.l_dur) > 0 && note.stem_up && !to_head {
             ns_width += (STD_LINEHT * 7) / 6;
         }
+        if note.graph {
+            ns_width = graph_width(note.l_dur);
+        }
 
         // Augmentation dots determine width when present
         // Port of SpaceTime.cp:271-300 (non-graph-mode path).
         if note.ndots > 0 && !to_head {
             // First dot at default position: (STD_LINEHT*2)+2 = 18 STDIST
-            ns_width = (STD_LINEHT * 2) + 2;
+            ns_width = match note.graph {
+                true => dots_after_graph(note),
+                false => (STD_LINEHT * 2) + 2,
+            };
             // Adjust for desired dot position (xMoveDots default=3)
             ns_width += (STD_LINEHT * (note.x_move_dots as i16 - 3)) / 4;
             // Additional dots: STD_LINEHT per extra dot
@@ -702,6 +742,7 @@ mod tests {
             courtesy_acc: false,
             note_to_left: false,
             note_to_right: false,
+            graph: false,
         }
     }
 
