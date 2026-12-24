@@ -29,6 +29,7 @@ abstract final class Command {
   static const clear = 307;
   static const selectAll = 316;
   static const pasteMerge = 306;
+  static const hideStaff = 1301;
   static const respace = 515;
   static const reformat = 516;
   static const justify = 517;
@@ -104,6 +105,18 @@ int? commandForKey(
     }
   }
   return null;
+}
+
+/// The menus there are now: while the Master Page or Work on Page Format is open, its menu
+/// takes the place of Play/Record.
+List<MenuDto> menusFor(List<MenuDto> all, Map<int, MenuCommand> commands) {
+  int id(MenuDto menu) => menu.items.first.code ~/ 100;
+  final other = [9, 13].where((m) => commands.keys.any((c) => c ~/ 100 == m));
+  final hidden = other.isEmpty ? {9, 13} : {8, 9, 13}.difference({other.first});
+  return [
+    for (final menu in all)
+      if (!hidden.contains(id(menu))) menu,
+  ];
 }
 
 /// The original's menus, for the Mac's menu bar. What isn't in [commands] is there, but

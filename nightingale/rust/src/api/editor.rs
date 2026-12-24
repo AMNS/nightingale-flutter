@@ -3,11 +3,11 @@
 // One score is open at a time. The logic is in nightingale_core::edit::editor;
 // this converts types. Positions are in points from a page's top left corner.
 
-use nightingale_core::draw::draw_high_level::render_view;
 use nightingale_core::draw::draw_object::ENDING_LABELS;
-use nightingale_core::draw::view::View;
 use nightingale_core::edit::durations::{NewDuration, SetDuration};
-use nightingale_core::edit::editor::{write_file, Done, Editor, MouseDrag, PasteProblem, PlayWhat};
+use nightingale_core::edit::editor::{
+    write_file, Done, Editor, MouseDrag, PasteProblem, Picture, PlayWhat,
+};
 use nightingale_core::edit::form::{Field, Kind};
 use nightingale_core::edit::pitches::Change;
 use nightingale_core::edit::place::{self, PagePoint, PageRect};
@@ -16,7 +16,7 @@ use nightingale_core::edit::select;
 use nightingale_core::edit::texts::{self, NewTempo, NewText, TextPlace};
 use nightingale_core::midi::export::export_to_midi;
 use nightingale_core::midi::player::{Request, Sequence};
-use nightingale_core::ngl::interpret::{InterpretedScore, TextStyle};
+use nightingale_core::ngl::interpret::TextStyle;
 use nightingale_core::obj_types::GraphicType;
 use nightingale_core::render::{BitmapRenderer, CommandRenderer, Fonts, MusicRenderer};
 use nightingale_core::ui::menu_bar;
@@ -56,6 +56,9 @@ pub struct PageRectDto {
 pub struct EditorStateDto {
     /// The page to redraw, counting from 0, or -1 for none.
     pub changed_page: i32,
+    /// 0 for the usual look at the score, 1 for its Master Page and 2 for Work on Page Format.
+    /// In the last two, only the arrow does anything.
+    pub mode: i32,
     pub page_count: i32,
     /// Text of an alert to show, or empty.
     pub alert: String,
@@ -143,6 +146,7 @@ fn act(action: impl FnOnce(&mut Editor) -> Result<Option<usize>, String>) -> Edi
             Ok(Some(page)) => *page as i32,
             _ => -1,
         },
+        mode: open.map_or(0, |e| e.mode()),
         page_count: open.map_or(0, |e| e.page_count() as i32),
         alert: result.err().unwrap_or_default(),
         selection: open.map_or(Vec::new(), |e| {
@@ -271,7 +275,7 @@ pub fn editor_tuplet() -> EditorStateDto {
 pub fn editor_wipe(page: i32, x: f64, y: f64, to_x: f64, to_y: f64) -> Option<PageRectDto> {
     let guard = editor();
     let (from, to) = (point(page, x, y), point(page, to_x, to_y));
-    select::wipe_rect(guard.as_ref()?.score(), from, to).map(rect_dto)
+    guard.as_ref()?.drag_rect(from, to).map(rect_dto)
 }
 
 /// Delete what is selected.
@@ -659,6 +663,7 @@ pub struct MenuDto {
 /// The original's menu bar.
 #[flutter_rust_bridge::frb(sync)]
 pub fn menu_bar() -> Vec<MenuDto> {
+    // Then those that are only there at times: see `menusFor` in menus.dart.
     let dto = |i: &menu_bar::Item| MenuItemDto {
         code: i.code,
         text: i.text.clone(),
@@ -668,6 +673,7 @@ pub fn menu_bar() -> Vec<MenuDto> {
         submenu: i.submenu.iter().map(|s| s.code).collect(),
     };
     let menus = menu_bar::bar().into_iter();
+    let menus = menus.chain(menu_bar::other_menus());
     menus
         .map(|m| MenuDto {
             items: m.items.iter().map(dto).collect(),
@@ -714,12 +720,13 @@ pub fn editor_render_page(
         rgba: Vec::new(),
     };
     // Copy the score, so the mouse need not wait while it is drawn.
-    let open = editor().as_ref().map(|e| (e.score().clone(), e.view()));
-    let Some((score, view)) = open else {
+    let open = editor().as_ref().map(|e| e.picture());
+    let Some(picture) = open else {
         return result;
     };
     let page_num = page as u32 + 1;
-    result.look = look(&score, &view, page_num);
+    let score = picture.score();
+    result.look = look(&picture, page_num);
     if shown == Some(result.look) {
         return result;
     }
@@ -730,7 +737,7 @@ pub fn editor_render_page(
         Some(fonts) => renderer.set_fonts(fonts),
         None => load_fonts_for_bitmap(&mut renderer, &font_dir),
     }
-    render_view(&score, &view, &mut renderer);
+    picture.draw(&mut renderer);
     if let Some((width, height, rgba)) = renderer.take_page(0) {
         (result.width, result.height) = (width as i32, height as i32);
         result.rgba = rgba;
@@ -741,10 +748,10 @@ pub fn editor_render_page(
 }
 
 /// Stands for everything on a page, to tell whether it has changed.
-fn look(score: &InterpretedScore, view: &View, page_num: u32) -> i64 {
+fn look(picture: &Picture, page_num: u32) -> i64 {
     let mut renderer = CommandRenderer::new();
     renderer.set_only_page(page_num);
-    render_view(score, view, &mut renderer);
+    picture.draw(&mut renderer);
     let mut hasher = DefaultHasher::new();
     for command in renderer.commands() {
         format!("{command:?}").hash(&mut hasher);
