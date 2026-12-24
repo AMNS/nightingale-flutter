@@ -368,7 +368,7 @@ pub(super) fn part_of(score: &InterpretedScore, staffn: i8) -> usize {
 
 /// `User2IntVoice`: the voice that is number `number` of a part, adding it to the score's
 /// table if need be.
-fn voice_in_part(score: &mut InterpretedScore, part: usize, number: i8) -> i8 {
+pub(super) fn voice_in_part(score: &mut InterpretedScore, part: usize, number: i8) -> i8 {
     let Some(raw) = score.score_header_raw.as_mut() else {
         return number;
     };

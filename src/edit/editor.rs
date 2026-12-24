@@ -4,7 +4,10 @@
 //! an edit that cannot be done shows an alert and changes nothing.
 
 pub(crate) mod commands;
+mod notes;
+mod settings;
 mod systems;
+mod view;
 
 use super::clipboard::{self, Clip};
 use super::cross_system::Truncated;
@@ -18,6 +21,7 @@ use super::signs::SignPlace;
 use super::texts::{NewEnding, NewTempo, NewText, TextPlace};
 use super::{remove_all, EditError, EditOp, EditSession, NoteRef};
 use crate::basic_types::{Link, NILINK};
+use crate::draw::view::View;
 use crate::midi::performance::{self, Performance};
 use crate::ngl::interpret::{InterpretedScore, ObjData};
 use crate::ngl::writer::NglWriter;
@@ -124,6 +128,24 @@ pub struct Editor {
     pub by_position: bool,
     /// `doc->mutedPartNum`: the part that isn't played, counting from 1.
     pub muted: Option<usize>,
+    /// What the View menu has on, but for the voice looked at
+    view: View,
+    look: Option<LookAt>,
+    /// Whether measures are respaced when something in them changes
+    auto_respace: bool,
+    /// Which text style is being defined, by its place in the menu
+    style: usize,
+    /// The command that goes on after the last one, for what takes two dialogs
+    next: Option<i32>,
+}
+
+/// The voice looked at.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct LookAt {
+    voice: i8,
+    /// The part it is in, by its place in `part_infos`, and its number there
+    part: usize,
+    number: i8,
 }
 
 impl Editor {
@@ -131,6 +153,8 @@ impl Editor {
     pub fn open(bytes: &[u8]) -> Result<Self, String> {
         let file = NglFile::read_from_bytes(bytes).map_err(|e| e.to_string())?;
         let score = interpret_heap(&file).map_err(|e| e.to_string())?;
+        let view = view::saved(&score);
+        let auto_respace = respace::is_automatic(&score);
         Ok(Self {
             session: EditSession::new(score),
             selected: Vec::new(),
@@ -141,6 +165,11 @@ impl Editor {
             saved_at: Some(0),
             by_position: false,
             muted: None,
+            view,
+            look: None,
+            auto_respace,
+            style: 0,
+            next: None,
         })
     }
 
@@ -190,6 +219,11 @@ impl Editor {
 
     pub fn score(&self) -> &InterpretedScore {
         self.session.score()
+    }
+
+    /// The command to go on with after the one just done, if any.
+    pub fn take_next(&mut self) -> Option<i32> {
+        self.next.take()
     }
 
     pub fn can_undo(&self) -> bool {
@@ -243,6 +277,7 @@ impl Editor {
         } else {
             select::at_point(&all, mouse.down).into_iter().collect()
         };
+        let new: Vec<Selected> = new.into_iter().filter(|s| self.is_looked_at(s)).collect();
         if mouse.extend {
             if !new.is_empty() {
                 let both = [&self.selected[..], &new[..]].concat();
@@ -266,7 +301,8 @@ impl Editor {
         let all = select::items(self.score(), None);
         let mut seen = HashSet::new();
         let all = all.iter().map(|i| i.what);
-        self.selected = all.filter(|s| seen.insert(*s)).collect();
+        let all = all.filter(|s| seen.insert(*s) && self.is_looked_at(s));
+        self.selected = all.collect();
     }
 
     fn selected_notes(&self) -> Vec<NoteRef> {
@@ -352,10 +388,28 @@ impl Editor {
             rest,
             grace,
             by_position: self.by_position,
+            voice: self.look.map(|l| l.voice),
         };
         match place::note_entry(self.score(), &click) {
-            Some(op) => self.apply(op, page).map(Some),
+            Some(op) => {
+                let done = self.apply(op, page)?;
+                if !self.auto_respace {
+                    self.put_at(mouse.down);
+                }
+                Ok(Some(done))
+            }
             None => Ok(None),
+        }
+    }
+
+    /// Without Auto Respace, a new sync goes where the click was.
+    fn put_at(&mut self, at: PagePoint) {
+        let [Selected::Note(note)] = self.selected[..] else {
+            return;
+        };
+        if place::notes_of(self.score(), note.sync).len() == 1 {
+            self.session
+                .change_quietly(|score| place::move_to(score, note.sync, at.x));
         }
     }
 
@@ -770,6 +824,7 @@ impl Editor {
             rest: false,
             grace,
             by_position: self.by_position,
+            voice: self.look.map(|l| l.voice),
         };
         let (staffn, note_num) = place::entry_pitch(score, &click)?;
         performance::feedback_key(score, staffn, note_num)
@@ -1227,6 +1282,7 @@ impl Editor {
         let page = self.undo_pages.pop().filter(|_| self.session.undo())?;
         self.redo_pages.push(page);
         self.selected.clear();
+        self.keep_settings();
         Some(page)
     }
 
@@ -1235,13 +1291,14 @@ impl Editor {
         let page = self.redo_pages.pop().filter(|_| self.session.redo())?;
         self.undo_pages.push(page);
         self.selected.clear();
+        self.keep_settings();
         Some(page)
     }
 
     /// The score as the contents of a Nightingale file.
     pub fn to_bytes(&self) -> Result<Vec<u8>, String> {
         NglWriter::new()
-            .write_to_bytes(self.score())
+            .write_to_bytes(&self.with_view())
             .map_err(|e| e.to_string())
     }
 
@@ -1252,7 +1309,7 @@ impl Editor {
 
     /// Text of the alert for an edit that was refused; from OG's 'STR#' 266 where
     /// it has one.
-    fn alert(&self, error: EditError) -> String {
+    pub(super) fn alert(&self, error: EditError) -> String {
         let voice_name = |v: i8| super::notes::user_voice(self.score(), v);
         match error {
             EditError::Unison(_) => "Nightingale can't handle chords containing unisons.".into(),
@@ -1298,6 +1355,12 @@ impl Editor {
             }
             EditError::NotMacRoman(c) => format!("Nightingale files can't hold the character \u{201c}{c}\u{201d}."),
             EditError::TooLong => "Text can't be longer than 255 characters.".into(),
+            EditError::KeyByDiminishedSecond => {
+                "Nightingale can't transpose key signatures a diminished second.".into()
+            }
+            EditError::OldHeader => "This score was saved by an old version of Nightingale, \
+                                    and its settings can't be changed yet."
+                .into(),
             EditError::NoSuchPlace => "That page is no longer there.".into(),
             EditError::HairpinStart => {
                 "Hairpin cannot start in a different measure from its first note.".into()

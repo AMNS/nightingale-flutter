@@ -12,6 +12,7 @@
 pub mod attached;
 pub mod barlines;
 pub mod beaming;
+pub mod clarify;
 pub mod clipboard;
 pub mod cross_system;
 pub mod durations;
@@ -21,17 +22,20 @@ pub mod form;
 pub mod grace;
 pub mod marks;
 pub mod merge;
+pub mod multivoice;
 pub mod notes;
 pub mod ottavas;
 pub mod pitches;
 pub mod place;
 pub mod reformat;
 pub mod select;
+pub mod settings;
 pub mod signs;
 pub mod slurs;
 pub mod spans;
 pub mod systems;
 pub mod texts;
+pub mod transpose_key;
 pub mod tuplets;
 
 use crate::accidentals::del_note_fix_accs;
@@ -243,6 +247,8 @@ pub enum EditError {
     Unison(NoteRef),
     /// A rest has no pitch.
     IsRest,
+    /// A key signature can't go up or down a diminished second.
+    KeyByDiminishedSecond,
     /// Double sharps can't go up an augmented unison.
     CantSharpen,
     /// A MIDI note number would be out of range.
@@ -296,6 +302,8 @@ pub enum EditError {
     MergeConflict(i8),
     /// The command for systems or pages can't do this.
     CantEditSystem(systems::CantEditSystem),
+    /// The score is from an old version of Nightingale, whose settings are not known.
+    OldHeader,
     /// There is no such page, or nothing on it.
     NoSuchPlace,
     /// There is nothing to copy but things attached to what would not be.
@@ -371,6 +379,11 @@ impl EditSession {
         self.undo.push(std::mem::replace(&mut self.score, score));
         self.redo.clear();
         Ok(result)
+    }
+
+    /// Change something that isn't undone, such as the table of voices.
+    fn change_quietly<T>(&mut self, change: impl FnOnce(&mut InterpretedScore) -> T) -> T {
+        change(&mut self.score)
     }
 
     /// Undo the last change. Returns `false` if there is nothing to undo.
@@ -1028,6 +1041,8 @@ mod mark_tests;
 #[cfg(test)]
 mod merge_tests;
 #[cfg(test)]
+mod note_command_tests;
+#[cfg(test)]
 mod notelist_tests;
 #[cfg(test)]
 mod ottavas_tests;
@@ -1036,6 +1051,8 @@ mod pitches_tests;
 #[cfg(test)]
 mod reformat_tests;
 #[cfg(test)]
+mod settings_tests;
+#[cfg(test)]
 mod sign_tests;
 #[cfg(test)]
 mod systems_tests;
@@ -1043,3 +1060,5 @@ mod systems_tests;
 mod text_tests;
 #[cfg(test)]
 mod tuplet_tests;
+#[cfg(test)]
+mod view_tests;

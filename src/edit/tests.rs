@@ -731,6 +731,7 @@ mod mouse {
                 rest: false,
                 grace: false,
                 by_position: true,
+                voice: None,
             };
             let Some(EditOp::AddNoteToSync { sync, note: new }) = note_entry(&score, &entry) else {
                 panic!("{note:?}: a new sync");

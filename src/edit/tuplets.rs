@@ -59,9 +59,48 @@ pub(super) fn voice_times(score: &InterpretedScore, measure: Link, voice: i8) ->
     times
 }
 
+/// What Fancy Tuplet asks for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Fancy {
+    pub num: u8,
+    pub denom: u8,
+    pub num_vis: bool,
+    pub denom_vis: bool,
+    pub bracket: bool,
+}
+
+/// `GetTupleNum`, and the usual denominator: what a tuplet of these notes would be, or
+/// `None` if they can't be one.
+pub fn usual(score: &InterpretedScore, syncs: &[Link], voice: i8) -> Option<Fancy> {
+    if syncs.len() < 2 {
+        return None;
+    }
+    let durations = syncs.iter().map(|&s| written(score, s, voice));
+    let durations: Vec<i32> = durations.collect::<Option<_>>()?;
+    let unit = durations.iter().copied().fold(0, gcd).max(1);
+    let num: i32 = durations.iter().map(|d| d / unit).sum();
+    Some(Fancy {
+        num: u8::try_from(num).ok().filter(|&n| n >= 2)?,
+        denom: usual_denominator(num) as u8,
+        num_vis: true,
+        denom_vis: false,
+        bracket: needs_bracket(score, syncs, voice),
+    })
+}
+
 /// Make a tuplet of a voice's notes, chords and rests at these syncs, which must be all
 /// there is from the first to the last, in one measure.
 pub fn make(score: &mut InterpretedScore, syncs: &[Link], voice: i8) -> Result<Link, EditError> {
+    make_as(score, syncs, voice, None)
+}
+
+/// The same, but with these numbers if they are given.
+pub fn make_as(
+    score: &mut InterpretedScore,
+    syncs: &[Link],
+    voice: i8,
+    fancy: Option<Fancy>,
+) -> Result<Link, EditError> {
     let (&first, &last) = match syncs {
         [first, .., last] => (first, last),
         _ => return Err(EditError::NoTuplet),
@@ -90,11 +129,14 @@ pub fn make(score: &mut InterpretedScore, syncs: &[Link], voice: i8) -> Result<L
     }
     let unit = durations.iter().copied().fold(0, gcd).max(1);
     let num: i32 = durations.iter().map(|d| d / unit).sum();
-    let denom = usual_denominator(num);
+    let (num, denom) = match fancy {
+        Some(f) => (f.num as i32, f.denom as i32),
+        None => (num, usual_denominator(num)),
+    };
     if num < 2 {
         return Err(EditError::NoTuplet);
     }
-    if num >= MAX_NUM {
+    if num >= MAX_NUM && fancy.is_none() {
         return Err(EditError::TupletTooBig);
     }
     // CheckContinSel: no holes
@@ -120,7 +162,7 @@ pub fn make(score: &mut InterpretedScore, syncs: &[Link], voice: i8) -> Result<L
     let syncs = &moved[..n];
 
     // CreateTUPLET
-    let bracket = needs_bracket(score, syncs, voice);
+    let bracket = fancy.map_or_else(|| needs_bracket(score, syncs, voice), |f| f.bracket);
     let (staffn, yd) = {
         let note = main_note(score, syncs[0], voice).ok_or(EditError::NoTuplet)?;
         let staffn = note.header.staffn;
@@ -141,8 +183,8 @@ pub fn make(score: &mut InterpretedScore, syncs: &[Link], voice: i8) -> Result<L
             acc_num: num as u8,
             acc_denom: denom as u8,
             voice,
-            num_vis: 1,
-            denom_vis: 0,
+            num_vis: fancy.is_none_or(|f| f.num_vis) as u8,
+            denom_vis: fancy.is_some_and(|f| f.denom_vis) as u8,
             brack_vis: bracket as u8,
             small: 0,
             filler: 0,
@@ -332,7 +374,7 @@ fn relink(score: &mut InterpretedScore, link: Link, before: Link) {
     }
 }
 
-fn new_sync(score: &mut InterpretedScore, before: Link) -> Link {
+pub(super) fn new_sync(score: &mut InterpretedScore, before: Link) -> Link {
     let key = score.notes.keys().max().map_or(1, |k| k + 1);
     score.notes.insert(key, Vec::new());
     insert_object(score, before, SYNC_TYPE, key, 0, |header| {

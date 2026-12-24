@@ -363,11 +363,7 @@ fn conflicts(
             _ => 0,
         }
     };
-    // How long a note lasts. In a tuplet, what comes after it tells.
-    let end = |score: &InterpretedScore, sync: Link, n: &ANote| match n.in_tuplet {
-        true => CLOSE + 1,
-        false => calc_note_l_dur(score, n, sync),
-    };
+    let end = |score: &InterpretedScore, sync: Link, n: &ANote| calc_note_l_dur(score, n, sync);
     let there: Vec<(i8, i32, i32)> = {
         let mut all = Vec::new();
         let mut times: HashMap<Link, i32> = HashMap::new();

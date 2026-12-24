@@ -32,6 +32,8 @@ pub struct ContextState {
     /// Context for each staff (1-based indexing, index 0 unused)
     contexts: Vec<Context>,
     num_staves: usize,
+    /// What to show specially on the screen
+    pub view: crate::draw::view::View,
 }
 
 impl ContextState {
@@ -56,6 +58,7 @@ impl ContextState {
         Self {
             contexts,
             num_staves,
+            view: Default::default(),
         }
     }
 

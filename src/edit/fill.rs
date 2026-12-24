@@ -26,6 +26,26 @@ pub fn measures(score: &InterpretedScore) -> Vec<(Link, i16)> {
     all.collect()
 }
 
+/// `SICheckEmptyMeas`: the staves with nothing on them, and the numbers of the measures.
+pub fn empty_places(score: &InterpretedScore) -> Vec<(i8, i16)> {
+    let staves = crate::draw::helpers::count_staves(score) as i8;
+    let mut found = Vec::new();
+    for (measure, number) in measures(score) {
+        let end = end_meas_search(score, measure);
+        let inside = reformat::range(score, measure, end);
+        let mut used = std::collections::HashSet::new();
+        for o in inside.into_iter().filter_map(|l| score.get(l)) {
+            if matches!(o.data, ObjData::Sync(_)) {
+                let notes = score.get_notes(o.header.first_sub_obj);
+                used.extend(notes.iter().map(|n| n.header.staffn));
+            }
+        }
+        let empty = (1..=staves).filter(|s| !used.contains(s));
+        found.extend(empty.map(|s| (s, number)));
+    }
+    found
+}
+
 /// `FillEmptyMeas`: put whole-measure rests in the staves with nothing on them, in the
 /// measures from `first` to `last`.
 pub fn fill_empty(

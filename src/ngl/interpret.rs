@@ -784,6 +784,137 @@ impl<'a> Iterator for ObjectWalker<'a> {
 use crate::defs::*;
 use crate::ngl::reader::{decode_string as reader_decode_string, NglFile};
 
+/// Take over the settings in the score header, but for the text styles.
+pub(crate) fn apply_score_header(
+    score: &mut InterpretedScore,
+    hdr: &crate::doc_types::ScoreHeader,
+) {
+    let pool = score.string_pool_raw.take().unwrap_or_default();
+    score.font_names.clear();
+    score.first_names = hdr.first_names;
+    score.other_names = hdr.other_names;
+    score.d_indent_first = hdr.d_indent_first;
+    score.d_indent_other = hdr.d_indent_other;
+    score.number_meas = hdr.number_meas;
+    score.above_mn = hdr.above_mn != 0;
+    score.first_mn_number = hdr.first_mn_number;
+    score.x_mn_offset = hdr.x_mn_offset;
+    score.y_mn_offset = hdr.y_mn_offset;
+    score.x_sys_mn_offset = hdr.x_sys_mn_offset;
+    score.sys_first_mn = hdr.sys_first_mn != 0;
+    score.start_mn_print1 = hdr.start_mn_print1 != 0;
+
+    // === Extract font table (up to 20 entries) ===
+    // Each FontItem has a Pascal string font_name[32] (length byte + chars).
+    // GRAPHIC objects with info=0 (FONT_THISITEMONLY) use fontInd to index
+    // into this table to determine their font.
+    // Reference: NDocAndCnfgTypes.h FONTITEM, DrawUtils.cp GetGraphicFontInfo()
+    for i in 0..hdr.nfonts_used.max(0) as usize {
+        if i >= hdr.font_table.len() {
+            break;
+        }
+        let fi = &hdr.font_table[i];
+        let name_len = (fi.font_name[0] as usize).min(31);
+        let name = crate::ngl::reader::mac_roman_to_string(&fi.font_name[1..1 + name_len]);
+        score.font_names.push(name);
+    }
+
+    // === Extract header/footer fields from score header ===
+    // Reference: NDocAndCnfgTypes.h, DrawObject.cp DrawHeaderFooter()
+    score.use_header_footer = hdr.use_header_footer != 0;
+    score.top_pgn = hdr.top_pgn != 0;
+    score.h_pos_pgn = hdr.h_pos_pgn;
+    score.alternate_pgn = hdr.alternate_pgn != 0;
+
+    // Decode header/footer template strings from string pool
+    if let Some(h) = crate::ngl::reader::decode_string(&pool, hdr.header_str_offset) {
+        score.header_str = h;
+    }
+    if let Some(f) = crate::ngl::reader::decode_string(&pool, hdr.footer_str_offset) {
+        score.footer_str = f;
+    }
+
+    // Extract PG font info (page header/footer/number font)
+    let pg_name_len = (hdr.font_name_pg[0] as usize).min(31);
+    if pg_name_len > 0 {
+        score.pg_font_name =
+            crate::ngl::reader::mac_roman_to_string(&hdr.font_name_pg[1..1 + pg_name_len]);
+    }
+    if hdr.font_size_pg > 0 {
+        score.pg_font_size = hdr.font_size_pg as f32;
+    }
+    score.pg_font_style = hdr.font_style_pg;
+    score.string_pool_raw = Some(pool);
+}
+
+/// Take over the settings in the document header.
+pub(crate) fn apply_document_header(
+    score: &mut InterpretedScore,
+    hdr: &crate::doc_types::DocumentHeader,
+) {
+    let w = (hdr.orig_paper_rect.right - hdr.orig_paper_rect.left) as f32;
+    let h = (hdr.orig_paper_rect.bottom - hdr.orig_paper_rect.top) as f32;
+    if w > 0.0 {
+        score.page_width_pt = w;
+    }
+    if h > 0.0 {
+        score.page_height_pt = h;
+    }
+    score.first_page_number = hdr.first_page_number;
+    score.start_page_number = hdr.start_page_number;
+
+    // Extract header/footer margins
+    // Reference: NDocAndCnfgTypes.h doc->headerFooterMargins (Rect: top, left, bottom, right)
+    score.hf_margin_top = hdr.header_footer_margins.top as f32;
+    score.hf_margin_left = hdr.header_footer_margins.left as f32;
+    score.hf_margin_bottom = hdr.header_footer_margins.bottom as f32;
+    score.hf_margin_right = hdr.header_footer_margins.right as f32;
+}
+
+pub(crate) fn read_text_styles(raw: &[u8]) -> Vec<TextStyle> {
+    let mut styles = Vec::new();
+    // === Parse text styles from score header ===
+    // N105: 15 TEXTSTYLE records at file offset 390 (0x186), each 36 bytes.
+    // score_header_raw starts at file offset 80, so offset within raw = 390 - 80 = 310.
+    // TEXTSTYLEN105: fontName[32] + bitfield(2 bytes) + fontStyle(2 bytes) = 36 bytes
+    // Bitfield: filler2:5 | lyric:1 | enclosure:2 | relFSize:1 | fontSize:7
+    // Source: NBasicTypesN105.h lines 53-61, Ngale5ProgQuickRef-TN1.txt
+    const TEXT_STYLE_OFFSET: usize = 310; // file offset 390 - 80 (header start)
+    const TEXT_STYLE_SIZE: usize = 36;
+    const NUM_TEXT_STYLES: usize = 15;
+    if raw.len() >= TEXT_STYLE_OFFSET + NUM_TEXT_STYLES * TEXT_STYLE_SIZE {
+        for i in 0..NUM_TEXT_STYLES {
+            let base = TEXT_STYLE_OFFSET + i * TEXT_STYLE_SIZE;
+            let style_bytes = &raw[base..base + TEXT_STYLE_SIZE];
+            // fontName[32]: Pascal string (byte 0 = length, bytes 1..len = chars)
+            let name_len = style_bytes[0] as usize;
+            let name_len = name_len.min(31); // cap at 31 chars
+            let font_name = crate::ngl::reader::mac_roman_to_string(&style_bytes[1..1 + name_len]);
+            // Bitfield at offset 32-33 (big-endian u16):
+            // bits 15-11: filler2 (5 bits)
+            // bit 10: lyric (1 bit)
+            // bits 9-8: enclosure (2 bits)
+            // bit 7: relFSize (1 bit)
+            // bits 6-0: fontSize (7 bits)
+            let bf = u16::from_be_bytes([style_bytes[32], style_bytes[33]]);
+            let lyric = (bf >> 10) & 1 != 0;
+            let enclosure = ((bf >> 8) & 0x03) as u8;
+            let rel_f_size = (bf >> 7) & 1 != 0;
+            let font_size = (bf & 0x7F) as u8;
+            let font_style = i16::from_be_bytes([style_bytes[34], style_bytes[35]]);
+            styles.push(TextStyle {
+                font_name,
+                rel_f_size,
+                font_size,
+                font_style,
+                lyric,
+                enclosure,
+            });
+        }
+    }
+    styles
+}
+
 /// Interpret all heaps from an NGL file into an InterpretedScore.
 ///
 /// This is the main entry point for converting raw .ngl binary data into
@@ -842,65 +973,7 @@ pub fn interpret_heap(ngl: &NglFile) -> Result<InterpretedScore, String> {
     if score_header_ok {
         match crate::doc_types::ScoreHeader::from_n105_bytes(&ngl.score_header_raw) {
             Ok(hdr) => {
-                score.first_names = hdr.first_names;
-                score.other_names = hdr.other_names;
-                score.d_indent_first = hdr.d_indent_first;
-                score.d_indent_other = hdr.d_indent_other;
-                score.number_meas = hdr.number_meas;
-                score.above_mn = hdr.above_mn != 0;
-                score.first_mn_number = hdr.first_mn_number;
-                score.x_mn_offset = hdr.x_mn_offset;
-                score.y_mn_offset = hdr.y_mn_offset;
-                score.x_sys_mn_offset = hdr.x_sys_mn_offset;
-                score.sys_first_mn = hdr.sys_first_mn != 0;
-                score.start_mn_print1 = hdr.start_mn_print1 != 0;
-
-                // === Extract font table (up to 20 entries) ===
-                // Each FontItem has a Pascal string font_name[32] (length byte + chars).
-                // GRAPHIC objects with info=0 (FONT_THISITEMONLY) use fontInd to index
-                // into this table to determine their font.
-                // Reference: NDocAndCnfgTypes.h FONTITEM, DrawUtils.cp GetGraphicFontInfo()
-                for i in 0..hdr.nfonts_used.max(0) as usize {
-                    if i >= hdr.font_table.len() {
-                        break;
-                    }
-                    let fi = &hdr.font_table[i];
-                    let name_len = (fi.font_name[0] as usize).min(31);
-                    let name =
-                        crate::ngl::reader::mac_roman_to_string(&fi.font_name[1..1 + name_len]);
-                    score.font_names.push(name);
-                }
-
-                // === Extract header/footer fields from score header ===
-                // Reference: NDocAndCnfgTypes.h, DrawObject.cp DrawHeaderFooter()
-                score.use_header_footer = hdr.use_header_footer != 0;
-                score.top_pgn = hdr.top_pgn != 0;
-                score.h_pos_pgn = hdr.h_pos_pgn;
-                score.alternate_pgn = hdr.alternate_pgn != 0;
-
-                // Decode header/footer template strings from string pool
-                if let Some(h) =
-                    crate::ngl::reader::decode_string(&ngl.string_pool, hdr.header_str_offset)
-                {
-                    score.header_str = h;
-                }
-                if let Some(f) =
-                    crate::ngl::reader::decode_string(&ngl.string_pool, hdr.footer_str_offset)
-                {
-                    score.footer_str = f;
-                }
-
-                // Extract PG font info (page header/footer/number font)
-                let pg_name_len = (hdr.font_name_pg[0] as usize).min(31);
-                if pg_name_len > 0 {
-                    score.pg_font_name = crate::ngl::reader::mac_roman_to_string(
-                        &hdr.font_name_pg[1..1 + pg_name_len],
-                    );
-                }
-                if hdr.font_size_pg > 0 {
-                    score.pg_font_size = hdr.font_size_pg as f32;
-                }
-                score.pg_font_style = hdr.font_style_pg;
+                apply_score_header(&mut score, &hdr);
             }
             Err(e) => {
                 crate::log_debug!("[interpret_heap] ScoreHeader parse failed: {}", e);
@@ -911,65 +984,11 @@ pub fn interpret_heap(ngl: &NglFile) -> Result<InterpretedScore, String> {
     // === Parse page geometry from document header ===
     // Reference: NDocAndCnfgTypes.h, DOCUMENTHEADER fields
     if let Ok(hdr) = crate::doc_types::DocumentHeader::from_n105_bytes(&ngl.doc_header_raw) {
-        let w = (hdr.orig_paper_rect.right - hdr.orig_paper_rect.left) as f32;
-        let h = (hdr.orig_paper_rect.bottom - hdr.orig_paper_rect.top) as f32;
-        if w > 0.0 {
-            score.page_width_pt = w;
-        }
-        if h > 0.0 {
-            score.page_height_pt = h;
-        }
-        score.first_page_number = hdr.first_page_number;
-        score.start_page_number = hdr.start_page_number;
-
-        // Extract header/footer margins
-        // Reference: NDocAndCnfgTypes.h doc->headerFooterMargins (Rect: top, left, bottom, right)
-        score.hf_margin_top = hdr.header_footer_margins.top as f32;
-        score.hf_margin_left = hdr.header_footer_margins.left as f32;
-        score.hf_margin_bottom = hdr.header_footer_margins.bottom as f32;
-        score.hf_margin_right = hdr.header_footer_margins.right as f32;
+        apply_document_header(&mut score, &hdr);
     }
     // On Err: defaults already set (612x792, firstPageNumber=1)
 
-    // === Parse text styles from score header ===
-    // N105: 15 TEXTSTYLE records at file offset 390 (0x186), each 36 bytes.
-    // score_header_raw starts at file offset 80, so offset within raw = 390 - 80 = 310.
-    // TEXTSTYLEN105: fontName[32] + bitfield(2 bytes) + fontStyle(2 bytes) = 36 bytes
-    // Bitfield: filler2:5 | lyric:1 | enclosure:2 | relFSize:1 | fontSize:7
-    // Source: NBasicTypesN105.h lines 53-61, Ngale5ProgQuickRef-TN1.txt
-    const TEXT_STYLE_OFFSET: usize = 310; // file offset 390 - 80 (header start)
-    const TEXT_STYLE_SIZE: usize = 36;
-    const NUM_TEXT_STYLES: usize = 15;
-    if ngl.score_header_raw.len() >= TEXT_STYLE_OFFSET + NUM_TEXT_STYLES * TEXT_STYLE_SIZE {
-        for i in 0..NUM_TEXT_STYLES {
-            let base = TEXT_STYLE_OFFSET + i * TEXT_STYLE_SIZE;
-            let style_bytes = &ngl.score_header_raw[base..base + TEXT_STYLE_SIZE];
-            // fontName[32]: Pascal string (byte 0 = length, bytes 1..len = chars)
-            let name_len = style_bytes[0] as usize;
-            let name_len = name_len.min(31); // cap at 31 chars
-            let font_name = crate::ngl::reader::mac_roman_to_string(&style_bytes[1..1 + name_len]);
-            // Bitfield at offset 32-33 (big-endian u16):
-            // bits 15-11: filler2 (5 bits)
-            // bit 10: lyric (1 bit)
-            // bits 9-8: enclosure (2 bits)
-            // bit 7: relFSize (1 bit)
-            // bits 6-0: fontSize (7 bits)
-            let bf = u16::from_be_bytes([style_bytes[32], style_bytes[33]]);
-            let lyric = (bf >> 10) & 1 != 0;
-            let enclosure = ((bf >> 8) & 0x03) as u8;
-            let rel_f_size = (bf >> 7) & 1 != 0;
-            let font_size = (bf & 0x7F) as u8;
-            let font_style = i16::from_be_bytes([style_bytes[34], style_bytes[35]]);
-            score.text_styles.push(TextStyle {
-                font_name,
-                rel_f_size,
-                font_size,
-                font_style,
-                lyric,
-                enclosure,
-            });
-        }
-    }
+    score.text_styles = read_text_styles(&ngl.score_header_raw);
 
     // Get the object heap (type 24)
     let obj_heap = &ngl.heaps[OBJ_TYPE as usize];

@@ -459,6 +459,38 @@ pub fn insert_key_sig(
     Ok(())
 }
 
+/// `TranspKeySig`: give one staff another key where there is a signature already.
+pub(super) fn set_key_sig(score: &mut InterpretedScore, link: Link, staffn: i8, new: &KsInfo) {
+    let Some(obj) = score.get(link) else { return };
+    let ObjData::KeySig(k) = &obj.data else {
+        return;
+    };
+    let (in_measure, key) = (k.in_measure, obj.header.first_sub_obj);
+    let before = get_context_at(score, link, staffn).ks_info;
+    let subs = score.keysigs.get_mut(&key).into_iter().flatten();
+    let Some(sub) = subs.into_iter().find(|k| k.header.staffn == staffn) else {
+        return;
+    };
+    let old = std::mem::replace(&mut sub.ks_info, *new);
+    // Naturals, to cancel the key before
+    sub.header.sub_type = match in_measure && new.n_ks_items == 0 {
+        true => before.n_ks_items,
+        false => 0,
+    };
+    sub.header.visible = in_measure || new.n_ks_items != 0;
+    if !in_measure {
+        let staff = opening(score, |d| matches!(d, ObjData::Staff(_))).unwrap_or(NILINK);
+        set_key_context(score, staff, staffn, new);
+    }
+    let end = key_changed(score, link, staffn, &old, new);
+    if in_measure {
+        fit_following_keys(score, link, end);
+        make_space(score, link);
+    } else {
+        fit_opening_key(score, link, end);
+    }
+}
+
 /// The key signatures at the start of the systems after `from` have a new width.
 pub(super) fn fit_following_keys(score: &mut InterpretedScore, from: Link, end: Link) {
     let next = next_after(score, from, |d| matches!(d, ObjData::KeySig(_)));

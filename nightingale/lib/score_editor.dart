@@ -421,11 +421,14 @@ class _ScoreEditorState extends State<ScoreEditor>
       if (answers == null) break;
       final given = answers;
       var refused = false;
+      var next = 0;
       await _askThen((_) async {
         final result = await editorSubmit(code: code, answers: given);
         refused = result.refused;
+        next = result.next;
         return result;
       });
+      if (next != 0) return _command(next);
       if (!refused) break;
       // Something was wrong with an answer. Let the user change it.
       await _alerted;

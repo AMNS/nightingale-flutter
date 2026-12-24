@@ -57,6 +57,29 @@ pub mod code {
     pub const BEAM_BY_BEAT: i32 = 1101;
     pub const BREAK_BEAM: i32 = 1103;
     pub const FLIP_FRACTIONAL_BEAM: i32 = 1104;
+    pub const LOOK_AT: i32 = 708;
+    pub const ALL_VOICES: i32 = 709;
+    pub const DURATION_PROBLEMS: i32 = 710;
+    pub const SYNC_LINES: i32 = 711;
+    pub const INVISIBLES: i32 = 712;
+    pub const SYSTEM_BOXES: i32 = 713;
+    pub const COLOR_VOICES: i32 = 714;
+    pub const PIANOROLL: i32 = 715;
+    pub const SCORE_INFO: i32 = 224;
+    pub const LEFT_END: i32 = 505;
+    pub const TEXT_STYLES: i32 = 506;
+    pub const MEASURE_NUMBERS: i32 = 507;
+    pub const PAGE_NUMBERS: i32 = 508;
+    pub const PART_MIDI: i32 = 820;
+    /// The second dialog of Define Text Styles
+    pub const TEXT_STYLE: i32 = 10506;
+    pub const AUTO_RESPACE: i32 = 519;
+    pub const CLARIFY_RHYTHM: i32 = 604;
+    pub const REALIGN: i32 = 518;
+    pub const MULTIBAR_RESTS: i32 = 606;
+    pub const TRANSPOSE_KEY: i32 = 611;
+    pub const MULTIVOICE: i32 = 620;
+    pub const FANCY_TUPLET: i32 = 1107;
     pub const OCTAVE_SIGN: i32 = 1109;
     pub const TRANSPOSED_SCORE: i32 = 821;
 }
@@ -104,6 +127,27 @@ impl Editor {
                 code::FLIP_DIRECTION,
                 notes || !self.selected_slurs().is_empty(),
             ),
+            (code::LOOK_AT, !self.score().part_infos.is_empty()),
+            (code::ALL_VOICES, self.look.is_some()),
+            (code::DURATION_PROBLEMS, true),
+            (code::SYNC_LINES, true),
+            (code::INVISIBLES, true),
+            (code::SYSTEM_BOXES, true),
+            (code::COLOR_VOICES, true),
+            (code::PIANOROLL, true),
+            (code::SCORE_INFO, true),
+            (code::LEFT_END, true),
+            (code::TEXT_STYLES, true),
+            (code::MEASURE_NUMBERS, true),
+            (code::PAGE_NUMBERS, true),
+            (code::PART_MIDI, true),
+            (code::AUTO_RESPACE, true),
+            (code::CLARIFY_RHYTHM, notes),
+            (code::REALIGN, !self.selected.is_empty()),
+            (code::MULTIBAR_RESTS, self.has_long_rest()),
+            (code::TRANSPOSE_KEY, self.is_before_first()),
+            (code::MULTIVOICE, notes),
+            (code::FANCY_TUPLET, self.fancy_tuplet().is_some()),
             (code::TRANSPOSED_SCORE, true),
             (code::BEAM_BY_BEAT, notes),
             (code::BREAK_BEAM, beamed),
@@ -122,6 +166,18 @@ impl Editor {
             code::DOUBLE => self.double_form(),
             code::ADD_SYSTEM => self.add_system_form(),
             code::FILL_EMPTY => self.fill_form(),
+            code::LOOK_AT => self.look_form(),
+            code::MULTIBAR_RESTS => Some(self.multibar_form()),
+            code::TRANSPOSE_KEY => self.transpose_key_form(),
+            code::MULTIVOICE => Some(self.multivoice_form()),
+            code::FANCY_TUPLET => self.fancy_form(),
+            code::SCORE_INFO => Some(self.score_info()),
+            code::LEFT_END => Some(self.left_end_form()),
+            code::TEXT_STYLES => Some(self.text_styles_form()),
+            code::TEXT_STYLE => self.text_style_form(),
+            code::MEASURE_NUMBERS => Some(self.measure_numbers_form()),
+            code::PAGE_NUMBERS => Some(self.page_numbers_form()),
+            code::PART_MIDI => self.part_midi_form(),
             _ => None,
         }
     }
@@ -136,6 +192,22 @@ impl Editor {
             })),
             code::DOUBLE => self.double(asked),
             code::FILL_EMPTY => self.fill_empty(asked),
+            code::LOOK_AT => self.look_at(asked),
+            code::MULTIBAR_RESTS => self.set_multibar_rests(asked),
+            code::TRANSPOSE_KEY => self.transpose_key(asked),
+            code::MULTIVOICE => self.set_multivoice(asked),
+            code::FANCY_TUPLET => self.make_fancy(asked),
+            code::SCORE_INFO => self.set_comment(asked),
+            code::LEFT_END => self.set_left_end(asked),
+            code::TEXT_STYLES => {
+                self.style = asked.choice();
+                self.next = Some(code::TEXT_STYLE);
+                Ok(Done::default())
+            }
+            code::TEXT_STYLE => self.set_text_style(asked),
+            code::MEASURE_NUMBERS => self.set_measure_numbers(asked),
+            code::PAGE_NUMBERS => self.set_page_numbers(asked),
+            code::PART_MIDI => self.set_part_midi(asked),
             _ => Ok(Done::default()),
         }
     }
@@ -160,6 +232,26 @@ impl Editor {
             }
             code::ADD_SYSTEM => self.add_system(None),
             code::ADD_PAGE => self.add_page(),
+            code::REALIGN => self.realign(),
+            code::AUTO_RESPACE => {
+                self.auto_respace ^= true;
+                self.keep_settings();
+                Ok(Done::default())
+            }
+            code::CLARIFY_RHYTHM => self.clarify_rhythm(),
+            code::TRANSPOSE_KEY => Err(PasteProblem::Alert(
+                "To use Transpose Key, select initial clefs, key signatures, and/or time \
+                 signatures in the first system (and nothing else). Every staff that has any of \
+                 these items selected will be transposed."
+                    .into(),
+            )),
+            code::ALL_VOICES
+            | code::DURATION_PROBLEMS
+            | code::SYNC_LINES
+            | code::INVISIBLES
+            | code::SYSTEM_BOXES
+            | code::COLOR_VOICES
+            | code::PIANOROLL => Ok(self.toggle_view(code)),
             code::MOVE_MEASURES_UP => self.move_measures(Way::Up),
             code::MOVE_MEASURES_DOWN => self.move_measures(Way::Down),
             code::MOVE_SYSTEM_UP => self.move_system(Way::Up),
@@ -184,10 +276,10 @@ impl Editor {
     /// The commands for something that is on now.
     pub fn checked(&self) -> Vec<i32> {
         let transposed = performance::is_transposed(self.score());
-        transposed
-            .then_some(code::TRANSPOSED_SCORE)
-            .into_iter()
-            .collect()
+        let mut on = self.shown_specially();
+        on.extend(self.auto_respace.then_some(code::AUTO_RESPACE));
+        on.extend(transposed.then_some(code::TRANSPOSED_SCORE));
+        on
     }
 
     /// `PLTransposedScore`. The first time there is a transposing part, it says what this does.
@@ -300,7 +392,7 @@ impl Editor {
     }
 
     /// The syncs, and grace syncs if wanted, with selected notes, by voice and in order.
-    fn selected_syncs(&self, graces: bool) -> BTreeMap<i8, Vec<Link>> {
+    pub(super) fn selected_syncs(&self, graces: bool) -> BTreeMap<i8, Vec<Link>> {
         let score = self.score();
         let mut found = BTreeMap::<i8, Vec<Link>>::new();
         let chosen: std::collections::HashSet<(Link, usize)> = self
@@ -330,7 +422,7 @@ impl Editor {
     }
 
     /// Change a copy of the score and take it over, with the same notes selected.
-    fn change_selected(
+    pub(super) fn change_selected(
         &mut self,
         change: impl FnOnce(&mut InterpretedScore) -> Result<String, EditError>,
     ) -> Result<Done, PasteProblem> {
@@ -777,7 +869,7 @@ impl Editor {
 }
 
 /// Respace the measures that something has changed in.
-fn respace(score: &mut InterpretedScore, syncs: &[Link]) {
+pub(super) fn respace(score: &mut InterpretedScore, syncs: &[Link]) {
     for measure in ottavas::measures_of(score, syncs) {
         crate::respace::respace_measure(score, measure);
     }
@@ -913,8 +1005,17 @@ mod tests {
     #[test]
     fn commands_are_offered_when_they_do_something() {
         let mut editor = open("wedding_12_swiss_ann");
-        let on_selection =
-            |&c: &i32| c >= 600 && ![code::TRANSPOSED_SCORE, code::FILL_EMPTY].contains(&c);
+        // Those for the whole score, and the View menu's
+        let always = |c: i32| {
+            let whole = [
+                code::TRANSPOSED_SCORE,
+                code::FILL_EMPTY,
+                code::PART_MIDI,
+                code::TRANSPOSE_KEY,
+            ];
+            whole.contains(&c) || c / 100 == 7
+        };
+        let on_selection = |&c: &i32| c >= 600 && !always(c);
         assert!(!editor.commands().iter().any(on_selection));
         for system in systems(editor.score()) {
             let measures = reformat::measures_in(editor.score(), system);

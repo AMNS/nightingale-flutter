@@ -11,7 +11,7 @@ use crate::ngl::interpret::{InterpretedObject, InterpretedScore};
 use crate::obj_types::{ANote, Context, XSTD_OFFSET};
 use crate::pitch_utils::clef_middle_c_half_ln;
 use crate::render::types::{ddist_to_render, ddist_wide_to_render, MusicGlyph};
-use crate::render::MusicRenderer;
+use crate::render::{Color, MusicRenderer};
 use crate::utility::{acc_x_offset, std2d};
 
 use super::draw_utils::{
@@ -19,6 +19,7 @@ use super::draw_utils::{
     REST_Y_OFFSET,
 };
 use super::helpers::{d2r_sum, d2r_sum3, lnspace_for_staff, TieEndpoint};
+use super::view::voice_color;
 
 /// Compute which ledger lines are needed for a note at a given Y position.
 ///
@@ -86,6 +87,10 @@ pub fn draw_sync(
             if let Some(note_ctx) = ctx.get(anote.header.staffn) {
                 // Check if note is visible
                 if note_ctx.visible && anote.header.visible {
+                    let color = voice_color(score, &ctx.view, anote.voice);
+                    if color != Color::BLACK {
+                        renderer.set_color(color);
+                    }
                     // "Normal" note X: measure_left + sync xd + note xd
                     // This is used as the accidental anchor point.
                     // Reference: DrawUtils.cp NoteXLoc() line 1456-1479
@@ -117,7 +122,11 @@ pub fn draw_sync(
                     // Half-space for dot positioning
                     let half_sp = lnspace / 2.0;
 
-                    if !anote.rest {
+                    if ctx.view.pianoroll {
+                        if !anote.rest {
+                            draw_pianoroll_note(anote, note_x, note_y, lnspace, renderer);
+                        }
+                    } else if !anote.rest {
                         // === NOTES ===
                         draw_note(
                             anote, anote_list, note_ctx, note_x, xd_norm, note_y, l_dur, lnspace,
@@ -141,6 +150,9 @@ pub fn draw_sync(
                     // Port of DrawModNR() call from DrawNote()/DrawRest()
                     // Source: DrawNRGR.cp line 780 (DrawNote), line 1458 (DrawRest)
                     draw_modnrs(score, anote, note_ctx, note_x, note_y, lnspace, renderer);
+                    if color != Color::BLACK {
+                        renderer.set_color(Color::BLACK);
+                    }
                 }
             }
         }
@@ -234,6 +246,22 @@ fn draw_ledgers(
             at += if above { -4 } else { 4 };
         }
     }
+}
+
+/// `DrawNotePianoroll`, without accidentals and ledger lines: a bar as long as the ideal space for how long the note sounds.
+fn draw_pianoroll_note(
+    note: &ANote,
+    x: f32,
+    y: f32,
+    lnspace: f32,
+    renderer: &mut dyn MusicRenderer,
+) {
+    /// `config.pianorollLenFact`, in percent
+    const LENGTH: f32 = 75.0;
+    let ideal = crate::space_time::ideal_space_pdur(note.play_dur as i32) / 8.0;
+    let length = (ideal * LENGTH / 100.0).max(1.0) * lnspace;
+    let middle = x + length / 2.0;
+    renderer.line_horizontal_thick(middle, y - lnspace / 2.0, middle, y + lnspace / 2.0, length);
 }
 
 /// Draw a single note (notehead, accidental, ledger lines, stem, flag, dots).
@@ -637,6 +665,10 @@ pub fn draw_grsync(
                 if !note_ctx.visible || !grnote.header.visible {
                     continue;
                 }
+                let color = voice_color(score, &ctx.view, grnote.voice);
+                if color != Color::BLACK {
+                    renderer.set_color(color);
+                }
 
                 // Grace note size: 70% of normal (GRACESIZE = 7*size/10)
                 let grace_size_pct = 70.0_f32;
@@ -857,6 +889,9 @@ pub fn draw_grsync(
                 // === Augmentation dots (rare for grace notes, but possible) ===
                 if grnote.ndots > 0 && grnote.y_move_dots != 0 {
                     draw_aug_dots_note(grnote, note_x, note_y, l_dur, lnspace, half_sp, renderer);
+                }
+                if color != Color::BLACK {
+                    renderer.set_color(Color::BLACK);
                 }
             }
         }
