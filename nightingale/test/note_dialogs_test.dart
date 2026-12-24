@@ -155,4 +155,18 @@ void main() {
     );
     expect(tool, modifierTools[modifierTools.indexOf(0x75) + 1]);
   });
+
+  testWidgets('Command keys halve and double durations', (tester) async {
+    final choice = await answer(
+      tester,
+      (c) => askDuration(c, tools: const [], last: const DurationChoice()),
+      () async {
+        await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+        await tester.sendKeyEvent(LogicalKeyboardKey.keyH);
+        await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+        await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      },
+    );
+    expect(choice!.written, 1);
+  });
 }

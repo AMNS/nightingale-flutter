@@ -263,10 +263,10 @@ impl Editor {
             .radio(
                 "Show Selection as",
                 &[
-                    "Upper voice",
-                    "Lower voice",
-                    "Cross-staff voice",
-                    "Standard: remove multivoice notation",
+                    "Upper voice\tU",
+                    "Lower voice\tL",
+                    "Cross-staff voice\tC",
+                    "Standard: remove multivoice notation\t1",
                 ],
                 0,
             )

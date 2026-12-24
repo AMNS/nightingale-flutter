@@ -83,6 +83,11 @@ Future<EndingChoice?> askEnding(
 }
 
 /// OK and Cancel. OK is off without [onOk].
+/// The characters that a score's file can have, but for the space
+const _characters =
+    r'''!"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\]^_`abcdefghijklmnopqrstuvwxyz{|}~'''
+    'ÄÅÇÉÑÖÜáàâäãåçéèêëíìîïñóòôöõúùûü†°¢£§•¶ß®©™´¨≠ÆØ∞±≤≥¥µ∂∑∏π∫ªºΩæø¿¡¬√ƒ≈∆«»…ÀÃÕŒœ–—“”‘’÷◊ÿŸ⁄€‹›ﬁﬂ‡·‚„‰ÂÊÁËÈÍÎÏÌÓÔÒÚÛÙıˆ˜¯˘˙˚¸˝˛ˇ';
+
 List<Widget> _buttons(BuildContext context, VoidCallback? onOk) {
   return [
     TextButton(
@@ -244,6 +249,49 @@ class _TextDialogState extends State<_TextDialog> {
     );
   }
 
+  /// `ChooseCharDlog`: put a character in that the keyboard may not have.
+  Future<void> _chooseCharacter() async {
+    final chosen = await showDialog<String>(
+      context: context,
+      builder: (context) => AlertDialog(
+        content: SizedBox(
+          width: 16 * 30,
+          child: Wrap(
+            children: [
+              for (final c in _characters.split(''))
+                InkWell(
+                  onTap: () => Navigator.of(context).pop(c),
+                  child: SizedBox.square(
+                    dimension: 30,
+                    child: Center(
+                      child: Text(c, style: const TextStyle(fontSize: 18)),
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(),
+            child: const Text('Cancel'),
+          ),
+        ],
+      ),
+    );
+    if (chosen == null || !mounted) return;
+    final now = _text.value;
+    final at = now.selection.isValid
+        ? now.selection
+        : TextSelection.collapsed(offset: now.text.length);
+    setState(
+      () => _text.value = TextEditingValue(
+        text: now.text.replaceRange(at.start, at.end, chosen),
+        selection: TextSelection.collapsed(offset: at.start + chosen.length),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     return AlertDialog(
@@ -282,6 +330,10 @@ class _TextDialogState extends State<_TextDialog> {
                   'Expanded',
                   _expanded,
                   (v) => setState(() => _expanded = v),
+                ),
+                TextButton(
+                  onPressed: _chooseCharacter,
+                  child: const Text('Choose Char…'),
                 ),
               ],
             ),

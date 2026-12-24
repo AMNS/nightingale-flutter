@@ -166,7 +166,7 @@ class _FormDialogState extends State<FormDialog> {
             if (field.label.isNotEmpty) Text(field.label),
             for (final (n, option) in field.options.indexed)
               _choice(
-                option,
+                option.replaceFirst('\t', '   ⌘'),
                 _values[i] == '$n'
                     ? Icons.radio_button_checked
                     : Icons.radio_button_off,
@@ -201,6 +201,13 @@ class _FormDialogState extends State<FormDialog> {
     var next = 0;
     return DialogKeys(
       onOk: _allValid ? _done : null,
+      commands: {
+        for (final (i, field) in _asked.indexed)
+          if (field.kind == FieldKind.radio)
+            for (final (n, option) in field.options.indexed)
+              if (option.contains('\t'))
+                option.split('\t').last: () => _set(i, '$n'),
+      },
       child: AlertDialog(
         title: widget.form.title.isEmpty ? null : Text(widget.form.title),
         content: SizedBox(
