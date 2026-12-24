@@ -6,7 +6,7 @@
 use nightingale_core::draw::draw_object::ENDING_LABELS;
 use nightingale_core::edit::durations::{NewDuration, SetDuration};
 use nightingale_core::edit::editor::{
-    save_file, write_file, Done, Editor, MouseDrag, PasteProblem, Picture, PlayWhat,
+    save_file, write_file, Done, Editor, MouseDrag, PasteProblem, Picture, PlayWhat, Pulled,
 };
 use nightingale_core::edit::form::{Field, Form, Kind};
 use nightingale_core::edit::pitches::Change;
@@ -88,10 +88,20 @@ pub struct EditorStateDto {
     pub names: Vec<CommandNameDto>,
     pub can_undo: bool,
     pub can_redo: bool,
+    /// The handles of what was double-clicked, to shape it with
+    pub handles: Vec<PointDto>,
     /// What to show while Step Record is going on, or empty.
     pub recording: String,
     /// There are changes that have not been saved.
     pub unsaved: bool,
+}
+
+/// A place on a page, in points from its top left corner
+#[derive(Debug, Clone)]
+pub struct PointDto {
+    pub page: i32,
+    pub x: f64,
+    pub y: f64,
 }
 
 /// What a menu command is called now.
@@ -142,6 +152,16 @@ fn rect_dto(r: PageRect) -> PageRectDto {
     }
 }
 
+fn handles_of(e: &Editor) -> Vec<PointDto> {
+    let all = e.handles().into_iter();
+    all.map(|p| PointDto {
+        page: p.page as i32,
+        x: p.x as f64,
+        y: p.y as f64,
+    })
+    .collect()
+}
+
 /// Do something to the open score, and report the result.
 fn act(action: impl FnOnce(&mut Editor) -> Result<Option<usize>, String>) -> EditorStateDto {
     let mut guard = editor();
@@ -179,6 +199,7 @@ fn act(action: impl FnOnce(&mut Editor) -> Result<Option<usize>, String>) -> Edi
         }),
         can_undo: open.is_some_and(|e| e.can_undo()),
         can_redo: open.is_some_and(|e| e.can_redo()),
+        handles: open.map_or(Vec::new(), handles_of),
         recording: open.map_or(String::new(), |e| e.step_message().to_string()),
         unsaved: open.is_some_and(|e| e.is_changed()),
     }
@@ -290,6 +311,60 @@ pub fn editor_wipe(page: i32, x: f64, y: f64, to_x: f64, to_y: f64) -> Option<Pa
     let guard = editor();
     let (from, to) = (point(page, x, y), point(page, to_x, to_y));
     guard.as_ref()?.drag_rect(from, to).map(rect_dto)
+}
+
+/// The mouse button went down with the arrow: with the Option key, take what is there to drag
+/// it, and without, only what has handles. Returns whether there was anything.
+#[flutter_rust_bridge::frb(sync)]
+pub fn editor_grab(page: i32, x: f64, y: f64, option: bool) -> bool {
+    let mut guard = editor();
+    let grabbed = guard.as_mut().map(|e| e.grab(point(page, x, y), option));
+    grabbed.unwrap_or(false)
+}
+
+/// What came of `editor_pull`.
+#[derive(Debug, Clone)]
+pub struct PulledDto {
+    /// The page to draw again, or -1.
+    pub page: i32,
+    /// It is a note that goes up or down: do that with the dragging tool instead.
+    pub pitch: bool,
+    pub handles: Vec<PointDto>,
+}
+
+/// The mouse moved with what `editor_grab` took. Until `editor_let_go`, the page is drawn as
+/// it would be then.
+pub fn editor_pull(page: i32, x: f64, y: f64, shift: bool, option: bool) -> PulledDto {
+    let mut guard = editor();
+    let pulled = guard
+        .as_mut()
+        .map(|e| e.pull(point(page, x, y), shift, option));
+    PulledDto {
+        page: match pulled {
+            Some(Pulled::Page(page)) => page as i32,
+            _ => -1,
+        },
+        pitch: pulled == Some(Pulled::Pitch),
+        handles: guard.as_ref().map_or(Vec::new(), handles_of),
+    }
+}
+
+/// The button came up: what was dragged stays there.
+pub fn editor_let_go() -> AskedDto {
+    act_or_ask(|e| e.let_go())
+}
+
+/// Put what is being dragged back.
+#[flutter_rust_bridge::frb(sync)]
+pub fn editor_drop() {
+    if let Some(e) = editor().as_mut() {
+        e.drop_it();
+    }
+}
+
+/// A double click with the arrow: show handles, or go on with the dialog that is `next`.
+pub fn editor_open_symbol(page: i32, x: f64, y: f64) -> AskedDto {
+    act_or_ask(|e| e.open_symbol(point(page, x, y)))
 }
 
 /// Delete what is selected.

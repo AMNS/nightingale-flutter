@@ -469,6 +469,36 @@ pub fn insert_ending(score: &mut InterpretedScore, new: NewEnding) -> Result<(),
     Ok(())
 }
 
+fn beats_per_minute(new: &NewTempo) -> i16 {
+    // FindIntInString
+    let digits = new.metronome.chars().skip_while(|c| !c.is_ascii_digit());
+    let digits: String = digits.take_while(|c| c.is_ascii_digit()).collect();
+    match new.use_mm {
+        true => digits.parse().unwrap_or(DEFAULT_TEMPO),
+        false => 0,
+    }
+}
+
+/// Make a tempo mark say something else.
+pub(super) fn change_tempo(
+    score: &mut InterpretedScore,
+    link: Link,
+    new: &NewTempo,
+) -> Result<(), EditError> {
+    let text = new.text.replace("\r\n", "\r").replace('\n', "\r");
+    let str_offset = store(score, &text)?;
+    let metro_str_offset = store(score, &new.metronome)?;
+    if let Some(ObjData::Tempo(t)) = score.get_mut(link).map(|o| &mut o.data) {
+        (t.str_offset, t.metro_str_offset) = (str_offset, metro_str_offset);
+        (t.sub_type, t.dotted, t.expanded) = (new.beat, new.dotted, new.expanded);
+        (t.no_mm, t.hide_mm) = (!new.use_mm, !new.show_mm);
+        t.tempo_mm = beats_per_minute(new);
+    }
+    let strings = (text, new.metronome.clone());
+    score.tempo_strings.insert(link, strings);
+    Ok(())
+}
+
 /// Enter a tempo mark right at an object.
 pub fn insert_tempo(
     score: &mut InterpretedScore,
@@ -481,13 +511,7 @@ pub fn insert_tempo(
     let str_offset = store(score, &text)?;
     let metro_str_offset = store(score, &new.metronome)?;
     let ctx = context(score, at, staffn);
-    // FindIntInString
-    let digits = new.metronome.chars().skip_while(|c| !c.is_ascii_digit());
-    let digits: String = digits.take_while(|c| c.is_ascii_digit()).collect();
-    let tempo_mm = match new.use_mm {
-        true => digits.parse().unwrap_or(DEFAULT_TEMPO),
-        false => 0,
-    };
+    let tempo_mm = beats_per_minute(new);
     let link = insert_object(score, at, TEMPO_TYPE, NILINK, 0, |header| {
         ObjData::Tempo(Tempo {
             header,

@@ -107,6 +107,21 @@ pub fn insert_dynamic(
     Ok(())
 }
 
+/// Make a dynamic mark another one.
+pub(super) fn change_dynamic(score: &mut InterpretedScore, link: Link, kind: i8) {
+    let Some(obj) = score.get_mut(link) else {
+        return;
+    };
+    let (key, after) = (obj.header.first_sub_obj, obj.header.right);
+    if let ObjData::Dynamic(d) = &mut obj.data {
+        d.dynamic_type = kind;
+    }
+    let sub = score.dynamics.get(&key).and_then(|d| d.first());
+    if let Some(staffn) = sub.map(|s| s.header.staffn) {
+        carry_dynamic(score, (after, NILINK), staffn, kind);
+    }
+}
+
 /// Delete a dynamic mark or hairpin.
 pub fn remove_dynamic(score: &mut InterpretedScore, link: Link) {
     super::attached::fix_dynamic_context(score, link);

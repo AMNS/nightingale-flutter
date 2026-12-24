@@ -4,6 +4,8 @@
 //! an edit that cannot be done shows an alert and changes nothing.
 
 pub(crate) mod commands;
+mod drag;
+pub use drag::Pulled;
 mod files;
 mod format;
 pub use files::{save_file, write_file};
@@ -165,6 +167,12 @@ pub struct Editor {
     /// Record Insert or Record Merge, while it is going on, and what the last one gave
     take: Option<take::Take>,
     recorded: Option<(take::Take, Vec<crate::midi::import::Note>)>,
+    /// What is being dragged
+    dragging: Option<drag::Dragging>,
+    /// What has handles to shape it with
+    shaping: Option<super::drag::Thing>,
+    /// What was double-clicked last
+    opened: Option<super::drag::Thing>,
     /// `playTempoPercent`: how fast to play while recording
     pub play_percent: i32,
 }
@@ -218,6 +226,9 @@ impl Editor {
             step: None,
             take: None,
             recorded: None,
+            dragging: None,
+            shaping: None,
+            opened: None,
             play_percent: 100,
         })
     }
@@ -288,7 +299,8 @@ impl Editor {
     }
 
     pub fn score(&self) -> &InterpretedScore {
-        self.stepped_score().unwrap_or(self.session.score())
+        let live = self.stepped_score().or(self.dragged_score());
+        live.unwrap_or(self.session.score())
     }
 
     /// The command to go on with after the one just done, if any.
@@ -1373,12 +1385,14 @@ impl Editor {
         }
         self.undo_pages.push(page);
         self.redo_pages.clear();
+        self.shaping = None;
     }
 
     /// Undo the last change. Returns the page that changed.
     pub fn undo(&mut self) -> Option<usize> {
         let page = self.undo_pages.pop().filter(|_| self.session.undo())?;
         self.redo_pages.push(page);
+        self.shaping = None;
         self.selected.clear();
         self.keep_settings();
         Some(page)
@@ -1388,6 +1402,7 @@ impl Editor {
     pub fn redo(&mut self) -> Option<usize> {
         let page = self.redo_pages.pop().filter(|_| self.session.redo())?;
         self.undo_pages.push(page);
+        self.shaping = None;
         self.selected.clear();
         self.keep_settings();
         Some(page)

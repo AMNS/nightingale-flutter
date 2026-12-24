@@ -15,6 +15,7 @@ pub mod beaming;
 pub mod clarify;
 pub mod clipboard;
 pub mod cross_system;
+pub mod drag;
 pub mod durations;
 pub mod editor;
 pub mod fill;
@@ -1040,6 +1041,8 @@ mod beaming_tests;
 mod change_tests;
 #[cfg(test)]
 mod clipboard_tests;
+#[cfg(test)]
+mod drag_tests;
 #[cfg(test)]
 mod durations_tests;
 #[cfg(test)]

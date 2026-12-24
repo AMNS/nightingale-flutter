@@ -31,7 +31,8 @@
 - [x] Move Measures and Move System Up/Down (`reformat.rs`); Beam by Beat, Break Beam Before, Flip Fractional Beam, Flip Direction (`beaming.rs`)
 - [x] Transpose Chromatic and Diatonic, Enharmonic Respell, redundant accidentals, Check Range (`pitches.rs`)
 - [x] Selecting, deleting and flipping slurs and ties; octave signs (`ottavas.rs`); Add and Remove Modifiers
-- [ ] Changing the shape of slurs
+- [x] Dragging any symbol with the Option key, shaping slurs, hairpins, lines and beams by their
+      handles, and changing symbols by double-clicking (`drag.rs`, `editor/drag.rs`)
 - [x] Set Duration; Remove Rhythmic Gaps (`durations.rs`)
 - [x] Transpose Key (`transpose_key.rs`), Multivoice Notation and multibar rests (`multivoice.rs`),
       Clarify Rhythm (`clarify.rs`), Fancy Tuplet, Realign, Auto Respace
@@ -54,7 +55,6 @@
 - [ ] Patches, pedal, pan; other sounds than the built-in one; muted parts in MIDI files
 - [ ] N101 and N102 files: settings in the header are lost when they are saved, and those with
       dynamics can't be saved once edited
-- [ ] Dragging notes sideways
 
 ### Priority 2: MusicXML Import Polish
 **Status**: IN PROGRESS (parsing complete, rendering issues remain)

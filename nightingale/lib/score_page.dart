@@ -113,6 +113,9 @@ class ScorePage extends StatefulWidget {
   /// A line being drawn, from point to point.
   final List<Offset> lines;
 
+  /// The handles of what is being shaped.
+  final List<Offset> handles;
+
   /// The cursor over the page, or null for the system's arrow.
   final DrawnCursor? cursor;
 
@@ -134,6 +137,7 @@ class ScorePage extends StatefulWidget {
     this.slur,
     this.hairpin,
     this.lines = const [],
+    this.handles = const [],
     this.cursor,
     this.onDown,
     this.onMove,
@@ -196,6 +200,7 @@ class _ScorePageState extends State<ScorePage> {
               slur: widget.slur,
               hairpin: widget.hairpin,
               lines: widget.lines,
+              handles: widget.handles,
               cursor: widget.cursor,
               mouse: _mouse,
             ),
@@ -225,6 +230,7 @@ class _OverlayPainter extends CustomPainter {
   final SlurMark? slur;
   final HairpinMark? hairpin;
   final List<Offset> lines;
+  final List<Offset> handles;
   final DrawnCursor? cursor;
   final ValueListenable<Offset?> mouse;
 
@@ -238,6 +244,7 @@ class _OverlayPainter extends CustomPainter {
     required this.slur,
     required this.hairpin,
     required this.lines,
+    required this.handles,
     required this.cursor,
     required this.mouse,
   }) : super(repaint: mouse);
@@ -280,6 +287,13 @@ class _OverlayPainter extends CustomPainter {
         lines[i - 1] * zoom,
         lines[i] * zoom,
         Paint()..strokeWidth = 1,
+      );
+    }
+    for (final h in handles) {
+      // The original's are four pixels wide.
+      canvas.drawRect(
+        Rect.fromCenter(center: h * zoom, width: 5, height: 5),
+        Paint(),
       );
     }
     final at = mouse.value;
@@ -369,5 +383,6 @@ class _OverlayPainter extends CustomPainter {
       slur != old.slur ||
       hairpin != old.hairpin ||
       !listEquals(lines, old.lines) ||
+      !listEquals(handles, old.handles) ||
       cursor != old.cursor;
 }

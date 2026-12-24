@@ -203,6 +203,30 @@ pub fn insert_clef(
     Ok(())
 }
 
+/// Make a clef that is there on a staff another one. Notes after it move so as to keep their
+/// pitches.
+pub(super) fn change_clef(
+    score: &mut InterpretedScore,
+    link: Link,
+    staffn: i8,
+    clef: i8,
+) -> Result<(), EditError> {
+    let key = score.get(link).map_or(NILINK, |o| o.header.first_sub_obj);
+    let subs = score.clefs.get_mut(&key).into_iter().flatten();
+    let Some(sub) = subs.into_iter().find(|c| c.header.staffn == staffn) else {
+        return Ok(());
+    };
+    let old = std::mem::replace(&mut sub.header.sub_type, clef);
+    if opening(score, |d| matches!(d, ObjData::Clef(_))) == Some(link) {
+        let staff = opening(score, |d| matches!(d, ObjData::Staff(_)));
+        set_clef_context(score, staff.unwrap_or(NILINK), staffn, clef);
+    }
+    for (beam, role) in clef_changed(score, (link, NILINK), staffn, old, clef)? {
+        spans::slant_beam(score, beam, role);
+    }
+    Ok(())
+}
+
 /// Set the clef a Staff or Measure object says is in effect.
 fn set_clef_context(score: &mut InterpretedScore, link: Link, staffn: i8, clef: i8) {
     let key = score.get(link).map_or(NILINK, |o| o.header.first_sub_obj);
