@@ -457,3 +457,16 @@ fn record_into_scores() {
         assert_eq!(music(e.score()), old, "{name}");
     }
 }
+
+/// A new score with four quarters, C to F, and the insertion point before the second
+pub(super) fn four_notes() -> Editor {
+    let mut e = new_score();
+    e.start_step(false, Some(Note(4))).unwrap();
+    let keys = [72, 74, 76, 77].iter().enumerate();
+    let keys: Vec<_> = keys.map(|(i, k)| down(300.0 * i as f64, *k)).collect();
+    e.step_midi(5000.0, &keys).unwrap();
+    e.stop_step().unwrap();
+    let second = syncs(&e)[1];
+    e.put_caret(second, 1);
+    e
+}

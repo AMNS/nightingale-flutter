@@ -222,6 +222,29 @@ pub fn wipe(
     without_repeats(items.iter().filter(within).map(|i| i.what))
 }
 
+/// `SMThread`: everything that a path passes over, on one page
+pub fn thread(items: &[Item], path: &[PagePoint]) -> Vec<Selected> {
+    /// So that nothing between two points is missed
+    const STEP: f32 = 1.0;
+    let mut found = Vec::new();
+    for (i, to) in path.iter().enumerate() {
+        let from = path[i.saturating_sub(1)];
+        let (dx, dy) = (to.x - from.x, to.y - from.y);
+        let steps = (dx.hypot(dy) / STEP).ceil().max(1.0);
+        for n in 1..=steps as usize {
+            let along = n as f32 / steps;
+            let (x, y) = (from.x + dx * along, from.y + dy * along);
+            let under = items
+                .iter()
+                .filter(|i| i.rect.contains(PagePoint { x, y, ..*to }));
+            // Not what goes over many notes
+            let single = |i: &&Item| !matches!(i.what, Selected::Mark(MarkRef::Slur(..)));
+            found.extend(under.filter(single).map(|i| i.what));
+        }
+    }
+    without_repeats(found.into_iter())
+}
+
 fn is_bar_item(score: &InterpretedScore, what: Selected) -> bool {
     match what {
         Selected::Sign(s) => score.get(s.link).is_some_and(|o| is_bar(&o.data)),

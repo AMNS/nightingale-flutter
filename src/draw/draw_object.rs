@@ -2123,6 +2123,7 @@ pub fn draw_graphic(
         x if x == GraphicType::GrLyric as u8 => GraphicType::GrLyric,
         x if x == GraphicType::GrRehearsal as u8 => GraphicType::GrRehearsal,
         x if x == GraphicType::GrChordSym as u8 => GraphicType::GrChordSym,
+        x if x == GraphicType::GrMidiPatch as u8 => GraphicType::GrMidiPatch,
         _ => return, // Skip remaining unimplemented types
     };
 
@@ -2452,7 +2453,11 @@ fn resolve_graphic_font(
 ) -> TextFont {
     use crate::defs::FONT_THISITEMONLY;
 
-    let style_idx = gfx.info as usize;
+    let style_idx = match gtype {
+        // This is the patch.
+        crate::obj_types::GraphicType::GrMidiPatch => FONT_THISITEMONLY as usize,
+        _ => gfx.info as usize,
+    };
 
     // Try to use text style from header.
     // FONT_* constants are 1-based (FONT_MN=1, FONT_PN=2, etc.) but
@@ -2522,6 +2527,9 @@ fn is_sonata_font(gfx: &crate::obj_types::Graphic, score: &InterpretedScore) -> 
     use super::draw_utils::is_music_font_name;
     use crate::defs::FONT_THISITEMONLY;
 
+    if gfx.graphic_type == crate::obj_types::GraphicType::GrMidiPatch as i8 {
+        return false;
+    }
     let style_idx = gfx.info as usize;
     if style_idx > FONT_THISITEMONLY as usize && (style_idx - 1) < score.text_styles.len() {
         let ts = &score.text_styles[style_idx - 1];

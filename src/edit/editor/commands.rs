@@ -97,6 +97,8 @@ pub mod code {
     pub const QUICK_VALUE: i32 = 10319;
     pub const OCTAVE_SIGN: i32 = 1109;
     pub const TRANSPOSED_SCORE: i32 = 821;
+    /// The dialog of the MIDI patch change tool
+    pub const PATCH: i32 = 10002;
 }
 
 impl Editor {
@@ -215,6 +217,7 @@ impl Editor {
             take::MERGE_TRANSCRIBE => Some(self.transcribe_form()),
             take::METRONOME => Some(self.metronome_form()),
             OPEN_SYMBOL => self.symbol_form(),
+            code::PATCH => Some(Form::new("MIDI Patch Change").number("Patch number", 60, 0, 128)),
             preferences::MODIFIERS => Some(self.modifiers_form()),
             code::DOUBLE => self.double_form(),
             code::ADD_SYSTEM => self.add_system_form(),
@@ -260,6 +263,7 @@ impl Editor {
             take::MERGE_TRANSCRIBE => self.merge_take(asked),
             take::METRONOME => self.set_metronome(asked),
             OPEN_SYMBOL => self.set_symbol(asked),
+            code::PATCH => self.set_patch(asked.number()),
             preferences::MODIFIERS => self.set_modifiers(asked),
             code::ADD_SYSTEM => self.add_system(Some(match asked.choice() {
                 0 => Overflow::Page,

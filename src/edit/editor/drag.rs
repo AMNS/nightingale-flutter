@@ -272,6 +272,8 @@ impl Editor {
                         .check("Expanded", g.info2 != 0)
                 } else if is(GraphicType::GrRehearsal) {
                     Form::new("Rehearsal Mark").text("Rehearsal mark", &text)
+                } else if is(GraphicType::GrMidiPatch) {
+                    Form::new("MIDI Patch Change").number("Patch number", g.info as i32, 0, 128)
                 } else if is(GraphicType::GrChordSym) {
                     Form::new("Chord Symbol").text("Chord symbol", &text)
                 } else {
@@ -401,6 +403,11 @@ impl Editor {
                         g.graphic_type = kinds[lyric as usize];
                         g.info2 = expanded as i16;
                         g.multi_line = text.contains('\r') as u8;
+                    }
+                }
+                if let Some(ObjData::Graphic(g)) = new.get_mut(link).map(|o| &mut o.data) {
+                    if g.graphic_type == GraphicType::GrMidiPatch as i8 {
+                        g.info = text.parse().unwrap_or(0);
                     }
                 }
                 result
