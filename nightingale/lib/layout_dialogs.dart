@@ -202,8 +202,6 @@ class _SpacingDialogState extends State<_SpacingDialog> {
                   autofocus: true,
                   least: 10,
                   most: 500,
-                  least: 10,
-                  most: 500,
                   onChanged: () => setState(() {}),
                   onSubmitted: _done,
                 ),
