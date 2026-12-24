@@ -288,7 +288,7 @@ pub enum EditError {
     SlurOverlaps,
     /// Only a tie could go there, and the notes don't match.
     NoSlurHere,
-    /// The voice is on another staff there.
+    /// The slur would go to a staff that isn't next to its first note's.
     CrossStaff,
     /// A barline would divide a tuplet on this staff.
     TupletAcross(i8),

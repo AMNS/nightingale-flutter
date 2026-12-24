@@ -66,6 +66,7 @@ doc/DetailedVersionHistory_2012ToPresent.txt and a comparison of its resources w
 - [x] Pedal and pan when playing and in MIDI files, patches in MIDI files; muted parts left out of
       them; the pedal's own symbols and the MIDI pan tool
 - [x] The Space tool. (Chord frames are drawn with a font, Seville, that can't be included.)
+- [x] Slurs and ties to a neighbouring staff
 - [x] Selecting and deleting tuplets, octave signs and beams; all of OG's Get Info; beams for
       grace notes
 - [x] Beams across staves or systems: making, changing, dragging. Beams are drawn with OG's own
