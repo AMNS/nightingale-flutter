@@ -9,9 +9,11 @@
 use crate::basic_types::{Ddist, Link, NILINK};
 use crate::context::get_context_at;
 use crate::defs::WHOLEMR_L_DUR;
+use crate::draw::draw_object::resolve_graphic_font;
 use crate::draw::view::GraphMode;
 use crate::ngl::interpret::{InterpretedScore, ObjData};
-use crate::obj_types::{ANote, ATimeSig, PsMeasType};
+use crate::obj_types::{ANote, ATimeSig, GraphicType, PsMeasType};
+use crate::render::text_width::text_width;
 use crate::space_time::{
     clef_width_right, f_ideal_space_by_map, grsync_width_left, grsync_width_right,
     keysig_width_right, measure_width_left, measure_width_right, stdist_to_ddist, sync_width_left,
@@ -171,6 +173,8 @@ struct Item {
     dur: i32,
     frac: f32,
     staves: BTreeMap<i8, Extent>,
+    /// What its lyrics and arpeggio signs need
+    graphics: BTreeMap<i8, Extent>,
 }
 
 impl Item {
@@ -347,9 +351,23 @@ fn positions_at(score: &InterpretedScore, measure: Link, percent: i32) -> (Vec<(
             dur: item.dur,
             frac: item.frac,
             staves: extents(score, item.link),
+            graphics: BTreeMap::new(),
         });
     }
     let end = end_meas_search(score, measure);
+    let graphics = graphic_extents(score, measure, end);
+    for ((sync, staffn), extent) in graphics {
+        let at = spine.iter().position(|s| s.link == sync);
+        let own = at.and_then(|i| items[i].graphics.get_mut(&staffn));
+        match (own, at) {
+            (Some(own), _) => {
+                own.left = own.left.max(extent.left);
+                own.right = own.right.max(extent.right);
+            }
+            (None, Some(i)) => drop(items[i].graphics.insert(staffn, extent)),
+            _ => {}
+        }
+    }
     items.push(Item {
         just: Just::Ordered,
         has_notes: false,
@@ -358,6 +376,7 @@ fn positions_at(score: &InterpretedScore, measure: Link, percent: i32) -> (Vec<(
         dur: 0,
         frac: 1.0,
         staves: extents(score, end),
+        graphics: BTreeMap::new(),
     });
 
     let map = space_map(score);
@@ -380,7 +399,8 @@ fn positions_at(score: &InterpretedScore, measure: Link, percent: i32) -> (Vec<(
         }
     }
     widen_for_ordered(&items, &mut before, &config);
-    // ConsiderLedgerLines, which the source has next, is not in version 5.6.
+    let links: Vec<Link> = spine.iter().map(|s| s.link).collect();
+    widen_for_ledgers(score, &links, &mut before);
     let mut at = Vec::new();
     let mut x = 0;
     for b in &before {
@@ -413,21 +433,124 @@ fn widen_for_ordered(items: &[Item], before: &mut [i32], config: &SpacingConfig)
             continue;
         }
         x += before[i];
-        for (staffn, extent) in &item.staves {
+        let extent = |staffn: &i8, own: &Extent| {
+            let more = item.graphics.get(staffn).copied().unwrap_or_default();
+            (own.left.max(more.left), own.right.max(more.right))
+        };
+        for (staffn, own) in &item.staves {
             let (since, right) = on_staff.get(staffn).copied().unwrap_or((0, 0));
             let gap = match i {
                 0 => config.min_sp_after_bar,
                 i if i == last => config.min_sp_before_bar,
                 _ => config.min_r_space,
             };
-            let needed = fine(right + extent.left + gap) - (x - since);
+            let needed = fine(right + extent(staffn, own).0 + gap) - (x - since);
             if needed > 0 {
                 before[i] += needed;
                 x += needed;
             }
         }
-        for (staffn, extent) in &item.staves {
-            on_staff.insert(*staffn, (x, extent.right));
+        for (staffn, own) in &item.staves {
+            on_staff.insert(*staffn, (x, extent(staffn, own).1));
+        }
+    }
+}
+
+/// `SyncGraphicWidthLR`: the room that lyrics and arpeggio signs need on both sides of where
+/// their syncs are, by sync and staff
+fn graphic_extents(
+    score: &InterpretedScore,
+    measure: Link,
+    end: Link,
+) -> BTreeMap<(Link, i8), Extent> {
+    /// Half of `config.minLyricRSpace`: what is next to it has the other half.
+    const APART: i16 = 2;
+    let mut all: BTreeMap<(Link, i8), Extent> = BTreeMap::new();
+    for link in range(score, measure, end) {
+        let Some(obj) = score.get(link) else { continue };
+        let ObjData::Graphic(g) = &obj.data else {
+            continue;
+        };
+        let is = |kind: GraphicType| g.graphic_type == kind as i8;
+        if !is(GraphicType::GrLyric) && !is(GraphicType::GrArpeggio) {
+            continue;
+        }
+        let Some(ObjData::Sync(_)) = score.get(g.first_obj).map(|o| &o.data) else {
+            continue;
+        };
+        let key = score
+            .get(g.first_obj)
+            .map_or(NILINK, |o| o.header.first_sub_obj);
+        let staffn = g.ext_header.staffn;
+        // `SyncVoiceOnStaff`: only those of the first voice there
+        let notes = score.notes.get(&key).into_iter().flatten();
+        let first = { notes }.find(|n| n.header.staffn == staffn);
+        if first.is_none_or(|n| n.voice != g.voice) {
+            continue;
+        }
+        let ctx = get_context_at(score, g.first_obj, staffn);
+        let space = (ctx.staff_height / (ctx.staff_lines as Ddist - 1).max(1)).max(1);
+        let std = |d: i32| (d * LINE as i32 / space as i32) as i16;
+        let xd = obj.header.xd as i32;
+        let (left, right) = if is(GraphicType::GrLyric) {
+            let string = score.graphic_strings.get(&obj.header.first_sub_obj);
+            let text = string.map_or("", |s| s).trim_matches('\0');
+            let font = resolve_graphic_font(g, score, &GraphicType::GrLyric, space);
+            let width = (text_width(text, &font).round() * 16.0) as i32;
+            // `AllowOverlap`: hyphens and extenders can go below what follows.
+            let ends = |c: char| c.is_whitespace() || ":;.,?".contains(c) && c != '\u{A0}';
+            let last = text.trim_end_matches(ends).chars().next_back();
+            let is_open = matches!(last, Some('-' | '_' | '\u{A0}'));
+            (-xd, if is_open { 0 } else { width + xd })
+        } else {
+            ((-xd).max(0), xd.max(0))
+        };
+        let extent = all.entry((g.first_obj, staffn)).or_default();
+        extent.left = extent.left.max(std(left));
+        extent.right = extent.right.max(std(right));
+    }
+    for e in all.values_mut() {
+        e.left += if e.left > 0 { APART } else { 0 };
+        e.right += if e.right > 0 { APART } else { 0 };
+    }
+    all
+}
+
+/// `ConsiderLedgerLines`, new in 6.0: a bit more space where ledger lines would touch those of
+/// what is before.
+fn widen_for_ledgers(score: &InterpretedScore, links: &[Link], before: &mut [i32]) {
+    /// `CONSEC_LEDGER_SPACE`
+    const MORE: i32 = FINE * (2 * LINE as i32 / 3);
+    // The staves that have some above, and below
+    let ledgers = |link: Link| -> [BTreeSet<i8>; 2] {
+        let mut on = [BTreeSet::new(), BTreeSet::new()];
+        let Some(ObjData::Sync(_)) = score.get(link).map(|o| &o.data) else {
+            return on;
+        };
+        let key = score.get(link).map_or(NILINK, |o| o.header.first_sub_obj);
+        let notes = score.notes.get(&key).map_or(&[][..], |v| v);
+        // Accidentals make room enough.
+        if notes.iter().any(|n| n.accident != 0) {
+            return on;
+        }
+        for n in notes.iter().filter(|n| !n.rest) {
+            let ctx = get_context_at(score, link, n.header.staffn);
+            let height = ctx.staff_height as i32;
+            let space = (height / (ctx.staff_lines as i32 - 1).max(1)).max(1);
+            // The first ledger line is a space away from the staff.
+            if n.yd as i32 <= -space {
+                on[0].insert(n.header.staffn);
+            }
+            if n.yd as i32 >= height + space {
+                on[1].insert(n.header.staffn);
+            }
+        }
+        on
+    };
+    let all: Vec<_> = links.iter().map(|&l| ledgers(l)).collect();
+    for (i, pair) in all.windows(2).enumerate() {
+        if (0..2).any(|side| !pair[0][side].is_disjoint(&pair[1][side])) {
+            before[i + 1] += MORE;
         }
     }
 }

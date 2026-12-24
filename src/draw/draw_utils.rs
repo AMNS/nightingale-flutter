@@ -101,8 +101,7 @@ pub fn notehead_glyph(head_shape: u8, l_dur: i8) -> u32 {
         x if x == HeadShape::SlashShape as u8 => {
             // Slash notation (chord slash)
             // Reference: DrawUtils.cp line 1165 - returns '\0', must be drawn as line
-            // TODO: implement slash drawing in renderer
-            0 // Return 0 to indicate no glyph (must draw custom slash)
+            0 // `draw_note` draws it.
         }
         _ => {
             // NORMAL_VIS (1), NO_VIS (0), or NOTHING_VIS (10): use normal duration-based glyph
@@ -123,7 +122,7 @@ pub fn notehead_glyph(head_shape: u8, l_dur: i8) -> u32 {
 pub fn resolve_rest_l_dur(l_dur: i8) -> i8 {
     if l_dur <= WHOLEMR_L_DUR {
         // Whole-measure rest (or multi-measure rest): draw as whole rest.
-        // TODO: check WholeMeasRestIsBreve() for time sigs like 4/2, 2/1
+        // `WholeMeasRestIsBreve` needs `config.wholeMeasRestBreve`, which is off in what OG ships.
         WHOLE_L_DUR
     } else if l_dur == UNKNOWN_L_DUR {
         BREVE_L_DUR // Should never happen

@@ -1677,28 +1677,13 @@ impl Music {
         let _ = settings::set_left_ends(score, first, others);
     }
 
-    /// Everything else. Returns what couldn't be, and how many of each.
-    pub(crate) fn add_marks(&self, score: &mut InterpretedScore) -> BTreeMap<&'static str, usize> {
+    /// Lyrics, which notes make room for. Returns how many couldn't be added.
+    pub(crate) fn add_lyrics(&self, score: &mut InterpretedScore) -> usize {
         let places = self.places(score);
-        let mut lost = BTreeMap::new();
-        let mut lose = |what| *lost.entry(what).or_insert(0) += 1;
         let refs = self.find_notes(score, &places);
-        self.set_looks(score, &refs);
-        self.set_time_signs(score);
-        self.add_beams(score, &places, &refs);
-        self.add_slurs(score, &refs, &mut lose);
+        let mut lost = 0;
         for (n, at) in self.notes.iter().zip(&refs) {
             let Some(at) = *at else { continue };
-            for &code in &n.mods {
-                if marks::add_modifier(score, at, code, None).is_err() {
-                    lose("note modifiers");
-                }
-            }
-            if let Some(bracket) = n.arpeggio {
-                if texts::insert_arpeggio(score, at, bracket).is_err() {
-                    lose("arpeggio signs");
-                }
-            }
             for (verse, lyric) in &n.lyrics {
                 /// Half-lines from the top of the staff
                 const FIRST: i16 = 15;
@@ -1719,7 +1704,33 @@ impl Music {
                     expanded: false,
                 };
                 if texts::insert_text(score, place, &new).is_err() {
-                    lose("lyrics");
+                    lost += 1;
+                }
+            }
+        }
+        lost
+    }
+
+    /// Everything else. Returns what couldn't be, and how many of each.
+    pub(crate) fn add_marks(&self, score: &mut InterpretedScore) -> BTreeMap<&'static str, usize> {
+        let places = self.places(score);
+        let mut lost = BTreeMap::new();
+        let mut lose = |what| *lost.entry(what).or_insert(0) += 1;
+        let refs = self.find_notes(score, &places);
+        self.set_looks(score, &refs);
+        self.set_time_signs(score);
+        self.add_beams(score, &places, &refs);
+        self.add_slurs(score, &refs, &mut lose);
+        for (n, at) in self.notes.iter().zip(&refs) {
+            let Some(at) = *at else { continue };
+            for &code in &n.mods {
+                if marks::add_modifier(score, at, code, None).is_err() {
+                    lose("note modifiers");
+                }
+            }
+            if let Some(bracket) = n.arpeggio {
+                if texts::insert_arpeggio(score, at, bracket).is_err() {
+                    lose("arpeggio signs");
                 }
             }
         }

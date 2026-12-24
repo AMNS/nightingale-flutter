@@ -290,3 +290,53 @@ fn what_is_not_a_score() {
     assert!(error(b"<score-partwise/>").contains("no parts"));
     assert!(error(b"PK\x03\x04").len() > 10);
 }
+
+/// Where the notes of a bar go, in eighths of a space, after the first
+fn places_of(notes: &[(&str, &str)]) -> Vec<i16> {
+    let lyric = |text: &str| match text {
+        "" => String::new(),
+        text => format!("<lyric number=\"1\"><text>{text}</text></lyric>"),
+    };
+    let notes = notes
+        .iter()
+        .map(|(p, text)| note(p, 480, "quarter", &lyric(text)));
+    let (editor, _) = open(&one_part(&notes.collect::<String>()));
+    let score = editor.score();
+    let measure = score.walk().find(|o| matches!(o.data, ObjData::Measure(_)));
+    let (places, _) = crate::respace::measure_positions(score, measure.unwrap().index);
+    let is_sync = |l| matches!(score.get(l).map(|o| &o.data), Some(ObjData::Sync(_)));
+    let places: Vec<i16> = places
+        .iter()
+        .filter(|p| is_sync(p.0))
+        .map(|p| p.1)
+        .collect();
+    places.iter().map(|p| p - places[0]).collect()
+}
+
+/// `SyncGraphicWidthLR`: lyrics need room, but what follows can be above a hyphen.
+#[test]
+fn lyrics_make_room() {
+    let plain = places_of(&[("G4", ""), ("A4", ""), ("B4", ""), ("C5", "")]);
+    let long = places_of(&[
+        ("G4", "straights"),
+        ("A4", "straights"),
+        ("B4", ""),
+        ("C5", ""),
+    ]);
+    assert!(long[1] > plain[1] + 10, "{long:?} {plain:?}");
+    let short = places_of(&[("G4", "a"), ("A4", "a"), ("B4", "a"), ("C5", "a")]);
+    assert_eq!(short, plain);
+    let open = places_of(&[("G4", "straights-"), ("A4", ""), ("B4", ""), ("C5", "")]);
+    assert_eq!(open, plain);
+}
+
+/// `ConsiderLedgerLines`
+#[test]
+fn ledger_lines_do_not_touch() {
+    let plain = places_of(&[("G4", ""), ("A4", ""), ("B4", ""), ("C5", "")]);
+    // On both sides, or only on one
+    let high = places_of(&[("A5", ""), ("C6", ""), ("G5", ""), ("C4", "")]);
+    assert_eq!(high[1], plain[1] + 5);
+    assert_eq!(high[2] - high[1], plain[2] - plain[1]);
+    assert_eq!(high[3] - high[2], plain[3] - plain[2]);
+}

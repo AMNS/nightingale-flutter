@@ -1686,12 +1686,10 @@ fn dynamic_type_to_smufl(dynamic_type: i8) -> Option<u32> {
         8 => Some(dyn_glyphs::DYNAMIC_FF),    // FF_DYNAM
         9 => Some(dyn_glyphs::DYNAMIC_FFF),   // FFF_DYNAM
         10 => Some(dyn_glyphs::DYNAMIC_FFFF), // FFFF_DYNAM
-        // Relative dynamics (11-14): più piano, meno piano, meno forte, più forte
-        // No standard SMuFL combined glyph — build from individual chars
-        11 => Some(dyn_glyphs::DYNAMIC_PIANO), // più p (TODO: composite)
-        12 => Some(dyn_glyphs::DYNAMIC_PIANO), // meno p (TODO: composite)
-        13 => Some(dyn_glyphs::DYNAMIC_FORTE), // meno f (TODO: composite)
-        14 => Some(dyn_glyphs::DYNAMIC_FORTE), // più f (TODO: composite)
+        // Relative dynamics: more p, less p, less f, and more f. OG has no way to enter them, and
+        // can't draw them (`GetDynamicDrawInfo`), so there are no signs for them.
+        11 | 12 => Some(dyn_glyphs::DYNAMIC_PIANO),
+        13 | 14 => Some(dyn_glyphs::DYNAMIC_FORTE),
         // Sforzando variants (15-21)
         15 => Some(dyn_glyphs::DYNAMIC_SF),  // SF_DYNAM
         16 => Some(dyn_glyphs::DYNAMIC_FZ),  // FZ_DYNAM
@@ -2937,7 +2935,7 @@ fn tempo_glyph(sub_type: i8) -> Option<MusicGlyph> {
 /// - RptR (6) = Repeat right (dots on right only)
 /// - RptLr (7) = Repeat both sides (dots on both)
 ///
-/// Note: Text rendering for D.C., D.S., and symbols is not yet implemented.
+/// Only the repeat bars are drawn: OG has no signs for the others (`DrawRptBar`).
 /// Repeat barlines (RptL/R/Lr) are rendered as repeats in measure-based barlines.
 ///
 /// Reference: DrawObject.cp, DrawRPTEND(), lines 1330-1381
@@ -2982,7 +2980,7 @@ pub fn draw_rptend(
 
         // Determine barline type from RptEnd subType
         // Only RptL, RptR, RptLr actually render a barline
-        // RptDc, RptDs, RptSegno1, RptSegno2 are text/symbol only (not yet implemented)
+        // RptDc, RptDs, RptSegno1, RptSegno2 aren't drawn by OG either (`DrawRptBar`)
         let bar_type = match rptend.sub_type {
             5 => BarLineType::RepeatLeft,  // RptL
             6 => BarLineType::RepeatRight, // RptR
