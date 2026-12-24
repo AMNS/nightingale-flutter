@@ -446,7 +446,32 @@ fn midi_to_yqpit(midi: u8) -> i8 {
 /// Parse a MusicXML string into an InterpretedScore.
 pub fn import_musicxml(xml: &str) -> Result<InterpretedScore, ImportError> {
     let (parts_def, parts, part_groups, credits) = parse_musicxml(xml)?;
-    build_score(&parts_def, &parts, &part_groups, &credits)
+    let mut score = build_score(&parts_def, &parts, &part_groups, &credits)?;
+    tell_measures_contexts(&mut score);
+    Ok(score)
+}
+
+/// Each Measure knows the clefs and signatures that are in effect at its start.
+fn tell_measures_contexts(score: &mut InterpretedScore) {
+    let mut state = crate::context::ContextState::new(score.num_staves());
+    let links: Vec<Link> = score.walk().map(|o| o.index as Link).collect();
+    for link in links {
+        let Some(obj) = score.get(link) else { continue };
+        if matches!(obj.data, ObjData::Measure(_)) {
+            let key = obj.header.first_sub_obj;
+            for m in score.measures.get_mut(&key).into_iter().flatten() {
+                if let Some(c) = state.get(m.header.staffn) {
+                    m.clef_type = c.clef_type;
+                    m.ks_info = c.ks_info;
+                    m.time_sig_type = c.time_sig_type;
+                    (m.numerator, m.denominator) = (c.numerator, c.denominator);
+                }
+            }
+        }
+        if let Some(obj) = score.get(link) {
+            state.update_from_object(obj, score);
+        }
+    }
 }
 
 /// Parse a MusicXML string into intermediate structures.

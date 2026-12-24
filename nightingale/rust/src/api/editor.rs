@@ -846,11 +846,13 @@ pub fn editor_set_path(path: Option<String>) {
     }
 }
 
-/// Save the open score as a MIDI file or PDF, or what is selected as a Notelist. `code` is
-/// the menu command. `title` is the name that goes into a Notelist.
+/// Save the open score as a MIDI file, MusicXML or PDF, or what is selected as a Notelist.
+/// `code` is the menu command. `title` is the name that goes into a Notelist, and into
+/// MusicXML if the score has none.
 pub fn editor_export(code: i32, path: String, title: String, font_dir: String) -> EditorStateDto {
     let made = match code {
         212 => editor().as_ref().map(|e| Ok(e.to_midi())),
+        213 => (editor().as_ref()).map(|e| Ok(e.to_musicxml(&title).into_bytes())),
         222 => editor().as_ref().map(|e| e.to_notelist(&title)),
         _ => editor().as_ref().map(|e| {
             let font = std::fs::read(Path::new(&font_dir).join("Bravura.otf"));

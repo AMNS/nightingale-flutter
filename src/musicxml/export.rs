@@ -1,2130 +1,2003 @@
-// MusicXML 4.0 partwise export from an InterpretedScore.
-//
-// Walks the NGL object list and produces a valid MusicXML file.
-// Handles: parts, measures, notes/rests, clefs, key signatures,
-// time signatures, ties, dots, chords, dynamics, tempo markings,
-// tuplets, grace notes, hairpins, tempo marks, volta endings,
-// repeat barlines, ottava (8va/8vb), articulations, fermatas,
-// ornaments (trill, mordent, turn), technical (bowing).
-//
-// Ported from: icebox/src/musicxml/export.rs (new functionality, no C++ equivalent).
+//! Export to MusicXML 4.0, partwise.
+//!
+//! OG has nothing like it. Its scores keep what they look like, and MusicXML wants to know what
+//! they mean, so this first works out where in which measure everything is (`Bars`), and then
+//! writes each part from that.
+//!
+//! Left out: lines (`GRDraw`), chord frames, changes of MIDI patch and pan, and how notes are
+//! moved from where they would be.
 
-use quick_xml::events::{BytesDecl, BytesEnd, BytesStart, BytesText, Event};
-use quick_xml::Writer;
-use std::io::Cursor;
-
-use crate::basic_types::{KsItem, Link};
+use super::harmony::harmony;
+use super::xml::{el, text, El};
+use crate::accidentals::effective_acc;
+use crate::basic_types::{Ddist, KsInfo, Link, NILINK};
+use crate::context::ContextState;
 use crate::defs::*;
-use crate::ngl::interpret::*;
-use crate::obj_types::{ConnectType, OttavaType, PartInfo, RptEndType};
+use crate::draw::draw_object::{
+    ending_label, is_sonata_font, normalize_chord_symbol, resolve_graphic_font, resolve_tempo_font,
+};
+use crate::duration::simple_l_dur;
+use crate::edit::barlines::is_fake;
+use crate::edit::notes::ottava_offset;
+use crate::midi::performance::is_transposed;
+use crate::ngl::interpret::{InterpretedScore, ObjData};
+use crate::ngl::reader::mac_roman_to_string;
+use crate::obj_types::{
+    ANote, ConnectType, Context, Graphic, GraphicType, HeadShape, PartInfo, RptEndType, Tempo,
+};
+use crate::pitch_utils::{clef_middle_c_half_ln, pitch_to_midi, qd2half_ln};
+use crate::render::types::TextFont;
+use crate::time_stamps::{object_times_with, time_sig_dur};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
-/// PDUR ticks per quarter note (used as MusicXML divisions).
-const DIVISIONS: i32 = 480;
+/// The staff is this high in MusicXML's units.
+const TENTHS: f32 = 40.0;
+/// Of a quarter note, as in `simple_l_dur`
+const QUARTER: i32 = 480;
 
-// ============================================================
-// Pitch conversion
-// ============================================================
+/// The score as a MusicXML file.
+pub fn export_musicxml(score: &InterpretedScore) -> String {
+    export_with_title(score, "")
+}
 
-/// Convert MIDI note number + NGL accidental to MusicXML pitch (step, alter, octave).
-fn midi_to_pitch(midi: u8, accident: u8) -> (&'static str, i32, i32) {
-    let octave = (midi as i32 / 12) - 1;
-    let pc = midi % 12;
+/// `title` is for a score that has none of its own on its first page, such as the file's name.
+pub fn export_with_title(score: &InterpretedScore, title: &str) -> String {
+    let mut out = String::from(
+        "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n\
+         <!DOCTYPE score-partwise PUBLIC \"-//Recordare//DTD MusicXML 4.0 Partwise//EN\" \
+         \"http://www.musicxml.org/dtds/partwise.dtd\">\n",
+    );
+    Exporter::new(score).score(title).write(&mut out, 0);
+    out
+}
 
-    // For double accidentals, the sounding pitch (MIDI) is 2 semitones away from
-    // the written pitch. We need to find the diatonic step that, when altered by
-    // ±2, produces the sounding MIDI pitch.
-    if accident == AC_DBLSHARP {
-        // Double-sharp: written note is 2 semitones below sounding pitch.
-        // E.g., F## sounds as G (midi 67): we need step=F, alter=+2.
-        let written_midi = midi.wrapping_sub(2);
-        let written_pc = written_midi % 12;
-        let written_octave = (written_midi as i32 / 12) - 1;
-        let step = match written_pc {
-            0 => "C",
-            2 => "D",
-            4 => "E",
-            5 => "F",
-            7 => "G",
-            9 => "A",
-            11 => "B",
-            // Written pitch is on a chromatic note — shouldn't normally happen
-            // for double-sharps, but fall back to sharp spelling.
-            _ => return midi_to_pitch(midi, AC_SHARP),
+// === What is where ===
+
+/// What goes between the notes
+#[derive(Debug, Clone)]
+enum Kind {
+    Direction {
+        /// With each `<direction-type>`'s contents
+        types: Vec<El>,
+        above: Option<bool>,
+        sound: Option<El>,
+    },
+    Harmony(El),
+    Clef(i8),
+    Key(KsInfo),
+    /// The style of a line that is not the end of a measure
+    Line(&'static str),
+}
+
+#[derive(Debug, Clone)]
+struct Event {
+    time: i32,
+    staffn: i8,
+    /// Whether it ends something. These come first.
+    ends: bool,
+    kind: Kind,
+}
+
+/// A measure as musicians understand it. OG begins another one at the end of each system.
+#[derive(Default)]
+struct Bar {
+    /// In the order of the score
+    objects: Vec<(Link, i32)>,
+    len: i32,
+    /// Barline types
+    left: i8,
+    right: i8,
+    new_system: bool,
+    new_page: bool,
+    /// The clefs and signatures at its start
+    contexts: Vec<Context>,
+    /// Whether there is a time signature to be seen at its start
+    shows_time: bool,
+    events: Vec<Event>,
+    /// The number in the list of endings
+    ending_starts: Option<u8>,
+    /// Whether the ending has no line at its right end
+    ending_stops: Option<(u8, bool)>,
+    /// How many measures of rest this is, if more than one
+    rests: i32,
+}
+
+/// The notes of a voice that begin together
+struct Chord<'a> {
+    sync: Link,
+    time: i32,
+    dur: i32,
+    grace: bool,
+    voice: i8,
+    notes: Vec<&'a ANote>,
+}
+
+#[derive(Clone, Copy)]
+struct TupletRole {
+    num: u8,
+    denom: u8,
+    starts: bool,
+    ends: bool,
+    bracket: bool,
+    num_vis: bool,
+    denom_vis: bool,
+}
+
+struct Part<'a> {
+    id: String,
+    info: Option<&'a PartInfo>,
+    first: i8,
+    last: i8,
+}
+
+struct Exporter<'a> {
+    score: &'a InterpretedScore,
+    /// Ticks are this much finer than OG's, so that tuplets come out even.
+    scale: i32,
+    /// Ticks in one of MusicXML's units
+    unit: i32,
+    bars: Vec<Bar>,
+    /// The bar and time of each object that has them
+    places: HashMap<Link, (usize, i32)>,
+    tuplets: HashMap<(Link, i8), TupletRole>,
+    /// `<beam>`s of a chord
+    beams: HashMap<(Link, i8), Vec<El>>,
+    /// `<slur>`s of a chord
+    slurs: HashMap<(Link, i8), Vec<El>>,
+    /// `<lyric>`s by staff
+    lyrics: HashMap<(Link, i8), Vec<(i8, El)>>,
+    /// Arpeggio signs by voice, and whether they are non-arpeggios
+    arpeggios: HashMap<(Link, i8), bool>,
+    /// Height of the first staff
+    staff_height: Ddist,
+}
+
+/// Numbers for slurs and the like in one part, so that no two at a time have the same
+#[derive(Default)]
+struct Numbers {
+    /// The voice or staff, and the bar and place that the last with each number ends at
+    ends: Vec<(i8, usize, usize)>,
+}
+
+impl Numbers {
+    /// `from` and `to` are bars, and places that only have to be in order.
+    fn next(&mut self, of: i8, from: (usize, usize), to: (usize, usize)) -> usize {
+        // Voices of a bar come one after the other in the file, so that what ended before in
+        // one can be after this there.
+        let mut ends = self.ends.iter();
+        let free = ends
+            .position(|(other, bar, place)| *bar < from.0 || *other == of && (*bar, *place) < from);
+        let number = free.unwrap_or(self.ends.len());
+        if free.is_none() {
+            self.ends.push((0, 0, 0));
+        }
+        self.ends[number] = (of, to.0, to.1);
+        // There are 16 at most.
+        number % 16 + 1
+    }
+}
+
+/// The first staff of the part that this one is in
+fn first_staff_beside(score: &InterpretedScore, staffn: i8) -> i8 {
+    let mut parts = score.part_infos.iter();
+    let part =
+        parts.find(|p| p.first_staff > 0 && (p.first_staff..=p.last_staff).contains(&staffn));
+    part.map_or(1, |p| p.first_staff)
+}
+
+fn gcd(a: i32, b: i32) -> i32 {
+    if b == 0 {
+        a.abs()
+    } else {
+        gcd(b, a % b)
+    }
+}
+
+impl<'a> Exporter<'a> {
+    fn new(score: &'a InterpretedScore) -> Self {
+        let staves = score.staffs.values().flatten();
+        let staff_height = staves.filter(|s| s.staffn == 1).map(|s| s.staff_height);
+        let mut new = Self {
+            score,
+            scale: 1,
+            unit: 1,
+            bars: Vec::new(),
+            places: HashMap::new(),
+            tuplets: HashMap::new(),
+            beams: HashMap::new(),
+            slurs: HashMap::new(),
+            lyrics: HashMap::new(),
+            arpeggios: HashMap::new(),
+            staff_height: staff_height.max().filter(|h| *h > 0).unwrap_or(24 * 16),
         };
-        return (step, 2, written_octave);
+        new.find_tuplets();
+        new.find_bars();
+        new.find_contexts();
+        new.find_marks();
+        new.find_beams();
+        new.find_slurs();
+        new.find_lyrics();
+        new.find_unit();
+        new
     }
 
-    if accident == AC_DBLFLAT {
-        // Double-flat: written note is 2 semitones above sounding pitch.
-        // E.g., Bbb sounds as A (midi 69): we need step=B, alter=-2.
-        let written_midi = midi + 2;
-        let written_pc = written_midi % 12;
-        let written_octave = (written_midi as i32 / 12) - 1;
-        let step = match written_pc {
-            0 => "C",
-            2 => "D",
-            4 => "E",
-            5 => "F",
-            7 => "G",
-            9 => "A",
-            11 => "B",
-            _ => return midi_to_pitch(midi, AC_FLAT),
+    fn find_tuplets(&mut self) {
+        for obj in self.score.walk() {
+            let ObjData::Tuplet(t) = &obj.data else {
+                continue;
+            };
+            if t.acc_num == 0 || t.acc_denom == 0 {
+                continue;
+            }
+            // The shortest note is 15 ticks.
+            let num = t.acc_num as i32;
+            let needed = num / gcd(num, 15 * t.acc_denom as i32);
+            self.scale *= needed / gcd(needed, self.scale);
+            let subs = self.score.tuplets.get(&obj.header.first_sub_obj);
+            let subs = subs.map_or(&[][..], |s| s);
+            for (i, sub) in subs.iter().enumerate() {
+                let role = TupletRole {
+                    num: t.acc_num,
+                    denom: t.acc_denom,
+                    starts: i == 0,
+                    ends: i + 1 == subs.len(),
+                    bracket: t.brack_vis != 0,
+                    num_vis: t.num_vis != 0,
+                    denom_vis: t.denom_vis != 0,
+                };
+                self.tuplets.insert((sub.tp_sync, t.voice), role);
+            }
+        }
+    }
+
+    /// How long a note lasts. `None` for a whole-measure rest.
+    fn dur(&self, note: &ANote, sync: Link) -> Option<i32> {
+        let l_dur = note.header.sub_type;
+        if note.rest && l_dur <= WHOLEMR_L_DUR {
+            return None;
+        }
+        if l_dur == UNKNOWN_L_DUR {
+            return Some(note.play_dur.max(0) as i32 * self.scale);
+        }
+        let dur = simple_l_dur(l_dur, note.ndots) * self.scale;
+        let tuplet = self.tuplets.get(&(sync, note.voice));
+        Some(tuplet.map_or(dur, |t| dur * t.denom as i32 / t.num as i32))
+    }
+
+    fn notes_of(&self, link: Link) -> &'a [ANote] {
+        let score = self.score;
+        let found = score.get(link).and_then(|o| {
+            let key = &o.header.first_sub_obj;
+            match o.data {
+                ObjData::Sync(_) => score.notes.get(key),
+                ObjData::GrSync(_) => score.grnotes.get(key),
+                _ => None,
+            }
+        });
+        found.map_or(&[], |n| n)
+    }
+
+    fn find_bars(&mut self) {
+        let score = self.score;
+        let (mut new_system, mut new_page) = (false, false);
+        for obj in score.walk() {
+            match obj.data {
+                ObjData::System(_) => new_system = true,
+                ObjData::Page(_) => new_page = true,
+                ObjData::Measure(_) => {}
+                _ => continue,
+            }
+            if !matches!(obj.data, ObjData::Measure(_)) {
+                continue;
+            }
+            let link = obj.index as Link;
+            let subs = score.measures.get(&obj.header.first_sub_obj);
+            let barline = subs
+                .and_then(|s| s.first())
+                .map_or(1, |s| s.header.sub_type);
+            let fake = is_fake(score, link) && !self.bars.is_empty();
+            if fake && !new_system {
+                // It only ends the last one of the system.
+                let i = self.bars.len() - 1;
+                self.bars[i].right = barline;
+                self.places.insert(link, (i, self.bars[i].len));
+                continue;
+            }
+            let dur = |n: &ANote, sync| self.dur(n, sync);
+            let (mut objects, mut len) = object_times_with(score, link, &dur);
+            let is_sync = |l: Link| matches!(score.get(l).map(|o| &o.data), Some(ObjData::Sync(_)));
+            let syncs: Vec<usize> = (0..objects.len())
+                .filter(|i| is_sync(objects[*i].0))
+                .collect();
+
+            let notes = objects.iter().flat_map(|(l, _)| self.notes_of(*l));
+            let whole: Vec<i32> = (notes.filter(|n| n.rest && n.header.sub_type <= WHOLEMR_L_DUR))
+                .map(|n| -(n.header.sub_type as i32))
+                .collect();
+            let all = objects
+                .iter()
+                .map(|(l, _)| self.notes_of(*l).len())
+                .sum::<usize>();
+            let rests = whole.iter().copied().min().unwrap_or(1);
+            let rests = if whole.len() == all { rests } else { 1 };
+            let first = subs.and_then(|s| s.first());
+            let nominal = first.map_or(4 * QUARTER, |m| {
+                // A time signature at its start counts already.
+                let mut signature = (m.numerator, m.denominator);
+                for (l, _) in &objects[..syncs.first().copied().unwrap_or(objects.len())] {
+                    let subs = score.get(*l).map(|o| o.header.first_sub_obj);
+                    let is_time =
+                        matches!(score.get(*l).map(|o| &o.data), Some(ObjData::TimeSig(_)));
+                    let subs = subs
+                        .filter(|_| is_time)
+                        .and_then(|k| score.timesigs.get(&k));
+                    if let Some(t) = subs.and_then(|s| s.first()) {
+                        signature = (t.numerator, t.denominator);
+                    }
+                }
+                time_sig_dur(signature.0, signature.1)
+            }) * self.scale;
+            // The first can be a pickup.
+            if len == 0 || !whole.is_empty() && !self.bars.is_empty() {
+                len = len.max(nominal);
+            }
+            // What comes after the last notes belongs to the end.
+            if let Some(last) = syncs.last() {
+                for (l, time) in &mut objects[last + 1..] {
+                    if !matches!(score.get(*l).map(|o| &o.data), Some(ObjData::GrSync(_))) {
+                        *time = len;
+                    }
+                }
+            }
+            if fake {
+                // A measure that goes on in another system
+                let i = self.bars.len() - 1;
+                let bar = &mut self.bars[i];
+                self.places.insert(link, (i, bar.len));
+                for (l, time) in objects {
+                    self.places.insert(l, (i, bar.len + time));
+                    bar.objects.push((l, bar.len + time));
+                }
+                bar.len += len;
+                (new_system, new_page) = (false, false);
+                continue;
+            }
+            let i = self.bars.len();
+            if let Some(last) = self.bars.last_mut().filter(|b| b.right == 0) {
+                last.right = barline;
+            }
+            self.places.insert(link, (i, 0));
+            self.places
+                .extend(objects.iter().map(|(l, time)| (*l, (i, *time))));
+            self.bars.push(Bar {
+                objects,
+                len,
+                left: barline,
+                new_system: new_system && i > 0,
+                new_page: new_page && i > 0,
+                rests,
+                ..Bar::default()
+            });
+            (new_system, new_page) = (false, false);
+        }
+    }
+
+    /// The clefs and signatures at the start of each bar, and those that change in it.
+    fn find_contexts(&mut self) {
+        let score = self.score;
+        let staves = score.num_staves();
+        let mut state = ContextState::new(staves);
+        let mut current: Option<usize> = None;
+        let mut done = 0;
+        let snapshot = |state: &ContextState| -> Vec<Context> {
+            let staves = 1..=staves as i8;
+            staves.filter_map(|s| state.get(s).cloned()).collect()
         };
-        return (step, -2, written_octave);
+        for obj in score.walk() {
+            let link = obj.index as Link;
+            let place = self.places.get(&link).copied();
+            if matches!(obj.data, ObjData::Sync(_) | ObjData::GrSync(_)) {
+                current = place.map(|p| p.0);
+            } else if let (ObjData::Measure(_), Some((i, _))) = (&obj.data, place) {
+                // Any before it that had no notes
+                while done < i {
+                    self.bars[done].contexts = snapshot(&state);
+                    done += 1;
+                }
+                current = None;
+            }
+            if let Some(i) = current.filter(|i| *i >= done) {
+                while done <= i {
+                    self.bars[done].contexts = snapshot(&state);
+                    done += 1;
+                }
+            }
+            state.update_from_object(obj, score);
+            if matches!(obj.data, ObjData::TimeSig(_)) && current.is_none() {
+                let subs = score.timesigs.get(&obj.header.first_sub_obj);
+                let shows = subs.is_some_and(|s| s.iter().any(|t| t.header.visible));
+                // Those before the first measure are for it.
+                let i = place.map_or(done, |p| p.0);
+                if let Some(bar) = self.bars.get_mut(i) {
+                    bar.shows_time |= shows;
+                }
+            }
+            let Some((i, time)) = place.filter(|p| p.0 < done) else {
+                continue;
+            };
+            let key = &obj.header.first_sub_obj;
+            let len = self.bars[i].len;
+            let mut add = |staffn, kind| {
+                self.bars[i].events.push(Event {
+                    time,
+                    staffn,
+                    ends: false,
+                    kind,
+                })
+            };
+            match obj.data {
+                ObjData::Clef(_) => {
+                    for c in score.clefs.get(key).into_iter().flatten() {
+                        add(c.header.staffn, Kind::Clef(c.header.sub_type));
+                    }
+                }
+                // One at the end is there to warn of the next measure's.
+                ObjData::KeySig(_) if time < len => {
+                    for k in score.keysigs.get(key).into_iter().flatten() {
+                        add(k.header.staffn, Kind::Key(k.ks_info));
+                    }
+                }
+                _ => {}
+            }
+        }
+        while done < self.bars.len() {
+            self.bars[done].contexts = snapshot(&state);
+            done += 1;
+        }
     }
 
-    // Single accidentals and naturals: use the accident code to choose
-    // enharmonic spelling for chromatic pitches.
-    let is_flat = accident == AC_FLAT;
-    match pc {
-        0 => ("C", 0, octave),
-        1 => {
-            if is_flat {
-                ("D", -1, octave)
-            } else {
-                ("C", 1, octave)
+    /// Where an object is that another is attached to. Clefs and the like at the start of a
+    /// system have no time of their own, so what is on them is at the start of the next bar.
+    fn place_of(&self, link: Link) -> Option<(usize, i32)> {
+        let mut cur = link;
+        while let Some(obj) = self.score.get(cur) {
+            if let Some(place) = self.places.get(&cur) {
+                return Some(*place);
+            }
+            if matches!(obj.data, ObjData::Tail(_)) {
+                break;
+            }
+            cur = obj.header.right;
+        }
+        None
+    }
+
+    /// The same, for the end of notes that something goes on to
+    fn end_of(&self, link: Link, staffn: i8) -> Option<(usize, i32)> {
+        let (i, time) = self.place_of(link)?;
+        let notes = self.notes_of(link).iter();
+        let notes = notes.filter(|n| n.header.staffn == staffn);
+        let dur = notes.filter_map(|n| self.dur(n, link)).min().unwrap_or(0);
+        Some((i, (time + dur).min(self.bars[i].len)))
+    }
+
+    fn font(font: &TextFont, mut words: El) -> El {
+        let music = ["Sonata", "Bravura"].contains(&font.name.as_str());
+        if !font.name.is_empty() && !music {
+            words = words.attr("font-family", &font.name);
+        }
+        if font.italic {
+            words = words.attr("font-style", "italic");
+        }
+        words = words.attr("font-size", tidy(font.size));
+        if font.bold {
+            words = words.attr("font-weight", "bold");
+        }
+        words
+    }
+
+    fn graphic_font(&self, g: &Graphic, kind: GraphicType) -> TextFont {
+        resolve_graphic_font(g, self.score, &kind, self.staff_height / 4)
+    }
+
+    /// Up from the top line of the staff
+    fn tenths(&self, yd: Ddist) -> f32 {
+        -(yd as f32) * TENTHS / self.staff_height as f32
+    }
+
+    fn is_above(&self, yd: Ddist) -> bool {
+        yd < self.staff_height / 2
+    }
+
+    /// Everything that is attached to something at some time
+    fn find_marks(&mut self) {
+        let score = self.score;
+        let mut events: Vec<(usize, Event)> = Vec::new();
+        let mut wedges: HashMap<i8, Numbers> = HashMap::new();
+        let mut shifts: HashMap<i8, Numbers> = HashMap::new();
+        // The number of something on a staff from one place to another
+        let number = |numbers: &mut HashMap<i8, Numbers>, staffn, from, to| {
+            let of_part = numbers
+                .entry(first_staff_beside(score, staffn))
+                .or_default();
+            let place = |p: Option<(usize, i32)>| p.map_or((0, 0), |(i, t)| (i, t as usize));
+            of_part.next(staffn, place(from), place(to))
+        };
+        for obj in score.walk() {
+            let link = obj.index as Link;
+            let key = &obj.header.first_sub_obj;
+            let yd = obj.header.yd;
+            let mut add = |place: Option<(usize, i32)>, staffn: i8, ends, kind| {
+                if let Some((i, time)) = place {
+                    let event = Event {
+                        time,
+                        staffn: staffn.max(1),
+                        ends,
+                        kind,
+                    };
+                    events.push((i, event));
+                }
+            };
+            let mark = |mark: El, above: Option<bool>| Kind::Direction {
+                types: vec![mark],
+                above,
+                sound: None,
+            };
+            match &obj.data {
+                ObjData::Dynamic(d) => {
+                    let start = self.place_of(d.first_sync_l);
+                    for sub in score.dynamics.get(key).into_iter().flatten() {
+                        let staffn = sub.header.staffn;
+                        let above = Some(self.is_above(sub.yd));
+                        let y = tidy(self.tenths(sub.yd));
+                        let kind = d.dynamic_type as u8;
+                        if let Some(wedge) = wedge(kind) {
+                            let end = if d.last_sync_l == d.first_sync_l || d.last_sync_l == NILINK
+                            {
+                                self.end_of(d.first_sync_l, staffn)
+                            } else {
+                                self.place_of(d.last_sync_l)
+                            };
+                            let number = number(&mut wedges, staffn, start, end);
+                            let of = |what| el("wedge").attr("type", what).attr("number", number);
+                            let new = of(wedge).attr("default-y", y);
+                            add(start, staffn, false, mark(new, above));
+                            add(end, staffn, true, mark(of("stop"), None));
+                        } else if let Some(name) = dynamic(kind) {
+                            let new = el("dynamics").attr("default-y", y).with([name]);
+                            add(start, staffn, false, mark(new, above));
+                        }
+                    }
+                }
+                ObjData::Ottava(o) => {
+                    let subs = score.ottavas.get(key).map_or(&[][..], |s| s);
+                    let (Some(first), Some(last)) = (subs.first(), subs.last()) else {
+                        continue;
+                    };
+                    let staffn = o.ext_header.staffn;
+                    // Down, because the notes are written lower than they sound.
+                    let (size, way) = match o.oct_sign_type {
+                        1 => (8, "down"),
+                        2 => (15, "down"),
+                        3 => (22, "down"),
+                        4 => (8, "up"),
+                        5 => (15, "up"),
+                        _ => (22, "up"),
+                    };
+                    let from = self.place_of(first.op_sync);
+                    let to = self.end_of(last.op_sync, staffn);
+                    let number = number(&mut shifts, staffn, from, to);
+                    let shift = |way: &str| {
+                        let new = el("octave-shift").attr("type", way);
+                        new.attr("number", number).attr("size", size)
+                    };
+                    let above = Some(way == "down");
+                    add(from, staffn, false, mark(shift(way), above));
+                    add(to, staffn, true, mark(shift("stop"), None));
+                }
+                ObjData::Tempo(t) => {
+                    let direction = self.tempo(t, link, yd);
+                    if let Some(direction) = direction {
+                        add(
+                            self.place_of(t.first_obj_l),
+                            t.ext_header.staffn,
+                            false,
+                            direction,
+                        );
+                    }
+                }
+                ObjData::Ending(e) => {
+                    let Some((first, _)) = self.place_of(e.first_obj_l) else {
+                        continue;
+                    };
+                    let last = match self.place_of(e.last_obj_l) {
+                        // The barline at its end begins the next bar.
+                        Some((i, 0)) if i > first => i - 1,
+                        Some((i, _)) => i,
+                        None => first,
+                    };
+                    self.bars[first].ending_starts = Some(e.end_num);
+                    self.bars[last].ending_stops = Some((e.end_num, e.no_r_cutoff != 0));
+                }
+                ObjData::RptEnd(r) => {
+                    let Some((i, time)) = self.places.get(&link).copied() else {
+                        continue;
+                    };
+                    let kind = r.sub_type as u8;
+                    // At the start of a bar, or at its end
+                    let next = i + (time > 0) as usize;
+                    let (left, right) = (
+                        [BAR_RPT_L, BAR_RPT_LR].contains(&kind),
+                        [BAR_RPT_R, BAR_RPT_LR].contains(&kind),
+                    );
+                    if let Some(bar) = self.bars.get_mut(next).filter(|_| left) {
+                        bar.left = BAR_RPT_L as i8;
+                    }
+                    if let Some(i) = next.checked_sub(1).filter(|_| right) {
+                        self.bars[i].right = BAR_RPT_R as i8;
+                    }
+                    let sign = |words: &str, name, value| Kind::Direction {
+                        types: vec![text("words", words)],
+                        above: Some(true),
+                        sound: Some(el("sound").attr(name, value)),
+                    };
+                    let kind = match kind {
+                        k if k == RptEndType::RptDc as u8 => sign("D.C.", "dacapo", "yes"),
+                        k if k == RptEndType::RptDs as u8 => sign("D.S.", "dalsegno", "segno"),
+                        k if k <= RptEndType::RptSegno2 as u8 => mark(el("segno"), Some(true)),
+                        _ => continue,
+                    };
+                    add(Some((i, time)), 1, false, kind);
+                }
+                ObjData::PsMeas(_) => {
+                    let subs = score.psmeas_subs.get(key).and_then(|s| s.first());
+                    let dotted = subs.is_none_or(|s| s.header.sub_type == 8);
+                    let style = if dotted { "dotted" } else { "light-light" };
+                    add(self.place_of(link), 1, false, Kind::Line(style));
+                }
+                ObjData::Graphic(g) if !score.is_page_type(g.first_obj) => {
+                    let voice = g.voice;
+                    match self.graphic(g, link, yd) {
+                        Some(kind) => {
+                            add(self.place_of(g.first_obj), g.ext_header.staffn, false, kind)
+                        }
+                        None if g.graphic_type == GraphicType::GrArpeggio as i8 => {
+                            let non = (g.info2 as u16) >> 13 == 1;
+                            self.arpeggios.insert((g.first_obj, voice), non);
+                        }
+                        None => {}
+                    }
+                }
+                _ => {}
             }
         }
-        2 => ("D", 0, octave),
-        3 => {
-            if accident == AC_SHARP {
-                ("D", 1, octave)
-            } else {
-                ("E", -1, octave)
+        for (i, event) in events {
+            self.bars[i].events.push(event);
+        }
+        for bar in &mut self.bars {
+            bar.events.sort_by_key(|e| (e.time, !e.ends));
+        }
+    }
+
+    fn tempo(&self, t: &Tempo, link: Link, yd: Ddist) -> Option<Kind> {
+        let strings = self.score.tempo_strings.get(&link);
+        let (verbal, metronome) = strings.map_or(("", ""), |s| (&s.0, &s.1));
+        let mut types = Vec::new();
+        let y = tidy(self.tenths(yd));
+        if !verbal.trim().is_empty() {
+            let font = resolve_tempo_font(self.score, self.staff_height / 4);
+            let words = Self::font(&font, text("words", verbal.trim()).attr("default-y", &y));
+            types.push(words);
+        }
+        let plays = !t.no_mm && t.tempo_mm > 0;
+        let number = match metronome.trim() {
+            "" if plays => t.tempo_mm.to_string(),
+            m => m.to_owned(),
+        };
+        let beat = note_type(t.sub_type);
+        let shown = !t.no_mm && !t.hide_mm && !number.is_empty();
+        if let Some(beat) = beat.filter(|_| shown) {
+            let mut new = el("metronome").with([text("beat-unit", beat)]);
+            if t.dotted {
+                new.push(el("beat-unit-dot"));
+            }
+            types.push(new.with([text("per-minute", number)]));
+        }
+        let quarters = simple_l_dur(t.sub_type, t.dotted as u8) as f32 / QUARTER as f32;
+        let sound = plays.then(|| el("sound").attr("tempo", tidy(t.tempo_mm as f32 * quarters)));
+        if types.is_empty() {
+            // Heard but not seen. MuseScore shows a `<sound>` with nothing or with something
+            // hidden, but not this.
+            sound.as_ref()?;
+            types.push(text("words", " "));
+        }
+        Some(Kind::Direction {
+            types,
+            above: Some(self.is_above(yd)),
+            sound,
+        })
+    }
+
+    /// Texts, but for lyrics on notes, and pedals
+    fn graphic(&self, g: &Graphic, link: Link, yd: Ddist) -> Option<Kind> {
+        let key = self.score.get(link)?.header.first_sub_obj;
+        let string = self.score.graphic_strings.get(&key).map_or("", |s| s);
+        let string = string.trim_end_matches(['\u{7f}', '\0']);
+        let kind = |k: GraphicType| g.graphic_type == k as i8;
+        let y = tidy(self.tenths(yd));
+        let mut above = Some(self.is_above(yd));
+        let pedal = |what: &str| el("pedal").attr("type", what).attr("line", "no");
+        let enclosure = ["none", "rectangle", "circle"];
+        let enclosure = enclosure.get(g.enclosure as usize).unwrap_or(&"none");
+        let mark = match () {
+            _ if kind(GraphicType::GrSusPedalDown) => pedal("start"),
+            _ if kind(GraphicType::GrSusPedalUp) => pedal("stop"),
+            _ if string.trim().is_empty() => return None,
+            _ if kind(GraphicType::GrChordSym) => {
+                if let Some(harmony) = harmony(string) {
+                    return Some(Kind::Harmony(harmony));
+                }
+                let words = text("words", normalize_chord_symbol(string)).attr("default-y", y);
+                Self::font(&self.graphic_font(g, GraphicType::GrChordSym), words)
+            }
+            _ if kind(GraphicType::GrRehearsal) => {
+                let font = self.graphic_font(g, GraphicType::GrRehearsal);
+                let new = text("rehearsal", string.trim()).attr("default-y", y);
+                Self::font(&font, new).attr("enclosure", enclosure)
+            }
+            _ if kind(GraphicType::GrString) && is_sonata_font(g, self.score) => {
+                match string.trim() {
+                    "%" => el("segno"),
+                    "\u{fb01}" => el("coda"),
+                    "°" => pedal("start"),
+                    "*" => pedal("stop"),
+                    s => match sonata_dynamic(s) {
+                        Some(kind) => el("dynamics").attr("default-y", y).with(dynamic(kind)),
+                        // Whatever it is, it's not for reading as letters.
+                        None => text("other-direction", s).attr("print-object", "no"),
+                    },
+                }
+            }
+            _ if kind(GraphicType::GrString) || self.is_loose_lyric(g) => {
+                let font = self.graphic_font(g, GraphicType::GrString);
+                let words = text("words", string.trim_matches(' ')).attr("default-y", y);
+                let words = Self::font(&font, words);
+                match *enclosure {
+                    "none" => words,
+                    e => words.attr("enclosure", e),
+                }
+            }
+            _ => return None,
+        };
+        if kind(GraphicType::GrSusPedalDown) || kind(GraphicType::GrSusPedalUp) {
+            above = Some(false);
+        }
+        Some(Kind::Direction {
+            types: vec![mark],
+            above,
+            sound: None,
+        })
+    }
+
+    /// Whether this is a lyric with no note to be on
+    fn is_loose_lyric(&self, g: &Graphic) -> bool {
+        let notes = self.notes_of(g.first_obj).iter();
+        let mut here = notes.filter(|n| n.header.staffn == g.ext_header.staffn);
+        g.graphic_type == GraphicType::GrLyric as i8 && here.next().is_none()
+    }
+
+    /// OG's lyrics are texts at some height. Those at the same height in a system are of the
+    /// same verse, and a hyphen at the end goes on to the next syllable.
+    fn find_lyrics(&mut self) {
+        struct Syllable {
+            sync: Link,
+            voice: i8,
+            text: String,
+            hyphen: bool,
+            extend: bool,
+        }
+        let score = self.score;
+        let mut systems: BTreeMap<(i8, usize), Vec<(Ddist, Syllable)>> = BTreeMap::new();
+        let mut system = 0;
+        for obj in score.walk() {
+            system += matches!(obj.data, ObjData::System(_)) as usize;
+            let ObjData::Graphic(g) = &obj.data else {
+                continue;
+            };
+            if g.graphic_type != GraphicType::GrLyric as i8 || self.is_loose_lyric(g) {
+                continue;
+            }
+            let string = score.graphic_strings.get(&obj.header.first_sub_obj);
+            let string = string.map_or("", |s| s).trim_matches(['\0', ' ']);
+            let word = string.trim_end_matches(['-', '–', '_', ' ']);
+            let end = &string[word.len()..];
+            let syllable = Syllable {
+                sync: g.first_obj,
+                voice: g.voice,
+                text: word.to_owned(),
+                hyphen: end.contains(['-', '–']),
+                extend: end.contains('_'),
+            };
+            if !string.is_empty() {
+                let of = systems.entry((g.ext_header.staffn, system)).or_default();
+                of.push((obj.header.yd, syllable));
             }
         }
-        4 => ("E", 0, octave),
-        5 => ("F", 0, octave),
-        6 => {
-            if is_flat {
-                ("G", -1, octave)
-            } else {
-                ("F", 1, octave)
+        let mut verses: BTreeMap<(i8, usize), Vec<Syllable>> = BTreeMap::new();
+        for ((staffn, _), mut syllables) in systems {
+            let mut heights: Vec<Ddist> = syllables.iter().map(|s| s.0).collect();
+            heights.sort_unstable();
+            // Small differences are from fitting them around notes.
+            let apart = self.staff_height as i32 * 2 / 5;
+            heights.dedup_by(|b, a| *b as i32 - *a as i32 <= apart);
+            let mut syncs = HashSet::new();
+            if syllables.iter().all(|(_, s)| syncs.insert(s.sync)) {
+                // No note has two, so some are only out of the way of something.
+                heights.truncate(1);
+            }
+            syllables.sort_by_key(|(_, s)| self.places.get(&s.sync).copied());
+            for (yd, syllable) in syllables {
+                let verse = heights.iter().filter(|h| **h <= yd).count().max(1);
+                verses.entry((staffn, verse)).or_default().push(syllable);
             }
         }
-        7 => ("G", 0, octave),
-        8 => {
-            if is_flat {
-                ("A", -1, octave)
-            } else {
-                ("G", 1, octave)
+        for ((staffn, verse), syllables) in verses {
+            let mut joined: Vec<Syllable> = Vec::new();
+            for s in syllables {
+                match joined.last_mut() {
+                    // A hyphen on a note of its own
+                    Some(last) if s.text.is_empty() => {
+                        last.hyphen |= s.hyphen;
+                        last.extend |= s.extend;
+                    }
+                    _ if s.text.is_empty() => {}
+                    _ => joined.push(s),
+                }
+            }
+            let mut goes_on = false;
+            for s in joined {
+                let syllabic = match (goes_on, s.hyphen) {
+                    (false, false) => "single",
+                    (false, true) => "begin",
+                    (true, true) => "middle",
+                    (true, false) => "end",
+                };
+                goes_on = s.hyphen;
+                let mut lyric = el("lyric").attr("number", verse);
+                lyric.push(text("syllabic", syllabic));
+                lyric.push(text("text", s.text));
+                if s.extend {
+                    lyric.push(el("extend"));
+                }
+                let here = self.lyrics.entry((s.sync, staffn)).or_default();
+                here.push((s.voice, lyric));
             }
         }
-        9 => ("A", 0, octave),
-        10 => {
-            if accident == AC_SHARP {
-                ("A", 1, octave)
-            } else {
-                ("B", -1, octave)
+    }
+
+    fn find_beams(&mut self) {
+        for obj in self.score.walk() {
+            let ObjData::BeamSet(b) = &obj.data else {
+                continue;
+            };
+            let subs = self.score.notebeams.get(&obj.header.first_sub_obj);
+            let subs = subs.map_or(&[][..], |s| s);
+            let across = b.cross_system != 0;
+            let mut before = 0i32;
+            for (i, sub) in subs.iter().enumerate() {
+                let after = (before + sub.startend as i32).max(0);
+                let (mut left, mut right) = (before, after);
+                // The halves of a beam across systems are one.
+                if across && b.first_system != 0 && i + 1 == subs.len() {
+                    right = left;
+                }
+                if across && b.first_system == 0 && i == 0 {
+                    left = right;
+                }
+                before = after;
+                let whole = left.max(right);
+                let mut beams = Vec::new();
+                for level in 1..=whole + sub.fracs as i32 {
+                    let value = match (level <= left, level <= right) {
+                        (true, true) => "continue",
+                        (true, false) => "end",
+                        (false, true) => "begin",
+                        _ if sub.frac_go_left != 0 => "backward hook",
+                        _ => "forward hook",
+                    };
+                    beams.push(text("beam", value).attr("number", level));
+                }
+                self.beams.insert((sub.bp_sync, b.voice), beams);
             }
         }
-        11 => ("B", 0, octave),
-        _ => ("C", 0, octave),
+    }
+
+    /// Slurs across systems are two in OG.
+    fn find_slurs(&mut self) {
+        struct Slur {
+            voice: i8,
+            from: Link,
+            to: Link,
+            above: bool,
+            dashed: bool,
+        }
+        let score = self.score;
+        let is_note = |l| !self.notes_of(l).is_empty();
+        let mut slurs: Vec<Slur> = Vec::new();
+        for obj in score.walk() {
+            let ObjData::Slur(s) = &obj.data else {
+                continue;
+            };
+            let sub = score.slurs.get(&obj.header.first_sub_obj);
+            let Some(sub) = sub.and_then(|s| s.first()).filter(|_| !s.tie) else {
+                continue;
+            };
+            if !is_note(s.first_sync_l) {
+                let mut open = slurs.iter_mut().rev();
+                if let Some(open) = open.find(|o| o.voice == s.voice && !is_note(o.to)) {
+                    open.to = s.last_sync_l;
+                    continue;
+                }
+            }
+            slurs.push(Slur {
+                voice: s.voice,
+                from: s.first_sync_l,
+                to: s.last_sync_l,
+                above: sub.seg.c0.v < 0,
+                dashed: sub.dashed,
+            });
+        }
+        slurs.retain(|s| is_note(s.from) && is_note(s.to));
+
+        // Grace notes are at the time of the notes after them, so go by the order in the score.
+        let order = score.walk().enumerate();
+        let order: HashMap<Link, usize> = order.map(|(i, o)| (o.index as Link, i)).collect();
+        slurs.sort_by_key(|s| order.get(&s.from).copied());
+        let mut numbers: HashMap<i8, Numbers> = HashMap::new();
+        for s in slurs {
+            let place = |link| (self.places.get(&link).map_or(0, |p| p.0), order[&link]);
+            let staffn = self.notes_of(s.from)[0].header.staffn;
+            let numbers = numbers
+                .entry(first_staff_beside(score, staffn))
+                .or_default();
+            let number = numbers.next(s.voice, place(s.from), place(s.to));
+            let slur = |what| el("slur").attr("type", what).attr("number", number);
+            let mut start =
+                slur("start").attr("placement", if s.above { "above" } else { "below" });
+            if s.dashed {
+                start = start.attr("line-type", "dashed");
+            }
+            let voice_at = |link| {
+                let mut notes = self.notes_of(link).iter();
+                let found = notes.any(|n: &ANote| n.voice == s.voice);
+                let other = self.notes_of(link).first().map_or(s.voice, |n| n.voice);
+                if found {
+                    s.voice
+                } else {
+                    other
+                }
+            };
+            let (from, to) = ((s.from, voice_at(s.from)), (s.to, voice_at(s.to)));
+            self.slurs.entry(from).or_default().push(start);
+            self.slurs.entry(to).or_default().insert(0, slur("stop"));
+        }
+    }
+
+    /// The largest unit that everything is a multiple of
+    fn find_unit(&mut self) {
+        let mut unit = QUARTER * self.scale;
+        for bar in &self.bars {
+            unit = gcd(unit, bar.len);
+            unit = bar.events.iter().fold(unit, |u, e| gcd(u, e.time));
+            for (link, time) in &bar.objects {
+                unit = gcd(unit, *time);
+                for n in self.notes_of(*link) {
+                    unit = gcd(unit, self.dur(n, *link).unwrap_or(0));
+                }
+            }
+        }
+        self.unit = unit.max(1);
+    }
+
+    // === Writing it ===
+
+    fn score(&self, title: &str) -> El {
+        let score = self.score;
+        let parts = self.parts();
+        let mut root = el("score-partwise").attr("version", "4.0");
+        let credits = self.credits();
+        let title = match () {
+            _ if !score.title.is_empty() => score.title.clone(),
+            _ => credits.0.unwrap_or_else(|| title.to_owned()),
+        };
+        if !title.is_empty() {
+            root.push(text("movement-title", title));
+        }
+        let mut identification = el("identification");
+        if !score.composer.is_empty() {
+            identification.push(text("creator", &score.composer).attr("type", "composer"));
+        }
+        let supports = |element, attribute: Option<&str>| {
+            let mut new = el("supports");
+            if let Some(attribute) = attribute {
+                new = new.attr("attribute", attribute);
+            }
+            let new = new.attr("element", element).attr("type", "yes");
+            match attribute {
+                Some(_) => new.attr("value", "yes"),
+                None => new,
+            }
+        };
+        identification.push(el("encoding").with([
+            text("software", "Nightingale"),
+            supports("accidental", None),
+            supports("beam", None),
+            supports("print", Some("new-page")),
+            supports("print", Some("new-system")),
+            supports("stem", None),
+        ]));
+        root.push(identification);
+        root.push(self.defaults(&parts));
+        let mut root = root.with(credits.1);
+        root.push(self.part_list(&parts));
+        root.with(parts.iter().map(|p| self.part(p)))
+    }
+
+    fn parts(&self) -> Vec<Part<'a>> {
+        let staves = self.score.num_staves() as i8;
+        // The first is not a part.
+        let infos = self.score.part_infos.iter();
+        let infos = infos.filter(|p| p.first_staff >= 1 && p.last_staff >= p.first_staff);
+        let mut parts: Vec<Part> = (infos.filter(|p| p.first_staff <= staves).enumerate())
+            .map(|(i, p)| Part {
+                id: format!("P{}", i + 1),
+                info: Some(p),
+                first: p.first_staff,
+                last: p.last_staff.min(staves),
+            })
+            .collect();
+        if parts.is_empty() {
+            parts.push(Part {
+                id: "P1".into(),
+                info: None,
+                first: 1,
+                last: staves.max(1),
+            });
+        }
+        parts
+    }
+
+    fn defaults(&self, parts: &[Part]) -> El {
+        let points = 16.0 * TENTHS / self.staff_height as f32;
+        let mm = self.staff_height as f32 / 16.0 * 25.4 / 72.0;
+        let mut new = el("defaults").with([el("scaling").with([
+            text("millimeters", format!("{mm:.4}")),
+            text("tenths", TENTHS),
+        ])]);
+        if !is_transposed(self.score) && parts.iter().any(|p| p.transposition() != 0) {
+            new.push(el("concert-score"));
+        }
+        let (width, height) = (self.score.page_width_pt, self.score.page_height_pt);
+        let systems = self.score.walk().filter_map(|o| match &o.data {
+            ObjData::System(s) => Some(&s.system_rect),
+            _ => None,
+        });
+        let first = systems.into_iter().next();
+        let rect = first.map(|r| (r.left as f32, r.right as f32, r.top as f32));
+        let rect = rect.map(|(l, r, t)| (l / 16.0, width - r / 16.0, t / 16.0));
+        if let Some((left, right, top)) = rect.filter(|(l, r, t)| {
+            width > 0.0 && height > 0.0 && *l >= 0.0 && *r >= 0.0 && *t >= 0.0 && *l + *r < width
+        }) {
+            let size = |name, value: f32| text(name, tidy(value * points));
+            new.push(el("page-layout").with([
+                size("page-height", height),
+                size("page-width", width),
+                el("page-margins").attr("type", "both").with([
+                    size("left-margin", left),
+                    size("right-margin", right),
+                    size("top-margin", top.min(left.max(36.0))),
+                    size("bottom-margin", left.max(18.0)),
+                ]),
+            ]));
+        }
+        new
+    }
+
+    /// The title, if there is one, and the texts on pages that don't belong to a system.
+    fn credits(&self) -> (Option<String>, Vec<El>) {
+        let score = self.score;
+        let points = 16.0 * TENTHS / self.staff_height as f32;
+        let mut page = 0;
+        let mut credits = Vec::new();
+        let mut title: Option<(f32, String)> = None;
+        for obj in score.walk() {
+            page += matches!(obj.data, ObjData::Page(_)) as usize;
+            let ObjData::Graphic(g) = &obj.data else {
+                continue;
+            };
+            let string = score.graphic_strings.get(&obj.header.first_sub_obj);
+            let string = string.map_or("", |s| s).trim_matches(['\0', ' ']);
+            if !score.is_page_type(g.first_obj) || string.is_empty() || is_sonata_font(g, score) {
+                continue;
+            }
+            let font = self.graphic_font(g, GraphicType::GrString);
+            let (x, y) = (obj.header.xd as f32 / 16.0, obj.header.yd as f32 / 16.0);
+            // OG doesn't say which is the title.
+            let is_larger = title.as_ref().is_none_or(|(size, _)| font.size > *size);
+            if page == 1 && font.size >= 16.0 && y < score.page_height_pt / 3.0 && is_larger {
+                title = Some((font.size, string.replace('\r', " ")));
+            }
+            let words = text("credit-words", string)
+                .attr("default-x", tidy(x * points))
+                .attr("default-y", tidy((score.page_height_pt - y) * points));
+            let words = Self::font(&font, words).attr("valign", "baseline");
+            credits.push(el("credit").attr("page", page.max(1)).with([words]));
+        }
+        (title.map(|t| t.1), credits)
+    }
+
+    fn part_list(&self, parts: &[Part]) -> El {
+        let mut list = el("part-list");
+        let groups = self.groups(parts);
+        for (i, part) in parts.iter().enumerate() {
+            for (n, (first, _, symbol)) in groups.iter().enumerate() {
+                if *first == i {
+                    let group = el("part-group").attr("number", n + 1).attr("type", "start");
+                    list.push(
+                        group.with([text("group-symbol", symbol), text("group-barline", "yes")]),
+                    );
+                }
+            }
+            let name = part.info.map_or(String::new(), PartInfo::name_str);
+            let short = part.info.map_or(String::new(), |p| {
+                let end = p.short_name.iter().position(|b| *b == 0);
+                let short = &p.short_name[..end.unwrap_or(p.short_name.len())];
+                mac_roman_to_string(short)
+            });
+            let mut new = el("score-part").attr("id", &part.id);
+            new.push(text("part-name", name.trim()));
+            if !short.trim().is_empty() {
+                new.push(text("part-abbreviation", short.trim()));
+            }
+            if let Some(p) = part.info {
+                let id = format!("{}-I1", part.id);
+                let instrument = text("instrument-name", name.trim());
+                new.push(el("score-instrument").attr("id", &id).with([instrument]));
+                let mut midi = el("midi-instrument").attr("id", id);
+                // Usually all have the same, and OG doesn't use them.
+                let differs = parts
+                    .iter()
+                    .any(|o| o.info.is_some_and(|o| o.channel != p.channel));
+                if differs && (1..=16).contains(&p.channel) {
+                    midi.push(text("midi-channel", p.channel));
+                }
+                // 1 is what a part has until someone chooses.
+                if (2..=128).contains(&p.patch_num) {
+                    midi.push(text("midi-program", p.patch_num));
+                }
+                if !midi.is_empty() {
+                    new.push(midi);
+                }
+            }
+            list.push(new);
+            for (n, _) in groups.iter().enumerate().filter(|(_, g)| g.1 == i) {
+                list.push(el("part-group").attr("number", n + 1).attr("type", "stop"));
+            }
+        }
+        list
+    }
+
+    /// Brackets and braces around more than one part: the first, the last, and which
+    fn groups(&self, parts: &[Part]) -> Vec<(usize, usize, &'static str)> {
+        let mut walk = self.score.walk();
+        let connect = walk.find(|o| matches!(o.data, ObjData::Connect(_)));
+        let subs = connect.and_then(|o| self.score.connects.get(&o.header.first_sub_obj));
+        let of = |staffn: i8| {
+            parts
+                .iter()
+                .position(|p| (p.first..=p.last).contains(&staffn))
+        };
+        let mut groups = Vec::new();
+        for c in subs.into_iter().flatten().filter(|c| c.conn_level != 0) {
+            let symbol = match c.connect_type {
+                t if t == ConnectType::ConnectCurly as u8 => "brace",
+                t if t == ConnectType::ConnectBracket as u8 => "bracket",
+                _ => "line",
+            };
+            if let (Some(first), Some(last)) = (of(c.staff_above), of(c.staff_below)) {
+                if first < last {
+                    groups.push((first, last, symbol));
+                }
+            }
+        }
+        groups
+    }
+
+    fn part(&self, part: &Part) -> El {
+        let mut new = el("part").attr("id", &part.id);
+        let voices = self.voices(part);
+        let mut number = self.score.first_mn_number as i32;
+        let mut was: Option<Vec<Context>> = None;
+        for (i, bar) in self.bars.iter().enumerate() {
+            let nominal = bar.contexts.get(part.first as usize - 1);
+            let nominal = nominal.map_or(0, |c| time_sig_dur(c.numerator, c.denominator));
+            let mut measure = el("measure");
+            // One that doesn't count can still have a number, so that no two are the same.
+            measure = measure.attr("number", number);
+            if i == 0 && bar.len < nominal * self.scale {
+                measure = measure.attr("implicit", "yes");
+            }
+            measure = measure.with(self.print(i, bar));
+            measure = measure.with(self.barline(bar, true));
+            let now: Vec<Context> = (part.first..=part.last)
+                .filter_map(|s| bar.contexts.get(s as usize - 1).cloned())
+                .collect();
+            let attributes = self.attributes(part, bar, was.as_deref(), &now);
+            if !attributes.is_empty() {
+                measure.push(attributes);
+            }
+            let mut now = now;
+            measure = self.music(part, bar, &voices, &mut now, measure);
+            was = Some(now);
+            for _ in 1..bar.rests {
+                new.push(measure);
+                number += 1;
+                measure = el("measure").attr("number", number);
+                measure.push(self.whole_rest(part, bar, true));
+            }
+            measure = measure.with(self.barline(bar, false));
+            new.push(measure);
+            number += 1;
+        }
+        new
+    }
+
+    fn print(&self, i: usize, bar: &Bar) -> Option<El> {
+        let mut print = el("print");
+        if bar.new_page {
+            print = print.attr("new-page", "yes");
+        } else if bar.new_system {
+            print = print.attr("new-system", "yes");
+        }
+        if i == 0 {
+            let numbering = match self.score.number_meas {
+                0 => "none",
+                n if n < 0 => "system",
+                _ => "measure",
+            };
+            print.push(text("measure-numbering", numbering));
+        }
+        (i == 0 || bar.new_page || bar.new_system).then_some(print)
+    }
+
+    fn barline(&self, bar: &Bar, left: bool) -> Option<El> {
+        let place = if left { "left" } else { "right" };
+        let mut line = el("barline").attr("location", place);
+        let kind = (if left { bar.left } else { bar.right }) as u8;
+        let (style, repeat) = match (left, kind) {
+            (true, BAR_RPT_L | BAR_RPT_LR) => (Some("heavy-light"), Some("forward")),
+            (false, BAR_RPT_R | BAR_RPT_LR) => (Some("light-heavy"), Some("backward")),
+            (false, BAR_DOUBLE) => (Some("light-light"), None),
+            (false, BAR_FINALDBL) => (Some("light-heavy"), None),
+            (false, BAR_HEAVYDBL) => (Some("heavy-heavy"), None),
+            _ => (None, None),
+        };
+        if let Some(style) = style {
+            line.push(text("bar-style", style));
+        }
+        let ending = |num: u8, what: &str| {
+            let label = ending_label(num);
+            let numbers = label.split('.').map(str::trim);
+            let numbers: Vec<&str> = numbers.filter(|n| n.parse::<u8>().is_ok()).collect();
+            // It has to have some number.
+            let number = match numbers.is_empty() {
+                true => "1".to_owned(),
+                false => numbers.join(", "),
+            };
+            let new = text("ending", if what == "start" { label } else { "" });
+            new.attr("number", number).attr("type", what)
+        };
+        if let Some(num) = bar.ending_starts.filter(|_| left) {
+            line.push(ending(num, "start"));
+        }
+        if let Some((num, open)) = bar.ending_stops.filter(|_| !left) {
+            line.push(ending(num, if open { "discontinue" } else { "stop" }));
+        }
+        if let Some(direction) = repeat {
+            line.push(el("repeat").attr("direction", direction));
+        }
+        (!line.is_empty()).then_some(line)
+    }
+
+    fn clef(part: &Part, staffn: i8, clef: i8) -> El {
+        let (sign, line, octave) = clef_to_xml(clef as u8);
+        let mut new = el("clef");
+        if part.last > part.first {
+            new = new.attr("number", staffn - part.first + 1);
+        }
+        new.push(text("sign", sign));
+        if sign != "percussion" {
+            new.push(text("line", line));
+        }
+        if octave != 0 {
+            new.push(text("clef-octave-change", octave));
+        }
+        new
+    }
+
+    /// What is at the start of a bar and was not so at the end of the one before
+    fn attributes(&self, part: &Part, bar: &Bar, was: Option<&[Context]>, now: &[Context]) -> El {
+        let mut new = el("attributes");
+        let first = was.is_none();
+        if first {
+            new.push(text("divisions", QUARTER * self.scale / self.unit));
+        }
+        let changed = |differs: &dyn Fn(&Context, &Context) -> bool| match was {
+            Some(was) => was.iter().zip(now).any(|(a, b)| differs(a, b)),
+            None => true,
+        };
+        if changed(&|a, b| key_items(&a.ks_info) != key_items(&b.ks_info)) {
+            let same = now
+                .iter()
+                .all(|c| key_items(&c.ks_info) == key_items(&now[0].ks_info));
+            for (i, c) in now
+                .iter()
+                .enumerate()
+                .take(if same { 1 } else { now.len() })
+            {
+                let key = key(&c.ks_info);
+                new.push(if same { key } else { key.attr("number", i + 1) });
+            }
+        }
+        let time = |c: &Context| (c.numerator, c.denominator, c.time_sig_type);
+        if changed(&|a, b| time(a) != time(b)) {
+            if let Some(c) = now.first() {
+                let mut time = el("time");
+                if !bar.shows_time {
+                    time = time.attr("print-object", "no");
+                }
+                match c.time_sig_type {
+                    C_TIME => time = time.attr("symbol", "common"),
+                    CUT_TIME => time = time.attr("symbol", "cut"),
+                    N_ONLY => time = time.attr("symbol", "single-number"),
+                    N_OVER_QUARTER | N_OVER_EIGHTH | N_OVER_HALF => {
+                        time = time.attr("symbol", "note")
+                    }
+                    N_OVER_DOTTEDQUARTER | N_OVER_DOTTEDEIGHTH => {
+                        time = time.attr("symbol", "dotted-note")
+                    }
+                    _ => {}
+                }
+                new.push(time.with([
+                    text("beats", c.numerator.max(1)),
+                    text("beat-type", c.denominator.max(1)),
+                ]));
+            }
+        }
+        if first && part.last > part.first {
+            new.push(text("staves", part.last - part.first + 1));
+        }
+        for (i, c) in now.iter().enumerate() {
+            if was.is_none_or(|was| was[i].clef_type != c.clef_type) {
+                new.push(Self::clef(part, part.first + i as i8, c.clef_type));
+            }
+        }
+        if first {
+            for (i, c) in now.iter().enumerate() {
+                // 1 is for only the middle one of five.
+                let lines = if c.show_lines == 1 { 1 } else { c.staff_lines };
+                if lines != 5 && c.staff_lines > 0 {
+                    let details = el("staff-details").attr("number", i + 1);
+                    new.push(details.with([text("staff-lines", lines)]));
+                }
+            }
+            new = new.with(self.transpose(part));
+        }
+        if bar.rests > 1 {
+            new.push(el("measure-style").with([text("multiple-rest", bar.rests)]));
+        }
+        new
+    }
+
+    /// A score at concert pitch only says how its parts will be transposed.
+    fn transpose(&self, part: &Part) -> Option<El> {
+        let info = part.info.filter(|p| p.transpose != 0)?;
+        let semitones = info.transpose as i32;
+        let near = (semitones as f32 * 7.0 / 12.0).round() as i32;
+        // The name that it has tells an augmented fourth from a diminished fifth.
+        let letter = (info.tran_name as i32 - 'C' as i32).rem_euclid(7);
+        let named = (near - 1..=near + 1).find(|d| d.rem_euclid(7) == letter);
+        let diatonic = named.unwrap_or(near);
+        let octaves = semitones / 12;
+        let mut children = vec![
+            text("diatonic", diatonic - 7 * octaves),
+            text("chromatic", semitones % 12),
+        ];
+        if octaves != 0 {
+            children.push(text("octave-change", octaves));
+        }
+        Some(if is_transposed(self.score) {
+            el("transpose").with(children)
+        } else {
+            el("for-part").with([el("part-transpose").with(children)])
+        })
+    }
+
+    /// The number in MusicXML of each voice, and the staff that it is on most. Staves have
+    /// four each, as most programs expect.
+    fn voices(&self, part: &Part) -> BTreeMap<i8, (i8, i32)> {
+        let mut counts: BTreeMap<i8, BTreeMap<i8, usize>> = BTreeMap::new();
+        for (link, _) in self.bars.iter().flat_map(|b| &b.objects) {
+            for n in self.notes_of(*link) {
+                if (part.first..=part.last).contains(&n.header.staffn) {
+                    *(counts.entry(n.voice).or_default().entry(n.header.staffn)).or_default() += 1;
+                }
+            }
+        }
+        let mut used: HashSet<i32> = HashSet::new();
+        let mut voices = BTreeMap::new();
+        let home = |staves: &BTreeMap<i8, usize>| {
+            let most = staves.iter().max_by_key(|(s, n)| (**n, -**s));
+            most.map_or(part.first, |(s, _)| *s)
+        };
+        let mut all: Vec<(i8, i8)> = counts.iter().map(|(v, s)| (*v, home(s))).collect();
+        // The default voice of a staff has its number.
+        all.sort_by_key(|(v, s)| (*s, v != s, *v));
+        for (voice, staffn) in all {
+            let first = (staffn - part.first) as i32 * 4 + 1;
+            let past = (part.last - part.first + 1) as i32 * 4 + 1;
+            let mut free = (first..first + 4)
+                .chain(past..)
+                .filter(|n| !used.contains(n));
+            let number = free.next().unwrap_or(past);
+            used.insert(number);
+            voices.insert(voice, (staffn, number));
+        }
+        voices
+    }
+
+    fn chords(&self, part: &Part, bar: &Bar) -> BTreeMap<i8, Vec<Chord<'a>>> {
+        let mut chords: BTreeMap<i8, Vec<Chord>> = BTreeMap::new();
+        for (link, time) in &bar.objects {
+            let grace = matches!(
+                self.score.get(*link).map(|o| &o.data),
+                Some(ObjData::GrSync(_))
+            );
+            let mut here: BTreeMap<i8, Vec<&ANote>> = BTreeMap::new();
+            for n in self.notes_of(*link) {
+                if (part.first..=part.last).contains(&n.header.staffn) {
+                    here.entry(n.voice).or_default().push(n);
+                }
+            }
+            for (voice, mut notes) in here {
+                if notes.iter().any(|n| !n.rest) {
+                    notes.retain(|n| !n.rest);
+                } else {
+                    notes.truncate(1);
+                }
+                notes.sort_by_key(|n| -(n.yqpit as i16));
+                let dur = self
+                    .dur(notes[0], *link)
+                    .unwrap_or(bar.len / bar.rests.max(1));
+                chords.entry(voice).or_default().push(Chord {
+                    sync: *link,
+                    time: *time,
+                    dur,
+                    grace,
+                    voice,
+                    notes,
+                });
+            }
+        }
+        // A whole-measure rest is for a voice with nothing else.
+        for of_voice in chords.values_mut() {
+            let is_whole =
+                |c: &Chord| c.notes[0].rest && c.notes[0].header.sub_type <= WHOLEMR_L_DUR;
+            if of_voice.iter().any(|c| !is_whole(c) && !c.grace) {
+                of_voice.retain(|c| !is_whole(c));
+            } else if let Some(c) = of_voice.iter_mut().find(|c| is_whole(c)) {
+                c.time = 0;
+            }
+        }
+        chords
+    }
+
+    fn whole_rest(&self, part: &Part, bar: &Bar, visible: bool) -> El {
+        let mut rest = el("note");
+        if !visible {
+            rest = rest.attr("print-object", "no");
+        }
+        let dur = bar.len / bar.rests.max(1) / self.unit;
+        rest = rest.with([
+            el("rest").attr("measure", "yes"),
+            text("duration", dur),
+            text("voice", 1),
+        ]);
+        if part.last > part.first {
+            rest.push(text("staff", 1));
+        }
+        rest
+    }
+
+    /// `state` has the clefs and keys, and is brought up to date.
+    fn music(
+        &self,
+        part: &Part,
+        bar: &Bar,
+        voices: &BTreeMap<i8, (i8, i32)>,
+        state: &mut [Context],
+        mut out: El,
+    ) -> El {
+        let chords = self.chords(part, bar);
+        let events = bar.events.iter();
+        let is_here = |e: &&Event| match e.kind {
+            Kind::Line(_) => true,
+            _ => (part.first..=part.last).contains(&e.staffn),
+        };
+        let mut events: Vec<Option<&Event>> = events.filter(is_here).map(Some).collect();
+        let clefs = |staffn: i8, time: i32| {
+            let changes = bar
+                .events
+                .iter()
+                .filter(|e| e.staffn == staffn && e.time <= time);
+            let clefs = changes.filter_map(|e| match e.kind {
+                Kind::Clef(c) => Some(c),
+                _ => None,
+            });
+            let first = bar
+                .contexts
+                .get(staffn as usize - 1)
+                .map_or(3, |c| c.clef_type);
+            clefs.fold(first, |_, c| c)
+        };
+        let mut now = 0;
+        let go = |out: &mut El, now: &mut i32, to: i32| {
+            let by = (to - *now) / self.unit;
+            if by != 0 {
+                let name = if by > 0 { "forward" } else { "backup" };
+                out.push(el(name).with([text("duration", by.abs())]));
+            }
+            *now = to;
+        };
+        if chords.is_empty() {
+            out.push(self.whole_rest(part, bar, false));
+            now = bar.len / bar.rests.max(1);
+        }
+        let mut order: Vec<(&i8, &Vec<Chord>)> = chords.iter().collect();
+        order.sort_by_key(|(v, _)| voices.get(v).copied());
+        for (voice, chords) in order {
+            let (home, number) = voices.get(voice).copied().unwrap_or((part.first, 1));
+            go(&mut out, &mut now, 0);
+            // What fits between these notes goes there, until something doesn't: they have to
+            // stay in order.
+            let mut fits = true;
+            let mut before = |out: &mut El, now: &mut i32, time: i32| {
+                for slot in &mut events {
+                    let is_here = |e: &&Event| e.staffn == home || matches!(e.kind, Kind::Line(_));
+                    let Some(e) = slot.filter(is_here).filter(|e| fits && e.time <= time) else {
+                        continue;
+                    };
+                    fits = e.time >= *now;
+                    if fits {
+                        go(out, now, e.time);
+                        out.push(self.event(part, e));
+                        *slot = None;
+                    }
+                }
+            };
+            for chord in chords {
+                before(&mut out, &mut now, chord.time);
+                go(&mut out, &mut now, chord.time);
+                for new in self.chord(part, chord, number, &clefs) {
+                    out.push(new);
+                }
+                if !chord.grace {
+                    now += chord.dur;
+                }
+            }
+            before(&mut out, &mut now, bar.len);
+        }
+        for e in events.into_iter().flatten() {
+            go(&mut out, &mut now, e.time.min(bar.len));
+            out.push(self.event(part, e));
+        }
+        let end = bar.len / bar.rests.max(1);
+        if now < end {
+            go(&mut out, &mut now, end);
+        }
+        for e in &bar.events {
+            let index = (e.staffn - part.first) as usize;
+            if let Some(c) = state.get_mut(index).filter(|_| e.staffn >= part.first) {
+                match e.kind {
+                    Kind::Clef(clef) => c.clef_type = clef,
+                    Kind::Key(key) => c.ks_info = key,
+                    _ => {}
+                }
+            }
+        }
+        out
+    }
+
+    fn event(&self, part: &Part, e: &Event) -> El {
+        let several = part.last > part.first;
+        let staff = several.then(|| text("staff", e.staffn - part.first + 1));
+        match &e.kind {
+            Kind::Direction {
+                types,
+                above,
+                sound,
+            } => {
+                let mut new = el("direction");
+                if let Some(above) = above {
+                    new = new.attr("placement", if *above { "above" } else { "below" });
+                }
+                for t in types {
+                    new.push(el("direction-type").with([t.clone()]));
+                }
+                new.with(staff).with(sound.clone())
+            }
+            Kind::Harmony(harmony) => harmony.clone().with(staff),
+            Kind::Clef(clef) => el("attributes").with([Self::clef(part, e.staffn, *clef)]),
+            Kind::Key(info) => {
+                let mut key = key(info);
+                if several {
+                    key = key.attr("number", e.staffn - part.first + 1);
+                }
+                el("attributes").with([key])
+            }
+            Kind::Line(style) => {
+                let line = el("barline").attr("location", "middle");
+                line.with([text("bar-style", style)])
+            }
+        }
+    }
+
+    fn chord(
+        &self,
+        part: &Part,
+        chord: &Chord,
+        voice: i32,
+        clef_at: &dyn Fn(i8, i32) -> i8,
+    ) -> Vec<El> {
+        let key = (chord.sync, chord.voice);
+        let tuplet = self.tuplets.get(&key).filter(|_| !chord.grace);
+        // All but one have stems of no length.
+        let main = chord.notes.iter().find(|n| n.ystem != n.yd);
+        let up = main.map(|n| n.ystem < n.yd);
+        let lyrics = self.lyrics_of(chord);
+        let mut made = Vec::new();
+        for (i, note) in chord.notes.iter().enumerate() {
+            let staffn = note.header.staffn;
+            let l_dur = note.header.sub_type;
+            let head = note.head_shape;
+            let hidden = !note.header.visible
+                || head == HeadShape::NothingVis as u8
+                || note.rest && head == HeadShape::NoVis as u8;
+            let mut new = el("note");
+            if hidden {
+                new = new.attr("print-object", "no");
+            }
+            if chord.grace {
+                let slash = !note.beamed && l_dur == EIGHTH_L_DUR;
+                let grace = el("grace").attr("slash", if slash { "yes" } else { "no" });
+                new.push(grace);
+            }
+            if i > 0 {
+                new.push(el("chord"));
+            }
+            let whole = note.rest && l_dur <= WHOLEMR_L_DUR;
+            new.push(match () {
+                _ if whole => el("rest").attr("measure", "yes"),
+                _ if note.rest => el("rest"),
+                _ => self.pitch(note, chord.sync, clef_at(staffn, chord.time)),
+            });
+            if !chord.grace {
+                new.push(text("duration", chord.dur / self.unit));
+            }
+            for (tied, what) in [(note.tied_l, "stop"), (note.tied_r, "start")] {
+                if tied && !note.rest {
+                    new.push(el("tie").attr("type", what));
+                }
+            }
+            new.push(text("voice", voice));
+            if let Some(name) = note_type(l_dur).filter(|_| !whole) {
+                // MuseScore hides rests of this size.
+                let name = text("type", name);
+                new.push(if note.small && !note.rest {
+                    name.attr("size", "cue")
+                } else {
+                    name
+                });
+                new = new.with((0..note.ndots).map(|_| el("dot")));
+            }
+            let accidentals = ["flat-flat", "flat", "natural", "sharp", "double-sharp"];
+            let accidental = accidentals.get((note.accident as usize).wrapping_sub(1));
+            if let Some(name) = accidental.filter(|_| !note.rest) {
+                let mut accidental = text("accidental", name);
+                if note.courtesy_acc != 0 {
+                    accidental = accidental.attr("parentheses", "yes");
+                }
+                new.push(accidental);
+            }
+            if let Some(t) = tuplet {
+                new.push(
+                    el("time-modification")
+                        .with([text("actual-notes", t.num), text("normal-notes", t.denom)]),
+                );
+            }
+            if !note.rest && l_dur > WHOLE_L_DUR {
+                let stem = up.map_or("none", |up| if up { "up" } else { "down" });
+                new.push(text("stem", stem));
+            }
+            if !note.rest {
+                new = new.with(notehead(head));
+            }
+            if part.last > part.first {
+                new.push(text("staff", staffn - part.first + 1));
+            }
+            if i == 0 {
+                let beams = self.beams.get(&key).into_iter().flatten();
+                // MusicXML has no more levels than that.
+                new = new.with(beams.take(8).cloned());
+            }
+            let notations = self.notations(chord, i, tuplet);
+            if !notations.is_empty() {
+                new.push(notations);
+            }
+            if i == 0 {
+                new = new.with(lyrics.iter().cloned());
+            }
+            made.push(new);
+        }
+        made
+    }
+
+    /// The lyrics on this staff that are of this voice, or that no voice here has
+    fn lyrics_of(&self, chord: &Chord) -> Vec<El> {
+        let staffn = chord.notes[0].header.staffn;
+        let Some(all) = self.lyrics.get(&(chord.sync, staffn)) else {
+            return Vec::new();
+        };
+        let notes = self.notes_of(chord.sync).iter();
+        let here = notes.filter(|n| n.header.staffn == staffn).map(|n| n.voice);
+        let here: Vec<i8> = here.collect();
+        let first = here.iter().min() == Some(&chord.voice);
+        let ours = all.iter().filter(|(voice, _)| match here.contains(voice) {
+            true => *voice == chord.voice,
+            false => first,
+        });
+        ours.map(|(_, lyric)| lyric.clone()).collect()
+    }
+
+    /// How a note is written, and with that how it sounds. Its line or space says which letter
+    /// it is, and its MIDI number how far from that.
+    fn pitch(&self, note: &ANote, sync: Link, clef: i8) -> El {
+        let place = -qd2half_ln(note.yqpit);
+        let step = |place: i16| {
+            let letters = ['C', 'D', 'E', 'F', 'G', 'A', 'B'];
+            letters[place.rem_euclid(7) as usize]
+        };
+        if clef as u8 == PERC_CLEF {
+            // Said as if it was a treble clef.
+            let place =
+                place + clef_middle_c_half_ln(TREBLE_CLEF) - clef_middle_c_half_ln(PERC_CLEF);
+            return el("unpitched").with([
+                text("display-step", step(place)),
+                text("display-octave", (4 + place.div_euclid(7)).clamp(0, 9)),
+            ]);
+        }
+        let place = place + ottava_offset(self.score, sync, note.header.staffn);
+        let mut alter = note.note_num as i16 - pitch_to_midi(place, 0);
+        if alter.abs() > 2 {
+            // It plays something else than what is written.
+            let acc = effective_acc(self.score, sync, note);
+            alter = if acc == 0 {
+                0
+            } else {
+                acc as i16 - AC_NATURAL as i16
+            };
+        }
+        let mut new = el("pitch").with([text("step", step(place))]);
+        if alter != 0 {
+            new.push(text("alter", alter));
+        }
+        new.with([text("octave", (4 + place.div_euclid(7)).clamp(0, 9))])
+    }
+
+    fn notations(&self, chord: &Chord, i: usize, tuplet: Option<&TupletRole>) -> El {
+        let note = chord.notes[i];
+        let mut new = el("notations");
+        for (tied, what) in [(note.tied_l, "stop"), (note.tied_r, "start")] {
+            if tied && !note.rest {
+                new.push(el("tied").attr("type", what));
+            }
+        }
+        let key = (chord.sync, chord.voice);
+        if i == 0 {
+            new = new.with(self.slurs.get(&key).into_iter().flatten().cloned());
+            if let Some(t) = tuplet {
+                if t.starts {
+                    let show = match (t.num_vis, t.denom_vis) {
+                        (false, _) => "none",
+                        (_, true) => "both",
+                        _ => "actual",
+                    };
+                    let start = el("tuplet").attr("type", "start");
+                    let start = start.attr("bracket", if t.bracket { "yes" } else { "no" });
+                    new.push(start.attr("show-number", show));
+                }
+                if t.ends {
+                    new.push(el("tuplet").attr("type", "stop"));
+                }
+            }
+        }
+        let mods = self.score.modnrs.get(&note.first_mod);
+        let mods = mods.filter(|_| note.first_mod != NILINK);
+        let mut groups = [el("ornaments"), el("technical"), el("articulations")];
+        for m in mods.into_iter().flatten() {
+            let (group, mark) = match m.mod_code {
+                n @ 0..=9 => (1, text("fingering", n)),
+                10 => {
+                    let below = m.ystdpit as i16 > note.yqpit as i16 * 2;
+                    let kind = if below { "inverted" } else { "upright" };
+                    new.push(el("fermata").attr("type", kind));
+                    continue;
+                }
+                11 => (0, el("trill-mark")),
+                12 => (2, el("accent")),
+                13 => (2, el("strong-accent")),
+                14 => (2, el("staccato")),
+                15 => (2, el("staccatissimo")),
+                16 => (2, el("tenuto")),
+                17 => (0, el("mordent")),
+                18 => (0, el("inverted-mordent")),
+                19 => (0, el("turn")),
+                20 => (1, el("stopped")),
+                21 => (1, el("harmonic")),
+                22 => (1, el("up-bow")),
+                23 => (1, el("down-bow")),
+                n @ 24..=29 => (0, text("tremolo", n - 23).attr("type", "single")),
+                30 => {
+                    groups[2].push(el("strong-accent"));
+                    (2, el("staccato"))
+                }
+                31 => (0, el("inverted-mordent").attr("long", "yes")),
+                _ => continue,
+            };
+            groups[group].push(mark);
+        }
+        new = new.with(groups.into_iter().filter(|g| !g.is_empty()));
+        match self.arpeggios.get(&key) {
+            Some(false) => new.push(el("arpeggiate")),
+            // Only at both ends
+            Some(true) if i == 0 => new.push(el("non-arpeggiate").attr("type", "bottom")),
+            Some(true) if i + 1 == chord.notes.len() => {
+                new.push(el("non-arpeggiate").attr("type", "top"))
+            }
+            _ => {}
+        }
+        new
     }
 }
 
-/// Convert NGL duration code to MusicXML type name.
-fn l_dur_to_type(l_dur: i8) -> &'static str {
-    match l_dur {
-        1 => "breve",
-        2 => "whole",
-        3 => "half",
-        4 => "quarter",
-        5 => "eighth",
-        6 => "16th",
-        7 => "32nd",
-        8 => "64th",
-        9 => "128th",
-        _ => "quarter",
+impl Part<'_> {
+    fn transposition(&self) -> i8 {
+        self.info.map_or(0, |p| p.transpose)
     }
 }
 
-/// Compute PDUR ticks for a given duration code + number of dots.
-fn dur_to_ticks(l_dur: i8, ndots: u8) -> i32 {
-    let base = match l_dur {
-        1 => 3840, // breve
-        2 => 1920, // whole
-        3 => 960,  // half
-        4 => 480,  // quarter
-        5 => 240,  // eighth
-        6 => 120,  // 16th
-        7 => 60,   // 32nd
-        8 => 30,   // 64th
-        9 => 15,   // 128th
-        _ => 480,  // default to quarter
-    };
-    let mut total = base;
-    let mut dot_val = base / 2;
-    for _ in 0..ndots {
-        total += dot_val;
-        dot_val /= 2;
-    }
-    total
+/// A number with two decimals at most
+fn tidy(value: f32) -> String {
+    let value = (value * 100.0).round() / 100.0;
+    // No "-0"
+    (value + 0.0).to_string()
 }
 
-/// Compute whole-measure rest duration from time signature.
-fn whole_measure_dur(numerator: i8, denominator: i8) -> i32 {
-    if denominator <= 0 || numerator <= 0 {
-        return 1920; // default: whole note
-    }
-    let beat_dur = (DIVISIONS * 4) / denominator as i32;
-    beat_dur * numerator as i32
+fn note_type(l_dur: i8) -> Option<&'static str> {
+    let types = [
+        "breve", "whole", "half", "quarter", "eighth", "16th", "32nd", "64th", "128th",
+    ];
+    types.get((l_dur as usize).wrapping_sub(1)).copied()
 }
 
-/// Convert NGL clef code to MusicXML (sign, line, octave-change).
-/// Clef constants are u8 in defs.rs; AClef.header.sub_type is i8.
-///
-/// TRTENOR_CLEF uses the treble clef *glyph* (G clef) but sounds an octave
-/// lower — it is NOT a C clef despite its constant value being between C clef
-/// variants. See DrawUtils.cp:286-290 where it shares MCH_trebleclef glyph
-/// with TREBLE_CLEF, and PitchUtils.cp:127 where middleCHalfLn=3.
-fn clef_to_xml(clef_type: u8) -> (&'static str, i32, i32) {
-    match clef_type {
-        TREBLE8_CLEF => ("G", 2, 1),   // Treble 8va
-        FRVIOLIN_CLEF => ("G", 1, 0),  // French violin (G on line 1)
-        TREBLE_CLEF => ("G", 2, 0),    // Standard treble
-        SOPRANO_CLEF => ("C", 1, 0),   // C on line 1
-        MZSOPRANO_CLEF => ("C", 2, 0), // C on line 2
-        ALTO_CLEF => ("C", 3, 0),      // C on line 3
-        TRTENOR_CLEF => ("G", 2, -1),  // Treble-tenor: G clef, octave down
-        TENOR_CLEF => ("C", 4, 0),     // C on line 4
-        BARITONE_CLEF => ("F", 3, 0),  // F on line 3
-        BASS_CLEF => ("F", 4, 0),      // Standard bass
-        BASS8B_CLEF => ("F", 4, -1),   // Bass 8vb
-        PERC_CLEF => ("percussion", 2, 0),
+/// Sign, line and octaves to go up
+fn clef_to_xml(clef: u8) -> (&'static str, i8, i8) {
+    match clef {
+        TREBLE8_CLEF => ("G", 2, 1),
+        FRVIOLIN_CLEF => ("G", 1, 0),
+        SOPRANO_CLEF => ("C", 1, 0),
+        MZSOPRANO_CLEF => ("C", 2, 0),
+        ALTO_CLEF => ("C", 3, 0),
+        TRTENOR_CLEF => ("G", 2, -1),
+        TENOR_CLEF => ("C", 4, 0),
+        BARITONE_CLEF => ("F", 3, 0),
+        BASS_CLEF => ("F", 4, 0),
+        BASS8B_CLEF => ("F", 4, -1),
+        PERC_CLEF => ("percussion", 3, 0),
         _ => ("G", 2, 0),
     }
 }
 
-/// Convert NGL dynamic type code to MusicXML dynamic element name.
-/// Returns None for hairpins (types 22-23) which use `<wedge>` instead.
-fn dynamic_type_to_xml(dtype: u8) -> Option<&'static str> {
-    match dtype {
-        PPPP_DYNAM => Some("pppp"),
-        PPP_DYNAM => Some("ppp"),
-        PP_DYNAM => Some("pp"),
-        P_DYNAM => Some("p"),
-        MP_DYNAM => Some("mp"),
-        MF_DYNAM => Some("mf"),
-        F_DYNAM => Some("f"),
-        FF_DYNAM => Some("ff"),
-        FFF_DYNAM => Some("fff"),
-        FFFF_DYNAM => Some("ffff"),
-        SF_DYNAM => Some("sf"),
-        16 => Some("fz"),
-        SFZ_DYNAM => Some("sfz"),
-        RF_DYNAM => Some("rf"),
-        19 => Some("rfz"),
-        FP_DYNAM => Some("fp"),
-        SFP_DYNAM => Some("sfp"),
-        // Types 11-14 (relative dynamics) mapped to closest absolute
-        11 => Some("p"),  // più p → p
-        12 => Some("mp"), // meno p → mp
-        13 => Some("mf"), // meno f → mf
-        14 => Some("f"),  // più f → f
-        _ => None,        // hairpins or unknown
+/// The letter and whether it is sharp, for each in a key signature
+fn key_items(info: &KsInfo) -> Vec<(char, bool)> {
+    let letters = ['F', 'E', 'D', 'C', 'B', 'A', 'G'];
+    let count = info.n_ks_items.clamp(0, 7) as usize;
+    let items = info.ks_item[..count].iter();
+    items
+        .map(|i| (letters[i.letcode.rem_euclid(7) as usize], i.sharp != 0))
+        .collect()
+}
+
+fn key(info: &KsInfo) -> El {
+    let items = key_items(info);
+    let count = items.len();
+    let fits = |order: &str, sharp| order.chars().zip(&items).all(|(c, i)| *i == (c, sharp));
+    match () {
+        _ if fits("FCGDAEB", true) => el("key").with([text("fifths", count)]),
+        _ if fits("BEADGCF", false) => el("key").with([text("fifths", -(count as i32))]),
+        _ => el("key").with(items.iter().flat_map(|(letter, sharp)| {
+            let alter = if *sharp { 1 } else { -1 };
+            [text("key-step", letter), text("key-alter", alter)]
+        })),
     }
 }
 
-/// Convert MusicXML dynamic element name to NGL dynamic type code.
-#[allow(dead_code)]
-fn xml_to_dynamic_type(name: &str) -> Option<u8> {
-    match name {
-        "pppp" => Some(PPPP_DYNAM),
-        "ppp" => Some(PPP_DYNAM),
-        "pp" => Some(PP_DYNAM),
-        "p" => Some(P_DYNAM),
-        "mp" => Some(MP_DYNAM),
-        "mf" => Some(MF_DYNAM),
-        "f" => Some(F_DYNAM),
-        "ff" => Some(FF_DYNAM),
-        "fff" => Some(FFF_DYNAM),
-        "ffff" => Some(FFFF_DYNAM),
-        "sf" => Some(SF_DYNAM),
-        "fz" => Some(16),
-        "sfz" => Some(SFZ_DYNAM),
-        "rf" => Some(RF_DYNAM),
-        "rfz" => Some(19),
-        "fp" => Some(FP_DYNAM),
-        "sfp" => Some(SFP_DYNAM),
+fn wedge(kind: u8) -> Option<&'static str> {
+    match kind {
+        DIM_DYNAM => Some("diminuendo"),
+        CRESC_DYNAM => Some("crescendo"),
         _ => None,
     }
 }
 
-/// Convert NGL key signature items to MusicXML fifths value.
-fn ks_to_fifths(ks_items: &[KsItem; 7], n_ks_items: i8) -> i32 {
-    if n_ks_items <= 0 {
-        return 0;
-    }
-    // If first item is sharp, fifths is positive; if flat, negative
-    if ks_items[0].sharp != 0 {
-        n_ks_items as i32
-    } else {
-        -(n_ks_items as i32)
-    }
+/// What goes in `<dynamics>`
+fn dynamic(kind: u8) -> Option<El> {
+    let names = [
+        "pppp", "ppp", "pp", "p", "mp", "mf", "f", "ff", "fff", "ffff", "più p", "meno p",
+        "meno f", "più f", "sf", "fz", "sfz", "rf", "rfz", "fp", "sfp",
+    ];
+    let name = *names.get((kind as usize).wrapping_sub(1))?;
+    Some(match kind {
+        PIUP_DYNAM..=PIUF_DYNAM => text("other-dynamics", name),
+        _ => el(name),
+    })
 }
 
-// ============================================================
-// Beam info for MusicXML export
-// ============================================================
-
-/// Beam state for a single beam level on a note.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum BeamValue {
-    Begin,
-    Continue,
-    End,
-    ForwardHook,
-    BackwardHook,
+/// Dynamics that are texts in Sonata, which has a character for each
+fn sonata_dynamic(s: &str) -> Option<u8> {
+    Some(match s {
+        "∏" => PPP_DYNAM,
+        "π" => PP_DYNAM,
+        "p" => P_DYNAM,
+        "P" => MP_DYNAM,
+        "F" => MF_DYNAM,
+        "f" => F_DYNAM,
+        "ƒ" => FF_DYNAM,
+        "S" => SF_DYNAM,
+        _ => return None,
+    })
 }
 
-impl BeamValue {
-    fn as_str(&self) -> &'static str {
-        match self {
-            BeamValue::Begin => "begin",
-            BeamValue::Continue => "continue",
-            BeamValue::End => "end",
-            BeamValue::ForwardHook => "forward hook",
-            BeamValue::BackwardHook => "backward hook",
-        }
-    }
+fn notehead(shape: u8) -> Option<El> {
+    let shapes = [
+        (HeadShape::NoVis, "none", None),
+        (HeadShape::XShape, "x", None),
+        (HeadShape::HarmonicShape, "diamond", Some("no")),
+        (HeadShape::SquareHShape, "square", Some("no")),
+        (HeadShape::SquareFShape, "square", Some("yes")),
+        (HeadShape::DiamondHShape, "diamond", Some("no")),
+        (HeadShape::DiamondFShape, "diamond", Some("yes")),
+        (HeadShape::HalfnoteShape, "normal", Some("no")),
+        (HeadShape::SlashShape, "slash", None),
+    ];
+    let (_, name, filled) = shapes.iter().find(|(s, ..)| *s as u8 == shape)?;
+    let new = text("notehead", name);
+    Some(match filled {
+        Some(filled) => new.attr("filled", filled),
+        None => new,
+    })
 }
-
-// ============================================================
-// Tuplet position within a tuplet group
-// ============================================================
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum TupletPos {
-    /// First note of tuplet — gets <tuplet type="start">
-    Start,
-    /// Middle note(s) of tuplet — no <tuplet> element
-    Middle,
-    /// Last note of tuplet — gets <tuplet type="stop">
-    Stop,
-}
-
-// ============================================================
-// Note event for intermediate representation
-// ============================================================
-
-#[derive(Debug, Clone)]
-struct NoteEvent {
-    time_stamp: u16,
-    staff: i8,
-    voice: i8,
-    note_num: u8,
-    l_dur: i8,
-    ndots: u8,
-    rest: bool,
-    accident: u8,
-    #[allow(dead_code)]
-    in_chord: bool,
-    tied_l: bool,
-    tied_r: bool,
-    slurred_l: bool,
-    slurred_r: bool,
-    /// Beam levels for this note: beam_levels[0] = primary beam (number=1), etc.
-    beam_levels: Vec<BeamValue>,
-    /// Duration in PDUR ticks (computed).
-    #[allow(dead_code)]
-    duration: i32,
-    /// True if this note is part of a tuplet group.
-    in_tuplet: bool,
-    /// Tuplet actual notes (e.g. 3 for triplet = "3 in the time of 2").
-    tuplet_actual: u8,
-    /// Tuplet normal notes (e.g. 2 for triplet).
-    tuplet_normal: u8,
-    /// Position within the tuplet (start/middle/stop).
-    tuplet_pos: Option<TupletPos>,
-    /// True if this is a grace note.
-    is_grace: bool,
-    /// Modifier codes (articulations, fermatas, ornaments, etc.) from MODNR subobjects.
-    /// Values are ModCode enum discriminants (e.g. 10=fermata, 14=staccato).
-    mod_codes: Vec<u8>,
-}
-
-// ============================================================
-// Part definition
-// ============================================================
-
-struct PartDef {
-    id: String,
-    name: String,
-    first_staff: i8,
-    last_staff: i8,
-    transpose: i8,
-}
-
-// ============================================================
-// Measure context tracker
-// ============================================================
-
-#[derive(Debug, Clone)]
-struct MeasureCtx {
-    numerator: i8,
-    denominator: i8,
-    key_fifths: i32,
-    /// Clef type per staff number (u8 to match defs.rs constants).
-    clef: Vec<u8>,
-    /// Whether attributes changed (need to emit).
-    attrs_dirty: bool,
-}
-
-impl MeasureCtx {
-    fn new(n_staves: i16) -> Self {
-        MeasureCtx {
-            numerator: 4,
-            denominator: 4,
-            key_fifths: 0,
-            clef: vec![TREBLE_CLEF; n_staves as usize + 1],
-            attrs_dirty: true,
-        }
-    }
-}
-
-// ============================================================
-// XML writing helpers
-// ============================================================
-
-fn write_simple_element(w: &mut Writer<Cursor<Vec<u8>>>, tag: &str, text: &str) {
-    let _ = w.write_event(Event::Start(BytesStart::new(tag)));
-    let _ = w.write_event(Event::Text(BytesText::new(text)));
-    let _ = w.write_event(Event::End(BytesEnd::new(tag)));
-}
-
-fn write_empty_element(w: &mut Writer<Cursor<Vec<u8>>>, tag: &str) {
-    let _ = w.write_event(Event::Empty(BytesStart::new(tag)));
-}
-
-// ============================================================
-// Derive n_staves from part_infos
-// ============================================================
-
-/// Compute the total number of staves from the PartInfo list.
-/// Returns the maximum last_staff value across all parts.
-fn compute_n_staves(part_infos: &[PartInfo]) -> i16 {
-    part_infos
-        .iter()
-        .map(|p| p.last_staff as i16)
-        .max()
-        .unwrap_or(1)
-}
-
-// ============================================================
-// Main export function
-// ============================================================
-
-/// Export an InterpretedScore to MusicXML 4.0 (partwise format).
-///
-/// Returns the MusicXML document as a UTF-8 string.
-pub fn export_musicxml(score: &InterpretedScore) -> String {
-    let mut writer = Writer::new_with_indent(Cursor::new(Vec::new()), b' ', 2);
-
-    // XML declaration
-    let _ = writer.write_event(Event::Decl(BytesDecl::new("1.0", Some("UTF-8"), None)));
-
-    // Doctype -- write directly to the inner writer
-    {
-        use std::io::Write;
-        let inner = writer.get_mut();
-        let _ = inner.write_all(b"\n<!DOCTYPE score-partwise PUBLIC \"-//Recordare//DTD MusicXML 4.0 Partwise//EN\" \"http://www.musicxml.org/dtds/partwise.dtd\">\n");
-    }
-
-    let n_staves = compute_n_staves(&score.part_infos);
-
-    // Build part definitions from PartInfo
-    let mut parts: Vec<PartDef> = Vec::new();
-    for (i, p) in score.part_infos.iter().enumerate() {
-        if p.first_staff >= 1 && p.last_staff >= p.first_staff && (p.first_staff as i16) <= n_staves
-        {
-            parts.push(PartDef {
-                id: format!("P{}", i + 1),
-                name: PartInfo::name_str(p),
-                first_staff: p.first_staff,
-                last_staff: p.last_staff,
-                transpose: p.transpose,
-            });
-        }
-    }
-
-    // If no valid parts found, create a default one
-    if parts.is_empty() {
-        parts.push(PartDef {
-            id: "P1".into(),
-            name: "Part 1".into(),
-            first_staff: 1,
-            last_staff: n_staves as i8,
-            transpose: 0,
-        });
-    }
-
-    // <score-partwise>
-    let mut score_elem = BytesStart::new("score-partwise");
-    score_elem.push_attribute(("version", "4.0"));
-    let _ = writer.write_event(Event::Start(score_elem));
-
-    // ---- Score metadata: <movement-title> and <identification> ----
-    if !score.title.is_empty() {
-        let _ = writer.write_event(Event::Start(BytesStart::new("movement-title")));
-        let _ = writer.write_event(Event::Text(BytesText::new(&score.title)));
-        let _ = writer.write_event(Event::End(BytesEnd::new("movement-title")));
-    }
-    if !score.composer.is_empty() {
-        let _ = writer.write_event(Event::Start(BytesStart::new("identification")));
-        let mut creator_elem = BytesStart::new("creator");
-        creator_elem.push_attribute(("type", "composer"));
-        let _ = writer.write_event(Event::Start(creator_elem));
-        let _ = writer.write_event(Event::Text(BytesText::new(&score.composer)));
-        let _ = writer.write_event(Event::End(BytesEnd::new("creator")));
-        let _ = writer.write_event(Event::End(BytesEnd::new("identification")));
-    }
-
-    // Collect part groups from Connect objects.
-    // A PartGroup records which part indices (0-based) are bracketed/braced.
-    struct PartGroup {
-        start_part: usize,
-        stop_part: usize,
-        symbol: &'static str, // "bracket", "brace", or "line"
-    }
-    let mut part_groups: Vec<PartGroup> = Vec::new();
-
-    // Walk Connect objects from the first system to find brackets/braces.
-    // Connect subobjects with connLevel == GroupLevel (1) or PartLevel (7)
-    // define visual groupings. Map their staff_above/staff_below to part indices.
-    for obj in score.walk() {
-        if let ObjData::Connect(_) = &obj.data {
-            if let Some(conns) = score.connects.get(&obj.header.first_sub_obj) {
-                for conn in conns {
-                    // Skip system-level connectors (connLevel 0) — they span all staves
-                    if conn.conn_level == 0 {
-                        continue;
-                    }
-                    let symbol = match conn.connect_type {
-                        t if t == ConnectType::ConnectCurly as u8 => "brace",
-                        t if t == ConnectType::ConnectBracket as u8 => "bracket",
-                        t if t == ConnectType::ConnectLine as u8 => "line",
-                        _ => continue,
-                    };
-                    // Find which parts contain these staves
-                    let mut start_part = None;
-                    let mut stop_part = None;
-                    for (i, part) in parts.iter().enumerate() {
-                        if part.first_staff <= conn.staff_above
-                            && conn.staff_above <= part.last_staff
-                        {
-                            start_part = Some(i);
-                        }
-                        if part.first_staff <= conn.staff_below
-                            && conn.staff_below <= part.last_staff
-                        {
-                            stop_part = Some(i);
-                        }
-                    }
-                    if let (Some(sp), Some(ep)) = (start_part, stop_part) {
-                        // Only emit groups that span more than one part
-                        if sp < ep {
-                            part_groups.push(PartGroup {
-                                start_part: sp,
-                                stop_part: ep,
-                                symbol,
-                            });
-                        }
-                    }
-                }
-            }
-            // Only need the first Connect object (they repeat per system)
-            break;
-        }
-    }
-
-    // <part-list> — interleave <part-group> start/stop with <score-part> elements
-    let _ = writer.write_event(Event::Start(BytesStart::new("part-list")));
-    for (i, part) in parts.iter().enumerate() {
-        // Emit part-group starts for groups beginning at this part
-        for (gnum, group) in part_groups.iter().enumerate() {
-            if group.start_part == i {
-                let mut pg = BytesStart::new("part-group");
-                pg.push_attribute(("type", "start"));
-                pg.push_attribute(("number", (gnum + 1).to_string().as_str()));
-                let _ = writer.write_event(Event::Start(pg));
-                write_simple_element(&mut writer, "group-symbol", group.symbol);
-                write_simple_element(&mut writer, "group-barline", "yes");
-                let _ = writer.write_event(Event::End(BytesEnd::new("part-group")));
-            }
-        }
-        // <score-part>
-        let mut sp = BytesStart::new("score-part");
-        sp.push_attribute(("id", part.id.as_str()));
-        let _ = writer.write_event(Event::Start(sp));
-        write_simple_element(&mut writer, "part-name", &part.name);
-        let _ = writer.write_event(Event::End(BytesEnd::new("score-part")));
-        // Emit part-group stops for groups ending at this part
-        for (gnum, group) in part_groups.iter().enumerate() {
-            if group.stop_part == i {
-                let mut pg = BytesStart::new("part-group");
-                pg.push_attribute(("type", "stop"));
-                pg.push_attribute(("number", (gnum + 1).to_string().as_str()));
-                let _ = writer.write_event(Event::Empty(pg));
-            }
-        }
-    }
-    let _ = writer.write_event(Event::End(BytesEnd::new("part-list")));
-
-    // Collect measure data: walk the score and collect events per measure
-    let measure_data = collect_measure_data(score);
-
-    // Write each part
-    for part in &parts {
-        let mut part_elem = BytesStart::new("part");
-        part_elem.push_attribute(("id", part.id.as_str()));
-        let _ = writer.write_event(Event::Start(part_elem));
-
-        let n_part_staves = (part.last_staff - part.first_staff + 1) as usize;
-
-        write_part_measures(&mut writer, &measure_data, part, n_part_staves, n_staves);
-
-        let _ = writer.write_event(Event::End(BytesEnd::new("part")));
-    }
-
-    let _ = writer.write_event(Event::End(BytesEnd::new("score-partwise")));
-
-    let result = writer.into_inner().into_inner();
-    String::from_utf8(result).unwrap_or_default()
-}
-
-// ============================================================
-// Measure data collection
-// ============================================================
-
-/// A dynamic marking collected during score walk.
-#[derive(Debug, Clone)]
-struct DynamicEvent {
-    /// NGL dynamic type code (1–23).
-    dynamic_type: u8,
-    /// Staff number this dynamic applies to.
-    staff: i8,
-    /// Timestamp of the Sync this dynamic is attached to (approximate).
-    #[allow(dead_code)]
-    time_stamp: u16,
-}
-
-/// A hairpin (wedge) event collected during score walk.
-#[derive(Debug, Clone)]
-struct HairpinEvent {
-    /// "crescendo" or "diminuendo"
-    wedge_type: &'static str,
-    /// Staff number this hairpin applies to.
-    staff: i8,
-    /// Approximate timestamp (from nearest preceding sync).
-    #[allow(dead_code)]
-    time_stamp: u16,
-}
-
-/// A tempo marking collected during score walk.
-#[derive(Debug, Clone)]
-struct TempoEvent {
-    /// Staff number this tempo applies to.
-    staff: i8,
-    /// Verbal tempo text (e.g., "Allegro").
-    text: String,
-    /// Metronome BPM (0 if hidden).
-    bpm: i16,
-    /// Beat unit duration code (same as l_dur).
-    beat_unit: i8,
-    /// Whether beat unit is dotted.
-    dotted: bool,
-    /// Whether the metronome mark should be shown.
-    show_mm: bool,
-}
-
-/// A volta ending event collected during score walk.
-#[derive(Debug, Clone)]
-struct EndingEvent {
-    /// Ending number (1, 2, etc.).
-    number: u8,
-    /// "start" or "stop".
-    end_type: &'static str,
-    /// Staff number.
-    #[allow(dead_code)]
-    staff: i8,
-}
-
-/// An ottava event collected during score walk.
-#[derive(Debug, Clone)]
-struct OttavaEvent {
-    /// Staff number.
-    staff: i8,
-    /// Octave shift size (8 or 15).
-    size: u8,
-    /// "up" or "down" for start, "stop" for stop.
-    shift_type: String,
-    /// Approximate timestamp.
-    #[allow(dead_code)]
-    time_stamp: u16,
-}
-
-/// Barline info for a measure (repeat barlines).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum BarlineInfo {
-    /// Standard barline (no special barline element needed).
-    Normal,
-    /// Repeat backward (:|)
-    RepeatBackward,
-    /// Repeat forward (|:)
-    RepeatForward,
-    /// Repeat both (:|:) — emit as end-repeat then start-repeat.
-    RepeatBoth,
-    /// Final barline (light-heavy).
-    #[allow(dead_code)]
-    Final,
-}
-
-/// Data for one measure in the score.
-struct MeasureData {
-    measure_num: i32,
-    notes: Vec<NoteEvent>,
-    dynamics: Vec<DynamicEvent>,
-    /// Time sig at start of measure (numerator, denominator), if changed.
-    time_sig: Option<(i8, i8)>,
-    /// Key sig at start of measure (fifths), if changed.
-    key_fifths: Option<i32>,
-    /// Clefs at start of measure: (staff, clef_type as u8), if changed.
-    clefs: Vec<(i8, u8)>,
-    /// Is this the first measure?
-    #[allow(dead_code)]
-    is_first: bool,
-    /// Hairpin (wedge) events in this measure.
-    hairpins: Vec<HairpinEvent>,
-    /// Tempo markings in this measure.
-    tempos: Vec<TempoEvent>,
-    /// Volta endings starting or stopping in this measure.
-    endings: Vec<EndingEvent>,
-    /// Ottava events in this measure.
-    ottavas: Vec<OttavaEvent>,
-    /// Barline type at end of this measure.
-    barline: BarlineInfo,
-}
-
-/// Collect modifier codes (articulations, fermatas, etc.) for a note.
-///
-/// Walks the MODNR linked list from the note's first_mod and returns a Vec of mod_code values.
-/// Reference: obj_types.rs ModCode enum, interpret.rs modnrs HashMap.
-fn collect_mod_codes(score: &InterpretedScore, first_mod: Link) -> Vec<u8> {
-    use crate::basic_types::NILINK;
-    if first_mod == NILINK || first_mod == 0 {
-        return Vec::new();
-    }
-    score
-        .modnrs
-        .get(&first_mod)
-        .map(|mods| mods.iter().map(|m| m.mod_code).collect())
-        .unwrap_or_default()
-}
-
-/// Write articulations, fermatas, ornaments, and technical markings to the notations block.
-///
-/// MusicXML groups these into separate sub-elements within <notations>:
-///   <articulations> for accent, staccato, tenuto, etc.
-///   <ornaments> for trill, mordent, turn, etc.
-///   <technical> for up-bow, down-bow, etc.
-///   <fermata> is a direct child of <notations>
-///
-/// Reference: obj_types.rs ModCode enum values
-fn write_articulations_xml(w: &mut Writer<Cursor<Vec<u8>>>, mod_codes: &[u8]) {
-    if mod_codes.is_empty() {
-        return;
-    }
-
-    let mut fermatas: Vec<&str> = Vec::new();
-    let mut articulations: Vec<&str> = Vec::new();
-    let mut ornaments: Vec<&str> = Vec::new();
-    let mut technical: Vec<&str> = Vec::new();
-
-    for &code in mod_codes {
-        match code {
-            10 => fermatas.push("fermata"),
-            11 => ornaments.push("trill-mark"),
-            12 => articulations.push("accent"),
-            13 => articulations.push("strong-accent"), // marcato
-            14 => articulations.push("staccato"),
-            15 => articulations.push("staccatissimo"), // wedge
-            16 => articulations.push("tenuto"),
-            17 => ornaments.push("mordent"),
-            18 => ornaments.push("inverted-mordent"),
-            19 => ornaments.push("turn"),
-            20 => technical.push("stopped"),  // plus sign
-            21 => technical.push("harmonic"), // circle
-            22 => technical.push("up-bow"),
-            23 => technical.push("down-bow"),
-            30 => {
-                // marcato-staccato compound
-                articulations.push("strong-accent");
-                articulations.push("staccato");
-            }
-            31 => ornaments.push("inverted-mordent"), // long inverted mordent
-            _ => {}                                   // fingerings (0-9), tremolos (24-29), etc.
-        }
-    }
-
-    // MusicXML DTD order within <notations>: tied, slur, tuplet,
-    // then articulations, ornaments, technical, fermata.
-    if !articulations.is_empty() {
-        let _ = w.write_event(Event::Start(BytesStart::new("articulations")));
-        for art in &articulations {
-            write_empty_element(w, art);
-        }
-        let _ = w.write_event(Event::End(BytesEnd::new("articulations")));
-    }
-    if !ornaments.is_empty() {
-        let _ = w.write_event(Event::Start(BytesStart::new("ornaments")));
-        for orn in &ornaments {
-            write_empty_element(w, orn);
-        }
-        let _ = w.write_event(Event::End(BytesEnd::new("ornaments")));
-    }
-    if !technical.is_empty() {
-        let _ = w.write_event(Event::Start(BytesStart::new("technical")));
-        for tech in &technical {
-            write_empty_element(w, tech);
-        }
-        let _ = w.write_event(Event::End(BytesEnd::new("technical")));
-    }
-    for f in &fermatas {
-        write_empty_element(w, f);
-    }
-}
-
-/// Compute MusicXML beam levels for each note in a beam group.
-///
-/// Takes an ordered list of (startend, fracs, frac_go_left) from ANoteBeam subobjects
-/// and returns a Vec of beam level assignments for each note.
-///
-/// NGL `startend`:
-///   +N means N beams begin at this note (first note has + equal to max beams)
-///   -N means N beams end at this note (last note has - equal to max beams)
-///   The absolute value indicates beam count change, not total beams.
-///
-/// MusicXML beam levels:
-///   <beam number="1">begin|continue|end</beam>  (primary beam)
-///   <beam number="2">begin|continue|end|forward hook|backward hook</beam>  (secondary)
-///   etc.
-fn compute_beam_levels(beam_notes: &[(i8, u8, u8)]) -> Vec<Vec<BeamValue>> {
-    let n = beam_notes.len();
-    if n == 0 {
-        return Vec::new();
-    }
-
-    // Determine the number of beam levels active at each note position.
-    // NGL startend: the first note's startend = total beams to start,
-    // subsequent notes adjust the count up or down.
-    //
-    // We track active_beams at each position:
-    //   - first note: active_beams = startend (positive = how many beams start)
-    //   - subsequent: active_beams changes based on startend:
-    //     positive startend = new beams starting, negative = beams ending
-    //
-    // Actually, the simplest reliable approach: compute active beam count
-    // at each note based on its l_dur. But we don't have l_dur here.
-    //
-    // Alternative: derive active beams from startend accumulation.
-    // At note i: active_beams[i] = active_beams[i-1] + startend[i]
-    // where startend[0] = initial positive count
-    let mut active: Vec<i32> = vec![0; n];
-    let mut running = 0i32;
-    for (i, &(startend, _fracs, _fgl)) in beam_notes.iter().enumerate() {
-        running += startend as i32;
-        active[i] = running.max(1); // at least 1 beam while in group
-    }
-
-    // The maximum beam level across the group
-    let max_level = active.iter().copied().max().unwrap_or(1) as usize;
-    if max_level == 0 {
-        return vec![Vec::new(); n];
-    }
-
-    // For each beam level (1-indexed), determine begin/continue/end per note.
-    let mut result: Vec<Vec<BeamValue>> = vec![Vec::new(); n];
-
-    for level in 1..=max_level {
-        let level_i = level as i32;
-
-        // Find which notes have this beam level active
-        let has_level: Vec<bool> = active.iter().map(|&a| a >= level_i).collect();
-
-        for i in 0..n {
-            if !has_level[i] {
-                // Check for hooks: a beam level that's active only at this note
-                // NGL uses fracs/frac_go_left for fractional beams
-                let (_, fracs, frac_go_left) = beam_notes[i];
-                if fracs as usize >= level && level > active[i] as usize {
-                    if frac_go_left != 0 {
-                        result[i].push(BeamValue::BackwardHook);
-                    } else {
-                        result[i].push(BeamValue::ForwardHook);
-                    }
-                }
-                continue;
-            }
-
-            let prev_has = if i > 0 { has_level[i - 1] } else { false };
-            let next_has = if i + 1 < n { has_level[i + 1] } else { false };
-
-            let value = match (prev_has, next_has) {
-                (false, true) => BeamValue::Begin,
-                (false, false) => {
-                    // Isolated note at this level — use hook based on position
-                    let (_, fracs, frac_go_left) = beam_notes[i];
-                    if fracs > 0 {
-                        if frac_go_left != 0 {
-                            BeamValue::BackwardHook
-                        } else {
-                            BeamValue::ForwardHook
-                        }
-                    } else if i == 0 {
-                        BeamValue::ForwardHook
-                    } else {
-                        BeamValue::BackwardHook
-                    }
-                }
-                (true, true) => BeamValue::Continue,
-                (true, false) => BeamValue::End,
-            };
-            result[i].push(value);
-        }
-    }
-
-    result
-}
-
-fn collect_measure_data(score: &InterpretedScore) -> Vec<MeasureData> {
-    let mut measures: Vec<MeasureData> = Vec::new();
-    let mut current_notes: Vec<NoteEvent> = Vec::new();
-    let mut current_dynamics: Vec<DynamicEvent> = Vec::new();
-    let mut current_hairpins: Vec<HairpinEvent> = Vec::new();
-    let mut current_tempos: Vec<TempoEvent> = Vec::new();
-    let mut current_endings: Vec<EndingEvent> = Vec::new();
-    let mut current_ottavas: Vec<OttavaEvent> = Vec::new();
-    let mut current_barline = BarlineInfo::Normal;
-    let mut pending_time_sig: Option<(i8, i8)> = None;
-    let mut pending_key_fifths: Option<i32> = None;
-    let mut pending_clefs: Vec<(i8, u8)> = Vec::new();
-    let mut measure_num = 0i32;
-    let mut is_first_measure = true;
-    let mut current_ts = (4i8, 4i8);
-    // Snapshot of initial attributes, consumed at first measure boundary so
-    // mid-score objects before measure 2 don't overwrite them.
-    let mut initial_key: Option<i32> = None;
-    let mut initial_time: Option<(i8, i8)> = None;
-    let mut initial_clefs: Vec<(i8, u8)> = Vec::new();
-
-    // Deduplication: NGL MEASURE objects repeat at system boundaries (each
-    // system restates its barlines). Use AMeasure::measure_num to detect
-    // duplicates and skip them, avoiding bogus empty measures in the export.
-    let mut seen_logical: std::collections::HashSet<i16> = std::collections::HashSet::new();
-
-    // Pre-pass: collect beam info from all BeamSet objects.
-    // Maps sync_link -> (voice, staff, Vec<BeamValue>) for beam assignment.
-    // We use a HashMap keyed by (sync_link, staff, voice) -> beam_levels.
-    let mut beam_map: std::collections::HashMap<(Link, i8, i8), Vec<BeamValue>> =
-        std::collections::HashMap::new();
-    // Grace note beam map (separate because grace notes go through GrSync).
-    let mut grace_beam_map: std::collections::HashMap<(Link, i8, i8), Vec<BeamValue>> =
-        std::collections::HashMap::new();
-
-    // Pre-pass: collect tuplet info from all Tuplet objects.
-    // Maps sync_link -> (acc_num, acc_denom, TupletPos) for tuplet annotation.
-    let mut tuplet_map: std::collections::HashMap<Link, (u8, u8, TupletPos)> =
-        std::collections::HashMap::new();
-
-    for obj in score.walk() {
-        match &obj.data {
-            ObjData::BeamSet(beamset) => {
-                let target_map = if beamset.grace != 0 {
-                    &mut grace_beam_map
-                } else {
-                    &mut beam_map
-                };
-                if let Some(notebeams) = score.notebeams.get(&obj.header.first_sub_obj) {
-                    let beam_note_infos: Vec<(i8, u8, u8)> = notebeams
-                        .iter()
-                        .map(|nb| (nb.startend, nb.fracs, nb.frac_go_left))
-                        .collect();
-
-                    let beam_levels = compute_beam_levels(&beam_note_infos);
-
-                    for (i, nb) in notebeams.iter().enumerate() {
-                        if i < beam_levels.len() && !beam_levels[i].is_empty() {
-                            let key = (nb.bp_sync, beamset.ext_header.staffn, beamset.voice);
-                            target_map.insert(key, beam_levels[i].clone());
-                        }
-                    }
-                }
-            }
-            ObjData::Tuplet(tuplet) => {
-                // Map each sync in the tuplet to its tuplet info.
-                if let Some(tup_subs) = score.tuplets.get(&obj.header.first_sub_obj) {
-                    let n = tup_subs.len();
-                    for (i, sub) in tup_subs.iter().enumerate() {
-                        let pos = if i == 0 {
-                            TupletPos::Start
-                        } else if i == n - 1 {
-                            TupletPos::Stop
-                        } else {
-                            TupletPos::Middle
-                        };
-                        tuplet_map.insert(sub.tp_sync, (tuplet.acc_num, tuplet.acc_denom, pos));
-                    }
-                }
-            }
-            _ => {}
-        }
-    }
-
-    for obj in score.walk() {
-        match &obj.data {
-            ObjData::TimeSig(_) => {
-                // Access timesig subobjects from the HashMap
-                if let Some(subs) = score.timesigs.get(&obj.header.first_sub_obj) {
-                    if let Some(ts) = subs.first() {
-                        pending_time_sig = Some((ts.numerator, ts.denominator));
-                        current_ts = (ts.numerator, ts.denominator);
-                    }
-                }
-            }
-            ObjData::KeySig(_) => {
-                // Access keysig subobjects from the HashMap
-                if let Some(subs) = score.keysigs.get(&obj.header.first_sub_obj) {
-                    if let Some(ks) = subs.first() {
-                        pending_key_fifths =
-                            Some(ks_to_fifths(&ks.ks_info.ks_item, ks.ks_info.n_ks_items));
-                    }
-                }
-            }
-            ObjData::Clef(_) => {
-                // Access clef subobjects from the HashMap
-                if let Some(subs) = score.clefs.get(&obj.header.first_sub_obj) {
-                    for cs in subs {
-                        // sub_type holds the clef type (i8); cast to u8 for our constants
-                        pending_clefs.push((cs.header.staffn, cs.header.sub_type as u8));
-                    }
-                }
-            }
-            ObjData::Staff(_) => {
-                // Read initial clef context from AStaff subobjects.
-                // STAFF objects appear at the start of each system, carrying
-                // the current clef/key/time state for each staff. We use these
-                // to set the initial clef (before the first measure) and to
-                // refresh clef state at system boundaries.
-                if let Some(astaff_list) = score.staffs.get(&obj.header.first_sub_obj) {
-                    for astaff in astaff_list {
-                        pending_clefs.push((astaff.staffn, astaff.clef_type as u8));
-                    }
-                }
-            }
-            ObjData::Measure(ref _meas) => {
-                // Read logical measure number from AMeasure subobjects.
-                // Each MEASURE has one AMeasure per staff; they all share the
-                // same measure_num (0-indexed logical measure number).
-                let logical = score
-                    .measures
-                    .get(&obj.header.first_sub_obj)
-                    .and_then(|subs| subs.first())
-                    .map(|am| am.measure_num)
-                    .unwrap_or(-1);
-
-                // Skip closing-barline measures inserted by layout_score.
-                // These are rendering-only artefacts (positioned at staff_right),
-                // not real musical measures. layout_score sets measure_num=-1 on
-                // AMeasure sub-objects of these fake closing barlines.
-                // (We can't use Measure.fake_meas or ObjectHeader.soft because
-                // NGL files have unreliable values in those fields due to mac68k
-                // alignment issues and OG Nightingale setting soft=true on all
-                // system-boundary measures.)
-                if logical == -1 {
-                    continue;
-                }
-
-                // Skip duplicate MEASURE objects at system boundaries.
-                // NGL restates barlines at the start of each system, producing
-                // multiple MEASURE objects with the same logical measure number.
-                // Additionally, NGL restates barlines at system starts, so
-                // we rely on AMeasure::measure_num dedup to skip duplicates.
-                if seen_logical.contains(&logical) {
-                    // Discard any pending attribute changes accumulated from
-                    // STAFF/CLEF/KEYSIG/TIMESIG objects at the system boundary —
-                    // these are context restatements, not real changes.
-                    pending_time_sig = None;
-                    pending_key_fifths = None;
-                    pending_clefs.clear();
-                    continue;
-                }
-
-                seen_logical.insert(logical);
-
-                // Save previous measure if we have one
-                if !is_first_measure || !current_notes.is_empty() {
-                    // For the first real measure, restore initial attributes
-                    // that were snapshot at the first Measure boundary.
-                    let key = if is_first_measure {
-                        initial_key.take().or_else(|| pending_key_fifths.take())
-                    } else {
-                        pending_key_fifths.take()
-                    };
-                    let time = if is_first_measure {
-                        initial_time.take().or_else(|| pending_time_sig.take())
-                    } else {
-                        pending_time_sig.take()
-                    };
-                    let clefs = if is_first_measure && !initial_clefs.is_empty() {
-                        let mut c = std::mem::take(&mut initial_clefs);
-                        c.extend(std::mem::take(&mut pending_clefs));
-                        c
-                    } else {
-                        std::mem::take(&mut pending_clefs)
-                    };
-                    measures.push(MeasureData {
-                        measure_num,
-                        notes: std::mem::take(&mut current_notes),
-                        dynamics: std::mem::take(&mut current_dynamics),
-                        time_sig: time,
-                        key_fifths: key,
-                        clefs,
-                        is_first: is_first_measure,
-                        hairpins: std::mem::take(&mut current_hairpins),
-                        tempos: std::mem::take(&mut current_tempos),
-                        endings: std::mem::take(&mut current_endings),
-                        ottavas: std::mem::take(&mut current_ottavas),
-                        barline: std::mem::replace(&mut current_barline, BarlineInfo::Normal),
-                    });
-                    is_first_measure = false;
-                } else if is_first_measure {
-                    // At the first Measure boundary with no notes yet, snapshot
-                    // the initial attributes so that mid-score objects between
-                    // Measure_1 and Measure_2 don't overwrite them.
-                    initial_key = pending_key_fifths.take();
-                    initial_time = pending_time_sig.take();
-                    initial_clefs = std::mem::take(&mut pending_clefs);
-                }
-                measure_num += 1;
-            }
-            ObjData::Dynamic(dyn_obj) => {
-                // Collect text dynamics and hairpins.
-                let dtype = dyn_obj.dynamic_type as u8;
-                if (1..=23).contains(&dtype) {
-                    if let Some(subs) = score.dynamics.get(&obj.header.first_sub_obj) {
-                        for adyn in subs {
-                            let ts = current_notes.last().map(|n| n.time_stamp).unwrap_or(0);
-                            // Hairpins (wedges) go to a separate list
-                            if dtype == DIM_DYNAM || dtype == CRESC_DYNAM {
-                                let wedge_type = if dtype == CRESC_DYNAM {
-                                    "crescendo"
-                                } else {
-                                    "diminuendo"
-                                };
-                                current_hairpins.push(HairpinEvent {
-                                    wedge_type,
-                                    staff: adyn.header.staffn,
-                                    time_stamp: ts,
-                                });
-                            } else {
-                                current_dynamics.push(DynamicEvent {
-                                    dynamic_type: dtype,
-                                    staff: adyn.header.staffn,
-                                    time_stamp: ts,
-                                });
-                            }
-                        }
-                    }
-                }
-            }
-            ObjData::Sync(sync) => {
-                // Access note subobjects from the HashMap
-                let notes = score.get_notes(obj.header.first_sub_obj);
-                let sync_link = obj.index as Link;
-
-                // Look up tuplet info for this sync from the pre-pass.
-                let tup_info = tuplet_map.get(&sync_link).copied();
-
-                for note in &notes {
-                    // In the current API:
-                    // - l_dur is stored in note.header.sub_type (i8)
-                    // - staffn is note.header.staffn (i8)
-                    // - voice is note.voice (i8)
-                    let l_dur = note.header.sub_type;
-                    let duration = if l_dur == WHOLEMR_L_DUR {
-                        whole_measure_dur(current_ts.0, current_ts.1)
-                    } else {
-                        dur_to_ticks(l_dur, note.ndots)
-                    };
-
-                    // WHOLEMR rests always start at beat 0 (beginning of measure),
-                    // regardless of their stored timestamp.
-                    let effective_ts = if l_dur == WHOLEMR_L_DUR {
-                        0
-                    } else {
-                        sync.time_stamp
-                    };
-
-                    // Look up beam info for this note from the pre-pass beam map.
-                    let beam_key = (sync_link, note.header.staffn, note.voice);
-                    let beam_levels = beam_map.get(&beam_key).cloned().unwrap_or_default();
-
-                    let mod_codes = collect_mod_codes(score, note.first_mod);
-                    current_notes.push(NoteEvent {
-                        time_stamp: effective_ts,
-                        staff: note.header.staffn,
-                        voice: note.voice,
-                        note_num: note.note_num,
-                        l_dur,
-                        ndots: note.ndots,
-                        rest: note.rest,
-                        accident: note.accident,
-                        in_chord: note.in_chord,
-                        tied_l: note.tied_l,
-                        tied_r: note.tied_r,
-                        slurred_l: note.slurred_l,
-                        slurred_r: note.slurred_r,
-                        beam_levels,
-                        duration,
-                        in_tuplet: tup_info.is_some(),
-                        tuplet_actual: tup_info.map(|(a, _, _)| a).unwrap_or(0),
-                        tuplet_normal: tup_info.map(|(_, n, _)| n).unwrap_or(0),
-                        tuplet_pos: tup_info.map(|(_, _, p)| p),
-                        is_grace: false,
-                        mod_codes,
-                    });
-                }
-            }
-            ObjData::GrSync(_) => {
-                // Grace notes — produce NoteEvents with is_grace=true and zero duration.
-                let notes = score
-                    .grnotes
-                    .get(&obj.header.first_sub_obj)
-                    .cloned()
-                    .unwrap_or_default();
-                let sync_link = obj.index as Link;
-                let ts = current_notes.last().map(|n| n.time_stamp).unwrap_or(0);
-                for note in &notes {
-                    let beam_key = (sync_link, note.header.staffn, note.voice);
-                    let beam_levels = grace_beam_map.get(&beam_key).cloned().unwrap_or_default();
-                    let mod_codes = collect_mod_codes(score, note.first_mod);
-
-                    current_notes.push(NoteEvent {
-                        time_stamp: ts,
-                        staff: note.header.staffn,
-                        voice: note.voice,
-                        note_num: note.note_num,
-                        l_dur: note.header.sub_type,
-                        ndots: note.ndots,
-                        rest: false,
-                        accident: note.accident,
-                        in_chord: note.in_chord,
-                        tied_l: note.tied_l,
-                        tied_r: note.tied_r,
-                        slurred_l: note.slurred_l,
-                        slurred_r: note.slurred_r,
-                        beam_levels,
-                        duration: 0, // Grace notes have zero duration
-                        in_tuplet: false,
-                        tuplet_actual: 0,
-                        tuplet_normal: 0,
-                        tuplet_pos: None,
-                        is_grace: true,
-                        mod_codes,
-                    });
-                }
-            }
-            ObjData::Tempo(tempo) => {
-                // Collect tempo markings.
-                let (verbal, _metro) = score
-                    .tempo_strings
-                    .get(&(obj.index as Link))
-                    .cloned()
-                    .unwrap_or_default();
-                let ts = current_notes.last().map(|n| n.time_stamp).unwrap_or(0);
-                current_tempos.push(TempoEvent {
-                    staff: tempo.ext_header.staffn,
-                    text: verbal,
-                    bpm: tempo.tempo_mm,
-                    beat_unit: tempo.sub_type,
-                    dotted: tempo.dotted,
-                    show_mm: !tempo.hide_mm,
-                });
-                let _ = ts; // timestamp captured implicitly by measure position
-            }
-            ObjData::Ending(ending) => {
-                // Collect volta endings.
-                if ending.end_num > 0 {
-                    current_endings.push(EndingEvent {
-                        number: ending.end_num,
-                        end_type: "start",
-                        staff: ending.ext_header.staffn,
-                    });
-                }
-            }
-            ObjData::RptEnd(rptend) => {
-                // Map repeat barline types to BarlineInfo.
-                match rptend.sub_type {
-                    x if x == RptEndType::RptL as i8 => {
-                        current_barline = BarlineInfo::RepeatForward;
-                    }
-                    x if x == RptEndType::RptR as i8 => {
-                        current_barline = BarlineInfo::RepeatBackward;
-                    }
-                    x if x == RptEndType::RptLr as i8 => {
-                        current_barline = BarlineInfo::RepeatBoth;
-                    }
-                    _ => {} // DC/DS/Segno subtypes — not barlines
-                }
-            }
-            ObjData::Ottava(ottava) => {
-                let ts = current_notes.last().map(|n| n.time_stamp).unwrap_or(0);
-                let (size, shift_type) = match ottava.oct_sign_type {
-                    x if x == OttavaType::Ottava8va as u8 => (8u8, "up"),
-                    x if x == OttavaType::Ottava15ma as u8 => (15u8, "up"),
-                    x if x == OttavaType::Ottava8vaBassa as u8 => (8u8, "down"),
-                    x if x == OttavaType::Ottava15maBassa as u8 => (15u8, "down"),
-                    _ => (8u8, "up"),
-                };
-                current_ottavas.push(OttavaEvent {
-                    staff: ottava.ext_header.staffn,
-                    size,
-                    shift_type: shift_type.to_string(),
-                    time_stamp: ts,
-                });
-            }
-            _ => {}
-        }
-    }
-
-    // Flush last measure (only if it has notes — avoid trailing empty measure)
-    if !current_notes.is_empty() {
-        let key = if is_first_measure {
-            initial_key.or(pending_key_fifths)
-        } else {
-            pending_key_fifths
-        };
-        let time = if is_first_measure {
-            initial_time.or(pending_time_sig)
-        } else {
-            pending_time_sig
-        };
-        let clefs = if is_first_measure && !initial_clefs.is_empty() {
-            let mut c = initial_clefs;
-            c.extend(pending_clefs);
-            c
-        } else {
-            pending_clefs
-        };
-        measures.push(MeasureData {
-            measure_num,
-            notes: current_notes,
-            dynamics: current_dynamics,
-            time_sig: time,
-            key_fifths: key,
-            clefs,
-            is_first: is_first_measure,
-            hairpins: current_hairpins,
-            tempos: current_tempos,
-            endings: current_endings,
-            ottavas: current_ottavas,
-            barline: current_barline,
-        });
-    }
-
-    measures
-}
-
-// ============================================================
-// Part measure writing
-// ============================================================
-
-fn write_part_measures(
-    w: &mut Writer<Cursor<Vec<u8>>>,
-    measures: &[MeasureData],
-    part: &PartDef,
-    n_part_staves: usize,
-    n_total_staves: i16,
-) {
-    let mut ctx = MeasureCtx::new(n_total_staves);
-
-    for (i, mdata) in measures.iter().enumerate() {
-        let mnum = if mdata.measure_num > 0 {
-            mdata.measure_num
-        } else {
-            (i + 1) as i32
-        };
-        let mut meas_elem = BytesStart::new("measure");
-        meas_elem.push_attribute(("number", mnum.to_string().as_str()));
-        let _ = w.write_event(Event::Start(meas_elem));
-
-        // Update context
-        if let Some((n, d)) = mdata.time_sig {
-            if n != ctx.numerator || d != ctx.denominator {
-                ctx.numerator = n;
-                ctx.denominator = d;
-                ctx.attrs_dirty = true;
-            }
-        }
-        if let Some(fifths) = mdata.key_fifths {
-            if fifths != ctx.key_fifths {
-                ctx.key_fifths = fifths;
-                ctx.attrs_dirty = true;
-            }
-        }
-        for &(staffn, clef_type) in &mdata.clefs {
-            let idx = staffn as usize;
-            if idx < ctx.clef.len() && ctx.clef[idx] != clef_type {
-                ctx.clef[idx] = clef_type;
-                ctx.attrs_dirty = true;
-            }
-        }
-
-        // Write attributes if first measure or changed
-        if i == 0 || ctx.attrs_dirty {
-            let _ = w.write_event(Event::Start(BytesStart::new("attributes")));
-            write_simple_element(w, "divisions", &DIVISIONS.to_string());
-
-            // Key
-            let _ = w.write_event(Event::Start(BytesStart::new("key")));
-            write_simple_element(w, "fifths", &ctx.key_fifths.to_string());
-            let _ = w.write_event(Event::End(BytesEnd::new("key")));
-
-            // Time
-            let _ = w.write_event(Event::Start(BytesStart::new("time")));
-            write_simple_element(w, "beats", &ctx.numerator.to_string());
-            write_simple_element(w, "beat-type", &ctx.denominator.to_string());
-            let _ = w.write_event(Event::End(BytesEnd::new("time")));
-
-            // Staves
-            if n_part_staves > 1 {
-                write_simple_element(w, "staves", &n_part_staves.to_string());
-            }
-
-            // Clefs
-            for s in part.first_staff..=part.last_staff {
-                let clef_type = ctx.clef.get(s as usize).copied().unwrap_or(TREBLE_CLEF);
-                let (sign, line, oct_change) = clef_to_xml(clef_type);
-                if n_part_staves > 1 {
-                    let mut clef_elem = BytesStart::new("clef");
-                    clef_elem.push_attribute((
-                        "number",
-                        (s - part.first_staff + 1).to_string().as_str(),
-                    ));
-                    let _ = w.write_event(Event::Start(clef_elem));
-                } else {
-                    let _ = w.write_event(Event::Start(BytesStart::new("clef")));
-                }
-                write_simple_element(w, "sign", sign);
-                write_simple_element(w, "line", &line.to_string());
-                if oct_change != 0 {
-                    write_simple_element(w, "clef-octave-change", &oct_change.to_string());
-                }
-                let _ = w.write_event(Event::End(BytesEnd::new("clef")));
-            }
-
-            // Transpose
-            if part.transpose != 0 && i == 0 {
-                let _ = w.write_event(Event::Start(BytesStart::new("transpose")));
-                write_simple_element(w, "chromatic", &part.transpose.to_string());
-                let _ = w.write_event(Event::End(BytesEnd::new("transpose")));
-            }
-
-            let _ = w.write_event(Event::End(BytesEnd::new("attributes")));
-            ctx.attrs_dirty = false;
-        }
-
-        // Write tempo markings as <direction> elements.
-        // DTD requires at least one <direction-type> inside <direction>.
-        // When text is empty and metronome is hidden, emit a metronome
-        // direction-type anyway if bpm > 0; otherwise skip the direction.
-        for tempo_ev in &mdata.tempos {
-            if tempo_ev.staff >= part.first_staff && tempo_ev.staff <= part.last_staff {
-                let has_text = !tempo_ev.text.is_empty();
-                let has_metronome = tempo_ev.bpm > 0;
-
-                // Must have at least one direction-type to be DTD-valid
-                if !has_text && !has_metronome {
-                    continue;
-                }
-
-                let mut dir = BytesStart::new("direction");
-                dir.push_attribute(("placement", "above"));
-                let _ = w.write_event(Event::Start(dir));
-
-                // Verbal tempo text (e.g., "Allegro")
-                if has_text {
-                    let _ = w.write_event(Event::Start(BytesStart::new("direction-type")));
-                    write_simple_element(w, "words", &tempo_ev.text);
-                    let _ = w.write_event(Event::End(BytesEnd::new("direction-type")));
-                }
-
-                // Metronome mark — emit when shown, or as fallback direction-type
-                // when text is empty (to satisfy DTD direction-type+ requirement)
-                if has_metronome && (tempo_ev.show_mm || !has_text) {
-                    let _ = w.write_event(Event::Start(BytesStart::new("direction-type")));
-                    let _ = w.write_event(Event::Start(BytesStart::new("metronome")));
-                    let beat_type = l_dur_to_type(tempo_ev.beat_unit);
-                    write_simple_element(w, "beat-unit", beat_type);
-                    if tempo_ev.dotted {
-                        write_empty_element(w, "beat-unit-dot");
-                    }
-                    write_simple_element(w, "per-minute", &tempo_ev.bpm.to_string());
-                    let _ = w.write_event(Event::End(BytesEnd::new("metronome")));
-                    let _ = w.write_event(Event::End(BytesEnd::new("direction-type")));
-                }
-
-                if n_part_staves > 1 {
-                    let staff_in_part = tempo_ev.staff - part.first_staff + 1;
-                    write_simple_element(w, "staff", &staff_in_part.to_string());
-                }
-                // Sound element with tempo
-                if has_metronome {
-                    let mut sound = BytesStart::new("sound");
-                    sound.push_attribute(("tempo", tempo_ev.bpm.to_string().as_str()));
-                    let _ = w.write_event(Event::Empty(sound));
-                }
-                let _ = w.write_event(Event::End(BytesEnd::new("direction")));
-            }
-        }
-
-        // Write dynamics as <direction> elements for this part's staves
-        for dyn_ev in &mdata.dynamics {
-            if dyn_ev.staff >= part.first_staff && dyn_ev.staff <= part.last_staff {
-                if let Some(dyn_name) = dynamic_type_to_xml(dyn_ev.dynamic_type) {
-                    let _ = w.write_event(Event::Start(BytesStart::new("direction")));
-                    let _ = w.write_event(Event::Start(BytesStart::new("direction-type")));
-                    let _ = w.write_event(Event::Start(BytesStart::new("dynamics")));
-                    write_empty_element(w, dyn_name);
-                    let _ = w.write_event(Event::End(BytesEnd::new("dynamics")));
-                    let _ = w.write_event(Event::End(BytesEnd::new("direction-type")));
-                    if n_part_staves > 1 {
-                        let staff_in_part = dyn_ev.staff - part.first_staff + 1;
-                        write_simple_element(w, "staff", &staff_in_part.to_string());
-                    }
-                    let _ = w.write_event(Event::End(BytesEnd::new("direction")));
-                }
-            }
-        }
-
-        // Write hairpins (wedges) as <direction> elements
-        for hp in &mdata.hairpins {
-            if hp.staff >= part.first_staff && hp.staff <= part.last_staff {
-                let _ = w.write_event(Event::Start(BytesStart::new("direction")));
-                let _ = w.write_event(Event::Start(BytesStart::new("direction-type")));
-                let mut wedge = BytesStart::new("wedge");
-                wedge.push_attribute(("type", hp.wedge_type));
-                let _ = w.write_event(Event::Empty(wedge));
-                let _ = w.write_event(Event::End(BytesEnd::new("direction-type")));
-                if n_part_staves > 1 {
-                    let staff_in_part = hp.staff - part.first_staff + 1;
-                    write_simple_element(w, "staff", &staff_in_part.to_string());
-                }
-                let _ = w.write_event(Event::End(BytesEnd::new("direction")));
-            }
-        }
-
-        // Write ottava (octave shift) as <direction> elements
-        for ott in &mdata.ottavas {
-            if ott.staff >= part.first_staff && ott.staff <= part.last_staff {
-                let _ = w.write_event(Event::Start(BytesStart::new("direction")));
-                let _ = w.write_event(Event::Start(BytesStart::new("direction-type")));
-                let mut oct_shift = BytesStart::new("octave-shift");
-                oct_shift.push_attribute(("type", ott.shift_type.as_str()));
-                oct_shift.push_attribute(("size", ott.size.to_string().as_str()));
-                let _ = w.write_event(Event::Empty(oct_shift));
-                let _ = w.write_event(Event::End(BytesEnd::new("direction-type")));
-                if n_part_staves > 1 {
-                    let staff_in_part = ott.staff - part.first_staff + 1;
-                    write_simple_element(w, "staff", &staff_in_part.to_string());
-                }
-                let _ = w.write_event(Event::End(BytesEnd::new("direction")));
-            }
-        }
-
-        // Filter notes for this part's staves
-        let mut part_notes: Vec<&NoteEvent> = mdata
-            .notes
-            .iter()
-            .filter(|n| n.staff >= part.first_staff && n.staff <= part.last_staff)
-            .collect();
-
-        // Remove whole-measure rests if there are other notes in the same (staff, voice).
-        // A whole-measure rest should only appear if it's the ONLY note in that voice.
-        let mut voices_with_notes: std::collections::HashSet<(i8, i8)> =
-            std::collections::HashSet::new();
-        for note in &part_notes {
-            if note.l_dur != WHOLEMR_L_DUR {
-                voices_with_notes.insert((note.staff, note.voice));
-            }
-        }
-        part_notes.retain(|note| {
-            note.l_dur != WHOLEMR_L_DUR || !voices_with_notes.contains(&(note.staff, note.voice))
-        });
-
-        // Group by (staff-within-part, voice) and sort by timestamp
-        write_measure_notes(w, &part_notes, part, n_part_staves, &ctx);
-
-        // Write volta endings as <barline><ending> elements
-        for ending_ev in &mdata.endings {
-            let _ = w.write_event(Event::Start(BytesStart::new("barline")));
-            let mut ending_elem = BytesStart::new("ending");
-            ending_elem.push_attribute(("number", ending_ev.number.to_string().as_str()));
-            ending_elem.push_attribute(("type", ending_ev.end_type));
-            let _ = w.write_event(Event::Empty(ending_elem));
-            let _ = w.write_event(Event::End(BytesEnd::new("barline")));
-        }
-
-        // Write repeat barlines
-        if mdata.barline != BarlineInfo::Normal {
-            match mdata.barline {
-                BarlineInfo::RepeatBackward => {
-                    let mut bl = BytesStart::new("barline");
-                    bl.push_attribute(("location", "right"));
-                    let _ = w.write_event(Event::Start(bl));
-                    write_simple_element(w, "bar-style", "light-heavy");
-                    let mut repeat = BytesStart::new("repeat");
-                    repeat.push_attribute(("direction", "backward"));
-                    let _ = w.write_event(Event::Empty(repeat));
-                    let _ = w.write_event(Event::End(BytesEnd::new("barline")));
-                }
-                BarlineInfo::RepeatForward => {
-                    let mut bl = BytesStart::new("barline");
-                    bl.push_attribute(("location", "left"));
-                    let _ = w.write_event(Event::Start(bl));
-                    write_simple_element(w, "bar-style", "heavy-light");
-                    let mut repeat = BytesStart::new("repeat");
-                    repeat.push_attribute(("direction", "forward"));
-                    let _ = w.write_event(Event::Empty(repeat));
-                    let _ = w.write_event(Event::End(BytesEnd::new("barline")));
-                }
-                BarlineInfo::RepeatBoth => {
-                    // End-repeat on right
-                    let mut bl = BytesStart::new("barline");
-                    bl.push_attribute(("location", "right"));
-                    let _ = w.write_event(Event::Start(bl));
-                    write_simple_element(w, "bar-style", "light-heavy");
-                    let mut repeat = BytesStart::new("repeat");
-                    repeat.push_attribute(("direction", "backward"));
-                    let _ = w.write_event(Event::Empty(repeat));
-                    let _ = w.write_event(Event::End(BytesEnd::new("barline")));
-                    // Start-repeat on left
-                    let mut bl2 = BytesStart::new("barline");
-                    bl2.push_attribute(("location", "left"));
-                    let _ = w.write_event(Event::Start(bl2));
-                    write_simple_element(w, "bar-style", "heavy-light");
-                    let mut repeat2 = BytesStart::new("repeat");
-                    repeat2.push_attribute(("direction", "forward"));
-                    let _ = w.write_event(Event::Empty(repeat2));
-                    let _ = w.write_event(Event::End(BytesEnd::new("barline")));
-                }
-                BarlineInfo::Final => {
-                    let mut bl = BytesStart::new("barline");
-                    bl.push_attribute(("location", "right"));
-                    let _ = w.write_event(Event::Start(bl));
-                    write_simple_element(w, "bar-style", "light-heavy");
-                    let _ = w.write_event(Event::End(BytesEnd::new("barline")));
-                }
-                BarlineInfo::Normal => {}
-            }
-        }
-
-        let _ = w.write_event(Event::End(BytesEnd::new("measure")));
-    }
-}
-
-fn write_measure_notes(
-    w: &mut Writer<Cursor<Vec<u8>>>,
-    notes: &[&NoteEvent],
-    part: &PartDef,
-    n_part_staves: usize,
-    ctx: &MeasureCtx,
-) {
-    if notes.is_empty() {
-        // Write a whole-measure rest for the part
-        let dur = whole_measure_dur(ctx.numerator, ctx.denominator);
-        let _ = w.write_event(Event::Start(BytesStart::new("note")));
-        write_empty_element(w, "rest");
-        write_simple_element(w, "duration", &dur.to_string());
-        write_simple_element(w, "voice", "1");
-        write_simple_element(w, "type", "whole");
-        let _ = w.write_event(Event::End(BytesEnd::new("note")));
-        return;
-    }
-
-    // Collect unique (staff, voice) pairs in order
-    let mut staff_voices: Vec<(i8, i8)> = Vec::new();
-    for n in notes {
-        let sv = (n.staff, n.voice);
-        if !staff_voices.contains(&sv) {
-            staff_voices.push(sv);
-        }
-    }
-    staff_voices.sort();
-
-    let measure_dur = whole_measure_dur(ctx.numerator, ctx.denominator);
-    let mut is_first_voice = true;
-
-    for &(staff, voice) in &staff_voices {
-        let voice_notes: Vec<&&NoteEvent> = notes
-            .iter()
-            .filter(|n| n.staff == staff && n.voice == voice)
-            .collect();
-
-        if voice_notes.is_empty() {
-            continue;
-        }
-
-        // Backup to measure start for subsequent voices
-        if !is_first_voice {
-            let _ = w.write_event(Event::Start(BytesStart::new("backup")));
-            write_simple_element(w, "duration", &measure_dur.to_string());
-            let _ = w.write_event(Event::End(BytesEnd::new("backup")));
-        }
-
-        // Sort by timestamp
-        let mut sorted: Vec<&&NoteEvent> = voice_notes.clone();
-        sorted.sort_by_key(|n| n.time_stamp);
-
-        let mut current_time = 0i32;
-        let mut prev_timestamp: Option<u16> = None;
-        let staff_in_part = staff - part.first_staff + 1;
-        let voice_str = voice.to_string();
-
-        for note in &sorted {
-            let note_time = note.time_stamp as i32;
-
-            // Forward if needed (gap/rest between notes)
-            if note_time > current_time {
-                let gap = note_time - current_time;
-                let _ = w.write_event(Event::Start(BytesStart::new("forward")));
-                write_simple_element(w, "duration", &gap.to_string());
-                let _ = w.write_event(Event::End(BytesEnd::new("forward")));
-                current_time = note_time;
-            }
-
-            // Write note
-            let _ = w.write_event(Event::Start(BytesStart::new("note")));
-
-            // Grace note: emit <grace/> before pitch (MusicXML DTD order)
-            if note.is_grace {
-                write_empty_element(w, "grace");
-            }
-
-            // Chord: emit <chord/> for any note sharing a timestamp with the previous note.
-            // In MusicXML, <chord/> means "same onset time" -- this is broader than NGL's
-            // in_chord flag which indicates stem-sharing. Two notes at the same timestamp
-            // in the same voice are always a chord in MusicXML, regardless of NGL flags.
-            let is_xml_chord = prev_timestamp == Some(note.time_stamp) && !note.is_grace;
-            if is_xml_chord {
-                write_empty_element(w, "chord");
-            }
-
-            if note.rest {
-                write_empty_element(w, "rest");
-            } else {
-                let (step, alter, octave) = midi_to_pitch(note.note_num, note.accident);
-                let _ = w.write_event(Event::Start(BytesStart::new("pitch")));
-                write_simple_element(w, "step", step);
-                if alter != 0 {
-                    write_simple_element(w, "alter", &alter.to_string());
-                }
-                write_simple_element(w, "octave", &octave.to_string());
-                let _ = w.write_event(Event::End(BytesEnd::new("pitch")));
-            }
-
-            // Duration: grace notes have no <duration> element.
-            // For regular notes, use the notated duration from l_dur + ndots.
-            // For WHOLEMR rests, use the full measure duration.
-            let effective_dur = if note.is_grace {
-                0
-            } else if note.l_dur == WHOLEMR_L_DUR {
-                measure_dur
-            } else {
-                let visual_dur = dur_to_ticks(note.l_dur, note.ndots);
-                // Clamp to remaining measure space to avoid overflow
-                let remaining = measure_dur - note_time;
-                visual_dur.min(remaining.max(1))
-            };
-            if !note.is_grace {
-                write_simple_element(w, "duration", &effective_dur.to_string());
-            }
-
-            // Ties
-            if note.tied_l {
-                let mut tie = BytesStart::new("tie");
-                tie.push_attribute(("type", "stop"));
-                let _ = w.write_event(Event::Empty(tie));
-            }
-            if note.tied_r {
-                let mut tie = BytesStart::new("tie");
-                tie.push_attribute(("type", "start"));
-                let _ = w.write_event(Event::Empty(tie));
-            }
-
-            write_simple_element(w, "voice", &voice_str);
-
-            // Note type (visual duration)
-            let dur_type = if note.l_dur == WHOLEMR_L_DUR {
-                "whole"
-            } else {
-                l_dur_to_type(note.l_dur)
-            };
-            write_simple_element(w, "type", dur_type);
-
-            // Dots — MusicXML schema requires <dot/> immediately after <type>
-            for _ in 0..note.ndots {
-                write_empty_element(w, "dot");
-            }
-
-            // Accidental — DTD order: type, dot*, accidental?, time-modification?, ...
-            if !note.rest && note.accident != 0 {
-                let acc_text = match note.accident {
-                    AC_DBLFLAT => "flat-flat",
-                    AC_FLAT => "flat",
-                    AC_NATURAL => "natural",
-                    AC_SHARP => "sharp",
-                    AC_DBLSHARP => "double-sharp",
-                    _ => "",
-                };
-                if !acc_text.is_empty() {
-                    write_simple_element(w, "accidental", acc_text);
-                }
-            }
-
-            // Time modification for tuplets
-            // MusicXML: <time-modification><actual-notes>3</actual-notes>
-            //           <normal-notes>2</normal-notes></time-modification>
-            if note.in_tuplet && note.tuplet_actual > 0 {
-                let _ = w.write_event(Event::Start(BytesStart::new("time-modification")));
-                write_simple_element(w, "actual-notes", &note.tuplet_actual.to_string());
-                write_simple_element(w, "normal-notes", &note.tuplet_normal.to_string());
-                let _ = w.write_event(Event::End(BytesEnd::new("time-modification")));
-            }
-
-            // Staff (for multi-staff parts) — must come before <beam>
-            if n_part_staves > 1 {
-                write_simple_element(w, "staff", &staff_in_part.to_string());
-            }
-
-            // Beams — DTD requires <beam> after <staff>
-            if !note.beam_levels.is_empty() {
-                for (i, bv) in note.beam_levels.iter().enumerate() {
-                    let num = (i + 1).to_string();
-                    let mut beam_elem = BytesStart::new("beam");
-                    beam_elem.push_attribute(("number", num.as_str()));
-                    let _ = w.write_event(Event::Start(beam_elem));
-                    let _ = w.write_event(Event::Text(BytesText::new(bv.as_str())));
-                    let _ = w.write_event(Event::End(BytesEnd::new("beam")));
-                }
-            }
-
-            // Notations (ties, slurs, tuplets)
-            let has_tuplet_notation = note.tuplet_pos == Some(TupletPos::Start)
-                || note.tuplet_pos == Some(TupletPos::Stop);
-            let has_mods = !note.mod_codes.is_empty();
-            let has_notations = note.tied_l
-                || note.tied_r
-                || note.slurred_l
-                || note.slurred_r
-                || has_tuplet_notation
-                || has_mods;
-            if has_notations {
-                let _ = w.write_event(Event::Start(BytesStart::new("notations")));
-                if note.tied_l {
-                    let mut tied = BytesStart::new("tied");
-                    tied.push_attribute(("type", "stop"));
-                    let _ = w.write_event(Event::Empty(tied));
-                }
-                if note.tied_r {
-                    let mut tied = BytesStart::new("tied");
-                    tied.push_attribute(("type", "start"));
-                    let _ = w.write_event(Event::Empty(tied));
-                }
-                if note.slurred_l {
-                    let mut slur = BytesStart::new("slur");
-                    slur.push_attribute(("number", "1"));
-                    slur.push_attribute(("type", "stop"));
-                    let _ = w.write_event(Event::Empty(slur));
-                }
-                if note.slurred_r {
-                    let mut slur = BytesStart::new("slur");
-                    slur.push_attribute(("number", "1"));
-                    slur.push_attribute(("type", "start"));
-                    let _ = w.write_event(Event::Empty(slur));
-                }
-                // Tuplet notation (start/stop bracket)
-                if let Some(tpos) = note.tuplet_pos {
-                    match tpos {
-                        TupletPos::Start => {
-                            let mut tup = BytesStart::new("tuplet");
-                            tup.push_attribute(("type", "start"));
-                            let _ = w.write_event(Event::Empty(tup));
-                        }
-                        TupletPos::Stop => {
-                            let mut tup = BytesStart::new("tuplet");
-                            tup.push_attribute(("type", "stop"));
-                            let _ = w.write_event(Event::Empty(tup));
-                        }
-                        TupletPos::Middle => {} // No notation for middle notes
-                    }
-                }
-                // Articulations, fermatas, ornaments, technical markings
-                write_articulations_xml(w, &note.mod_codes);
-                let _ = w.write_event(Event::End(BytesEnd::new("notations")));
-            }
-
-            let _ = w.write_event(Event::End(BytesEnd::new("note")));
-
-            // Advance time: only the first note at a timestamp advances the cursor.
-            // Chord notes (same timestamp as previous) don't advance.
-            // Grace notes don't advance time.
-            if !note.is_grace && prev_timestamp != Some(note.time_stamp) {
-                current_time = note_time + effective_dur;
-            }
-
-            if !note.is_grace {
-                prev_timestamp = Some(note.time_stamp);
-            }
-        }
-
-        // Pad voice to fill the full measure duration.
-        // MusicXML requires each voice to account for the entire measure.
-        if current_time < measure_dur {
-            let pad = measure_dur - current_time;
-            let _ = w.write_event(Event::Start(BytesStart::new("forward")));
-            write_simple_element(w, "duration", &pad.to_string());
-            let _ = w.write_event(Event::End(BytesEnd::new("forward")));
-        }
-
-        is_first_voice = false;
-    }
-}
-
-// ============================================================
-// Tests
-// ============================================================
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::ngl::{interpret::interpret_heap, NglFile};
-
-    fn load_and_export(name: &str) -> String {
-        let path = format!("tests/fixtures/{}", name);
-        let data = std::fs::read(&path).unwrap();
-        let ngl = NglFile::read_from_bytes(&data).unwrap();
-        let score = interpret_heap(&ngl).unwrap();
-        export_musicxml(&score)
-    }
-
-    #[test]
-    fn export_produces_valid_xml() {
-        let xml = load_and_export("01_me_and_lucy.ngl");
-        assert!(
-            xml.starts_with("<?xml"),
-            "Should start with XML declaration"
-        );
-        assert!(
-            xml.contains("<score-partwise"),
-            "Should contain score-partwise"
-        );
-        assert!(xml.contains("</score-partwise>"), "Should be closed");
-    }
-
-    #[test]
-    fn export_has_parts() {
-        let xml = load_and_export("01_me_and_lucy.ngl");
-        assert!(xml.contains("<part-list>"), "Should have part-list");
-        assert!(xml.contains("<score-part"), "Should have score-part");
-        assert!(xml.contains("<part id="), "Should have part elements");
-    }
-
-    #[test]
-    fn export_has_measures() {
-        let xml = load_and_export("01_me_and_lucy.ngl");
-        assert!(xml.contains("<measure number="), "Should have measures");
-        assert!(xml.contains("<attributes>"), "Should have attributes");
-        assert!(xml.contains("<divisions>"), "Should have divisions");
-    }
-
-    #[test]
-    fn export_has_notes() {
-        let xml = load_and_export("01_me_and_lucy.ngl");
-        assert!(xml.contains("<note>"), "Should have notes");
-        assert!(xml.contains("<pitch>"), "Should have pitched notes");
-        assert!(xml.contains("<step>"), "Should have step");
-        assert!(xml.contains("<octave>"), "Should have octave");
-        assert!(xml.contains("<duration>"), "Should have duration");
-        assert!(xml.contains("<type>"), "Should have type");
-    }
-
-    #[test]
-    fn export_has_key_time_clef() {
-        let xml = load_and_export("01_me_and_lucy.ngl");
-        assert!(xml.contains("<key>"), "Should have key");
-        assert!(xml.contains("<fifths>"), "Should have fifths");
-        assert!(xml.contains("<time>"), "Should have time");
-        assert!(xml.contains("<beats>"), "Should have beats");
-        assert!(xml.contains("<clef>"), "Should have clef");
-        assert!(xml.contains("<sign>"), "Should have sign");
-    }
-
-    #[test]
-    fn export_n103_works() {
-        let xml = load_and_export("01_me_and_lucy.ngl");
-        assert!(xml.contains("<score-partwise"));
-        assert!(xml.contains("<note>"));
-    }
-
-    #[test]
-    fn export_multiple_fixtures() {
-        let fixtures = [
-            "01_me_and_lucy.ngl",
-            "02_cloning_frank_blacks.ngl",
-            "05_abigail.ngl",
-        ];
-        for name in fixtures {
-            let path = format!("tests/fixtures/{}", name);
-            if let Ok(data) = std::fs::read(&path) {
-                let ngl = NglFile::read_from_bytes(&data).unwrap();
-                let score = interpret_heap(&ngl).unwrap();
-                let xml = export_musicxml(&score);
-                assert!(
-                    xml.contains("<score-partwise"),
-                    "{}: missing score-partwise",
-                    name
-                );
-                assert!(xml.contains("<measure"), "{}: missing measures", name);
-            }
-        }
-    }
-
-    #[test]
-    fn dur_to_ticks_values() {
-        assert_eq!(dur_to_ticks(WHOLE_L_DUR, 0), 1920);
-        assert_eq!(dur_to_ticks(HALF_L_DUR, 0), 960);
-        assert_eq!(dur_to_ticks(QTR_L_DUR, 0), 480);
-        assert_eq!(dur_to_ticks(EIGHTH_L_DUR, 0), 240);
-        assert_eq!(dur_to_ticks(SIXTEENTH_L_DUR, 0), 120);
-
-        // Dotted quarter = 480 + 240 = 720
-        assert_eq!(dur_to_ticks(QTR_L_DUR, 1), 720);
-
-        // Double-dotted quarter = 480 + 240 + 120 = 840
-        assert_eq!(dur_to_ticks(QTR_L_DUR, 2), 840);
-    }
-
-    #[test]
-    fn midi_pitch_conversion() {
-        // Middle C = MIDI 60
-        let (step, alter, oct) = midi_to_pitch(60, 0);
-        assert_eq!((step, alter, oct), ("C", 0, 4));
-
-        // C#4 = MIDI 61, explicit sharp
-        let (step, alter, oct) = midi_to_pitch(61, AC_SHARP);
-        assert_eq!((step, alter, oct), ("C", 1, 4));
-
-        // Db4 = MIDI 61, explicit flat
-        let (step, alter, oct) = midi_to_pitch(61, AC_FLAT);
-        assert_eq!((step, alter, oct), ("D", -1, 4));
-
-        // G3 = MIDI 55
-        let (step, alter, oct) = midi_to_pitch(55, 0);
-        assert_eq!((step, alter, oct), ("G", 0, 3));
-    }
-
-    #[test]
-    fn export_all_fixtures() {
-        // Run export on every NGL fixture to verify no panics
-        let fixture_dir = "tests/fixtures";
-        let entries = std::fs::read_dir(fixture_dir).unwrap();
-        let mut count = 0;
-        for entry in entries {
-            let entry = entry.unwrap();
-            let path = entry.path();
-            if path.extension().is_some_and(|e| e == "ngl") {
-                let data = std::fs::read(&path).unwrap();
-                let ngl = NglFile::read_from_bytes(&data).unwrap();
-                let score = interpret_heap(&ngl).unwrap();
-                let xml = export_musicxml(&score);
-                assert!(
-                    xml.contains("<score-partwise"),
-                    "{}: missing score-partwise",
-                    path.display()
-                );
-                count += 1;
-            }
-        }
-        assert!(count > 0, "Should have found NGL fixtures");
-    }
-
-    #[test]
-    fn export_me_and_lucy_to_file() {
-        let data = std::fs::read("tests/fixtures/01_me_and_lucy.ngl").unwrap();
-        let ngl = NglFile::read_from_bytes(&data).unwrap();
-        let score = interpret_heap(&ngl).unwrap();
-        let xml = export_musicxml(&score);
-
-        let out_dir = std::path::Path::new("test-output");
-        std::fs::create_dir_all(out_dir).unwrap();
-        let out_path = out_dir.join("me_and_lucy.musicxml");
-        std::fs::write(&out_path, &xml).unwrap();
-        eprintln!("Wrote {}", out_path.display());
-        assert!(xml.contains("<score-partwise"));
-    }
-
-    #[test]
-    fn export_no_bogus_empty_measures() {
-        // Verify that system-boundary MEASURE deduplication works:
-        // me_and_lucy has 80 unique barline objects (logical 0..79) but 102
-        // MEASURE objects (22 duplicated at system boundaries). After dedup,
-        // collect_measure_data should produce 79 measures of content (the
-        // region between consecutive barlines; the 80th barline is the
-        // terminal barline with no notes after it).
-        let data = std::fs::read("tests/fixtures/01_me_and_lucy.ngl").unwrap();
-        let ngl = NglFile::read_from_bytes(&data).unwrap();
-        let score = interpret_heap(&ngl).unwrap();
-
-        let measures = collect_measure_data(&score);
-
-        // 80 barlines → 79 measures of content
-        assert_eq!(
-            measures.len(),
-            79,
-            "Expected 79 measures after dedup, got {}",
-            measures.len()
-        );
-
-        // No measure should be empty (no notes)
-        let empty: Vec<_> = measures
-            .iter()
-            .enumerate()
-            .filter(|(_, m)| m.notes.is_empty())
-            .collect();
-        assert!(
-            empty.is_empty(),
-            "Found {} empty measures: {:?}",
-            empty.len(),
-            empty
-                .iter()
-                .map(|(i, m)| (*i, m.measure_num))
-                .collect::<Vec<_>>()
-        );
-
-        // The XML should have exactly 79 <measure> elements per part
-        let xml = export_musicxml(&score);
-        let measure_count = xml.matches("<measure number=").count();
-        let part_count = xml.matches("<part id=").count();
-        assert!(part_count > 0, "Should have at least one part");
-        assert_eq!(
-            measure_count,
-            79 * part_count,
-            "Expected 79 measures × {} parts = {}, got {}",
-            part_count,
-            79 * part_count,
-            measure_count
-        );
-    }
-}
+#[path = "export_tests.rs"]
+mod tests;

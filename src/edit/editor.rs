@@ -1782,6 +1782,11 @@ impl Editor {
         crate::midi::export::export_to_midi(self.score(), self.muted)
     }
 
+    /// The score as a MusicXML file. `title` is for one that has none on its first page.
+    pub fn to_musicxml(&self, title: &str) -> String {
+        crate::musicxml::export::export_with_title(self.score(), title)
+    }
+
     /// The score as the contents of a Nightingale file.
     pub fn to_bytes(&self) -> Result<Vec<u8>, String> {
         NglWriter::new()

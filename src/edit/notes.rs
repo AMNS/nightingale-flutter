@@ -179,7 +179,7 @@ pub(super) fn pitch_at(score: &InterpretedScore, at: Link, is_there: bool, note:
 }
 
 /// Half-lines added by an octave sign that covers `sync` on this staff.
-pub(super) fn ottava_offset(score: &InterpretedScore, sync: Link, staffn: i8) -> i16 {
+pub(crate) fn ottava_offset(score: &InterpretedScore, sync: Link, staffn: i8) -> i16 {
     let mut cur = sync;
     while let Some(obj) = score.get(cur) {
         if let ObjData::Ottava(o) = &obj.data {

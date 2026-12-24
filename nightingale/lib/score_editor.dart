@@ -421,6 +421,9 @@ class ScoreEditorState extends State<ScoreEditor>
       Command.save: MenuCommand(widget.readOnly ? null : save),
       Command.saveAs: MenuCommand(_saveAs),
       Command.exportMidi: MenuCommand(() => _export(Command.exportMidi, 'mid')),
+      Command.exportMusicXml: MenuCommand(
+        () => _export(Command.exportMusicXml, 'musicxml'),
+      ),
       Command.print: MenuCommand(_print),
       // There are PDFs now for what PostScript files were for.
       Command.savePostScript: MenuCommand(

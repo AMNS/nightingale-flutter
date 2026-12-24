@@ -214,12 +214,12 @@ impl ContextState {
                 }
             }
 
-            ObjData::TimeSig(timesig) => {
+            ObjData::TimeSig(_) => {
                 // TimeSig object: iterate subobjects and update numerator/denominator per staff
                 if let Some(atimesig_list) = score.timesigs.get(&obj.header.first_sub_obj) {
                     for atimesig in atimesig_list {
                         if let Some(ctx) = self.get_mut(atimesig.header.staffn) {
-                            ctx.time_sig_type = timesig.header.obj_type;
+                            ctx.time_sig_type = atimesig.header.sub_type;
                             ctx.numerator = atimesig.numerator;
                             ctx.denominator = atimesig.denominator;
                         }
