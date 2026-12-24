@@ -1,6 +1,6 @@
 # Nightingale Modernization — Progress & Roadmap
 
-**Last Updated**: December 23, 2026
+**Last Updated**: December 24, 2026
 
 ---
 
@@ -33,7 +33,12 @@
 - [x] Selecting, deleting and flipping slurs and ties; octave signs (`ottavas.rs`); Add and Remove Modifiers
 - [ ] Changing the shape of slurs
 - [x] Set Duration; Remove Rhythmic Gaps (`durations.rs`)
-- [ ] Transpose Key
+- [x] Transpose Key (`transpose_key.rs`), Multivoice Notation and multibar rests (`multivoice.rs`),
+      Clarify Rhythm (`clarify.rs`), Fancy Tuplet, Realign, Auto Respace
+- [x] View menu: one voice, duration problems, sync lines, invisibles, system boxes, colors,
+      pianoroll (`src/draw/view.rs`, `editor/view.rs`)
+- [x] Settings of the whole score: left end of systems, text styles, measure and page numbers,
+      headers and footers, instruments' MIDI settings; Score Info (`settings.rs`)
 - [x] Paste Merge, Double Selection (`merge.rs`); Extend Selection; Fill Empty Measures (`fill.rs`)
 - [x] Add, Clear, Copy and Paste System and Pages (`systems.rs`)
 - [x] Dialogs as data (`form.rs`, `nightingale/lib/form_dialog.dart`): most new commands need no Dart

@@ -144,6 +144,14 @@ pub(super) fn system_at(score: &InterpretedScore, p: PagePoint) -> Option<System
     })
 }
 
+/// Put an object in a measure at a horizontal place on the page, in points.
+pub(super) fn move_to(score: &mut InterpretedScore, link: Link, x: f32) {
+    let left = crate::context::get_context_at(score, link, 1).measure_left;
+    if let Some(o) = score.get_mut(link) {
+        o.header.xd = ((x * 16.0) as i32 - left as i32).clamp(0, i16::MAX as i32) as Ddist;
+    }
+}
+
 /// Left edge of an object (`LinkOBJRECT(pL).left`), if it is not one that is
 /// attached to others.
 fn object_left(

@@ -374,7 +374,7 @@ fn relink(score: &mut InterpretedScore, link: Link, before: Link) {
     }
 }
 
-fn new_sync(score: &mut InterpretedScore, before: Link) -> Link {
+pub(super) fn new_sync(score: &mut InterpretedScore, before: Link) -> Link {
     let key = score.notes.keys().max().map_or(1, |k| k + 1);
     score.notes.insert(key, Vec::new());
     insert_object(score, before, SYNC_TYPE, key, 0, |header| {

@@ -3,12 +3,13 @@
 
 use super::{Done, Editor, PasteProblem};
 use crate::basic_types::Link;
+use crate::edit::clarify::{self, Clarified};
 use crate::edit::form::{Answers, Form};
 use crate::edit::multivoice::{self, Notation};
 use crate::edit::select::Selected;
 use crate::edit::transpose_key::{self, Also};
 use crate::edit::tuplets::{self, Fancy};
-use crate::edit::{barlines, note_at, MarkRef};
+use crate::edit::{barlines, note_at, MarkRef, NoteRef};
 use crate::ngl::interpret::ObjData;
 use crate::time_stamps::measure_of;
 use std::collections::BTreeSet;
@@ -82,6 +83,69 @@ impl Editor {
             super::commands::respace(score, &syncs);
             Ok(String::new())
         })
+    }
+
+    /// `ClarifyRhythm`: divide the selected notes, chords and rests that hide the beat.
+    pub(super) fn clarify_rhythm(&mut self) -> Result<Done, PasteProblem> {
+        let voices = self.selected_syncs(false);
+        let mut score = self.score().clone();
+        let mut notes = Vec::new();
+        let mut any = false;
+        let mut chosen: Vec<(Link, i8)> = Vec::new();
+        let mut tell = |text: &str| {
+            if !notes.iter().any(|n| n == text) {
+                notes.push(text.to_string());
+            }
+        };
+        for (voice, syncs) in voices {
+            for sync in syncs {
+                let mut new = vec![sync];
+                let did = clarify::clarify(&mut score, sync, voice, &mut new);
+                match did.map_err(|e| PasteProblem::Alert(self.alert(e)))? {
+                    Clarified::BadDuration => tell(
+                        "Nightingale can't clarify unknown duration notes or multibar rests; they \
+                         were left alone.",
+                    ),
+                    Clarified::InTuplet => tell(
+                        "Nightingale can't clarify notes/rests in tuplets; they were left alone.",
+                    ),
+                    Clarified::TooManyPieces => tell(
+                        "Can't clarify rhythm of a note/rest/chord: it needed too many pieces.",
+                    ),
+                    Clarified::Pieces(n) => any |= n > 1,
+                }
+                chosen.extend(new.into_iter().map(|s| (s, voice)));
+            }
+        }
+        let note = notes.join("\n\n");
+        if !any {
+            return Ok(Done { page: None, note });
+        }
+        let mut syncs: Vec<Link> = chosen.iter().map(|c| c.0).collect();
+        syncs.dedup();
+        let mut done = self.change_selected(|old| {
+            for &sync in &syncs {
+                if let Some(measure) = measure_of(&score, sync) {
+                    crate::time_stamps::fix_time_stamps(&mut score, measure);
+                }
+            }
+            super::commands::respace(&mut score, &syncs);
+            *old = score;
+            Ok(note)
+        })?;
+        done.page = done.page.or(Some(0));
+        let score = self.score();
+        let mut selected = Vec::new();
+        for (sync, voice) in chosen {
+            let key = score.get(sync).map_or(0, |o| o.header.first_sub_obj);
+            for (index, n) in score.get_notes(key).iter().enumerate() {
+                if n.voice == voice {
+                    selected.push(Selected::Note(NoteRef { sync, index }));
+                }
+            }
+        }
+        self.selected = selected;
+        Ok(done)
     }
 
     /// `SMRealign`

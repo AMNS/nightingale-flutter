@@ -515,9 +515,29 @@ pub fn respace_measure(score: &mut InterpretedScore, measure: Link) {
     respace_measures(score, measure, measure);
 }
 
+/// `doc->autoRespace`, in the score header: whether to respace whatever changes.
+const AUTO_RESPACE: usize = 1588;
+
+pub fn is_automatic(score: &InterpretedScore) -> bool {
+    let raw = score.score_header_raw.as_ref();
+    let raw = raw.filter(|h| h.len() == crate::doc_types::SCORE_HDR_SIZE_N105);
+    raw.is_none_or(|h| h[AUTO_RESPACE] != 0)
+}
+
+pub fn set_automatic(score: &mut InterpretedScore, on: bool) {
+    let raw = score.score_header_raw.as_mut();
+    let flag = raw.and_then(|h| h.get_mut(AUTO_RESPACE));
+    if let Some(flag) = flag.filter(|f| (**f != 0) != on) {
+        *flag = on as u8;
+    }
+}
+
 /// `RespaceBars`: respace the measures of one system from `first` to `last`, and fit
 /// the system around them. As in OG, all get the first one's `space_percent`.
 pub fn respace_measures(score: &mut InterpretedScore, first: Link, last: Link) {
+    if !is_automatic(score) {
+        return;
+    }
     let Some(ObjData::Measure(m)) = score.get(first).map(|o| &o.data) else {
         return;
     };

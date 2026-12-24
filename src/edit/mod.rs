@@ -12,6 +12,7 @@
 pub mod attached;
 pub mod barlines;
 pub mod beaming;
+pub mod clarify;
 pub mod clipboard;
 pub mod cross_system;
 pub mod durations;

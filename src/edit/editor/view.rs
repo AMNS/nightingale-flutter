@@ -208,8 +208,11 @@ impl Editor {
         Ok(done)
     }
 
-    /// Undoing can take the voice looked at out of the table.
-    pub(super) fn keep_look(&mut self) {
+    /// Settings that aren't undone: the voice looked at has to be in the score's table.
+    pub(super) fn keep_settings(&mut self) {
+        let on = self.auto_respace;
+        self.session
+            .change_quietly(|s| crate::respace::set_automatic(s, on));
         if let Some(look) = &mut self.look {
             let (part, number) = (look.part, look.number);
             look.voice = self

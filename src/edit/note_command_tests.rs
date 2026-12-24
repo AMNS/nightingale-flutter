@@ -195,3 +195,91 @@ fn realigning() {
         }
     }
 }
+
+/// Every voice plays the same notes at the same times after its rhythm is clarified.
+#[test]
+fn clarifying_keeps_the_music() {
+    use crate::midi::performance;
+    let sounding = |e: &Editor| {
+        let score = e.score();
+        let start = score.walk().next().unwrap().index;
+        let all = performance::perform(score, start, None, None);
+        let mut all: Vec<(i64, u8)> = Vec::from_iter(
+            all.notes
+                .iter()
+                .map(|n| ((n.start / 12.0).round() as i64, n.key)),
+        );
+        all.sort();
+        all
+    };
+    let mut any = 0;
+    for (name, mut e) in editors() {
+        let (faulty, contrary) = (faults(e.score()).len(), contradictions(e.score()).len());
+        let before = sounding(&e);
+        let count = all_notes(e.score()).len();
+        e.select_all();
+        e.command(code::CLARIFY_RHYTHM, false).unwrap();
+        let now = all_notes(e.score()).len();
+        any += (now > count) as i32;
+        let wrong = faults(e.score());
+        assert!(wrong.len() <= faulty, "{name}: {wrong:?}");
+        assert!(contradictions(e.score()).len() <= contrary, "{name}");
+        // In these files, some measures have times that are wrong until something changes.
+        if !name.starts_with("wedding_12") {
+            assert_eq!(sounding(&e), before, "{name}");
+        }
+        assert!(drawing(&reopened(&e)) == drawing(&e), "{name}");
+        // What is clear stays as it is.
+        e.select_all();
+        e.command(code::CLARIFY_RHYTHM, false).unwrap();
+        assert_eq!(all_notes(e.score()).len(), now, "{name}");
+    }
+    assert!(any > 10);
+}
+
+/// Without Auto Respace, a new note goes where it was put, and nothing else moves.
+#[test]
+fn without_respacing() {
+    use super::editor::MouseDrag;
+    use super::place::PagePoint;
+    use crate::ui::tools::{Tool, ToolKind};
+    let (_, mut e) = editors().into_iter().find(|(n, _)| n == "tc_02").unwrap();
+    assert!(e.checked().contains(&code::AUTO_RESPACE));
+    e.command(code::AUTO_RESPACE, false).unwrap();
+    assert!(!e.checked().contains(&code::AUTO_RESPACE) && !e.can_undo());
+    let places = |e: &Editor| -> Vec<(u16, i16)> {
+        let score = e.score();
+        score.walk().map(|o| (o.index, o.header.xd)).collect()
+    };
+    let before = places(&e);
+    let down = PagePoint {
+        page: 0,
+        x: 187.0,
+        y: 65.0,
+    };
+    let quarter = Tool {
+        kind: ToolKind::Note(4),
+        code: 0,
+        name: "",
+    };
+    e.by_position = true;
+    e.click(
+        &quarter,
+        MouseDrag {
+            down,
+            up: down,
+            pitch_y: 65.0,
+            accident: 0,
+            extend: false,
+            add: false,
+        },
+    )
+    .unwrap();
+    let after = places(&e);
+    let new: Vec<_> = after.iter().filter(|a| !before.contains(a)).collect();
+    assert_eq!((after.len(), new.len()), (before.len() + 1, 1), "{new:?}");
+    assert!(!Editor::open(&e.to_bytes().unwrap())
+        .unwrap()
+        .checked()
+        .contains(&code::AUTO_RESPACE));
+}

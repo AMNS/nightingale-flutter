@@ -73,6 +73,8 @@ pub mod code {
     pub const PART_MIDI: i32 = 820;
     /// The second dialog of Define Text Styles
     pub const TEXT_STYLE: i32 = 10506;
+    pub const AUTO_RESPACE: i32 = 519;
+    pub const CLARIFY_RHYTHM: i32 = 604;
     pub const REALIGN: i32 = 518;
     pub const MULTIBAR_RESTS: i32 = 606;
     pub const TRANSPOSE_KEY: i32 = 611;
@@ -139,6 +141,8 @@ impl Editor {
             (code::MEASURE_NUMBERS, true),
             (code::PAGE_NUMBERS, true),
             (code::PART_MIDI, true),
+            (code::AUTO_RESPACE, true),
+            (code::CLARIFY_RHYTHM, notes),
             (code::REALIGN, !self.selected.is_empty()),
             (code::MULTIBAR_RESTS, self.has_long_rest()),
             (code::TRANSPOSE_KEY, self.is_before_first()),
@@ -229,6 +233,12 @@ impl Editor {
             code::ADD_SYSTEM => self.add_system(None),
             code::ADD_PAGE => self.add_page(),
             code::REALIGN => self.realign(),
+            code::AUTO_RESPACE => {
+                self.auto_respace ^= true;
+                self.keep_settings();
+                Ok(Done::default())
+            }
+            code::CLARIFY_RHYTHM => self.clarify_rhythm(),
             code::TRANSPOSE_KEY => Err(PasteProblem::Alert(
                 "To use Transpose Key, select initial clefs, key signatures, and/or time \
                  signatures in the first system (and nothing else). Every staff that has any of \
@@ -267,6 +277,7 @@ impl Editor {
     pub fn checked(&self) -> Vec<i32> {
         let transposed = performance::is_transposed(self.score());
         let mut on = self.shown_specially();
+        on.extend(self.auto_respace.then_some(code::AUTO_RESPACE));
         on.extend(transposed.then_some(code::TRANSPOSED_SCORE));
         on
     }

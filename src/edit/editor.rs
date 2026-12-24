@@ -131,6 +131,8 @@ pub struct Editor {
     /// What the View menu has on, but for the voice looked at
     view: View,
     look: Option<LookAt>,
+    /// Whether measures are respaced when something in them changes
+    auto_respace: bool,
     /// Which text style is being defined, by its place in the menu
     style: usize,
     /// The command that goes on after the last one, for what takes two dialogs
@@ -152,6 +154,7 @@ impl Editor {
         let file = NglFile::read_from_bytes(bytes).map_err(|e| e.to_string())?;
         let score = interpret_heap(&file).map_err(|e| e.to_string())?;
         let view = view::saved(&score);
+        let auto_respace = respace::is_automatic(&score);
         Ok(Self {
             session: EditSession::new(score),
             selected: Vec::new(),
@@ -164,6 +167,7 @@ impl Editor {
             muted: None,
             view,
             look: None,
+            auto_respace,
             style: 0,
             next: None,
         })
@@ -387,8 +391,25 @@ impl Editor {
             voice: self.look.map(|l| l.voice),
         };
         match place::note_entry(self.score(), &click) {
-            Some(op) => self.apply(op, page).map(Some),
+            Some(op) => {
+                let done = self.apply(op, page)?;
+                if !self.auto_respace {
+                    self.put_at(mouse.down);
+                }
+                Ok(Some(done))
+            }
             None => Ok(None),
+        }
+    }
+
+    /// Without Auto Respace, a new sync goes where the click was.
+    fn put_at(&mut self, at: PagePoint) {
+        let [Selected::Note(note)] = self.selected[..] else {
+            return;
+        };
+        if place::notes_of(self.score(), note.sync).len() == 1 {
+            self.session
+                .change_quietly(|score| place::move_to(score, note.sync, at.x));
         }
     }
 
@@ -1261,7 +1282,7 @@ impl Editor {
         let page = self.undo_pages.pop().filter(|_| self.session.undo())?;
         self.redo_pages.push(page);
         self.selected.clear();
-        self.keep_look();
+        self.keep_settings();
         Some(page)
     }
 
@@ -1270,7 +1291,7 @@ impl Editor {
         let page = self.redo_pages.pop().filter(|_| self.session.redo())?;
         self.undo_pages.push(page);
         self.selected.clear();
-        self.keep_look();
+        self.keep_settings();
         Some(page)
     }
 
@@ -1288,7 +1309,7 @@ impl Editor {
 
     /// Text of the alert for an edit that was refused; from OG's 'STR#' 266 where
     /// it has one.
-    fn alert(&self, error: EditError) -> String {
+    pub(super) fn alert(&self, error: EditError) -> String {
         let voice_name = |v: i8| super::notes::user_voice(self.score(), v);
         match error {
             EditError::Unison(_) => "Nightingale can't handle chords containing unisons.".into(),
