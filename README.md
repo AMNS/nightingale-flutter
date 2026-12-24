@@ -106,8 +106,8 @@ generates the Dart side of the Rust API when it is out of date, and starts the a
 (`nightingale/`). `make help` lists the other commands. On Linux, building needs
 `libasound2-dev` for sound, besides what Flutter needs.
 
-After changing `nightingale/rust/src/api/`, commit what `make bindings` changes in
-`nightingale/lib/src/rust/api/`. The `frb_generated` files are not committed.
+What is in `nightingale/lib/src/rust/` is made from `nightingale/rust/src/api/` by
+`make bindings`, and is not in git.
 
 ### OG comparison renders
 

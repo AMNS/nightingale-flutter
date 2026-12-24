@@ -45,5 +45,6 @@ app.*.map.json
 /android/app/release
 
 # flutter_rust_bridge generated files (CI regenerates with caching)
-lib/src/rust/frb_generated*.dart
+lib/src/rust/*
+!lib/src/rust/.gitkeep
 rust/src/frb_generated*.rs
