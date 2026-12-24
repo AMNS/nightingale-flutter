@@ -16,6 +16,7 @@ abstract final class Command {
   static const save = 207;
   static const saveAs = 208;
   static const revert = 209;
+  static const importMidi = 211;
   static const exportMidi = 212;
   static const openNotelist = 215;
   static const print = 220;

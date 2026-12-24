@@ -9,6 +9,7 @@ import 'src/rust/api/editor.dart';
 import 'src/rust/api/score.dart';
 import 'src/rust/frb_generated.dart';
 import 'file_dialogs.dart';
+import 'form_dialog.dart';
 import 'menus.dart';
 import 'score_editor.dart';
 import 'compare_screen.dart';
@@ -212,6 +213,7 @@ class _ScoreBrowserState extends State<ScoreBrowser> {
       Command.open: MenuCommand(_openFile),
       Command.openReadOnly: MenuCommand(() => _openFile(readOnly: true)),
       Command.openNotelist: MenuCommand(_openFile),
+      Command.importMidi: MenuCommand(_openFile),
       Command.close: MenuCommand(shown ? _close : null),
       Command.closeAll: MenuCommand(shown ? _close : null),
       Command.revert: MenuCommand(
@@ -329,7 +331,36 @@ class _ScoreBrowserState extends State<ScoreBrowser> {
   /// Ask for a file, and open it.
   Future<void> _openFile({bool readOnly = false}) async {
     final path = await askOpenPath(context);
-    if (path != null && mounted) await _openPath(path, readOnly: readOnly);
+    if (path == null || !mounted) return;
+    if (RegExp(r'\.midi?$', caseSensitive: false).hasMatch(path)) {
+      return _importMidi(path);
+    }
+    await _openPath(path, readOnly: readOnly);
+  }
+
+  /// Ask how to transcribe a MIDI file, and open what comes of it as a new score.
+  Future<void> _importMidi(String path) async {
+    final Uint8List bytes;
+    try {
+      bytes = await File(path).readAsBytes();
+    } catch (e) {
+      setState(() => _status = 'Error loading $path: $e');
+      return;
+    }
+    if (!mounted) return;
+    final asked = midiForm(data: bytes, name: path.split('/').last);
+    final form = asked.form;
+    if (form == null) {
+      setState(() => _status = asked.alert);
+      return;
+    }
+    final answers = await askForm(context, form);
+    if (answers == null || !mounted) return;
+    await _load(
+      title: _titleOf(path),
+      read: () async => bytes,
+      answers: answers,
+    );
   }
 
   Future<void> _close() async {
@@ -373,6 +404,7 @@ class _ScoreBrowserState extends State<ScoreBrowser> {
     int index = -1,
     String? path,
     bool readOnly = false,
+    List<String> answers = const [],
   }) async {
     if (_loading || !await _discardChanges() || !mounted) return;
     setState(() {
@@ -391,7 +423,7 @@ class _ScoreBrowserState extends State<ScoreBrowser> {
       final isNotelist = bytes.isNotEmpty && bytes.first == 0x25;
       debugPrint('[Nightingale] Loading $title (${bytes.length} bytes)');
 
-      final opened = await editorOpen(data: bytes);
+      final opened = await editorOpen(data: bytes, answers: answers);
       if (opened.alert.isNotEmpty) throw opened.alert;
       final open = editorPages();
       final count = open.count;

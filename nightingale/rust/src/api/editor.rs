@@ -8,13 +8,14 @@ use nightingale_core::edit::durations::{NewDuration, SetDuration};
 use nightingale_core::edit::editor::{
     save_file, write_file, Done, Editor, MouseDrag, PasteProblem, Picture, PlayWhat,
 };
-use nightingale_core::edit::form::{Field, Kind};
+use nightingale_core::edit::form::{Field, Form, Kind};
 use nightingale_core::edit::pitches::Change;
 use nightingale_core::edit::place::{self, PagePoint, PageRect};
 use nightingale_core::edit::reformat::Reformat;
 use nightingale_core::edit::select;
 use nightingale_core::edit::texts::{self, NewTempo, NewText, TextPlace};
 use nightingale_core::midi::export::export_to_midi;
+use nightingale_core::midi::import::{is_midi, MidiFile};
 use nightingale_core::midi::player::{Request, Sequence};
 use nightingale_core::ngl::interpret::TextStyle;
 use nightingale_core::obj_types::GraphicType;
@@ -181,12 +182,14 @@ fn act(action: impl FnOnce(&mut Editor) -> Result<Option<usize>, String>) -> Edi
     }
 }
 
-/// Open the contents of an .ngl or Notelist file, or a new score if there are none, in place of any score open before.
-pub fn editor_open(data: Vec<u8>) -> EditorStateDto {
+/// Open the contents of an .ngl or Notelist file, or a new score if there are none, in place of
+/// any score open before. For a MIDI file, `answers` are those to `midi_form`.
+pub fn editor_open(data: Vec<u8>, answers: Vec<String>) -> EditorStateDto {
     // Notelists are text that starts with a percent sign.
     let opened = match data.first() {
         None => Editor::new_score(),
         Some(b'%') => Editor::open_notelist(&data),
+        _ if is_midi(&data) => Editor::open_midi(&data, &answers),
         _ => Editor::open(&data),
     };
     let alert = opened.as_ref().err().cloned();
@@ -433,7 +436,29 @@ pub struct FieldDto {
 /// What a menu command asks for before it does anything, or null.
 #[flutter_rust_bridge::frb(sync)]
 pub fn editor_form(code: i32) -> Option<FormDto> {
-    let form = editor().as_ref()?.form(code)?;
+    editor().as_ref()?.form(code).map(form_dto)
+}
+
+/// What to ask before a MIDI file is imported, or what is wrong with it.
+#[derive(Debug, Clone)]
+pub struct MidiFormDto {
+    pub form: Option<FormDto>,
+    pub alert: String,
+}
+
+/// Import MIDI File: what to ask. The answers go to `editor_open`.
+#[flutter_rust_bridge::frb(sync)]
+pub fn midi_form(data: Vec<u8>, name: String) -> MidiFormDto {
+    match MidiFile::read(&data) {
+        Ok(file) => MidiFormDto {
+            form: Some(form_dto(file.form(&name))),
+            alert: String::new(),
+        },
+        Err(alert) => MidiFormDto { form: None, alert },
+    }
+}
+
+fn form_dto(form: Form) -> FormDto {
     let field = |f: Field| {
         let (mut options, mut range) = (Vec::new(), (0.0, 0.0));
         let kind = match f.kind {
@@ -467,11 +492,11 @@ pub fn editor_form(code: i32) -> Option<FormDto> {
             max: range.1,
         }
     };
-    Some(FormDto {
+    FormDto {
         title: form.title,
         fields: form.fields.into_iter().map(field).collect(),
         ok: form.ok,
-    })
+    }
 }
 
 /// Do a menu command with the answers to its form: one for each field but text to read.
