@@ -45,8 +45,24 @@ pub struct PlayedNote {
     /// MIDI note number.
     pub key: u8,
     pub velocity: u8,
-    /// MIDI channel, from 0
-    pub channel: u8,
+    /// The number of its part, from 1. Each has a sound, even if they are all on one MIDI
+    /// channel.
+    pub part: u8,
+}
+
+/// What a part sounds like
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Sound {
+    /// From 0, one less than what OG shows
+    Patch(u8),
+    Drums,
+}
+
+/// What to play for a note that is being entered
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct FeedbackNote {
+    pub key: u8,
+    pub sound: Sound,
 }
 
 /// A MIDI controller or program, from a Graphic
@@ -58,6 +74,8 @@ pub enum Control {
     Pan(u8),
     /// From 0, one less than what OG shows
     Patch(u8),
+    /// Those of a part on MIDI's channel for them
+    Drums,
 }
 
 impl Control {
@@ -78,11 +96,11 @@ impl Control {
     }
 }
 
-/// When a controller changes, on what channel
+/// When a controller changes, for what part
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct PlayedControl {
     pub start: f64,
-    pub channel: u8,
+    pub part: u8,
     pub control: Control,
 }
 
@@ -225,9 +243,46 @@ pub(super) fn velocity(score: &InterpretedScore, note: &ANote, balance: bool) ->
 
 /// What to play while a note that is `note_num` is being entered or moved on a staff.
 /// `None` if the score is set not to.
-pub fn feedback_key(score: &InterpretedScore, staffn: i8, note_num: i16) -> Option<u8> {
+pub fn feedback_note(score: &InterpretedScore, staffn: i8, note_num: i16) -> Option<FeedbackNote> {
     let wanted = settings(score).feedback;
-    wanted.then(|| sounding(score, staffn, note_num))
+    wanted.then(|| FeedbackNote {
+        key: sounding(score, staffn, note_num),
+        sound: part_of(score, staffn).map_or(Sound::Patch(0), |p| sound(score, p)),
+    })
+}
+
+/// The number of a staff's part, from 1
+fn part_number(score: &InterpretedScore, staffn: i8) -> u8 {
+    let parts = score.part_infos.iter().filter(|p| p.first_staff > 0);
+    let number = parts.take_while(|p| p.last_staff < staffn).count() + 1;
+    number.min(u8::MAX as usize) as u8
+}
+
+/// `CMMIDIProgram`: a part has its own sound if the score is set to have that. Otherwise it is
+/// the piano. OG has drums on their usual channel, since they are part of the system.
+fn sound(score: &InterpretedScore, part: &PartInfo) -> Sound {
+    let raw = score.score_header_raw.as_deref().unwrap_or(&[]);
+    let dont_send = raw.get(BITS).is_some_and(|b| b & 0x40 != 0);
+    if !settings(score).poly_timbral || dont_send {
+        Sound::Patch(0)
+    } else if part.channel == 10 {
+        Sound::Drums
+    } else {
+        Sound::Patch(part.patch_num.clamp(1, 128) - 1)
+    }
+}
+
+/// What each part starts with
+fn sounds(score: &InterpretedScore) -> Vec<(u8, Control)> {
+    let parts = score.part_infos.iter().filter(|p| p.first_staff > 0);
+    let all = parts.map(|p| {
+        let control = match sound(score, p) {
+            Sound::Patch(patch) => Control::Patch(patch),
+            Sound::Drums => Control::Drums,
+        };
+        (part_number(score, p.first_staff), control)
+    });
+    all.collect()
 }
 
 /// `Tempo2TimeScale`: PDUR ticks per minute.
@@ -346,7 +401,7 @@ pub fn perform(
     // When the first note is
     let mut offset = None;
     // Controllers wait for the next sync that is played.
-    let mut waiting: Vec<(u8, Control)> = Vec::new();
+    let mut waiting: Vec<(u8, Control)> = sounds(score);
 
     for obj in score.walk() {
         started |= obj.index == from;
@@ -357,7 +412,7 @@ pub fn perform(
                 // Patches are in effect before where it starts too.
                 let control = Control::of(g);
                 let control = control.filter(|c| started || matches!(c, Control::Patch(_)));
-                waiting.extend(control.map(|c| (channel(score, g.ext_header.staffn), c)));
+                waiting.extend(control.map(|c| (part_number(score, g.ext_header.staffn), c)));
             }
             ObjData::Sync(s) => {
                 let start = measure + s.time_stamp as i64;
@@ -392,9 +447,9 @@ pub fn perform(
                 let controls = waiting.drain(..);
                 result
                     .controls
-                    .extend(controls.map(|(channel, control)| PlayedControl {
+                    .extend(controls.map(|(part, control)| PlayedControl {
                         start: start_ms - offset,
-                        channel,
+                        part,
                         control,
                     }));
                 for (_, note) in notes {
@@ -411,7 +466,7 @@ pub fn perform(
                         // later are not known yet.
                         end: end as f64,
                         key: key(score, note),
-                        channel: channel(score, note.header.staffn),
+                        part: part_number(score, note.header.staffn),
                         velocity: (velocity(score, note, true) as i32 + louder).clamp(1, 127) as u8,
                     });
                 }

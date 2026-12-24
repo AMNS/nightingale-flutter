@@ -51,6 +51,8 @@
 - [x] Opening and saving any file, MIDI export, asking before quitting with changes
 - [x] Sound: notes as they are entered and dragged; Play Entire, Continue Play and Play Selection
       (`src/midi/performance.rs`, `player.rs`, `synth.rs`, `nightingale/rust/src/audio.rs`)
+- [x] Instruments from a SoundFont, FluidR3 Mono (`src/midi/synth.rs`): each part has its patch, or
+      drums if it is on channel 10. OG has those of the system
 - [x] Mute Part, Relative Playback Speed, Transposed Score
 - [x] New; Notelists open as scores to edit (`src/notelist/editable.rs`)
 - [x] MIDI keyboards: Step Record Insert and Merge, MIDI Thru (`src/edit/record.rs`,

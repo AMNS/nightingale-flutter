@@ -170,7 +170,7 @@ fn below(p: PagePoint) -> MouseDrag {
 }
 
 /// Pedals and pan settings are heard, and are in MIDI files, before the notes they are at. A
-/// pedal that goes up and down on one note is down after it.
+/// pedal that goes up and down on one note is down after it. The part's sound is set first.
 #[test]
 fn controllers_are_played_and_exported() {
     let mut e = four_notes();
@@ -188,6 +188,7 @@ fn controllers_are_played_and_exported() {
     let played = e.perform(PlayWhat::Entire);
     let what: Vec<_> = played.controls.iter().map(|c| c.control).collect();
     let expected = [
+        Control::Patch(0),
         Control::Pedal(true),
         Control::Pan(20),
         Control::Pedal(false),
@@ -197,7 +198,7 @@ fn controllers_are_played_and_exported() {
     assert_eq!(what, expected);
     let at = |i: usize| played.syncs[i].start;
     let when: Vec<_> = played.controls.iter().map(|c| c.start).collect();
-    assert_eq!(when, [at(0), at(1), at(2), at(2), at(3)]);
+    assert_eq!(when, [at(0), at(0), at(1), at(2), at(2), at(3)]);
 
     let file = MidiExporter::of(e.score(), None);
     let controls = file.track(1).iter().filter_map(|(_, m)| match m {
@@ -205,7 +206,7 @@ fn controllers_are_played_and_exported() {
         _ => None,
     });
     let controls: Vec<_> = controls.collect();
-    assert_eq!(controls[1..], expected);
+    assert_eq!(controls[1..], expected[1..]);
     assert!(matches!(controls[0], Control::Patch(_)));
 }
 

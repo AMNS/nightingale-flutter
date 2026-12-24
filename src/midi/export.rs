@@ -225,6 +225,8 @@ impl MidiEvent {
                 Control::Pedal(down) => out.extend([0xB0 | channel, 64, 127 * *down as u8]),
                 Control::Pan(to) => out.extend([0xB0 | channel, 10, *to]),
                 Control::Patch(patch) => out.extend([0xC0 | channel, *patch]),
+                // Drums are what their channel is for.
+                Control::Drums => {}
             },
             Self::TrackName(name) => {
                 let bytes: Vec<u8> = name.bytes().take(255).collect();

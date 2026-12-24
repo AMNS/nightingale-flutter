@@ -17,7 +17,7 @@ use crate::edit::reformat::{self, Reformat};
 use crate::edit::select::{self, Selected};
 use crate::edit::{apply_to, barlines, merge, place, remove_all, signs, EditOp, NoteRef};
 use crate::midi::import::{self, Note, Quantum, Recorded};
-use crate::midi::performance::{self, PlayedNote, Tempi};
+use crate::midi::performance::{self, Control, Performance, PlayedControl, PlayedNote, Tempi};
 use crate::ngl::interpret::{InterpretedScore, ObjData};
 use crate::prefs;
 use crate::respace::respace_measures;
@@ -375,16 +375,16 @@ impl Editor {
     }
 
     /// What to play while recording: the metronome, and for Record Merge, the score.
-    pub fn take_sequence(&self) -> Vec<PlayedNote> {
+    pub fn take_sequence(&self) -> Performance {
+        let mut heard = Performance::default();
         let Some(take) = &self.take else {
-            return Vec::new();
+            return heard;
         };
         let score = self.score();
         let tempi = Tempi::of(score);
         let begin = tempi.milliseconds(take.start as i64);
         let when =
             |ticks: i32| take.lead + (tempi.milliseconds(ticks as i64) - begin) / take.percent;
-        let mut notes = Vec::new();
         if take.merge {
             let played = performance::perform(score, take.before, None, self.muted);
             // Its times are from the first note that is heard.
@@ -396,23 +396,36 @@ impl Editor {
                 Some(measure_time(score, measure_of(score, s.sync)?) + data.time_stamp as i32)
             });
             let from = first.map_or(0.0, when);
-            notes.extend(played.notes.iter().map(|n| PlayedNote {
+            heard
+                .controls
+                .extend(played.controls.iter().map(|c| PlayedControl {
+                    start: from + c.start / take.percent,
+                    ..*c
+                }));
+            heard.notes.extend(played.notes.iter().map(|n| PlayedNote {
                 start: from + n.start / take.percent,
                 end: from + n.end / take.percent,
                 ..*n
             }));
         }
         if !choices(|c| c.metronome) {
-            return notes;
+            return heard;
         }
+        // Like a part after all others
+        let part = score.part_infos.len() as u8;
+        heard.controls.push(PlayedControl {
+            start: 0.0,
+            part,
+            control: Control::Drums,
+        });
         let click = prefs::with(|p| p.recording.metronome);
         let mut add = |at: f64| {
-            notes.push(PlayedNote {
+            heard.notes.push(PlayedNote {
                 start: at,
                 end: at + click.duration.max(1) as f64,
                 key: click.key.clamp(1, 127) as u8,
                 velocity: click.velocity.clamp(1, 127) as u8,
-                channel: 9,
+                part,
             })
         };
         let sig = |link: Link| time_sig_at(score, link, take.target.staffn).unwrap_or((4, 4));
@@ -438,7 +451,7 @@ impl Editor {
             }
         }
         (0..MANY_BEATS).for_each(|i| add(when(at + i * beat)));
-        notes
+        heard
     }
 
     /// `maxMS`: how long a take can last, in milliseconds, or `None` if there is no limit.
