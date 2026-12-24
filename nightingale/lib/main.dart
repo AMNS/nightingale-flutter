@@ -64,6 +64,25 @@ class NightingaleApp extends StatelessWidget {
 
 // ── Score browser: sidebar + viewer ──────────────────────────────
 
+/// Where the fonts or the instruments (`sounds`) are: in the project, or in the app.
+String? findAssets(String name) {
+  final root = projectRoot();
+  final beside = File(Platform.resolvedExecutable).parent.path;
+  final places = [
+    if (root.isNotEmpty) ...[
+      '$root/assets/$name',
+      '$root/nightingale/assets/$name',
+    ],
+    '$beside/../Frameworks/App.framework/Resources/flutter_assets/assets/$name',
+    '$beside/data/flutter_assets/assets/$name',
+  ];
+  final found = places.where((p) => Directory(p).existsSync()).firstOrNull;
+  if (found == null) {
+    debugPrint('[Nightingale] WARNING: could not find the $name');
+  }
+  return found;
+}
+
 class ScoreBrowser extends StatefulWidget {
   final List<String> files;
 
@@ -216,23 +235,10 @@ class _ScoreBrowserState extends State<ScoreBrowser> {
     return KeyEventResult.handled;
   }
 
-  /// Where the fonts are: in the project, or in the app.
   void _resolveFontDir() {
-    final root = projectRoot();
-    final beside = File(Platform.resolvedExecutable).parent.path;
-    final places = [
-      if (root.isNotEmpty) '$root/assets/fonts',
-      '$beside/../Frameworks/App.framework/Resources/flutter_assets/assets/fonts',
-      '$beside/data/flutter_assets/assets/fonts',
-    ];
-    final found = places.where((p) => Directory(p).existsSync()).firstOrNull;
-    if (found == null) {
-      debugPrint('[Nightingale] WARNING: could not find the fonts');
-    }
-    _fontDir = found ?? '';
-    if (found != null) {
-      loadSounds(folder: '${Directory(found).parent.path}/sounds');
-    }
+    _fontDir = findAssets('fonts') ?? '';
+    final sounds = findAssets('sounds');
+    if (sounds != null) loadSounds(folder: sounds);
   }
 
   /// `DocumentSaved`: ask whether to save changes, and do so. False if not to go on.

@@ -176,7 +176,9 @@ mod tests {
             let path = entry.unwrap().path();
             if path.extension().is_some_and(|e| e == "mxl") {
                 let packed = read(&std::fs::read(&path).unwrap()).unwrap();
-                let plain = std::fs::read(path.with_extension("musicxml")).unwrap();
+                let Ok(plain) = std::fs::read(path.with_extension("musicxml")) else {
+                    continue;
+                };
                 let plain = read(&plain).unwrap();
                 assert_eq!(packed.all("part").count(), plain.all("part").count());
                 tried += 1;

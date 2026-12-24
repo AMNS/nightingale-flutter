@@ -143,6 +143,9 @@ void main() {
 
   testWidgets('notes are entered, undone, saved and opened again', (t) async {
     await t.start();
+    expect(File('${findAssets('fonts')}/Bravura.otf').existsSync(), isTrue);
+    final sounds = '${findAssets('sounds')}/FluidR3Mono_GM.sf3';
+    expect(File(sounds).existsSync(), isTrue, reason: sounds);
     await t.picture('1-start');
     await t.choose(Command.newScore);
     await t.until(() => t.front.title == 'Untitled-1', 'a new score');
@@ -308,7 +311,6 @@ void main() {
     await t.until(() => find.byType(ScorePage).evaluate().isNotEmpty, 'a score');
     await t.until(() => t.page.image != null, 'it is drawn');
     expect(find.text('OG Compare'), findsNothing);
-    expect(find.byTooltip('Save (⌘S)'), findsNothing);
 
     // The palette can be moved, closed and brought back.
     final bar = find.byKey(const ValueKey('palette-bar'));

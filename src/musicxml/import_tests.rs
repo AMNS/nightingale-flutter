@@ -133,13 +133,18 @@ fn samples_keep_their_music() {
         let (editor, _) = Editor::open_musicxml(&bytes).unwrap();
         let new = file::read(export_musicxml(editor.score()).as_bytes()).unwrap();
         let (all, other) = compare(&old, &new);
-        assert_eq!(other, 0, "{name}: of {all} notes");
+        // Finale wrote a half note of two and a half beats there, for a bar of over four.
+        let odd = name.starts_with("NothingBetter") as usize;
+        assert_eq!(other, odd, "{name}: of {all} notes");
         for what in ["tie", "beam", "lyric", "fermata", "staccato"] {
             // OG's fonts have no Japanese, and one lyric is only a line that goes on.
             if what == "lyric" && ["Echigo", "Chant"].iter().any(|n| name.starts_with(n)) {
                 continue;
             }
-            assert_eq!(count(&old, what), count(&new, what), "{name}: {what}");
+            // Two of its ties never end.
+            let gone = if what == "tie" { 2 * odd } else { 0 };
+            let old = count(&old, what) - gone;
+            assert_eq!(old, count(&new, what), "{name}: {what}");
         }
     }
 }
@@ -339,4 +344,52 @@ fn ledger_lines_do_not_touch() {
     assert_eq!(high[1], plain[1] + 5);
     assert_eq!(high[2] - high[1], plain[2] - plain[1]);
     assert_eq!(high[3] - high[2], plain[3] - plain[2]);
+}
+
+/// Movement III of "nothing better to do on a monday afternoon", from Finale 2009
+#[test]
+fn a_quartet_looks_like_its_file() {
+    let path = files("musicxml_examples/xmlsamples", &["mxl"]).into_iter();
+    let path = { path }.find(|p| p.to_string_lossy().contains("NothingBetter"));
+    let bytes = std::fs::read(path.unwrap()).unwrap();
+    let (editor, _) = Editor::open_musicxml(&bytes).unwrap();
+    let score = editor.score();
+
+    // The distance between staves is said for all of them at once.
+    let staves = score.staffs.values().next().unwrap();
+    let gap = staves[1].staff_top - staves[0].staff_top - staves[0].staff_height;
+    let gap = gap as f32 / staves[0].staff_height as f32;
+    assert!((gap - 93.0 / 40.0).abs() < 0.05, "{gap}");
+
+    // The page's number isn't a text too.
+    let texts: Vec<&str> = score.graphic_strings.values().map(|s| &**s).collect();
+    assert!(texts.iter().any(|t| t.contains("Movement III")));
+    assert!(!texts.iter().any(|t| t.trim_matches('\0') == "1"));
+
+    // Numbers of tuplets are close to the notes and stems, and don't touch them.
+    let mut tuplets = 0;
+    for o in score.walk() {
+        let ObjData::Tuplet(t) = &o.data else {
+            continue;
+        };
+        let space = staves[0].staff_height / 4;
+        let (mut top, mut bottom) = (0, 4 * space);
+        for n in &score.tuplets[&o.header.first_sub_obj] {
+            let notes = crate::edit::place::notes_of(score, n.tp_sync);
+            for n in notes.iter().filter(|n| n.voice == t.voice && !n.rest) {
+                top = top.min(n.yd).min(n.ystem);
+                bottom = bottom.max(n.yd).max(n.ystem);
+            }
+        }
+        let away = match t.yd_first > 0 {
+            true => t.yd_first - bottom,
+            false => top - t.yd_first,
+        };
+        assert!(
+            (space / 2..=2 * space + 2).contains(&away),
+            "{away} of {space}"
+        );
+        tuplets += 1;
+    }
+    assert!(tuplets > 100, "{tuplets}");
 }

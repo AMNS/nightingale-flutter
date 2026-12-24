@@ -1343,53 +1343,23 @@ fn draw_tremolo_slashes(
     // TREMSLASHLW_DFLT = 25 (Initialize.cp), config.tremSlashLW * lnSpace / 100
     let slash_thick = 25.0 * lnspace / 100.0;
 
-    // Slash spacing (6 eighth-spaces between slash centers)
-    let slash_leading = if stem_down {
-        6.0 * eighth_sp
-    } else {
-        -6.0 * eighth_sp
+    // From the end of the stem towards the note, and across the stem
+    let (slash_leading, dxpos, dypos) = match stem_down {
+        true => (-6.0, -5.0, -8.0),
+        false => (6.0, 4.0, 8.0),
     };
-
-    // Horizontal offset from stem position
-    let dxpos = if is_whole {
-        0.0 // centered for whole notes
-    } else if stem_down {
-        4.0 * eighth_sp
-    } else {
-        -5.0 * eighth_sp
-    };
-
-    // Vertical offset from ystem
-    let dypos = if stem_down {
-        8.0 * eighth_sp
-    } else {
-        -8.0 * eighth_sp
-    };
-
-    let base_x = note_x + dxpos;
-    let base_y = ystem_y + dypos;
-
+    let base_x = note_x + if is_whole { 0.0 } else { dxpos * eighth_sp };
+    let base_y = ystem_y + dypos * eighth_sp;
     for i in 0..n_slashes {
-        let cy = base_y + (i as f32) * slash_leading;
-        // Slash goes from (x, cy + half_height) to (x + width, cy - half_height)
-        // for stem-up, or mirrored for stem-down
-        if stem_down {
-            renderer.line(
-                base_x,
-                cy + slash_height,
-                base_x + slash_width,
-                cy - slash_height,
-                slash_thick,
-            );
-        } else {
-            renderer.line(
-                base_x,
-                cy - slash_height,
-                base_x + slash_width,
-                cy + slash_height,
-                slash_thick,
-            );
-        }
+        // They all go up to the right.
+        let y = base_y + i as f32 * slash_leading * eighth_sp;
+        renderer.line(
+            base_x,
+            y,
+            base_x + slash_width,
+            y - slash_height,
+            slash_thick,
+        );
     }
 }
 

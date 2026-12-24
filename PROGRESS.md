@@ -58,9 +58,6 @@
 - [x] MIDI keyboards: Step Record Insert and Merge, MIDI Thru (`src/edit/record.rs`,
       `src/edit/editor/step.rs`, `nightingale/rust/src/keyboard.rs`)
 - [x] Record Insert, Record Merge, Transcribe Recording and the metronome (`src/edit/editor/take.rs`)
-- N101 and N102 files open here, though not in OG 6.0. Settings in their headers are lost when they
-  are saved, and those with dynamics can't be saved once edited
-
 ### What is left of Nightingale 6.0
 The version to match is the last of `develop` (15 June 2024, "to be build 52" of 6.0), from
 doc/DetailedVersionHistory_2012ToPresent.txt and a comparison of its resources with 5.6's.
@@ -112,11 +109,22 @@ doc/DetailedVersionHistory_2012ToPresent.txt and a comparison of its resources w
       from grace notes, and scripts that OG's fonts don't have. All the samples and our own exports
       come back with the same notes, ties, and beams
 - [x] Ties and slurs of Notelists are objects, as in OG (`CreateAllTies`, `IICreateAllSlurs`)
+- [x] From an import of an old Finale file: tuplets go where the file has them, close to the beams;
+      one distance for all staves; `relative-x`; no second page number
 - [ ] Try both ways with Sibelius and Dorico
 
 ### Later: Optical Music Recognition
 - [ ] Open a scan, by way of a program that writes MusicXML (Audiveris, for one, run as a program of
       its own: it has another license), or a recognizer of our own
+
+### Later: Swift Package Manager on the Mac
+- [ ] Flutter warns that the plugin `rust_lib_nightingale` (`nightingale/rust_builder/macos`) has only a
+      podspec, and will refuse that in a future version. It needs a `Package.swift`
+
+### Someday, very low priority: upgrading N101 and N102 files
+- [ ] A way to bring them up to N105, perhaps as a tool of its own. They open here, though not in OG
+      6.0, but settings in their headers are lost when they are saved, and those with dynamics
+      can't be saved once edited
 
 ### Priority 3: Score Formatting Engine
 **Status**: NOT STARTED

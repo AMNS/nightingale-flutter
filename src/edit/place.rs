@@ -301,7 +301,7 @@ fn is_sync(score: &InterpretedScore, link: Link) -> bool {
 }
 
 /// The notes of a sync, or the grace notes of a grace sync.
-pub(super) fn notes_of(score: &InterpretedScore, sync: Link) -> &[ANote] {
+pub(crate) fn notes_of(score: &InterpretedScore, sync: Link) -> &[ANote] {
     let Some(obj) = score.get(sync) else {
         return &[];
     };

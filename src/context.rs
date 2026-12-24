@@ -308,29 +308,36 @@ impl ContextState {
 /// The context at the target object for the given staff. If target_link is not found,
 /// returns the context at the end of the score.
 pub fn get_context_at(score: &InterpretedScore, target_link: Link, staff: i8) -> Context {
-    // Determine number of staves from the first Staff object
-    let num_staves = count_staves(score);
-    let mut state = ContextState::new(num_staves);
-
-    // Walk the score from the beginning, updating context as we go
-    for obj in score.walk() {
-        // If we've reached the target, return the context
-        if obj.index == target_link {
-            return state
-                .get(staff)
-                .cloned()
-                .unwrap_or_else(ContextState::default_context);
+    // Each system says all that is in effect. What is still from before that, such as the last
+    // key signature, is from the system before.
+    let mut from = None;
+    let mut systems = 0;
+    let mut link = target_link;
+    while let Some(obj) = score.get(link) {
+        link = obj.header.left;
+        if matches!(obj.data, ObjData::System(_)) && obj.index != target_link {
+            systems += 1;
+            if systems == 2 {
+                from = Some(obj.index);
+                break;
+            }
         }
-
-        // Update context based on this object
-        state.update_from_object(obj, score);
     }
+    context_from(score, from, target_link, staff)
+}
 
-    // If target_link wasn't found, return the current context
-    state
-        .get(staff)
-        .cloned()
-        .unwrap_or_else(ContextState::default_context)
+/// The context at an object, or at the end if it isn't there, going through what is before it
+/// from an object on, or from the start.
+fn context_from(score: &InterpretedScore, from: Option<Link>, to: Link, staff: i8) -> Context {
+    let mut state = ContextState::new(count_staves(score));
+    let start = || score.walk().next().map(|o| o.index);
+    let mut next = from.or_else(start).unwrap_or(0);
+    while let Some(obj) = score.get(next).filter(|_| next != to && next != 0) {
+        state.update_from_object(obj, score);
+        next = obj.header.right;
+    }
+    let found = state.get(staff).cloned();
+    found.unwrap_or_else(ContextState::default_context)
 }
 
 /// Build a context map for the entire score.
@@ -693,5 +700,26 @@ mod tests {
         // Clef should now be bass
         let ctx = state.get(1).unwrap();
         assert_eq!(ctx.clef_type, BASS_CLEF as i8);
+    }
+
+    /// Starting from the system before gives the same as from the start of the score.
+    #[test]
+    fn the_same_from_anywhere() {
+        for path in crate::test_scores::some() {
+            let ngl = crate::ngl::NglFile::read_from_file(&path).unwrap();
+            let score = crate::ngl::interpret_heap(&ngl).unwrap();
+            let staves = count_staves(&score) as i8;
+            // What is found by going through all of it once
+            let mut state = ContextState::new(staves as usize);
+            for obj in score.walk() {
+                for staff in 1..=staves {
+                    let quick = get_context_at(&score, obj.index, staff);
+                    let slow = state.get(staff).unwrap();
+                    let what = (path.file_stem(), obj.index, staff);
+                    assert_eq!(format!("{quick:?}"), format!("{slow:?}"), "{what:?}");
+                }
+                state.update_from_object(obj, &score);
+            }
+        }
     }
 }
