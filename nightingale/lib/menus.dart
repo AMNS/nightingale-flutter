@@ -8,6 +8,7 @@ import 'src/rust/api/editor.dart';
 /// Codes of the original's menu commands that do something here: 100 times the menu,
 /// plus the place in it.
 abstract final class Command {
+  static const newScore = 201;
   static const open = 202;
   static const save = 207;
   static const saveAs = 208;
@@ -42,6 +43,8 @@ abstract final class Command {
   static const playEntire = 801;
   static const playFromSelection = 802;
   static const playSelection = 803;
+  static const mutePart = 804;
+  static const playbackSpeed = 805;
   static const allNotesOff = 806;
 
   /// The first of the sizes, and what they are.

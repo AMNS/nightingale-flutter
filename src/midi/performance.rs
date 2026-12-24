@@ -53,6 +53,40 @@ pub struct Performance {
     pub syncs: Vec<PlayedSync>,
 }
 
+impl Performance {
+    /// `ScaleDurForVariableSpeed`: play it at this many percent of the tempos marked.
+    pub fn at_speed(mut self, percent: i32) -> Self {
+        let scale = 100.0 / percent.max(1) as f64;
+        for note in &mut self.notes {
+            note.start *= scale;
+            note.end *= scale;
+        }
+        for sync in &mut self.syncs {
+            sync.start *= scale;
+        }
+        self
+    }
+}
+
+/// `doc->transposed`: whether notes are written for transposing instruments, so that playing
+/// has to transpose them.
+pub fn is_transposed(score: &InterpretedScore) -> bool {
+    settings(score).transposed
+}
+
+pub(crate) fn set_transposed(score: &mut InterpretedScore, transposed: bool) {
+    let bits = score
+        .score_header_raw
+        .as_mut()
+        .and_then(|h| h.get_mut(BITS));
+    if let Some(bits) = bits {
+        *bits = *bits & !0x04 | (transposed as u8) << 2;
+    }
+}
+
+/// Offset in the score header of the byte with `feedback:1` first.
+const BITS: usize = 268;
+
 /// Settings in the N103/N105 score header.
 struct Settings {
     feedback: bool,
@@ -63,8 +97,7 @@ struct Settings {
 }
 
 fn settings(score: &InterpretedScore) -> Settings {
-    /// Offsets of the byte with `feedback:1` first, and of `velocity`.
-    const BITS: usize = 268;
+    /// Offset of `velocity`
     const VELOCITY: usize = 280;
     let raw = score.score_header_raw.as_deref().unwrap_or(&[]);
     let bits = raw.get(BITS).copied().unwrap_or(0x80);
@@ -154,12 +187,15 @@ fn effects(score: &InterpretedScore, note: &ANote) -> (i32, i64) {
 }
 
 /// `PlaySequence`: what to play from the object `from` on, or if there are `only` some
-/// notes to play, just those.
+/// notes to play, just those. `muted` is the number of a part to leave out, from 1.
 pub fn perform(
     score: &InterpretedScore,
     from: Link,
     only: Option<&HashSet<NoteRef>>,
+    muted: Option<usize>,
 ) -> Performance {
+    let muted = muted.and_then(|n| score.part_infos.get(n));
+    let muted = muted.map(|p| p.first_staff..=p.last_staff);
     let played = |n: NoteRef| only.is_none_or(|o| o.contains(&n));
     let mut clock = Clock {
         tempi: vec![(0, 0.0, DEFAULT_TEMPO as i64 * QUARTER)],
@@ -188,6 +224,7 @@ pub fn perform(
                 let mut notes = notes
                     .filter(|(index, n)| {
                         !n.rest
+                            && !muted.as_ref().is_some_and(|m| m.contains(&n.header.staffn))
                             && played(NoteRef {
                                 sync,
                                 index: *index,

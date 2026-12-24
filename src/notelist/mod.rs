@@ -12,6 +12,7 @@
 //!   K (key sig), T (time sig), D (dynamic), A (text), M (tempo), P (tuplet),
 //!   B (beam), % (comment)
 
+pub mod editable;
 pub mod parser;
 pub mod to_score;
 

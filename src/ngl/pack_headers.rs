@@ -343,7 +343,7 @@ pub fn pack_score_header_n105(header: &ScoreHeader) -> Vec<u8> {
     buf[offset..offset + 2].copy_from_slice(&header.deflam_time.to_be_bytes());
     offset += 2;
 
-    // Boolean flags (11 bytes, offset 1588)
+    // Boolean flags (8 bytes, offset 1588)
     buf[offset] = header.auto_respace;
     offset += 1;
     buf[offset] = header.insert_mode;
@@ -356,13 +356,11 @@ pub fn pack_score_header_n105(header: &ScoreHeader) -> Vec<u8> {
     offset += 1;
     buf[offset] = header.frame_systems;
     offset += 1;
-    buf[offset] = header.filler_em;
-    offset += 1;
-    buf[offset] = header.color_voices;
-    offset += 1;
-    buf[offset] = header.show_invis;
-    offset += 1;
-    buf[offset] = header.show_dur_prob;
+    // fillerEM:4, colorVoices:2, showInvis:1, showDurProb:1
+    buf[offset] = header.filler_em << 4
+        | (header.color_voices & 3) << 2
+        | (header.show_invis & 1) << 1
+        | header.show_dur_prob & 1;
     offset += 1;
     buf[offset] = header.record_flats;
     offset += 1;

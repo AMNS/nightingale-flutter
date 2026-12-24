@@ -907,7 +907,7 @@ impl ScoreHeader {
         let deflam_time = read_i16_be(data, offset);
         offset += 2;
 
-        // Boolean flags (11 bytes)
+        // Boolean flags (8 bytes)
         let auto_respace = data[offset];
         offset += 1;
         let insert_mode = data[offset];
@@ -920,13 +920,12 @@ impl ScoreHeader {
         offset += 1;
         let frame_systems = data[offset];
         offset += 1;
-        let filler_em = data[offset];
-        offset += 1;
-        let color_voices = data[offset];
-        offset += 1;
-        let show_invis = data[offset];
-        offset += 1;
-        let show_dur_prob = data[offset];
+        // fillerEM:4, colorVoices:2, showInvis:1, showDurProb:1
+        let bits = data[offset];
+        let filler_em = bits >> 4;
+        let color_voices = (bits >> 2) & 3;
+        let show_invis = (bits >> 1) & 1;
+        let show_dur_prob = bits & 1;
         offset += 1;
         let record_flats = data[offset];
         offset += 1;
@@ -944,32 +943,19 @@ impl ScoreHeader {
         let y_between_sys = read_i16_be(data, offset);
         offset += 2;
 
-        // Voice table (MAXVOICES+1 = 101 entries, 3 bytes each = 303 bytes)
-        let mut voice_tab = [VoiceInfo::default(); MAXVOICES + 1];
-        for item in voice_tab.iter_mut() {
-            item.partn = data[offset];
-            offset += 1;
-            item.voice_role = data[offset];
-            offset += 1;
-            item.rel_voice = data[offset];
-            offset += 1;
-        }
-
-        // Expansion (155 entries, 3 bytes each = 465 bytes)
-        // Guard against buffer overrun: some N105 files have exactly 2148 bytes,
-        // and with correct bitfield packing the voice+expansion table fits tightly.
-        let mut expansion = [VoiceInfo::default(); 256 - (MAXVOICES + 1)];
-        for item in expansion.iter_mut() {
-            if offset + 3 > data.len() {
-                break;
-            }
-            item.partn = data[offset];
-            offset += 1;
-            item.voice_role = data[offset];
-            offset += 1;
-            item.rel_voice = data[offset];
-            offset += 1;
-        }
+        // Voice table (MAXVOICES+1 = 101 entries, 2 bytes each: partn, then voiceRole:3 and
+        // relVoice:5), and as much again for expansion
+        let mut voice = || {
+            let item = VoiceInfo {
+                partn: *data.get(offset).unwrap_or(&0),
+                voice_role: data.get(offset + 1).unwrap_or(&0) >> 5,
+                rel_voice: data.get(offset + 1).unwrap_or(&0) & 0x1f,
+            };
+            offset += 2;
+            item
+        };
+        let voice_tab = std::array::from_fn(|_| voice());
+        let expansion = std::array::from_fn(|_| voice());
 
         Ok(ScoreHeader {
             head_l,

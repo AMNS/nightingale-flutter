@@ -6,14 +6,14 @@ expression: summary
 BarLine: 4
 BeginPage: 1
 EndPage: 1
-LedgerLine: 11
+LedgerLine: 1
 MusicChar: 14
 NoteStem: 10
 SetMusicSize: 1
 SetWidths: 1
 Staff: 1
 TextString: 1
-TOTAL: 45
+TOTAL: 35
 
 === STAVES ===
 y=72.0 x=[72.0..558.0] lines=5 spacing=6.00

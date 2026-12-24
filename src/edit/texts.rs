@@ -90,7 +90,7 @@ pub fn regular_styles() -> impl Iterator<Item = u8> {
 }
 
 /// Store a string in the score's pool and give its offset.
-pub(super) fn store(score: &mut InterpretedScore, text: &str) -> Result<i32, EditError> {
+pub(crate) fn store(score: &mut InterpretedScore, text: &str) -> Result<i32, EditError> {
     /// Bytes before the first string, and where the pool says how much is used.
     const HEADER: usize = 50;
     const FIRST_FREE: usize = 2;
@@ -132,7 +132,7 @@ pub(super) fn store(score: &mut InterpretedScore, text: &str) -> Result<i32, Edi
 
 /// `FontName2Index`: a font's place in the score's table, adding it if need be. If the
 /// table is full, OG uses the font added last.
-pub(super) fn font_index(score: &mut InterpretedScore, name: &str) -> i8 {
+pub(crate) fn font_index(score: &mut InterpretedScore, name: &str) -> i8 {
     /// In the score header: the number of fonts, then for each an ID and a name.
     const TABLE: usize = 850;
     const ITEM: usize = 34;

@@ -258,6 +258,56 @@ fn count_staves_and_systems(score: &InterpretedScore) -> (i16, i16) {
 /// 5. Returns a complete ScoreHeader ready for serialization
 ///
 /// Source: NDocAndCnfgTypes.h (NIGHTSCOREHEADER definition, lines 120-335)
+fn default_doc_header() -> Vec<u8> {
+    let doc_header_default = DocumentHeader {
+        origin: Point { v: 0, h: 0 },
+        paper_rect: Rect {
+            top: 0,
+            left: 0,
+            bottom: 792,
+            right: 612,
+        },
+        orig_paper_rect: Rect {
+            top: 0,
+            left: 0,
+            bottom: 792,
+            right: 612,
+        },
+        hold_origin: Point { v: 0, h: 0 },
+        margin_rect: Rect {
+            top: 72,
+            left: 72,
+            bottom: 720,
+            right: 540,
+        },
+        sheet_origin: Point { v: 0, h: 0 },
+        current_sheet: 0,
+        num_sheets: 1,
+        first_sheet: 0,
+        first_page_number: 1,
+        start_page_number: 1,
+        num_rows: 1,
+        num_cols: 1,
+        page_type: 0,
+        meas_system: 0,
+        header_footer_margins: Rect {
+            top: 0,
+            left: 0,
+            bottom: 0,
+            right: 0,
+        },
+        current_paper: Rect {
+            top: 0,
+            left: 0,
+            bottom: 792,
+            right: 612,
+        },
+        landscape: 0,
+        little_endian: 0,
+    };
+    pack_document_header_n105(&doc_header_default)
+}
+
 fn reconstruct_score_header_from_interpreted(score: &InterpretedScore) -> ScoreHeader {
     // Count staves and systems from object heap
     let (nstaves, nsystems) = count_staves_and_systems(score);
@@ -509,9 +559,9 @@ fn reconstruct_score_header_from_interpreted(score: &InterpretedScore) -> ScoreH
 
         // Boolean flags
         auto_respace: 1,
-        insert_mode: 1,
-        beam_rests: 1,
-        graph_mode: 1,
+        insert_mode: 0,
+        beam_rests: 0,
+        graph_mode: 0,
         show_syncs: 0,
         frame_systems: 0,
         filler_em: 0,
@@ -566,6 +616,12 @@ impl NglWriter {
         Ok(())
     }
 
+    /// A document header and a score header, with defaults for what the score doesn't say.
+    pub(crate) fn default_headers(&self, score: &InterpretedScore) -> (Vec<u8>, Vec<u8>) {
+        let header = reconstruct_score_header_from_interpreted(score);
+        (default_doc_header(), pack_score_header_n105(&header))
+    }
+
     /// Write an InterpretedScore to a byte vector
     ///
     /// This is the core serialization logic that converts an InterpretedScore to N105 binary format.
@@ -614,54 +670,7 @@ impl NglWriter {
             buf.extend_from_slice(raw_doc_header);
         } else {
             // Notelist-generated scores or other sources: create defaults
-            let doc_header_default = DocumentHeader {
-                origin: Point { v: 0, h: 0 },
-                paper_rect: Rect {
-                    top: 0,
-                    left: 0,
-                    bottom: 792,
-                    right: 612,
-                },
-                orig_paper_rect: Rect {
-                    top: 0,
-                    left: 0,
-                    bottom: 792,
-                    right: 612,
-                },
-                hold_origin: Point { v: 0, h: 0 },
-                margin_rect: Rect {
-                    top: 72,
-                    left: 72,
-                    bottom: 720,
-                    right: 540,
-                },
-                sheet_origin: Point { v: 0, h: 0 },
-                current_sheet: 0,
-                num_sheets: 1,
-                first_sheet: 0,
-                first_page_number: 1,
-                start_page_number: 1,
-                num_rows: 1,
-                num_cols: 1,
-                page_type: 0,
-                meas_system: 0,
-                header_footer_margins: Rect {
-                    top: 0,
-                    left: 0,
-                    bottom: 0,
-                    right: 0,
-                },
-                current_paper: Rect {
-                    top: 0,
-                    left: 0,
-                    bottom: 792,
-                    right: 612,
-                },
-                landscape: 0,
-                little_endian: 0,
-            };
-            let doc_header = pack_document_header_n105(&doc_header_default);
-            buf.extend_from_slice(&doc_header);
+            buf.extend_from_slice(&default_doc_header());
         }
 
         // 4. Write score header (2148 bytes for N105)
@@ -670,8 +679,7 @@ impl NglWriter {
             raw.clone()
         } else {
             // Notelist-generated scores or other sources: reconstruct from InterpretedScore
-            let reconstructed_header = reconstruct_score_header_from_interpreted(score);
-            pack_score_header_n105(&reconstructed_header)
+            self.default_headers(score).1
         };
         if let Some(rebuilt) = &rebuilt {
             rebuilt.patch_score_header(&mut score_header);

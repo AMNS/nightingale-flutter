@@ -38,7 +38,7 @@
 use crate::basic_types::*;
 use crate::beam::{compute_beam_slope, BeamNoteInfo};
 use crate::defs::{
-    CLEF_TYPE, EIGHTH_L_DUR, GRSYNC_TYPE, KEYSIG_TYPE, TEMPO_TYPE, TIMESIG_TYPE, TUPLET_TYPE,
+    CLEF_TYPE, EIGHTH_L_DUR, GRSYNC_TYPE, KEYSIG_TYPE, NOONE, TEMPO_TYPE, TIMESIG_TYPE, TUPLET_TYPE,
 };
 use crate::duration::{beat_l_dur, code_to_l_dur, measure_dur};
 use crate::layout::LayoutConfig;
@@ -176,6 +176,15 @@ pub fn notelist_to_score(notelist: &Notelist) -> InterpretedScore {
     notelist_to_score_with_config(notelist, &NotelistLayoutConfig::default())
 }
 
+/// Where a note goes on its staff. If its effective accidental can't be right, take it as a
+/// natural or a sharp.
+fn note_half_ln(note_num: u8, effective_acc: u8, mid_c_hl: i16) -> i16 {
+    [effective_acc, AC_NATURAL, AC_SHARP]
+        .into_iter()
+        .find_map(|acc| nl_midi_to_half_ln(note_num, acc, mid_c_hl))
+        .unwrap_or(4)
+}
+
 /// Convert with explicit layout configuration.
 pub fn notelist_to_score_with_config(
     notelist: &Notelist,
@@ -191,6 +200,17 @@ pub fn notelist_to_score_with_config(
         .map(|&s| s as usize)
         .sum::<usize>()
         .max(1);
+
+    // Which part a staff is in, counting from 1
+    let part_of = |staff: i8| -> i8 {
+        let mut last = 0;
+        let parts = notelist.part_staves.iter().take_while(|&&n| n > 0);
+        let part = parts.enumerate().find(|(_, &n)| {
+            last += n as i32;
+            staff as i32 <= last
+        });
+        part.map_or(1, |(i, _)| i as i8 + 1)
+    };
 
     // Build voice filter: determine which voices to keep per staff.
     // If max_voices_per_staff > 0, for each staff we keep only the N lowest-numbered voices.
@@ -402,7 +422,56 @@ pub fn notelist_to_score_with_config(
             }
         }
     }
-    let has_keysig = key_sigs.iter().skip(1).any(|(n, _)| *n > 0);
+
+    // Later key signatures that change it, as for clefs: (staff, n_items, is_sharp, time)
+    let mut mid_score_keysigs: Vec<(i8, u8, bool, i32)> = Vec::new();
+    {
+        let mut now: Vec<Option<(u8, bool)>> = vec![None; num_staves + 1];
+        for (idx, record) in notelist.records.iter().enumerate() {
+            let NotelistRecord::KeySig {
+                staff,
+                n_items,
+                is_sharp,
+            } = record
+            else {
+                continue;
+            };
+            let Some(now) = now.get_mut(*staff as usize).filter(|_| *staff > 0) else {
+                continue;
+            };
+            let same = now.is_none_or(|(n, sharp)| n == *n_items && (n == 0 || sharp == *is_sharp));
+            if !same {
+                let time = notelist.records[idx + 1..].iter().find_map(|r| match r {
+                    NotelistRecord::Note { time, .. } | NotelistRecord::Rest { time, .. } => {
+                        Some(*time)
+                    }
+                    _ => None,
+                });
+                if let Some(time) = time {
+                    mid_score_keysigs.push((*staff, *n_items, *is_sharp, time));
+                }
+            }
+            *now = Some((*n_items, *is_sharp));
+        }
+    }
+    // How much room those at a time take, in STDIST. One without accidentals is drawn as
+    // naturals for those before it.
+    let mid_score_ks_room = |time: i32| -> f32 {
+        let n = (mid_score_keysigs.iter().enumerate())
+            .filter(|(_, k)| k.3 == time)
+            .map(|(i, &(staff, n_items, ..))| {
+                let earlier = mid_score_keysigs[..i].iter().rev();
+                let before = earlier.clone().find(|k| k.0 == staff).map(|k| k.1);
+                match n_items {
+                    0 => before.unwrap_or(key_sigs[staff as usize].0),
+                    n => n,
+                }
+            })
+            .max();
+        n.map_or(0.0, |n| {
+            crate::space_time::keysig_width_right(n) as f32 + 4.0
+        })
+    };
 
     // ===========================================================================
     // GRACE NOTE PRE-SCAN
@@ -458,7 +527,7 @@ pub fn notelist_to_score_with_config(
                                                           //   In DDIST: stdist_to_ddist(9, staff_height)
     let max_ks_items = key_sigs.iter().skip(1).map(|(n, _)| *n).max().unwrap_or(0);
     let ks_acc_space_stdist: f32 = 9.0; // STD_KS_ACCSPACE = 9*STD_LINEHT/8 = 9 STDIST units
-    let ks_width: Ddist = if has_keysig {
+    let ks_width: Ddist = if max_ks_items > 0 {
         stdist_to_ddist(
             ks_acc_space_stdist * max_ks_items as f32,
             config.layout.staff_height,
@@ -472,7 +541,19 @@ pub fn notelist_to_score_with_config(
     let preamble_width: Ddist = timesig_xd + 3 * d_line_sp;
     // Continuation systems (no time sig) get a narrower preamble:
     // just clef + key sig + small gap. Port of CreateSystem variant for continuation.
-    let continuation_preamble: Ddist = clef_xd + (5 * d_line_sp) / 2 + ks_width;
+    let max_ks_items = mid_score_keysigs
+        .iter()
+        .map(|k| k.1)
+        .fold(max_ks_items, u8::max);
+    let later_ks_width: Ddist = if max_ks_items > 0 {
+        stdist_to_ddist(
+            ks_acc_space_stdist * max_ks_items as f32,
+            config.layout.staff_height,
+        ) + d_line_sp
+    } else {
+        0
+    };
+    let continuation_preamble: Ddist = clef_xd + (5 * d_line_sp) / 2 + later_ks_width;
     let available_width: Ddist = config.content_width() - preamble_width;
     let continuation_available: Ddist = config.content_width() - continuation_preamble;
 
@@ -789,7 +870,11 @@ pub fn notelist_to_score_with_config(
         };
 
         measure_positions_stdist.push(positions);
-        measure_total_stdist.push(total + clef_extra + timesig_extra);
+        let keysig_extra = span
+            .event_times
+            .first()
+            .map_or(0.0, |&t| mid_score_ks_room(t));
+        measure_total_stdist.push(total + clef_extra + keysig_extra + timesig_extra);
     }
 
     // --- Step 4: Scale measures to fit available width (PER SYSTEM) ---
@@ -874,6 +959,10 @@ pub fn notelist_to_score_with_config(
             0
         };
 
+        let keysig_indent: Ddist = span.event_times.first().map_or(0, |&t| {
+            stdist_to_ddist(mid_score_ks_room(t), config.layout.staff_height)
+        });
+
         // TimeSig indent for mid-score time signature changes at measure start
         let timesig_indent: Ddist = span
             .event_times
@@ -890,7 +979,10 @@ pub fn notelist_to_score_with_config(
         for (ei, &et) in span.event_times.iter().enumerate() {
             let stdist_pos = positions.get(ei).copied().unwrap_or(0) as f32;
             let raw_ddist = stdist_to_ddist(stdist_pos, config.layout.staff_height);
-            let rel = clef_indent + timesig_indent + (raw_ddist as f32 * inner_scale) as Ddist;
+            let rel = clef_indent
+                + keysig_indent
+                + timesig_indent
+                + (raw_ddist as f32 * inner_scale) as Ddist;
             event_rel_xd.insert(et, rel);
         }
     }
@@ -966,6 +1058,12 @@ pub fn notelist_to_score_with_config(
             xd: Ddist,
             record_indices: Vec<usize>, // indices into notelist.records for the G records
         },
+        KeySig {
+            staff: i8,
+            n_items: u8,
+            is_sharp: bool,
+            xd: Ddist,
+        },
         TimeSig {
             time: i32,
             staff: i8,
@@ -974,6 +1072,11 @@ pub fn notelist_to_score_with_config(
             xd: Ddist,
         },
     }
+
+    // Those in effect where objects are being made: `clef_types` and `key_sigs` are already
+    // those at the end of the system.
+    let mut clefs_now = clef_types.clone();
+    let mut keys_now = key_sigs.clone();
 
     // HEADER object — right points to first PAGE
     score.objects.push(InterpretedObject {
@@ -1136,7 +1239,7 @@ pub fn notelist_to_score_with_config(
         let clef_link = next_link();
 
         // Key signature appears in every system preamble (like clef)
-        let keysig_link = if has_keysig { next_link() } else { NILINK };
+        let keysig_link = next_link();
 
         // Only first system gets a time signature in the preamble
         let has_timesig = sys_idx == 0;
@@ -1286,32 +1389,38 @@ pub fn notelist_to_score_with_config(
 
         // --- CONNECT object (brace for grand staff) ---
         let connect_sub_link = next_sub_link();
-        if num_staves > 1 {
-            let connect_subs = vec![AConnect {
-                next: NILINK,
-                selected: false,
-                filler: 0,
-                conn_level: 1,
-                connect_type: 3,
-                staff_above: 1,
-                staff_below: num_staves as i8,
-                xd: -48,
-                first_part: NILINK,
-                last_part: NILINK,
-            }];
-            score.connects.insert(connect_sub_link, connect_subs);
+        // DefaultConnect and AddPart: a line down the whole system, and a brace for each part
+        // with more than one staff
+        let connect = |conn_level, connect_type, staff_above, staff_below, xd| AConnect {
+            next: NILINK,
+            selected: false,
+            filler: 0,
+            conn_level,
+            connect_type,
+            staff_above,
+            staff_below,
+            xd,
+            first_part: NILINK,
+            last_part: NILINK,
+        };
+        let mut connect_subs = vec![connect(0, 1, NOONE, NOONE, 0)];
+        let mut first = 1;
+        for &n in notelist.part_staves.iter().take_while(|&&n| n > 0) {
+            let last = first + n as i8 - 1;
+            if last > first {
+                connect_subs.push(connect(7, 3, first, last, -48));
+            }
+            first = last + 1;
         }
+        let n_connects = connect_subs.len() as u8;
+        score.connects.insert(connect_sub_link, connect_subs);
 
         score.objects.push(InterpretedObject {
             index: connect_link,
             header: ObjectHeader {
                 right: clef_link,
                 left: staff_link,
-                first_sub_obj: if num_staves > 1 {
-                    connect_sub_link
-                } else {
-                    NILINK
-                },
+                first_sub_obj: connect_sub_link,
                 xd: 0,
                 yd: 0,
                 obj_type: 12, // CONNECTtype
@@ -1325,7 +1434,7 @@ pub fn notelist_to_score_with_config(
                 obj_rect: Rect::default(),
                 rel_size: 0,
                 ohdr_filler2: 0,
-                n_entries: if num_staves > 1 { 1 } else { 0 },
+                n_entries: n_connects,
             },
             data: ObjData::Connect(Connect {
                 header: ObjectHeader::default(),
@@ -1357,14 +1466,7 @@ pub fn notelist_to_score_with_config(
         }
         score.clefs.insert(clef_sub_link, clef_subs);
 
-        let clef_right = if has_keysig {
-            keysig_link
-        } else if has_timesig {
-            timesig_link
-        } else {
-            // clef links directly to first music object (will be updated below)
-            NILINK // placeholder — fixed after music_objs are built
-        };
+        let clef_right = keysig_link;
 
         score.objects.push(InterpretedObject {
             index: clef_link,
@@ -1395,7 +1497,7 @@ pub fn notelist_to_score_with_config(
 
         // --- KEYSIG object (every system, like clef) ---
         // Port of Score.cp MakeKeySig (line 1449) + Objects.cp SetupKeySig (line 1083).
-        if has_keysig {
+        {
             let keysig_sub_link = next_sub_link();
             let mut keysig_subs: Vec<AKeySig> = Vec::new();
 
@@ -1484,7 +1586,7 @@ pub fn notelist_to_score_with_config(
             score.timesigs.insert(timesig_sub_link, timesig_subs);
 
             // timesig right pointer → first music obj (placeholder, fixed below)
-            let timesig_left = if has_keysig { keysig_link } else { clef_link };
+            let timesig_left = keysig_link;
             score.objects.push(InterpretedObject {
                 index: timesig_link,
                 header: ObjectHeader {
@@ -1633,6 +1735,30 @@ pub fn notelist_to_score_with_config(
                             }
                         }
 
+                        // Key signatures come between clefs and time signatures.
+                        let clef_room = if clef_change_times.contains(time) {
+                            stdist_to_ddist(
+                                crate::space_time::clef_width_right(true) as f32 + 4.0,
+                                config.layout.staff_height,
+                            )
+                        } else {
+                            0
+                        };
+                        for &(staff, n_items, is_sharp, ks_time) in &mid_score_keysigs {
+                            if ks_time == *time {
+                                music_objs.push(MusicObj {
+                                    link: next_link(),
+                                    kind: MusicObjKind::KeySig {
+                                        staff,
+                                        n_items,
+                                        is_sharp,
+                                        xd: 100 + clef_room,
+                                    },
+                                });
+                                key_sigs[staff as usize] = (n_items, is_sharp);
+                            }
+                        }
+
                         // Mid-score time signature changes
                         // Port of ConvertTimesig (NotelistOpen.cp:717-737).
                         // Placed after clef but before notes, like OG Nightingale.
@@ -1698,10 +1824,8 @@ pub fn notelist_to_score_with_config(
         // Wire the preamble's last object to first music object
         let preamble_last_link = if has_timesig {
             timesig_link
-        } else if has_keysig {
-            keysig_link
         } else {
-            clef_link
+            keysig_link
         };
         let first_music_link = if music_objs.is_empty() {
             tail_link
@@ -1761,6 +1885,17 @@ pub fn notelist_to_score_with_config(
                     time: *time,
                     xd: *xd,
                     record_indices: record_indices.clone(),
+                },
+                MusicObjKind::KeySig {
+                    staff,
+                    n_items,
+                    is_sharp,
+                    xd,
+                } => MusicObjKind::KeySig {
+                    staff: *staff,
+                    n_items: *n_items,
+                    is_sharp: *is_sharp,
+                    xd: *xd,
                 },
                 MusicObjKind::TimeSig {
                     time,
@@ -1840,9 +1975,9 @@ pub fn notelist_to_score_with_config(
                             measure_num: 0,
                             meas_size_rect: DRect::default(),
                             conn_staff,
-                            clef_type: clef_types[s] as i8,
+                            clef_type: clefs_now[s] as i8,
                             dynamic_type: 0,
-                            ks_info: setup_ks_info(key_sigs[s].0, key_sigs[s].1),
+                            ks_info: setup_ks_info(keys_now[s].0, keys_now[s].1),
                             time_sig_type: 0,
                             numerator: 4,
                             denominator: 4,
@@ -1895,6 +2030,7 @@ pub fn notelist_to_score_with_config(
                     xd: clef_obj_xd,
                 } => {
                     // Mid-score clef change object
+                    clefs_now[*clef_staff as usize] = *mid_clef_type;
                     let clef_sub_link = note_sub_counter;
                     note_sub_counter += 1;
 
@@ -1941,6 +2077,53 @@ pub fn notelist_to_score_with_config(
                         data: ObjData::Clef(Clef {
                             header: ObjectHeader::default(),
                             in_measure: true, // mid-score clef
+                        }),
+                    });
+                }
+
+                MusicObjKind::KeySig {
+                    staff,
+                    n_items,
+                    is_sharp,
+                    xd,
+                } => {
+                    keys_now[*staff as usize] = (*n_items, *is_sharp);
+                    let key = note_sub_counter;
+                    note_sub_counter += 1;
+                    let sub = AKeySig {
+                        header: SubObjHeader {
+                            next: NILINK,
+                            staffn: *staff,
+                            // Naturals to draw, for one that only cancels
+                            sub_type: 0,
+                            selected: false,
+                            visible: true,
+                            soft: false,
+                        },
+                        nonstandard: 0,
+                        filler1: 0,
+                        small: 0,
+                        filler2: 0,
+                        xd: 0,
+                        ks_info: setup_ks_info(*n_items, *is_sharp),
+                    };
+                    score.keysigs.insert(key, vec![sub]);
+                    score.objects.push(InterpretedObject {
+                        index: mobj.link,
+                        header: ObjectHeader {
+                            right,
+                            left,
+                            first_sub_obj: key,
+                            xd: *xd,
+                            obj_type: KEYSIG_TYPE as i8,
+                            visible: true,
+                            valid: true,
+                            n_entries: 1,
+                            ..Default::default()
+                        },
+                        data: ObjData::KeySig(KeySig {
+                            header: ObjectHeader::default(),
+                            in_measure: true,
                         }),
                     });
                 }
@@ -2037,13 +2220,11 @@ pub fn notelist_to_score_with_config(
                                     continue;
                                 }
 
-                                let clef = clef_types[s];
+                                let clef = clefs_now[s];
                                 let mid_c_hl = clef_middle_c_half_ln(clef);
 
                                 // Compute Y position using NLMIDI2HalfLn
-                                let half_ln =
-                                    nl_midi_to_half_ln(*note_num, *effective_acc, mid_c_hl)
-                                        .unwrap_or(4); // Default to middle of staff
+                                let half_ln = note_half_ln(*note_num, *effective_acc, mid_c_hl);
 
                                 let yd = half_ln_to_yd(half_ln, config.layout.staff_height);
 
@@ -2116,7 +2297,7 @@ pub fn notelist_to_score_with_config(
                                     unpitched: false,
                                     beamed: false,
                                     other_stem_side: false,
-                                    yqpit: 0,
+                                    yqpit: (2 * (half_ln - mid_c_hl)) as i8,
                                     xd: 0, // Relative to sync
                                     yd,
                                     ystem,
@@ -2371,12 +2552,11 @@ pub fn notelist_to_score_with_config(
                                 continue;
                             }
 
-                            let clef = clef_types[s];
+                            let clef = clefs_now[s];
                             let mid_c_hl = clef_middle_c_half_ln(clef);
 
                             // Compute Y position (same as regular notes)
-                            let half_ln = nl_midi_to_half_ln(*note_num, *effective_acc, mid_c_hl)
-                                .unwrap_or(4);
+                            let half_ln = note_half_ln(*note_num, *effective_acc, mid_c_hl);
                             let yd = half_ln_to_yd(half_ln, config.layout.staff_height);
 
                             // Stem direction — grace notes use single-note rules.
@@ -2445,7 +2625,7 @@ pub fn notelist_to_score_with_config(
                                 unpitched: false,
                                 beamed: false,
                                 other_stem_side: false,
-                                yqpit: 0,
+                                yqpit: (2 * (half_ln - mid_c_hl)) as i8,
                                 xd: xd_offset,
                                 yd,
                                 ystem,
@@ -3008,19 +3188,23 @@ pub fn notelist_to_score_with_config(
         // Walk the notelist looking for P records
         let mut rec_idx = 0;
         while rec_idx < notelist.records.len() {
-            let (tup_voice, tup_num, tup_denom, tup_appear) = if let NotelistRecord::Tuplet {
-                voice,
-                num,
-                denom,
-                appear,
-                ..
-            } = &notelist.records[rec_idx]
-            {
-                (*voice, *num, *denom, appear.clone())
-            } else {
-                rec_idx += 1;
-                continue;
-            };
+            let (tup_voice, tup_part, tup_num, tup_denom, tup_appear) =
+                if let NotelistRecord::Tuplet {
+                    voice,
+                    part,
+                    num,
+                    denom,
+                    appear,
+                    ..
+                } = &notelist.records[rec_idx]
+                {
+                    (*voice, *part, *num, *denom, appear.clone())
+                } else {
+                    rec_idx += 1;
+                    continue;
+                };
+            // Voice numbers start over in each part.
+            let ours = |voice: i8, staff: i8| voice == tup_voice && part_of(staff) == tup_part;
 
             // Parse appear code: 3-digit string where digits are numVis, denomVis, brackVis
             // e.g. "101" → numVis=1, denomVis=0, brackVis=1
@@ -3051,7 +3235,7 @@ pub fn notelist_to_score_with_config(
                         time,
                         stem_info,
                         ..
-                    } if *voice == tup_voice && stem_info.as_bytes().get(5) == Some(&b'T') => {
+                    } if ours(*voice, *staff) && stem_info.as_bytes().get(5) == Some(&b'T') => {
                         tuplet_staff = *staff;
                         // Find the sync link for this time
                         if !tuplet_sync_times.contains(time) {
@@ -3070,7 +3254,7 @@ pub fn notelist_to_score_with_config(
                         time,
                         stem_info: rest_si,
                         ..
-                    } if *voice == tup_voice && rest_si.as_bytes().get(5) == Some(&b'T') => {
+                    } if ours(*voice, *staff) && rest_si.as_bytes().get(5) == Some(&b'T') => {
                         tuplet_staff = *staff;
                         if !tuplet_sync_times.contains(time) {
                             if let Some(mobj) = music_objs.iter().find(|m| {
@@ -3084,7 +3268,11 @@ pub fn notelist_to_score_with_config(
                     }
                     // Non-T notes in same voice, or other records — scan past them
                     // but stop if we hit another P record for the same voice
-                    NotelistRecord::Tuplet { voice, .. } if *voice == tup_voice => break,
+                    NotelistRecord::Tuplet { voice, part, .. }
+                        if (*voice, *part) == (tup_voice, tup_part) =>
+                    {
+                        break
+                    }
                     // Skip non-note/rest records (barlines, dynamics, annotations, etc.)
                     NotelistRecord::Barline { .. }
                     | NotelistRecord::Clef { .. }
@@ -3099,8 +3287,10 @@ pub fn notelist_to_score_with_config(
                         scan_idx += 1;
                     }
                     // Notes/rests in a DIFFERENT voice — skip
-                    NotelistRecord::Note { voice, .. } | NotelistRecord::Rest { voice, .. }
-                        if *voice != tup_voice =>
+                    NotelistRecord::Tuplet { .. } => scan_idx += 1,
+                    NotelistRecord::Note { voice, staff, .. }
+                    | NotelistRecord::Rest { voice, staff, .. }
+                        if !ours(*voice, *staff) =>
                     {
                         scan_idx += 1;
                     }

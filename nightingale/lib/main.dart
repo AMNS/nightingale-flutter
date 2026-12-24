@@ -11,7 +11,6 @@ import 'src/rust/frb_generated.dart';
 import 'file_dialogs.dart';
 import 'menus.dart';
 import 'score_editor.dart';
-import 'score_painter.dart';
 import 'compare_screen.dart';
 import 'qa_compare_screen.dart';
 
@@ -136,15 +135,8 @@ class ScoreBrowser extends StatefulWidget {
   State<ScoreBrowser> createState() => _ScoreBrowserState();
 }
 
-// Render at 144 DPI for retina quality. Zoom slider adjusts display size.
-const double _renderDpi = 144.0;
-
 class _ScoreBrowserState extends State<ScoreBrowser> {
-  // Score display state — bitmap pages from BitmapRenderer
-  List<PageBitmapDto>? _pages;
-
-  /// Set if the score is open for editing, instead of [_pages]. Only .ngl files
-  /// can be.
+  /// Pages of the score that is open.
   EditorPagesDto? _open;
   String _status = 'Select a score';
   bool _loading = false;
@@ -155,6 +147,9 @@ class _ScoreBrowserState extends State<ScoreBrowser> {
 
   /// The file the score is from, or null for a bundled one.
   String? _path;
+
+  /// The Notelist file it was made from. Saving asks for a new file, as in OG.
+  String? _notelist;
   String _fontDir = '';
 
   bool _unsaved = false;
@@ -201,13 +196,14 @@ class _ScoreBrowserState extends State<ScoreBrowser> {
       );
     }
 
-    final shown = _open != null || _pages != null;
+    final shown = _open != null;
     final (smaller, larger) = (
       nextSize(_scale, larger: false),
       nextSize(_scale, larger: true),
     );
     void zoom(double scale) => setState(() => _scale = scale);
     final all = {
+      Command.newScore: MenuCommand(_newScore),
       Command.open: MenuCommand(_openFile),
       Command.openNotelist: MenuCommand(_openFile),
       Command.revert: MenuCommand(_open != null && _unsaved ? _revert : null),
@@ -315,6 +311,11 @@ class _ScoreBrowserState extends State<ScoreBrowser> {
     );
   }
 
+  Future<void> _newScore() => _load(
+    title: 'Untitled',
+    read: () async => Uint8List(0),
+  );
+
   /// Ask for a file, and open it.
   Future<void> _openFile() async {
     final path = await askOpenPath(context);
@@ -334,7 +335,7 @@ class _ScoreBrowserState extends State<ScoreBrowser> {
   }
 
   Future<void> _revert() async {
-    final path = _path;
+    final path = _path ?? _notelist;
     if (path != null) {
       await _openPath(path);
     } else if (_selectedIndex >= 0) {
@@ -354,6 +355,7 @@ class _ScoreBrowserState extends State<ScoreBrowser> {
       _selectedIndex = index;
       _title = title;
       _path = path;
+      _notelist = null;
       _loading = true;
       _status = 'Rendering $title...';
     });
@@ -364,23 +366,18 @@ class _ScoreBrowserState extends State<ScoreBrowser> {
       final isNotelist = bytes.isNotEmpty && bytes.first == 0x25;
       debugPrint('[Nightingale] Loading $title (${bytes.length} bytes)');
 
-      List<PageBitmapDto>? pages;
-      EditorPagesDto? open;
-      if (isNotelist) {
-        pages = await renderNotelistToBitmaps(
-          data: bytes, fontDir: _fontDir, dpi: _renderDpi);
-      } else {
-        final opened = await editorOpen(data: bytes);
-        if (opened.alert.isNotEmpty) throw opened.alert;
-        open = editorPages();
-      }
-
-      final count = open?.count ?? pages?.length ?? 0;
+      final opened = await editorOpen(data: bytes);
+      if (opened.alert.isNotEmpty) throw opened.alert;
+      final open = editorPages();
+      final count = open.count;
       debugPrint('[Nightingale] Got $count pages for $title');
 
       setState(() {
-        _pages = pages;
         _open = open;
+        if (isNotelist) {
+          _path = null;
+          _notelist = path;
+        }
         _unsaved = false;
         _loading = false;
         if (count == 0) {
@@ -398,7 +395,6 @@ class _ScoreBrowserState extends State<ScoreBrowser> {
         _loading = false;
         // What was open may be closed by now.
         _open = null;
-        _pages = null;
         _unsaved = false;
         _status = 'Error loading $title: $e';
       });
@@ -637,8 +633,7 @@ class _ScoreBrowserState extends State<ScoreBrowser> {
                 Expanded(
                   child: _open != null
                       ? _editor(_open!)
-                      : _pages == null
-                      ? Center(
+                      : Center(
                           child: Column(
                             mainAxisSize: MainAxisSize.min,
                             children: [
@@ -650,22 +645,7 @@ class _ScoreBrowserState extends State<ScoreBrowser> {
                               ),
                             ],
                           ),
-                        )
-                      : _pages!.isEmpty
-                          ? Center(
-                              child: Text(
-                                'No pages rendered.\nThe file may be empty or invalid.',
-                                textAlign: TextAlign.center,
-                                style: TextStyle(color: colorScheme.error),
-                              ),
-                            )
-                          : BitmapScoreView(
-                              pages: _pages!,
-                              // Convert user zoom to display scale:
-                              // At 144 DPI, 1pt = 2px. scale * 72/DPI keeps
-                              // the visual size matching the old command path.
-                              scale: _scale * 72.0 / _renderDpi,
-                            ),
+                        ),
                 ),
               ],
             ),
