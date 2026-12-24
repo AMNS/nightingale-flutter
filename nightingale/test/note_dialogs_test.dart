@@ -1,5 +1,6 @@
 // The questions asked before setting durations and adding octave signs and modifiers. No Rust bridge calls.
 
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:nightingale/note_dialogs.dart';
@@ -119,5 +120,39 @@ void main() {
     expect(choice.dots, 1);
     expect(choice.played, 80);
     expect(choice.compact, isTrue);
+  });
+
+  testWidgets('keys choose modifiers, and Return is OK', (tester) async {
+    final tools = [
+      for (final (i, code) in modifierTools.indexed)
+        ToolDto(
+          code: code,
+          name: 'tool $code',
+          row: i ~/ 8,
+          column: i % 8,
+          pictureRow: i ~/ 8,
+          pictureColumn: i % 8,
+          ready: true,
+          cursorCell: -1,
+          hotX: 0,
+          hotY: 0,
+        ),
+    ];
+    final tool = await answer(
+      tester,
+      (c) => askModifier(
+        c,
+        tools: tools,
+        last: modifierTools.first,
+        toolForKey: (character) => character == 'u' ? 0x75 : -1,
+      ),
+      () async {
+        // The trill, then one to the right
+        await tester.sendKeyEvent(LogicalKeyboardKey.keyU, character: 'u');
+        await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+        await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      },
+    );
+    expect(tool, modifierTools[modifierTools.indexOf(0x75) + 1]);
   });
 }

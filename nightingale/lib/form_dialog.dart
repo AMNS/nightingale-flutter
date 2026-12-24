@@ -4,6 +4,7 @@
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'dialog_keys.dart';
 import 'src/rust/api/editor.dart';
 
 /// The kinds of fields: see [FieldDto.kind].
@@ -86,20 +87,29 @@ class _FormDialogState extends State<FormDialog> {
   Widget _typed(int i) {
     final field = _asked[i];
     final isText = field.kind == FieldKind.text;
+    final entry = TextField(
+      controller: _texts[i],
+      autofocus: _asked.indexWhere((f) => _isTyped(f)) == i,
+      inputFormatters: [
+        if (field.kind == FieldKind.number)
+          FilteringTextInputFormatter.allow(RegExp('[-0-9]')),
+        if (field.kind == FieldKind.decimal)
+          FilteringTextInputFormatter.allow(RegExp('[-.0-9]')),
+      ],
+      onChanged: (value) => _set(i, value),
+      onSubmitted: (_) => _done(),
+    );
     final box = SizedBox(
       width: isText ? 280 : 72,
-      child: TextField(
-        controller: _texts[i],
-        autofocus: _asked.indexWhere((f) => _isTyped(f)) == i,
-        inputFormatters: [
-          if (field.kind == FieldKind.number)
-            FilteringTextInputFormatter.allow(RegExp('[-0-9]')),
-          if (field.kind == FieldKind.decimal)
-            FilteringTextInputFormatter.allow(RegExp('[-.0-9]')),
-        ],
-        onChanged: (value) => _set(i, value),
-        onSubmitted: (_) => _done(),
-      ),
+      child: field.kind == FieldKind.number
+          ? NumberKeys(
+              controller: _texts[i],
+              least: field.min.round(),
+              most: field.max.round(),
+              onChanged: (value) => _set(i, value),
+              child: entry,
+            )
+          : entry,
     );
     return Wrap(
       crossAxisAlignment: WrapCrossAlignment.center,
@@ -189,38 +199,41 @@ class _FormDialogState extends State<FormDialog> {
   @override
   Widget build(BuildContext context) {
     var next = 0;
-    return AlertDialog(
-      title: widget.form.title.isEmpty ? null : Text(widget.form.title),
-      content: SizedBox(
-        width: 420,
-        child: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              for (final field in widget.form.fields)
-                Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 4),
-                  child: field.kind == FieldKind.note
-                      ? Text(field.label)
-                      : _field(next++),
-                ),
-            ],
+    return DialogKeys(
+      onOk: _allValid ? _done : null,
+      child: AlertDialog(
+        title: widget.form.title.isEmpty ? null : Text(widget.form.title),
+        content: SizedBox(
+          width: 420,
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                for (final field in widget.form.fields)
+                  Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 4),
+                    child: field.kind == FieldKind.note
+                        ? Text(field.label)
+                        : _field(next++),
+                  ),
+              ],
+            ),
           ),
         ),
-      ),
-      actions: [
-        if (_asked.isNotEmpty)
+        actions: [
+          if (_asked.isNotEmpty)
+            TextButton(
+              onPressed: () => Navigator.of(context).pop(),
+              child: const Text('Cancel'),
+            ),
           TextButton(
-            onPressed: () => Navigator.of(context).pop(),
-            child: const Text('Cancel'),
+            autofocus: !_asked.any(_isTyped),
+            onPressed: _allValid ? _done : null,
+            child: Text(widget.form.ok),
           ),
-        TextButton(
-          autofocus: !_asked.any(_isTyped),
-          onPressed: _allValid ? _done : null,
-          child: Text(widget.form.ok),
-        ),
-      ],
+        ],
+      ),
     );
   }
 }

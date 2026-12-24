@@ -3,6 +3,8 @@
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'dialog_keys.dart';
+
 /// Whether to mute this part, or false to turn off muting. Null if cancelled.
 Future<bool?> askMutePart(
   BuildContext context, {
@@ -49,26 +51,30 @@ class _MutePartDialogState extends State<_MutePartDialog> {
 
   @override
   Widget build(BuildContext context) {
-    return AlertDialog(
-      title: const Text('Mute Part'),
-      content: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          _choice(true, 'Mute part ${widget.part}, ${widget.name}'),
-          _choice(false, 'Turn off muting'),
+    return DialogKeys(
+      onOk: () => Navigator.of(context).pop(_mute),
+      onArrow: (_, down) => setState(() => _mute = down < 0),
+      child: AlertDialog(
+        title: const Text('Mute Part'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            _choice(true, 'Mute part ${widget.part}, ${widget.name}'),
+            _choice(false, 'Turn off muting'),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(),
+            child: const Text('Cancel'),
+          ),
+          TextButton(
+            autofocus: true,
+            onPressed: () => Navigator.of(context).pop(_mute),
+            child: const Text('OK'),
+          ),
         ],
       ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.of(context).pop(),
-          child: const Text('Cancel'),
-        ),
-        TextButton(
-          autofocus: true,
-          onPressed: () => Navigator.of(context).pop(_mute),
-          child: const Text('OK'),
-        ),
-      ],
     );
   }
 }
@@ -114,43 +120,46 @@ class _PlaybackSpeedDialogState extends State<_PlaybackSpeedDialog> {
 
   @override
   Widget build(BuildContext context) {
-    return AlertDialog(
-      content: Wrap(
-        crossAxisAlignment: WrapCrossAlignment.center,
-        spacing: 8,
-        children: [
-          const Text('Change playback speed to'),
-          SizedBox(
-            width: 56,
-            child: TextField(
-              controller: _text,
-              autofocus: true,
-              keyboardType: TextInputType.number,
-              inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-              onChanged: (_) => setState(() {}),
-              onSubmitted: (_) => _done(),
+    return DialogKeys(
+      onOk: _percent == null ? null : _done,
+      child: AlertDialog(
+        content: Wrap(
+          crossAxisAlignment: WrapCrossAlignment.center,
+          spacing: 8,
+          children: [
+            const Text('Change playback speed to'),
+            SizedBox(
+              width: 56,
+              child: NumberKeys(controller: _text, least: _least, most: _most, onChanged: (_) => setState(() {}), child: TextField(
+                controller: _text,
+                autofocus: true,
+                keyboardType: TextInputType.number,
+                inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                onChanged: (_) => setState(() {}),
+                onSubmitted: (_) => _done(),
+              ),),
             ),
+            const Text('% of tempos marked'),
+            if (_percent == null)
+              const Text('It must be between $_least and $_most.'),
+            for (final percent in _usual)
+              OutlinedButton(
+                onPressed: () => setState(() => _text.text = '$percent'),
+                child: Text('$percent'),
+              ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(),
+            child: const Text('Cancel'),
           ),
-          const Text('% of tempos marked'),
-          if (_percent == null)
-            const Text('It must be between $_least and $_most.'),
-          for (final percent in _usual)
-            OutlinedButton(
-              onPressed: () => setState(() => _text.text = '$percent'),
-              child: Text('$percent'),
-            ),
+          TextButton(
+            onPressed: _percent == null ? null : _done,
+            child: const Text('OK'),
+          ),
         ],
       ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.of(context).pop(),
-          child: const Text('Cancel'),
-        ),
-        TextButton(
-          onPressed: _percent == null ? null : _done,
-          child: const Text('OK'),
-        ),
-      ],
     );
   }
 }

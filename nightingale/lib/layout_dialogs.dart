@@ -3,6 +3,8 @@
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'dialog_keys.dart';
+
 const int _pointsPerInch = 72;
 
 /// How to reformat.
@@ -81,6 +83,10 @@ class _NumberField extends StatelessWidget {
   final bool enabled;
   final bool autofocus;
   final bool decimal;
+
+  /// How far the arrow keys go
+  final int least;
+  final int most;
   final VoidCallback onChanged;
   final VoidCallback? onTap;
   final VoidCallback onSubmitted;
@@ -93,6 +99,8 @@ class _NumberField extends StatelessWidget {
     this.enabled = true,
     this.autofocus = false,
     this.decimal = false,
+    this.least = 1,
+    this.most = 50,
     this.onTap,
   });
 
@@ -100,20 +108,26 @@ class _NumberField extends StatelessWidget {
   Widget build(BuildContext context) {
     return SizedBox(
       width: 56,
-      child: TextField(
-        key: ValueKey(name),
+      child: NumberKeys(
         controller: controller,
-        enabled: enabled,
-        autofocus: autofocus,
-        textAlign: TextAlign.center,
-        keyboardType: TextInputType.numberWithOptions(decimal: decimal),
-        inputFormatters: [
-          FilteringTextInputFormatter.allow(RegExp(decimal ? r'[0-9.]' : r'[0-9]')),
-        ],
-        decoration: const InputDecoration(isDense: true),
-        onTap: onTap,
+        least: least,
+        most: most,
         onChanged: (_) => onChanged(),
-        onSubmitted: (_) => onSubmitted(),
+        child: TextField(
+          key: ValueKey(name),
+          controller: controller,
+          enabled: enabled,
+          autofocus: autofocus,
+          textAlign: TextAlign.center,
+          keyboardType: TextInputType.numberWithOptions(decimal: decimal),
+          inputFormatters: [
+            FilteringTextInputFormatter.allow(RegExp(decimal ? r'[0-9.]' : r'[0-9]')),
+          ],
+          decoration: const InputDecoration(isDense: true),
+          onTap: onTap,
+          onChanged: (_) => onChanged(),
+          onSubmitted: (_) => onSubmitted(),
+        ),
       ),
     );
   }
@@ -166,38 +180,43 @@ class _SpacingDialogState extends State<_SpacingDialog> {
   @override
   Widget build(BuildContext context) {
     final (least, most) = (widget.least, widget.most);
-    return AlertDialog(
-      title: const Text('Respace Measures'),
-      content: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          if (least != most) ...[
-            Text('Selected measures’ spacing is $least to $most%.'),
-            const SizedBox(height: 12),
-          ],
-          Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              const Text('Respace to: '),
-              _NumberField(
-                name: 'percent',
-                controller: _percent,
-                autofocus: true,
-                onChanged: () => setState(() {}),
-                onSubmitted: _done,
-              ),
-              const Text(' % of normal'),
+    return DialogKeys(
+      onOk: _value == null ? null : _done,
+      child: AlertDialog(
+        title: const Text('Respace Measures'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            if (least != most) ...[
+              Text('Selected measures’ spacing is $least to $most%.'),
+              const SizedBox(height: 12),
             ],
-          ),
-          if (_value == null)
-            const Padding(
-              padding: EdgeInsets.only(top: 8),
-              child: Text('Spacing must be from 10 to 500%.'),
+            Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Text('Respace to: '),
+                _NumberField(
+                  name: 'percent',
+                  controller: _percent,
+                  autofocus: true,
+                  least: 10,
+                  most: 500,
+                  onChanged: () => setState(() {}),
+                  onSubmitted: _done,
+                ),
+                const Text(' % of normal'),
+              ],
             ),
-        ],
+            if (_value == null)
+              const Padding(
+                padding: EdgeInsets.only(top: 8),
+                child: Text('Spacing must be from 10 to 500%.'),
+              ),
+          ],
+        ),
+        actions: _buttons(context, _value == null ? null : _done),
       ),
-      actions: _buttons(context, _value == null ? null : _done),
     );
   }
 }
@@ -297,141 +316,144 @@ class _ReformatDialogState extends State<_ReformatDialog> {
     final problem = _problem;
     final hasFirst = widget.titleMargin != null;
     void change() => setState(() {});
-    return AlertDialog(
-      title: Text(widget.title),
-      content: SingleChildScrollView(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Checkbox(
-                  key: const ValueKey('systems'),
-                  value: _systems,
-                  onChanged: (v) => setState(() => _systems = v ?? false),
-                ),
-                const Text('Change system breaks'),
-              ],
-            ),
-            Padding(
-              padding: const EdgeInsets.only(left: 32),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
+    return DialogKeys(
+      onOk: problem == null ? _done : null,
+      child: AlertDialog(
+        title: Text(widget.title),
+        content: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                mainAxisSize: MainAxisSize.min,
                 children: [
-                  SegmentedButton<_Measures>(
-                    segments: const [
-                      ButtonSegment(
-                        value: _Measures.asManyAsFit,
-                        label: Text('As many as fit'),
-                      ),
-                      ButtonSegment(value: _Measures.atMost, label: Text('At most')),
-                      ButtonSegment(value: _Measures.exactly, label: Text('Exactly')),
-                    ],
-                    selected: {_measures},
-                    onSelectionChanged: _systems
-                        ? (s) => setState(() => _measures = s.first)
-                        : null,
+                  Checkbox(
+                    key: const ValueKey('systems'),
+                    value: _systems,
+                    onChanged: (v) => setState(() => _systems = v ?? false),
                   ),
-                  Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      _NumberField(
-                        name: 'measures',
-                        controller: _perSystem,
-                        enabled: _systems,
-                        onChanged: change,
-                        onSubmitted: _done,
-                        // As in the original, clicking there means it.
-                        onTap: () {
-                          if (_measures != _Measures.asManyAsFit) return;
-                          setState(
-                            () => _measures = widget.last.exactly
-                                ? _Measures.exactly
-                                : _Measures.atMost,
-                          );
-                        },
-                      ),
-                      const Text(' measures per system'),
-                    ],
-                  ),
-                  Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Checkbox(
-                        key: const ValueKey('justify'),
-                        value: _justify,
-                        onChanged: _systems
-                            ? (v) => setState(() => _justify = v ?? false)
-                            : null,
-                      ),
-                      const Text('Justify afterwards'),
-                    ],
-                  ),
+                  const Text('Change system breaks'),
                 ],
               ),
-            ),
-            const SizedBox(height: 8),
-            const Text('Change page breaks'),
-            Padding(
-              padding: const EdgeInsets.only(left: 32, top: 4),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  SegmentedButton<bool>(
-                    segments: const [
-                      ButtonSegment(value: false, label: Text('As many as fit')),
-                      ButtonSegment(value: true, label: Text('At most')),
-                    ],
-                    selected: {_limitSystems},
-                    onSelectionChanged: (s) =>
-                        setState(() => _limitSystems = s.first),
-                  ),
-                  Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      _NumberField(
-                        name: 'systems per page',
-                        controller: _perPage,
-                        onChanged: change,
-                        onSubmitted: _done,
-                        onTap: () => setState(() => _limitSystems = true),
-                      ),
-                      const Text(' systems per page'),
-                    ],
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(height: 8),
-            Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(
-                  'Extra top margin on first page ',
-                  style: hasFirst ? null : const TextStyle(color: Colors.grey),
-                ),
-                _NumberField(
-                  name: 'margin',
-                  controller: _margin,
-                  enabled: hasFirst,
-                  decimal: true,
-                  onChanged: change,
-                  onSubmitted: _done,
-                ),
-                const Text(' in.'),
-              ],
-            ),
-            if (problem != null)
               Padding(
-                padding: const EdgeInsets.only(top: 8),
-                child: Text(problem),
+                padding: const EdgeInsets.only(left: 32),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    SegmentedButton<_Measures>(
+                      segments: const [
+                        ButtonSegment(
+                          value: _Measures.asManyAsFit,
+                          label: Text('As many as fit'),
+                        ),
+                        ButtonSegment(value: _Measures.atMost, label: Text('At most')),
+                        ButtonSegment(value: _Measures.exactly, label: Text('Exactly')),
+                      ],
+                      selected: {_measures},
+                      onSelectionChanged: _systems
+                          ? (s) => setState(() => _measures = s.first)
+                          : null,
+                    ),
+                    Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        _NumberField(
+                          name: 'measures',
+                          controller: _perSystem,
+                          enabled: _systems,
+                          onChanged: change,
+                          onSubmitted: _done,
+                          // As in the original, clicking there means it.
+                          onTap: () {
+                            if (_measures != _Measures.asManyAsFit) return;
+                            setState(
+                              () => _measures = widget.last.exactly
+                                  ? _Measures.exactly
+                                  : _Measures.atMost,
+                            );
+                          },
+                        ),
+                        const Text(' measures per system'),
+                      ],
+                    ),
+                    Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Checkbox(
+                          key: const ValueKey('justify'),
+                          value: _justify,
+                          onChanged: _systems
+                              ? (v) => setState(() => _justify = v ?? false)
+                              : null,
+                        ),
+                        const Text('Justify afterwards'),
+                      ],
+                    ),
+                  ],
+                ),
               ),
-          ],
+              const SizedBox(height: 8),
+              const Text('Change page breaks'),
+              Padding(
+                padding: const EdgeInsets.only(left: 32, top: 4),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    SegmentedButton<bool>(
+                      segments: const [
+                        ButtonSegment(value: false, label: Text('As many as fit')),
+                        ButtonSegment(value: true, label: Text('At most')),
+                      ],
+                      selected: {_limitSystems},
+                      onSelectionChanged: (s) =>
+                          setState(() => _limitSystems = s.first),
+                    ),
+                    Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        _NumberField(
+                          name: 'systems per page',
+                          controller: _perPage,
+                          onChanged: change,
+                          onSubmitted: _done,
+                          onTap: () => setState(() => _limitSystems = true),
+                        ),
+                        const Text(' systems per page'),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 8),
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    'Extra top margin on first page ',
+                    style: hasFirst ? null : const TextStyle(color: Colors.grey),
+                  ),
+                  _NumberField(
+                    name: 'margin',
+                    controller: _margin,
+                    enabled: hasFirst,
+                    decimal: true,
+                    onChanged: change,
+                    onSubmitted: _done,
+                  ),
+                  const Text(' in.'),
+                ],
+              ),
+              if (problem != null)
+                Padding(
+                  padding: const EdgeInsets.only(top: 8),
+                  child: Text(problem),
+                ),
+            ],
+          ),
         ),
+        actions: _buttons(context, problem == null ? _done : null),
       ),
-      actions: _buttons(context, problem == null ? _done : null),
     );
   }
 }

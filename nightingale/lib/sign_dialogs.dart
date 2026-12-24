@@ -3,8 +3,9 @@
 
 import 'dart:math' as math;
 
-import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
+
+import 'dialog_keys.dart';
 
 /// Codes of the tools that ask first.
 const int keySigTool = 0x23;
@@ -137,6 +138,10 @@ class _KeySigDialogState extends State<_KeySigDialog> {
     setState(() => _sharps = (_sharps + by).clamp(-7, 7));
   }
 
+  void _done() => Navigator.of(
+    context,
+  ).pop<KeySigChoice>((sharps: _sharps, allStaves: _allStaves));
+
   String get _name => switch (_sharps) {
     0 => 'No sharps or flats',
     1 => '1 sharp',
@@ -147,11 +152,9 @@ class _KeySigDialogState extends State<_KeySigDialog> {
 
   @override
   Widget build(BuildContext context) {
-    return CallbackShortcuts(
-      bindings: {
-        const SingleActivator(LogicalKeyboardKey.arrowUp): () => _change(1),
-        const SingleActivator(LogicalKeyboardKey.arrowDown): () => _change(-1),
-      },
+    return DialogKeys(
+      onOk: _done,
+      onArrow: (_, down) => _change(-down),
       child: AlertDialog(
         title: const Text('Which key signature?'),
         content: Column(
@@ -179,12 +182,7 @@ class _KeySigDialogState extends State<_KeySigDialog> {
             ),
           ],
         ),
-        actions: _buttons(
-          context,
-          () => Navigator.of(
-            context,
-          ).pop<KeySigChoice>((sharps: _sharps, allStaves: _allStaves)),
-        ),
+        actions: _buttons(context, _done),
       ),
     );
   }
@@ -207,6 +205,13 @@ class _TimeSigDialogState extends State<_TimeSigDialog> {
   late int _denominator = widget.last.denominator;
   late bool _allStaves = widget.last.allStaves;
 
+  void _done() => Navigator.of(context).pop<TimeSigChoice>((
+    kind: _kind,
+    numerator: _numerator,
+    denominator: _denominator,
+    allStaves: _allStaves,
+  ));
+
   bool get _canBeC => _numerator == 4;
   bool get _canBeCut => _numerator == 2 || _numerator == 4;
 
@@ -220,76 +225,74 @@ class _TimeSigDialogState extends State<_TimeSigDialog> {
 
   @override
   Widget build(BuildContext context) {
-    return AlertDialog(
-      title: const Text('Which time signature?'),
-      content: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              CustomPaint(
-                size: const Size(110, 80),
-                painter: _StaffPainter(
-                  _timeSigGlyphs(_kind, _numerator, _denominator),
+    return DialogKeys(
+      onOk: _done,
+      child: AlertDialog(
+        title: const Text('Which time signature?'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                CustomPaint(
+                  size: const Size(110, 80),
+                  painter: _StaffPainter(
+                    _timeSigGlyphs(_kind, _numerator, _denominator),
+                  ),
                 ),
-              ),
-              Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  _UpDown(
-                    name: 'numerator',
-                    onUp: _numerator < 99
-                        ? () => _set(numerator: _numerator + 1)
-                        : null,
-                    onDown: _numerator > 1
-                        ? () => _set(numerator: _numerator - 1)
-                        : null,
-                  ),
-                  _UpDown(
-                    name: 'denominator',
-                    onUp: _denominator < 64
-                        ? () => _set(denominator: _denominator * 2)
-                        : null,
-                    onDown: _denominator > 1
-                        ? () => _set(denominator: _denominator ~/ 2)
-                        : null,
-                  ),
-                ],
-              ),
-            ],
-          ),
-          Text('$_numerator/$_denominator'),
-          const SizedBox(height: 16),
-          SegmentedButton<int>(
-            segments: [
-              const ButtonSegment(value: 1, label: Text('Normal')),
-              ButtonSegment(value: 2, label: const Text('C'), enabled: _canBeC),
-              ButtonSegment(
-                value: 3,
-                label: const Text('Cut'),
-                enabled: _canBeCut,
-              ),
-              const ButtonSegment(value: 4, label: Text('Top number only')),
-            ],
-            selected: {_kind},
-            onSelectionChanged: (s) => setState(() => _kind = s.first),
-          ),
-          const SizedBox(height: 8),
-          _StavesChoice(
-            allStaves: _allStaves,
-            onChanged: (all) => setState(() => _allStaves = all),
-          ),
-        ],
-      ),
-      actions: _buttons(
-        context,
-        () => Navigator.of(context).pop<TimeSigChoice>((
-          kind: _kind,
-          numerator: _numerator,
-          denominator: _denominator,
-          allStaves: _allStaves,
-        )),
+                Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    _UpDown(
+                      name: 'numerator',
+                      onUp: _numerator < 99
+                          ? () => _set(numerator: _numerator + 1)
+                          : null,
+                      onDown: _numerator > 1
+                          ? () => _set(numerator: _numerator - 1)
+                          : null,
+                    ),
+                    _UpDown(
+                      name: 'denominator',
+                      onUp: _denominator < 64
+                          ? () => _set(denominator: _denominator * 2)
+                          : null,
+                      onDown: _denominator > 1
+                          ? () => _set(denominator: _denominator ~/ 2)
+                          : null,
+                    ),
+                  ],
+                ),
+              ],
+            ),
+            Text('$_numerator/$_denominator'),
+            const SizedBox(height: 16),
+            SegmentedButton<int>(
+              segments: [
+                const ButtonSegment(value: 1, label: Text('Normal')),
+                ButtonSegment(value: 2, label: const Text('C'), enabled: _canBeC),
+                ButtonSegment(
+                  value: 3,
+                  label: const Text('Cut'),
+                  enabled: _canBeCut,
+                ),
+                const ButtonSegment(value: 4, label: Text('Top number only')),
+              ],
+              selected: {_kind},
+              onSelectionChanged: (s) => setState(() => _kind = s.first),
+            ),
+            const SizedBox(height: 8),
+            _StavesChoice(
+              allStaves: _allStaves,
+              onChanged: (all) => setState(() => _allStaves = all),
+            ),
+          ],
+        ),
+        actions: _buttons(
+          context,
+          _done,
+        ),
       ),
     );
   }
@@ -312,38 +315,43 @@ class _BarDialogState extends State<_BarDialog> {
 
   @override
   Widget build(BuildContext context) {
-    return AlertDialog(
-      content: SizedBox(
-        width: 400,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const Text(
-              'Should this double bar or repeat bar be a barline? Among other '
-              "differences, if it's not, it won't affect measure numbers.",
-            ),
-            const SizedBox(height: 16),
-            SegmentedButton<bool>(
-              segments: const [
-                ButtonSegment(value: true, label: Text('Barline')),
-                ButtonSegment(value: false, label: Text('Not barline')),
-              ],
-              selected: {_barline},
-              onSelectionChanged: (s) => setState(() => _barline = s.first),
-            ),
-            CheckboxListTile(
-              value: _always,
-              onChanged: (v) => setState(() => _always = v ?? false),
-              title: const Text("Don't ask again until I restart Nightingale"),
-            ),
-          ],
-        ),
-      ),
-      actions: _buttons(
+    return DialogKeys(
+      onOk: () => Navigator.of(
         context,
-        () => Navigator.of(
+      ).pop<BarChoice>((barline: _barline, always: _always)),
+      child: AlertDialog(
+        content: SizedBox(
+          width: 400,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Text(
+                'Should this double bar or repeat bar be a barline? Among other '
+                "differences, if it's not, it won't affect measure numbers.",
+              ),
+              const SizedBox(height: 16),
+              SegmentedButton<bool>(
+                segments: const [
+                  ButtonSegment(value: true, label: Text('Barline')),
+                  ButtonSegment(value: false, label: Text('Not barline')),
+                ],
+                selected: {_barline},
+                onSelectionChanged: (s) => setState(() => _barline = s.first),
+              ),
+              CheckboxListTile(
+                value: _always,
+                onChanged: (v) => setState(() => _always = v ?? false),
+                title: const Text("Don't ask again until I restart Nightingale"),
+              ),
+            ],
+          ),
+        ),
+        actions: _buttons(
           context,
-        ).pop<BarChoice>((barline: _barline, always: _always)),
+          () => Navigator.of(
+            context,
+          ).pop<BarChoice>((barline: _barline, always: _always)),
+        ),
       ),
     );
   }
@@ -365,18 +373,30 @@ class _SlashesDialogState extends State<_SlashesDialog> {
 
   @override
   Widget build(BuildContext context) {
-    return AlertDialog(
-      title: const Text('Number of slashes'),
-      content: SegmentedButton<int>(
-        showSelectedIcon: false,
-        segments: [
-          for (var n = 1; n <= 6; n++)
-            ButtonSegment(value: n, label: Text('$n')),
-        ],
-        selected: {_slashes},
-        onSelectionChanged: (s) => setState(() => _slashes = s.first),
+    return DialogKeys(
+      onOk: () => Navigator.of(context).pop(_slashes),
+      onTyped: (character) {
+        final slashes = int.tryParse(character);
+        if (slashes == null || slashes < 1 || slashes > 6) return false;
+        setState(() => _slashes = slashes);
+        return true;
+      },
+      onArrow: (right, down) => setState(
+        () => _slashes = (_slashes + right - down).clamp(1, 6),
       ),
-      actions: _buttons(context, () => Navigator.of(context).pop(_slashes)),
+      child: AlertDialog(
+        title: const Text('Number of slashes'),
+        content: SegmentedButton<int>(
+          showSelectedIcon: false,
+          segments: [
+            for (var n = 1; n <= 6; n++)
+              ButtonSegment(value: n, label: Text('$n')),
+          ],
+          selected: {_slashes},
+          onSelectionChanged: (s) => setState(() => _slashes = s.first),
+        ),
+        actions: _buttons(context, () => Navigator.of(context).pop(_slashes)),
+      ),
     );
   }
 }

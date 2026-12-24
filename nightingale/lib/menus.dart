@@ -99,6 +99,32 @@ SingleActivator? shortcutFor(MenuItemDto item) {
   );
 }
 
+const _digits = [
+  PhysicalKeyboardKey.digit0, PhysicalKeyboardKey.digit1,
+  PhysicalKeyboardKey.digit2, PhysicalKeyboardKey.digit3,
+  PhysicalKeyboardKey.digit4, PhysicalKeyboardKey.digit5,
+  PhysicalKeyboardKey.digit6, PhysicalKeyboardKey.digit7,
+  PhysicalKeyboardKey.digit8, PhysicalKeyboardKey.digit9, //
+];
+
+/// The character of a key. Those of the number pad are the same as the others, as on the Mac.
+String _character(LogicalKeyboardKey key) => switch (key) {
+  LogicalKeyboardKey.numpadAdd => '+',
+  LogicalKeyboardKey.numpadSubtract => '-',
+  LogicalKeyboardKey.numpadEqual => '=',
+  LogicalKeyboardKey.numpad0 => '0',
+  LogicalKeyboardKey.numpad1 => '1',
+  LogicalKeyboardKey.numpad2 => '2',
+  LogicalKeyboardKey.numpad3 => '3',
+  LogicalKeyboardKey.numpad4 => '4',
+  LogicalKeyboardKey.numpad5 => '5',
+  LogicalKeyboardKey.numpad6 => '6',
+  LogicalKeyboardKey.numpad7 => '7',
+  LogicalKeyboardKey.numpad8 => '8',
+  LogicalKeyboardKey.numpad9 => '9',
+  _ => key.keyLabel.toUpperCase(),
+};
+
 /// The code of the first command with these keys that can be used now, or null.
 int? commandForKey(
   List<MenuDto> menus,
@@ -106,11 +132,23 @@ int? commandForKey(
   required LogicalKeyboardKey key,
   required bool shift,
   required bool option,
+  PhysicalKeyboardKey? physical,
 }) {
+  final typed = _character(key);
+  final digit = physical == null ? -1 : _digits.indexOf(physical);
+  // With the Shift key, some keys are known by another character: Command-+ is with it, and
+  // so is Shift-Command-9, which then comes as a parenthesis.
+  bool isFor(MenuItemDto item) {
+    final own = item.key.toUpperCase();
+    if (own.isEmpty || item.option != option) return false;
+    final isLetter = RegExp('[A-Z]').hasMatch(own);
+    return own == typed && (item.shift == shift || !item.shift && !isLetter) ||
+        digit >= 0 && own == '$digit' && item.shift == shift;
+  }
+
   for (final menu in menus) {
     for (final item in [...menu.items, ...menu.submenuItems]) {
-      if (item.key.toLowerCase() != key.keyLabel.toLowerCase()) continue;
-      if (item.key.isEmpty || item.shift != shift || item.option != option) continue;
+      if (!isFor(item)) continue;
       if (commands[item.code]?.run != null) return item.code;
     }
   }

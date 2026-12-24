@@ -30,6 +30,12 @@ const List<int> noteTools = [
   0x78, 0x72, 0x74, 0x79,
 ];
 
+/// Those for rests, in the same order
+const List<int> restTools = [
+  0x40, 0x57, 0x48, 0x51, 0x45, //
+  0x58, 0x52, 0x54, 0x59,
+];
+
 /// Codes of the tools for the modifiers in the original's dialog, in its order.
 const List<int> modifierTools = [
   0x3B, 0xB7, 0x27, 0x2D, 0x5E, 0xDF, // staccato to heavy accent and staccato
