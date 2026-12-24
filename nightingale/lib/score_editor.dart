@@ -246,6 +246,7 @@ class _ScoreEditorState extends State<ScoreEditor>
 
   /// The style of the last text. It is this score's, so it is not kept for others.
   TextStyleDto? _textStyle;
+  static bool _paletteShown = true;
   static bool _barline = true;
   static bool _alwaysBarline = false;
   static ReformatChoice _reformat = const ReformatChoice();
@@ -358,6 +359,13 @@ class _ScoreEditorState extends State<ScoreEditor>
         selected || _state.caret != null ? _goToSelection : null,
       ),
       Command.redraw: MenuCommand(_redrawAll),
+      Command.palette: MenuCommand(
+        () {
+          setState(() => _paletteShown = !_paletteShown);
+          _tellCommands();
+        },
+        text: _paletteShown ? 'Hide Palette' : 'Show Palette',
+      ),
       Command.playEntire: MenuCommand(() => _play(1)),
       Command.playFromSelection: MenuCommand(() => _play(2)),
       Command.playSelection: MenuCommand(selected ? () => _play(3) : null),
@@ -1402,7 +1410,8 @@ class _ScoreEditorState extends State<ScoreEditor>
               ),
             ],
           ),
-          ToolPalette(
+          if (_paletteShown)
+            ToolPalette(
             tools: _tools,
             selected: _drag?.tool ?? _tool,
             onSelected: (tool) {

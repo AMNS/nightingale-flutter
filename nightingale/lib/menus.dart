@@ -48,6 +48,7 @@ abstract final class Command {
   static const reduce = 704;
   static const enlarge = 705;
   static const redraw = 717;
+  static const palette = 720;
   static const playEntire = 801;
   static const playFromSelection = 802;
   static const playSelection = 803;
