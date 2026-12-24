@@ -49,6 +49,13 @@ ThemeData plainTheme() {
         color: Colors.black,
       ),
     ),
+    // Not those of the menus
+    menuButtonTheme: const MenuButtonThemeData(
+      style: ButtonStyle(
+        shape: WidgetStatePropertyAll(RoundedRectangleBorder()),
+        side: WidgetStatePropertyAll(BorderSide.none),
+      ),
+    ),
     textButtonTheme: const TextButtonThemeData(
       style: ButtonStyle(
         shape: WidgetStatePropertyAll(corners),
