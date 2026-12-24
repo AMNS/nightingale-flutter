@@ -48,6 +48,11 @@ pub struct Clip {
 }
 
 impl Clip {
+    /// What was in effect before the first object, from staff 1 on
+    pub(super) fn context(&self) -> &[Context] {
+        &self.context
+    }
+
     /// All of a score, for `insert_some`.
     pub(super) fn whole(score: InterpretedScore) -> Self {
         let staves = 1..=count_staves(&score) as i8;

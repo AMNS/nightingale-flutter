@@ -2,6 +2,7 @@
 //! (OG CFilesEditor/MasterMouse.cp).
 
 use super::settings::alert;
+use super::windows::Window;
 use super::{Done, Editor, MouseDrag, PasteProblem};
 use crate::basic_types::Rect;
 use crate::draw::draw_high_level::render_view;
@@ -166,10 +167,11 @@ fn name_of(number: i16, letter: u8, accidental: u8) -> String {
 
 impl Editor {
     /// Which of OG's ways to look at a score is on: 0 for the usual one, 1 for the Master
-    /// Page and 2 for Work on Page Format.
+    /// Page and 2 for Work on Page Format. 3 is the clipboard, which can only be looked at.
     pub fn mode(&self) -> i32 {
         match &self.master {
             Some(_) => 1,
+            None if self.window() == Some(Window::Clipboard) => 3,
             None => self.format.is_some() as i32 * 2,
         }
     }
