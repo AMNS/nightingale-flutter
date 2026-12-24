@@ -95,4 +95,27 @@ void main() {
       expect((seen - const Offset(60.5, 50)).distance, lessThan(1));
     });
   });
+
+  testWidgets('what is being played is shown inverted', (tester) async {
+    await tester.runAsync(() async {
+      await tester.pumpWidget(
+        const MaterialApp(
+          home: Align(
+            alignment: Alignment.topLeft,
+            child: RepaintBoundary(
+              key: ValueKey('boundary'),
+              child: ScorePage(
+                image: null,
+                pageSize: _pageSize,
+                zoom: 2,
+                playing: Rect.fromLTRB(20, 10, 30, 40),
+              ),
+            ),
+          ),
+        ),
+      );
+      final seen = await _findMark(tester, find.byKey(const ValueKey('boundary')));
+      expect((seen - const Offset(50, 50)).distance, lessThan(1));
+    });
+  });
 }

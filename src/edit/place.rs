@@ -4,6 +4,7 @@
 //! Utilities/InsUtils.cp that decide where a new note goes. OG works in screen
 //! pixels; here points on the page take their place, so zooming changes nothing.
 
+use super::notes::pitch_at;
 use super::signs::SignPlace;
 use super::texts::{NewEnding, TextPlace};
 use super::{find_insert_pt, EditOp, NewNote, NoteRef};
@@ -606,6 +607,65 @@ pub fn note_entry(score: &InterpretedScore, click: &NoteClick) -> Option<EditOp>
         Place::At(sync) => EditOp::AddNoteToSync { sync, note },
         Place::Before(before) => EditOp::InsertSync { before, note },
     })
+}
+
+/// The staff and the MIDI number of the note that a click with a note tool enters.
+pub fn entry_pitch(score: &InterpretedScore, click: &NoteClick) -> Option<(i8, i16)> {
+    let (at, is_there, note) = match note_entry(score, click)? {
+        EditOp::AddNoteToSync { sync, note } | EditOp::AddToGrace { sync, note } => {
+            (sync, true, note)
+        }
+        EditOp::InsertSync { before, note } | EditOp::InsertGrace { before, note } => {
+            (find_insert_pt(score, before), false, note)
+        }
+        _ => return None,
+    };
+    (!note.rest).then(|| (note.staffn, pitch_at(score, at, is_there, &note)))
+}
+
+/// The staff and the MIDI number of the note at `down` when it is dragged to the height
+/// `y`, with an accidental or 0.
+pub fn dragged_pitch(
+    score: &InterpretedScore,
+    down: PagePoint,
+    y: f32,
+    accident: u8,
+) -> Option<(i8, i16)> {
+    let (at, staffn) = draggable(score, down)?;
+    let old = notes_of(score, at.sync).get(at.index)?;
+    let note = NewNote {
+        staffn,
+        voice: old.voice,
+        half_ln: half_line_at(score, down, staffn, y)?,
+        accident,
+        l_dur: old.header.sub_type,
+        ndots: old.ndots,
+        rest: false,
+    };
+    Some((staffn, pitch_at(score, at.sync, true, &note)))
+}
+
+/// Where each sync with a visible note or rest is: from the first to the last of them, and
+/// from the top to the bottom of the system. That is what OG shows while it is played.
+pub fn sync_rects(score: &InterpretedScore) -> HashMap<Link, PageRect> {
+    let mut found: HashMap<Link, PageRect> = HashMap::new();
+    for item in super::select::items(score, None) {
+        let super::select::Selected::Note(note) = item.what else {
+            continue;
+        };
+        let Some(ObjData::System(s)) = score.get(item.system).map(|o| &o.data) else {
+            continue;
+        };
+        let new = PageRect {
+            top: pt(s.system_rect.top),
+            bottom: pt(s.system_rect.bottom),
+            ..item.rect
+        };
+        let old = found.entry(note.sync).or_insert(new);
+        old.left = old.left.min(new.left);
+        old.right = old.right.max(new.right);
+    }
+    found
 }
 
 /// `InsertGRNote` and `AddNewGRSync`: where a grace note at `x` goes. In time order,

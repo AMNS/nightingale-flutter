@@ -1,0 +1,232 @@
+//! Which notes sound when, and how loud, when a score is played.
+//!
+//! Port of the parts of `PlaySequence` (OG `CFilesBoth/MIDIPlay.cp`) and
+//! `Utilities/MIDIUtils.cp` that decide it. As in OG, repeats and grace notes are not
+//! played.
+
+use super::export::tied_dur;
+use crate::basic_types::Link;
+use crate::duration::code_to_l_dur;
+use crate::edit::NoteRef;
+use crate::ngl::interpret::{InterpretedScore, ObjData};
+use crate::obj_types::{ANote, PartInfo, Tempo};
+use std::collections::HashSet;
+
+/// `config.defaultTempoMM`, in quarter notes per minute.
+pub const DEFAULT_TEMPO: i16 = 100;
+/// `config.feedbackNoteOnVel`, from the CNFG resource of Nightingale 5.6.
+pub const FEEDBACK_VELOCITY: u8 = 64;
+const QUARTER: i64 = 480;
+
+/// `modNRVelOffsets` and `modNRDurFactors`, in percent, from the MIDM resource of
+/// Nightingale 5.6. The rest are 0 and 100.
+const MODIFIER_EFFECTS: [(u8, i32, i64); 7] = [
+    (12, 40, 100), // accent
+    (13, 50, 100), // heavy accent
+    (14, 0, 60),   // staccato
+    (15, 10, 40),  // wedge
+    (16, 0, 120),  // tenuto
+    (25, 50, 100), // heavy accent and staccato
+    (30, 0, 50),
+];
+
+/// A note to play. Times are in milliseconds from the first one.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct PlayedNote {
+    pub start: f64,
+    pub end: f64,
+    /// MIDI note number.
+    pub key: u8,
+    pub velocity: u8,
+}
+
+/// A sync that is played, and when.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct PlayedSync {
+    pub start: f64,
+    pub sync: Link,
+}
+
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Performance {
+    pub notes: Vec<PlayedNote>,
+    pub syncs: Vec<PlayedSync>,
+}
+
+/// Settings in the N103/N105 score header.
+struct Settings {
+    feedback: bool,
+    transposed: bool,
+    /// Whether each part has its own velocity.
+    poly_timbral: bool,
+    velocity: i32,
+}
+
+fn settings(score: &InterpretedScore) -> Settings {
+    /// Offsets of the byte with `feedback:1` first, and of `velocity`.
+    const BITS: usize = 268;
+    const VELOCITY: usize = 280;
+    let raw = score.score_header_raw.as_deref().unwrap_or(&[]);
+    let bits = raw.get(BITS).copied().unwrap_or(0x80);
+    Settings {
+        feedback: bits & 0x80 != 0,
+        transposed: bits & 0x04 != 0,
+        poly_timbral: bits & 0x01 != 0,
+        velocity: raw
+            .get(VELOCITY..VELOCITY + 2)
+            .map_or(0, |b| i16::from_be_bytes([b[0], b[1]]) as i32),
+    }
+}
+
+fn part_of(score: &InterpretedScore, staffn: i8) -> Option<&PartInfo> {
+    // The first is not a part.
+    let mut parts = score.part_infos.iter();
+    parts.find(|p| p.first_staff > 0 && (p.first_staff..=p.last_staff).contains(&staffn))
+}
+
+/// The MIDI number to play for a note that is `note_num` on this staff.
+fn sounding(score: &InterpretedScore, staffn: i8, note_num: i16) -> u8 {
+    let part = part_of(score, staffn).filter(|_| settings(score).transposed);
+    let transpose = part.map_or(0, |p| p.transpose as i16);
+    (note_num + transpose).clamp(1, 127) as u8
+}
+
+/// `UseMIDINoteNum`: the MIDI number to play for a note.
+pub(super) fn key(score: &InterpretedScore, note: &ANote) -> u8 {
+    sounding(score, note.header.staffn, note.note_num as i16)
+}
+
+/// The velocity to play a note with, not counting its modifiers.
+pub(super) fn velocity(score: &InterpretedScore, note: &ANote) -> u8 {
+    let settings = settings(score);
+    let part = part_of(score, note.header.staffn).filter(|_| settings.poly_timbral);
+    let velocity =
+        settings.velocity + note.on_velocity as i32 + part.map_or(0, |p| p.part_velocity as i32);
+    velocity.clamp(1, 127) as u8
+}
+
+/// What to play while a note that is `note_num` is being entered or moved on a staff.
+/// `None` if the score is set not to.
+pub fn feedback_key(score: &InterpretedScore, staffn: i8, note_num: i16) -> Option<u8> {
+    let wanted = settings(score).feedback;
+    wanted.then(|| sounding(score, staffn, note_num))
+}
+
+/// `Tempo2TimeScale`: PDUR ticks per minute.
+pub(super) fn time_scale(tempo: &Tempo) -> Option<i64> {
+    let beat = code_to_l_dur(tempo.sub_type.max(0), tempo.dotted as u8) as i64;
+    let scale = tempo.tempo_mm as i64 * beat;
+    (!tempo.no_mm && scale > 0).then_some(scale)
+}
+
+/// Converts PDUR ticks to milliseconds (`MakeTConvertTable` and `PDur2RealTime`).
+struct Clock {
+    /// From this many ticks, which are this many milliseconds, this is the tempo.
+    tempi: Vec<(i64, f64, i64)>,
+}
+
+impl Clock {
+    fn milliseconds(&self, ticks: i64) -> f64 {
+        let at = self.tempi.iter().rposition(|(t, _, _)| *t <= ticks);
+        let (from, ms, scale) = self.tempi[at.unwrap_or(0)];
+        ms + (ticks - from) as f64 * 60_000.0 / scale as f64
+    }
+
+    fn change(&mut self, ticks: i64, scale: i64) {
+        let ms = self.milliseconds(ticks);
+        self.tempi.push((ticks, ms, scale));
+    }
+}
+
+fn effects(score: &InterpretedScore, note: &ANote) -> (i32, i64) {
+    let mods = score
+        .modnrs
+        .get(&note.first_mod)
+        .filter(|_| note.first_mod != 0);
+    let mut result = (0, 100);
+    for m in mods.into_iter().flatten() {
+        let effect = MODIFIER_EFFECTS.iter().find(|e| e.0 == m.mod_code);
+        let (_, velocity, duration) = effect.copied().unwrap_or((0, 0, 100));
+        // As in OG, the last one decides the duration.
+        result = (result.0 + velocity, duration);
+    }
+    result
+}
+
+/// `PlaySequence`: what to play from the object `from` on, or if there are `only` some
+/// notes to play, just those.
+pub fn perform(
+    score: &InterpretedScore,
+    from: Link,
+    only: Option<&HashSet<NoteRef>>,
+) -> Performance {
+    let played = |n: NoteRef| only.is_none_or(|o| o.contains(&n));
+    let mut clock = Clock {
+        tempi: vec![(0, 0.0, DEFAULT_TEMPO as i64 * QUARTER)],
+    };
+    let mut result = Performance::default();
+    let mut started = false;
+    let mut measure = 0i64;
+    // A tempo is in effect from the next sync on.
+    let mut next_tempo = None;
+    // When the first note is
+    let mut offset = None;
+
+    for obj in score.walk() {
+        started |= obj.index == from;
+        match &obj.data {
+            ObjData::Measure(m) => measure = m.l_time_stamp.max(0) as i64,
+            ObjData::Tempo(t) => next_tempo = time_scale(t).or(next_tempo),
+            ObjData::Sync(s) => {
+                let start = measure + s.time_stamp as i64;
+                if let Some(scale) = next_tempo.take() {
+                    clock.change(start, scale);
+                }
+                let notes = score.notes.get(&obj.header.first_sub_obj);
+                let sync = obj.index;
+                let notes = notes.into_iter().flatten().enumerate();
+                let mut notes = notes
+                    .filter(|(index, n)| {
+                        !n.rest
+                            && played(NoteRef {
+                                sync,
+                                index: *index,
+                            })
+                    })
+                    .peekable();
+                if !started || notes.peek().is_none() {
+                    continue;
+                }
+                let start_ms = clock.milliseconds(start);
+                let offset = *offset.get_or_insert(start_ms);
+                result.syncs.push(PlayedSync {
+                    start: start_ms - offset,
+                    sync,
+                });
+                for (_, note) in notes {
+                    // UseMIDINoteNum
+                    if note.tied_l || note.on_velocity == 0 {
+                        continue;
+                    }
+                    let (louder, percent) = effects(score, note);
+                    let ticks = tied_dur(score, sync, note, measure as u32, played) as i64;
+                    let end = start + ticks * percent / 100;
+                    result.notes.push(PlayedNote {
+                        start: start_ms - offset,
+                        // In ticks, as the tempo can change before it ends. Those that come
+                        // later are not known yet.
+                        end: end as f64,
+                        key: key(score, note),
+                        velocity: (velocity(score, note) as i32 + louder).clamp(1, 127) as u8,
+                    });
+                }
+            }
+            _ => {}
+        }
+    }
+    let offset = offset.unwrap_or(0.0);
+    for note in &mut result.notes {
+        note.end = clock.milliseconds(note.end as i64) - offset;
+    }
+    result
+}

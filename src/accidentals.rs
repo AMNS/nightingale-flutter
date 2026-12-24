@@ -51,7 +51,7 @@ fn notes_of(score: &InterpretedScore, link: Link) -> Option<&Vec<ANote>> {
 /// `GetPitchTable`, for one position: the accidental in effect on `staffn` just
 /// before `target`, from the key signature and earlier notes in the measure.
 /// `AC_NATURAL` if there is none.
-fn acc_before(score: &InterpretedScore, target: Link, staffn: i8, pos: i16) -> u8 {
+pub(crate) fn acc_before(score: &InterpretedScore, target: Link, staffn: i8, pos: i16) -> u8 {
     let mut table = AccTable::from_key_sig(&get_context_at(score, target, staffn).ks_info);
     let mut acc = table.slot(pos).map_or(0, |a| *a);
 

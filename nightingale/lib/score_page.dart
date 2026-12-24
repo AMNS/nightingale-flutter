@@ -101,6 +101,9 @@ class ScorePage extends StatefulWidget {
   final List<Rect> selection;
   final Rect? wipe;
 
+  /// The notes that are being played.
+  final Rect? playing;
+
   /// Where the insertion point is, when nothing is selected.
   final Rect? caret;
   final EntryMark? mark;
@@ -125,6 +128,7 @@ class ScorePage extends StatefulWidget {
     required this.zoom,
     this.selection = const [],
     this.wipe,
+    this.playing,
     this.caret,
     this.mark,
     this.slur,
@@ -186,6 +190,7 @@ class _ScorePageState extends State<ScorePage> {
               zoom: widget.zoom,
               selection: widget.selection,
               wipe: widget.wipe,
+              playing: widget.playing,
               caret: widget.caret,
               mark: widget.mark,
               slur: widget.slur,
@@ -214,6 +219,7 @@ class _OverlayPainter extends CustomPainter {
   final double zoom;
   final List<Rect> selection;
   final Rect? wipe;
+  final Rect? playing;
   final Rect? caret;
   final EntryMark? mark;
   final SlurMark? slur;
@@ -226,6 +232,7 @@ class _OverlayPainter extends CustomPainter {
     required this.zoom,
     required this.selection,
     required this.wipe,
+    required this.playing,
     required this.caret,
     required this.mark,
     required this.slur,
@@ -250,8 +257,9 @@ class _OverlayPainter extends CustomPainter {
     for (final s in selection) {
       canvas.drawRect(_onScreen(s).inflate(1), _invert);
     }
-    final over = wipe;
-    if (over != null) canvas.drawRect(_onScreen(over), _invert);
+    for (final over in [wipe, playing]) {
+      if (over != null) canvas.drawRect(_onScreen(over), _invert);
+    }
     final point = caret;
     if (point != null) {
       // One screen pixel wide at any zoom.
@@ -355,6 +363,7 @@ class _OverlayPainter extends CustomPainter {
       zoom != old.zoom ||
       !listEquals(selection, old.selection) ||
       wipe != old.wipe ||
+      playing != old.playing ||
       caret != old.caret ||
       mark != old.mark ||
       slur != old.slur ||

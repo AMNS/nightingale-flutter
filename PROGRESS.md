@@ -30,7 +30,9 @@
 - [ ] Paste Merge; Reformat (a system that gets too much pasted into it is squeezed)
 - [x] Menu bar from the original's menus (`src/ui/menu_bar.rs`, `nightingale/lib/menus.dart`); most commands still to do
 - [x] Opening and saving any file, MIDI export, asking before quitting with changes
-- [ ] Sound: notes as they are entered, then playback
+- [x] Sound: notes as they are entered and dragged; Play Entire, Continue Play and Play Selection
+      (`src/midi/performance.rs`, `player.rs`, `synth.rs`, `nightingale/rust/src/audio.rs`)
+- [ ] Mute Part, playback speed, patches, pedal, pan; other sounds than the built-in one
 - [ ] Dragging notes sideways, cut and paste
 
 ### Priority 2: MusicXML Import Polish
@@ -46,8 +48,8 @@
 - Currently we only preserve OG layout from NGL files
 
 ### Deferred
-- **MIDI Export** — Basic infrastructure works (`src/midi/export.rs`). Tempo map,
-  velocity dynamics, articulation mapping remain. Good enough for now.
+- **MIDI Export** — Works (`src/midi/export.rs`), with the pitches, velocities and tempi that
+  are played. Channels are staff numbers, not the parts' channels as in OG.
 - **Cross-Platform** — Linux/Windows builds (Phase C)
 
 ---

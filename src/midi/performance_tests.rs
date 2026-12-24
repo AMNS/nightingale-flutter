@@ -1,0 +1,333 @@
+use super::export::MidiExporter;
+use super::performance::{perform, PlayedNote};
+use super::player::{Player, Request, Sequence};
+use super::synth::frequency;
+use crate::basic_types::Link;
+use crate::edit::editor::{Editor, MouseDrag, PlayWhat};
+use crate::edit::place::PagePoint;
+use crate::edit::select::{self, Selected};
+use crate::edit::NoteRef;
+use crate::ngl::interpret::{InterpretedScore, ObjData};
+use crate::ui::tools::TOOLS;
+use std::collections::{HashMap, HashSet};
+use std::f64::consts::TAU;
+
+const RATE: u32 = 44_100;
+
+fn open(name: &str) -> Editor {
+    Editor::open(&std::fs::read(format!("tests/fixtures/{name}.ngl")).unwrap()).unwrap()
+}
+
+fn all_scores() -> Vec<(String, Editor)> {
+    let mut all = Vec::new();
+    for entry in std::fs::read_dir("tests/fixtures").unwrap() {
+        let path = entry.unwrap().path();
+        if path.extension().is_some_and(|e| e == "ngl") {
+            let name = path.file_stem().unwrap().to_string_lossy().into_owned();
+            all.push((name.clone(), open(&name)));
+        }
+    }
+    all.sort_by(|a, b| a.0.cmp(&b.0));
+    all
+}
+
+fn first(score: &InterpretedScore) -> Link {
+    score.walk().next().unwrap().index
+}
+
+#[test]
+fn every_note_is_played_once_and_in_order() {
+    for (name, editor) in all_scores() {
+        let score = editor.score();
+        let mut expected = 0;
+        for obj in score.walk() {
+            if let ObjData::Sync(_) = obj.data {
+                let notes = &score.notes[&obj.header.first_sub_obj];
+                let sounds = notes
+                    .iter()
+                    .filter(|n| !n.rest && !n.tied_l && n.on_velocity > 0);
+                expected += sounds.count();
+            }
+        }
+        let played = perform(score, first(score), None);
+        assert_eq!(played.notes.len(), expected, "{name}");
+        assert!(expected > 0, "{name}");
+        assert_eq!(played.syncs[0].start, 0.0, "{name}");
+        let in_order = played.syncs.windows(2).all(|w| w[0].start <= w[1].start);
+        assert!(in_order, "{name}");
+        assert!(played.notes.iter().all(|n| n.end >= n.start), "{name}");
+        // A MIDI file has the same notes.
+        let mut exporter = MidiExporter::new();
+        exporter.export(score);
+        let mut keys: Vec<u8> = played.notes.iter().map(|n| n.key).collect();
+        keys.sort();
+        let mut exported = exporter.keys();
+        exported.sort();
+        assert!(keys == exported, "{name}");
+    }
+}
+
+#[test]
+fn tempo_marks_and_modifiers_are_followed() {
+    let editor = open("wedding_01_mothers");
+    let score = editor.score();
+    let mut score_with = score.clone();
+    let mut tempi = 0;
+    // With every tempo twice as fast, it takes half as long.
+    for obj in &mut score_with.objects {
+        if let ObjData::Tempo(t) = &mut obj.data {
+            tempi += (!t.no_mm) as i32;
+            t.tempo_mm *= 2;
+        }
+    }
+    assert!(tempi > 0);
+    let (slow, fast) = (
+        perform(score, first(score), None),
+        perform(&score_with, first(score), None),
+    );
+    let (slow, fast) = (slow.syncs.last().unwrap(), fast.syncs.last().unwrap());
+    assert!((slow.start - 2.0 * fast.start).abs() < 1.0);
+}
+
+#[test]
+fn only_what_is_selected_is_played() {
+    let mut editor = open("wedding_08_introduction");
+    editor.select_all();
+    let entire = editor.perform(PlayWhat::Entire);
+    assert_eq!(editor.perform(PlayWhat::Selection), entire);
+    assert_eq!(editor.perform(PlayWhat::FromSelection), entire);
+
+    let (sync, start) = (entire.syncs[20].sync, entire.syncs[20].start);
+    editor.select_played(sync, false);
+    let one = editor.perform(PlayWhat::Selection);
+    assert_eq!(one.syncs.len(), 1);
+    assert!(!one.notes.is_empty() && one.notes.iter().all(|n| n.start == 0.0));
+    let rest = editor.perform(PlayWhat::FromSelection);
+    assert_eq!(rest.syncs.len(), entire.syncs.len() - 20);
+    assert_eq!(rest.syncs[0].sync, sync);
+    let last = |p: &super::performance::Performance| p.syncs.last().unwrap().start;
+    assert!((last(&rest) - (last(&entire) - start)).abs() < 0.001);
+
+    // Stopping there when only some of its notes were being played keeps the others out.
+    let kept = NoteRef { sync, index: 0 };
+    editor.select_played(sync, false);
+    let all = editor.selection().len();
+    assert!(all > 1);
+    let rects = select::items(editor.score(), None);
+    let at = rects
+        .iter()
+        .find(|i| i.what == Selected::Note(kept))
+        .unwrap()
+        .rect;
+    let arrow = TOOLS
+        .iter()
+        .find(|t| t.kind == crate::ui::tools::ToolKind::Arrow)
+        .unwrap();
+    let middle = PagePoint {
+        page: at.page,
+        x: (at.left + at.right) / 2.0,
+        y: (at.top + at.bottom) / 2.0,
+    };
+    editor.click(arrow, still(middle)).unwrap();
+    let chosen = editor.selection().len();
+    assert_eq!(chosen, 1);
+    editor.select_played(sync, true);
+    assert_eq!(editor.selection().len(), 1);
+}
+
+fn still(at: PagePoint) -> MouseDrag {
+    MouseDrag {
+        down: at,
+        pitch_y: at.y,
+        accident: 0,
+        up: at,
+        extend: false,
+        add: false,
+    }
+}
+
+/// What is heard while a note is entered or dragged is the note that comes of it.
+#[test]
+fn feedback_is_the_note_that_is_entered() {
+    let mut tried = [0; 3];
+    for name in [
+        "wedding_01_mothers",
+        "01_me_and_lucy",
+        "wedding_11_penjinskya",
+    ] {
+        let mut editor = open(name);
+        let size = (editor.score().page_width_pt, editor.score().page_height_pt);
+        for i in 0..900 {
+            // Spread evenly over the page
+            let part = |by: f32| (i as f32 * by).fract();
+            let mut at = PagePoint {
+                page: 0,
+                x: part(0.618_034) * size.0,
+                y: part(0.414_214) * size.1,
+            };
+            let code = [b'q' as i16, b'e' as i16, 0][i % 3];
+            let is = |t: &&crate::ui::tools::Tool| match i % 3 {
+                2 => t.kind == crate::ui::tools::ToolKind::Drag,
+                _ => t.code as i16 == code,
+            };
+            let tool = TOOLS.iter().find(is).unwrap();
+            let mut mouse = still(at);
+            if i % 3 == 2 {
+                let items = select::items(editor.score(), Some(0));
+                let notes: Vec<_> = items
+                    .iter()
+                    .filter(|i| matches!(i.what, Selected::Note(_)))
+                    .collect();
+                let r = notes[i % notes.len()].rect;
+                (at.x, at.y) = ((r.left + r.right) / 2.0, (r.top + r.bottom) / 2.0);
+                mouse = still(at);
+                mouse.pitch_y += part(0.302) * 40.0 - 20.0;
+            }
+            mouse.accident = [0, 0, 2, 4][i % 4];
+            let Some(key) = editor.feedback_key(tool, mouse) else {
+                continue;
+            };
+            let before: HashMap<Link, Vec<u8>> = pitches(editor.score());
+            if !matches!(editor.click(tool, mouse), Ok(Some(_))) {
+                continue;
+            }
+            let Some(note) = editor.selected_note() else {
+                continue;
+            };
+            let after = pitches(editor.score());
+            let entered = after[&note.sync][note.index];
+            assert_eq!(key, entered, "{name} {i} {:?}", before.get(&note.sync));
+            tried[i % 3] += 1;
+            editor.undo();
+        }
+    }
+    assert!(tried.iter().all(|n| *n > 100), "{tried:?}");
+}
+
+/// The pitches of each sync's or grace sync's notes.
+fn pitches(score: &InterpretedScore) -> HashMap<Link, Vec<u8>> {
+    let mut all = HashMap::new();
+    for obj in score.walk() {
+        let notes = match obj.data {
+            ObjData::Sync(_) => &score.notes[&obj.header.first_sub_obj],
+            ObjData::GrSync(_) => &score.grnotes[&obj.header.first_sub_obj],
+            _ => continue,
+        };
+        all.insert(obj.index, notes.iter().map(|n| n.note_num).collect());
+    }
+    all
+}
+
+fn render(notes: &[PlayedNote], seconds: f64) -> Vec<f32> {
+    let mut player = Player::new(RATE);
+    player.handle(Request::Play(Sequence::new(notes)));
+    let mut all = vec![0.0; (seconds * RATE as f64) as usize];
+    // The speakers ask for a few hundred samples at a time.
+    for part in all.chunks_mut(441) {
+        player.render(part);
+    }
+    all
+}
+
+fn strength(samples: &[f32], frequency: f64) -> f64 {
+    let (mut re, mut im) = (0.0, 0.0);
+    for (i, s) in samples.iter().enumerate() {
+        let hann = 0.5 - 0.5 * (TAU * i as f64 / samples.len() as f64).cos();
+        let (sin, cos) = (TAU * frequency * i as f64 / RATE as f64).sin_cos();
+        re += *s as f64 * hann * cos;
+        im += *s as f64 * hann * sin;
+    }
+    re.hypot(im)
+}
+
+/// What comes out of the speakers of a whole violin part has the right pitch at the right
+/// time, all the way through.
+#[test]
+fn a_melody_is_heard_at_its_pitches_and_times() {
+    let editor = open("wedding_12_swiss_ann_violin_i");
+    let played = editor.perform(PlayWhat::Entire);
+    let end = played.notes.iter().map(|n| n.end).fold(0.0, f64::max);
+    let sound = render(&played.notes, end / 1000.0 + 1.0);
+    let mut heard = 0;
+    for n in &played.notes {
+        let alone = |o: &&PlayedNote| o.start < n.end && o.end > n.start - 80.0;
+        if n.end - n.start < 100.0 || played.notes.iter().filter(alone).count() > 1 {
+            continue;
+        }
+        let at = |ms: f64| (ms * RATE as f64 / 1000.0) as usize;
+        let part = &sound[at(n.start)..at(n.end)];
+        let near = |by: i32| strength(part, frequency((n.key as i32 + by) as u8));
+        for by in [-2, -1, 1, 2] {
+            assert!(near(0) > 1.5 * near(by), "{n:?}");
+        }
+        heard += 1;
+    }
+    assert!(heard > 30, "{heard}");
+}
+
+#[test]
+fn the_player_says_where_it_is_and_stops() {
+    let note = |start, end| PlayedNote {
+        start,
+        end,
+        key: 69,
+        velocity: 80,
+    };
+    let mut player = Player::new(1000);
+    assert!(player.is_silent() && player.position().is_none());
+    let notes = [note(0.0, 100.0), note(100.0, 200.0), note(200.0, 200.0)];
+    player.handle(Request::Play(Sequence::new(&notes)));
+    assert_eq!(player.position(), Some(0.0));
+    player.render(&mut [0.0; 150]);
+    assert_eq!(player.position(), Some(150.0));
+    player.render(&mut [0.0; 60]);
+    assert_eq!(player.position(), None);
+    player.render(&mut [0.0; 1000]);
+    assert!(player.is_silent());
+
+    player.handle(Request::Play(Sequence::new(&[note(0.0, 1e9)])));
+    player.render(&mut [0.0; 100]);
+    player.handle(Request::Stop);
+    assert_eq!(player.position(), None);
+    player.render(&mut [0.0; 1000]);
+    assert!(player.is_silent());
+
+    // A key that is heard while entering goes when another takes its place.
+    player.handle(Request::Feedback(Some(60)));
+    player.handle(Request::Feedback(Some(62)));
+    player.render(&mut [0.0; 100]);
+    assert!(!player.is_silent());
+    player.handle(Request::Feedback(None));
+    player.render(&mut [0.0; 1000]);
+    assert!(player.is_silent());
+}
+
+#[test]
+fn no_part_of_a_tie_that_is_not_selected_is_played() {
+    for (name, editor) in all_scores() {
+        let score = editor.score();
+        let tied = score.walk().find_map(|o| {
+            let ObjData::Sync(_) = o.data else {
+                return None;
+            };
+            let notes = &score.notes[&o.header.first_sub_obj];
+            let index = notes
+                .iter()
+                .position(|n| n.tied_r && !n.tied_l && !n.rest)?;
+            Some((
+                NoteRef {
+                    sync: o.index,
+                    index,
+                },
+                notes[index].play_dur,
+            ))
+        });
+        let Some((note, own)) = tied else { continue };
+        let only = perform(score, first(score), Some(&HashSet::from([note])));
+        let all = perform(score, note.sync, None);
+        let key = only.notes[0].key;
+        let same = all.notes.iter().filter(|n| n.key == key && n.start == 0.0);
+        let whole = same.map(|n| n.end).fold(0.0, f64::max);
+        assert!(own > 0 && only.notes[0].end < whole, "{name}");
+    }
+}

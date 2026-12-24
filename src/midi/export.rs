@@ -8,6 +8,8 @@
 //! - OG MIDIPlay.cp (playback integration)
 //! - SMF specification: https://www.midi.org/specifications/file-format-specifications/standard-midi-file-smf
 
+use super::performance;
+use crate::edit::NoteRef;
 use crate::ngl::interpret::InterpretedScore;
 use std::collections::BTreeMap;
 
@@ -21,65 +23,6 @@ use std::collections::BTreeMap;
 ///
 /// Reference: OG Precomps/defs.h line 333 (DFLT_BEATDUR = 480)
 const DFLT_BEATDUR: u32 = 480;
-
-/// PDUR unit = shortest representable duration (128th note)
-/// = DFLT_BEATDUR / 32 = 15 ticks
-///
-/// Reference: OG Precomps/defs.h line 259 (PDURUNIT = 15)
-#[allow(dead_code)]
-const PDURUNIT: u32 = 15;
-
-/// Lookup table: duration code (1-9) -> PDUR ticks
-/// Generated at runtime by OG InitNightingale.cp lines 222-224:
-///
-/// ```text
-/// for (i = 1; i <= MAXDURDUR; i++)
-///     l2p_durs[i] = l2p_durs[i-1] * 2;
-/// ```
-///
-/// Starting from l2p_durs[9] = PDURUNIT = 15:
-/// - l2p_durs[9] = 15     (128th note)
-/// - l2p_durs[8] = 30     (64th note)
-/// - l2p_durs[7] = 60     (32nd note)
-/// - l2p_durs[6] = 120    (16th note)
-/// - l2p_durs[5] = 240    (eighth note)
-/// - l2p_durs[4] = 480    (quarter note)
-/// - l2p_durs[3] = 960    (half note)
-/// - l2p_durs[2] = 1920   (whole note)
-/// - l2p_durs[1] = 3840   (breve)
-///
-/// Index 0 is unused; valid duration codes are 1-9.
-fn get_l2p_durs() -> [u32; 10] {
-    [0, 3840, 1920, 960, 480, 240, 120, 60, 30, 15]
-}
-
-// =============================================================================
-// Tempo Conversion
-// =============================================================================
-
-/// Convert BPM (beats per minute) to microseconds per quarter note
-///
-/// # Arguments
-/// * `bpm` - Tempo in beats per minute
-///
-/// # Returns
-/// Microseconds per quarter note for MIDI SetTempo meta-event
-///
-/// # Formula
-/// microseconds_per_quarter = 60,000,000 / bpm
-///
-/// # Examples
-/// - 120 BPM → 500,000 μs/quarter
-/// - 60 BPM → 1,000,000 μs/quarter
-/// - 240 BPM → 250,000 μs/quarter
-///
-/// Reference: SMF specification, Meta-Event 0x51 (Set Tempo)
-fn bpm_to_microseconds(bpm: u32) -> u32 {
-    if bpm == 0 {
-        return 500000; // Default to 120 BPM if invalid
-    }
-    60_000_000 / bpm
-}
 
 // =============================================================================
 // Key Signature Conversion
@@ -158,40 +101,6 @@ pub fn dynamic_to_velocity(dynamic_type: i8) -> u8 {
     }
 
     dynam2velo[dynamic_type as usize]
-}
-
-// =============================================================================
-// Duration Calculation
-// =============================================================================
-
-/// Convert logical duration code + dots to PDUR ticks.
-///
-/// # Arguments
-/// * `dur_code` - Logical duration code (1-9): breve..128th note
-/// * `n_dots` - Number of augmentation dots (0-3 typical)
-///
-/// # Returns
-/// PDUR ticks (1/480 of a quarter note)
-///
-/// # Example
-/// - Code 4 (quarter), 0 dots = 480 ticks
-/// - Code 4 (quarter), 1 dot = 480 + 240 = 720 ticks
-/// - Code 5 (eighth), 0 dots = 240 ticks
-///
-/// Reference: OG SpaceTime.cp lines 956-964 (Code2LDur function)
-pub fn code_to_ldur(dur_code: u8, n_dots: u8) -> u32 {
-    let l2p_durs = get_l2p_durs();
-
-    // Ensure duration code is in valid range
-    let code = dur_code.clamp(1, 9) as usize;
-
-    let mut note_dur = l2p_durs[code];
-    for j in 1..=n_dots {
-        let dot_code = (code + j as usize).min(9);
-        note_dur += l2p_durs[dot_code];
-    }
-
-    note_dur
 }
 
 // =============================================================================
@@ -282,68 +191,20 @@ pub struct TimedEvent {
 }
 
 // =============================================================================
-// Pitch Conversion
-// =============================================================================
-
-/// MIDI note numbers for C in each octave (C-1 to C8)
-/// Used as reference points for pitch conversion
-#[allow(dead_code)]
-const C_MIDI_NOTES: [u8; 10] = [12, 24, 36, 48, 60, 72, 84, 96, 108, 120];
-
-/// Clef offsets in half-lines from Middle C
-/// Determines the "Middle C half-line" position for each clef
-/// Reference: OG Utilities/PitchUtils.cp lines 204-226 (Pitch2MIDI)
-#[derive(Debug, Clone, Copy)]
-pub enum ClefType {
-    Treble = 10, // G clef: Middle C is 10 half-lines below staff
-    Bass = -2,   // F clef: Middle C is 2 half-lines below staff
-    Alto = 4,    // C clef (C4): Middle C is 4 half-lines above middle
-    Tenor = 6,   // C clef (C3): Middle C is 6 half-lines above middle
-}
-
-// Note: ClefType offsets are NOT used for MIDI pitch conversion.
-// yqpit is already in quarter-lines relative to middle C (clef-independent).
-// No offset_half_lines() method is needed.
-
-/// Calculate MIDI velocity from note velocity and document velocity offset
-///
-/// # Arguments
-/// * `on_velocity` - Note-specific velocity (0-127)
-/// * `doc_velocity_offset` - Document-wide velocity offset (-127 to +127)
-/// * `part_velocity` - Optional per-part velocity offset (0-127)
-///
-/// # Returns
-/// Final velocity clamped to [1, 127] (0 is reserved for note-off)
-///
-/// Reference: OG Utilities/MIDIUtils.cp lines 119-152, 634-655
-pub fn calculate_velocity(
-    on_velocity: u8,
-    doc_velocity_offset: i8,
-    part_velocity: Option<u8>,
-) -> u8 {
-    let mut velocity = (on_velocity as i32) + (doc_velocity_offset as i32);
-
-    if let Some(pv) = part_velocity {
-        velocity += pv as i32;
-    }
-
-    // Clamp to valid MIDI velocity range [1, 127]
-    // (0 is used for note-off events, so minimum playback velocity is 1)
-    velocity.clamp(1, 127) as u8
-}
-
-// =============================================================================
 // Tied Note Duration Calculation
 // =============================================================================
 
 /// `TiedDur` (OG Utilities/MIDIUtils.cp): how long to play a note of the sync `sync`, with
 /// all the notes tied after it. That is the time from each sync to the next, and then the
 /// last note's own `play_dur`.
-fn tied_dur(
+///
+/// It ends before a tied note that is not `played`.
+pub(super) fn tied_dur(
     score: &InterpretedScore,
     sync: crate::basic_types::Link,
     note: &crate::obj_types::ANote,
     measure_time: u32,
+    played: impl Fn(NoteRef) -> bool,
 ) -> u32 {
     use crate::ngl::interpret::ObjData;
     let sync_time = |link| match score.get(link).map(|o| &o.data) {
@@ -365,14 +226,14 @@ fn tied_dur(
                 ObjData::Measure(m) => measure_time = m.l_time_stamp.max(0) as u32,
                 ObjData::Sync(_) => {
                     let notes = score.notes.get(&obj.header.first_sub_obj);
-                    let found = notes.into_iter().flatten().find(|n| {
+                    let found = notes.into_iter().flatten().enumerate().find(|(_, n)| {
                         !n.rest
                             && n.voice == note.voice
                             && n.header.staffn == note.header.staffn
                             && n.note_num == note.note_num
                     });
-                    if found.is_some() {
-                        break found;
+                    if let Some((index, n)) = found {
+                        break played(NoteRef { sync: cur, index }).then_some(n);
                     }
                 }
                 _ => {}
@@ -395,8 +256,6 @@ fn tied_dur(
 pub struct MidiExporter {
     /// All timed events (sorted after export() completes)
     timed_events: Vec<TimedEvent>,
-    /// Default tempo in BPM
-    default_tempo: u32,
 }
 
 impl MidiExporter {
@@ -404,13 +263,26 @@ impl MidiExporter {
     pub fn new() -> Self {
         MidiExporter {
             timed_events: Vec::new(),
-            default_tempo: 120, // Quarter = 120 BPM by default
         }
     }
 
-    /// Set default tempo in BPM
-    pub fn set_tempo(&mut self, bpm: u32) {
-        self.default_tempo = bpm;
+    /// `scale` is in PDUR ticks per minute.
+    fn set_tempo(&mut self, time: u32, scale: i64) {
+        let tempo_us = (60_000_000 * DFLT_BEATDUR as i64 / scale) as u32;
+        self.timed_events.push(TimedEvent {
+            time,
+            event: MidiEvent::SetTempo { tempo_us },
+        });
+    }
+
+    /// The keys of all notes.
+    #[cfg(test)]
+    pub(super) fn keys(&self) -> Vec<u8> {
+        let events = self.timed_events.iter().filter_map(|e| match e.event {
+            MidiEvent::NoteOn { note, .. } => Some(note),
+            _ => None,
+        });
+        events.collect()
     }
 
     /// Convert a score to MIDI events
@@ -424,31 +296,9 @@ impl MidiExporter {
     ///
     /// Reference: OG NightingaleMIDI.cp Export functions
     pub fn export(&mut self, score: &InterpretedScore) {
-        // Build mapping from staff_num to PartInfo for quick channel lookup
-        let mut staff_to_part: BTreeMap<i32, usize> = BTreeMap::new();
-        for (part_idx, part_info) in score.part_infos.iter().enumerate() {
-            for staff in part_info.first_staff..=part_info.last_staff {
-                staff_to_part.insert(staff as i32, part_idx);
-            }
-        }
-
-        // Build mapping from staff_num to current clef (updated as score is walked)
-        // Default to treble clef for all staves, then update from score objects
-        let mut staff_to_clef: BTreeMap<i32, ClefType> = BTreeMap::new();
-
-        // Build mapping from staff_num to current dynamic (updated as score is walked)
-        // Default to mf (mezzo-forte) for all staves, then update from Dynamic objects
-        let mut staff_to_dynamic: BTreeMap<i32, i8> = BTreeMap::new();
-
-        // Emit initial SetTempo event (default 120 BPM = 500000 microseconds per quarter)
-        // Will be overridden if score contains Tempo objects
-        let initial_tempo_us = bpm_to_microseconds(self.default_tempo);
-        self.timed_events.push(TimedEvent {
-            time: 0,
-            event: MidiEvent::SetTempo {
-                tempo_us: initial_tempo_us,
-            },
-        });
+        // Until there is a tempo mark
+        let default = performance::DEFAULT_TEMPO as i64 * DFLT_BEATDUR as i64;
+        self.set_tempo(0, default);
 
         // Emit ProgramChange + BankSelect for each part/channel at score start
         for part_info in score.part_infos.iter() {
@@ -486,6 +336,8 @@ impl MidiExporter {
         // Track current measure's accumulated time from score start
         // OG: MIDIFSave.cp lines 888-891 uses MeasureTIME(measL) + SyncTIME(pL)
         let mut current_measure_time: u32 = 0;
+        // A tempo mark is in effect from the next sync on.
+        let mut next_tempo = None;
 
         for obj in score.walk() {
             // Update measure time when we encounter Measure objects
@@ -494,42 +346,8 @@ impl MidiExporter {
                 current_measure_time = measure.l_time_stamp as u32;
             }
 
-            // Update clef tracking when we encounter Clef objects
-            if let crate::ngl::interpret::ObjData::Clef(_clef) = &obj.data {
-                // Update staff_to_clef mapping from clef subobjects
-                if let Some(clefs) = score.clefs.get(&obj.header.first_sub_obj) {
-                    for clef_sub in clefs {
-                        let staff_num = clef_sub.header.staffn as i32;
-                        let clef_type = clef_sub.header.sub_type as u8;
-
-                        // Map clef_type to ClefType enum
-                        let clef = match clef_type {
-                            2 => ClefType::Treble, // TREBLE_CLEF = 2
-                            3 => ClefType::Bass,   // BASS_CLEF = 3
-                            4 => ClefType::Alto,   // ALTO_CLEF = 4
-                            5 => ClefType::Tenor,  // TENOR_CLEF = 5
-                            _ => ClefType::Treble, // Default to treble for unknown types
-                        };
-
-                        staff_to_clef.insert(staff_num, clef);
-                    }
-                }
-            }
-
-            // Emit tempo change events when we encounter Tempo objects
             if let crate::ngl::interpret::ObjData::Tempo(tempo) = &obj.data {
-                // Only emit tempo change if no_mm flag is false (meaning: DO use this tempo)
-                // Reference: OG obj_types.rs line 1098: no_mm = False means play at tempo_mm BPM
-                if !tempo.no_mm && tempo.tempo_mm > 0 {
-                    let new_bpm = tempo.tempo_mm as u32;
-                    let tempo_us = bpm_to_microseconds(new_bpm);
-
-                    // Emit SetTempo event at current measure time
-                    self.timed_events.push(TimedEvent {
-                        time: current_measure_time,
-                        event: MidiEvent::SetTempo { tempo_us },
-                    });
-                }
+                next_tempo = performance::time_scale(tempo).or(next_tempo);
             }
 
             // Emit time signature events when we encounter TimeSig objects
@@ -587,26 +405,15 @@ impl MidiExporter {
                 }
             }
 
-            // Update dynamic tracking when we encounter Dynamic objects
-            // Dynamic marks (pp, mf, ff, etc.) affect velocity of subsequent notes
-            if let crate::ngl::interpret::ObjData::Dynamic(dynamic) = &obj.data {
-                // Dynamic objects apply to all staves they appear on
-                // Need to determine which staff(s) this dynamic affects
-                // Reference: OG Context.cp:905 (newVelocity = dynam2velo[newDynamic])
-
-                // Dynamics are attached to specific staves via first_sync_l
-                // For simplicity, we'll update all staves in the current part
-                // (More precise would be to track which staff the dynamic is visually on)
-                for dynamic_val in staff_to_dynamic.values_mut() {
-                    *dynamic_val = dynamic.dynamic_type;
-                }
-            }
-
             // Only process Syncs (which contain Notes)
             if let crate::ngl::interpret::ObjData::Sync(sync) = &obj.data {
                 // Convert Sync's timestamp (relative to measure) to absolute PDUR time
                 // OG: plStartTime = MeasureTIME(measL) + SyncTIME(pL)
                 let sync_start_time = current_measure_time + (sync.time_stamp as u32);
+
+                if let Some(scale) = next_tempo.take() {
+                    self.set_tempo(sync_start_time, scale);
+                }
 
                 // Process each Note/Rest subobject in this Sync
                 if let Some(notes) = score.notes.get(&obj.header.first_sub_obj) {
@@ -620,38 +427,19 @@ impl MidiExporter {
                         // Reference: OG MIDIUtils.cp line 129-132 (UseMIDINoteNum returns -1 for tiedL)
                         // A note with tied_l=True is the continuation of a tie from the previous note;
                         // it should NOT emit a new NoteOn event (no re-attack).
-                        if note.tied_l {
+                        // Notes with no velocity are silent.
+                        if note.tied_l || note.on_velocity == 0 {
                             continue;
                         }
 
                         // Determine staff and channel for this note
                         let staff_num = note.header.staffn as i32;
-                        let part_idx = match staff_to_part.get(&staff_num) {
-                            Some(&idx) => idx,
-                            None => continue,
-                        };
-
                         // Use staff number as MIDI channel (staff 1 → channel 0, etc.)
                         // MIDI channels 0-15, clamp staff numbers to this range
                         let channel = ((staff_num - 1).max(0) as u8).min(15);
 
-                        // Use note_num directly - it already contains the MIDI note number
-                        // Apply transposition (in semitones)
-                        let transpose = score.part_infos[part_idx].transpose;
-                        let midi_note =
-                            ((note.note_num as i32) + (transpose as i32)).clamp(0, 127) as u8;
-
-                        // Calculate MIDI velocity from current dynamic + part velocity
-                        // Get current dynamic for this staff (default to mf = 6 if not found)
-                        let dynamic_type = staff_to_dynamic.get(&staff_num).copied().unwrap_or(6);
-                        let base_velocity = dynamic_to_velocity(dynamic_type);
-
-                        // Apply part velocity offset
-                        let velocity = calculate_velocity(
-                            base_velocity,
-                            0, // Document velocity offset (not stored in InterpretedScore)
-                            Some(score.part_infos[part_idx].part_velocity as u8),
-                        );
+                        let midi_note = performance::key(score, note);
+                        let velocity = performance::velocity(score, note);
 
                         // Emit NoteOn at play_time_delta offset from sync start
                         let note_on_time =
@@ -668,7 +456,8 @@ impl MidiExporter {
 
                         // Calculate total duration including any tied notes
                         // Reference: OG MIDIFSave.cp lines 965-966 (playDur = TiedDur(...))
-                        let total_duration = tied_dur(score, obj.index, note, current_measure_time);
+                        let total_duration =
+                            tied_dur(score, obj.index, note, current_measure_time, |_| true);
 
                         // Emit NoteOff after total tied duration
                         let note_off_time = note_on_time + total_duration;
@@ -856,127 +645,6 @@ pub fn export_to_midi(score: &InterpretedScore) -> Vec<u8> {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn test_l2p_durs_table() {
-        let table = get_l2p_durs();
-        assert_eq!(table[1], 3840); // breve
-        assert_eq!(table[2], 1920); // whole
-        assert_eq!(table[3], 960); // half
-        assert_eq!(table[4], 480); // quarter
-        assert_eq!(table[5], 240); // eighth
-        assert_eq!(table[6], 120); // sixteenth
-        assert_eq!(table[7], 60); // 32nd
-        assert_eq!(table[8], 30); // 64th
-        assert_eq!(table[9], 15); // 128th
-    }
-
-    #[test]
-    fn test_code_to_ldur_simple() {
-        // Quarter note, no dots
-        assert_eq!(code_to_ldur(4, 0), 480);
-        // Eighth note, no dots
-        assert_eq!(code_to_ldur(5, 0), 240);
-        // Half note, no dots
-        assert_eq!(code_to_ldur(3, 0), 960);
-    }
-
-    #[test]
-    fn test_code_to_ldur_dotted() {
-        // Dotted quarter: 480 + 240 = 720
-        assert_eq!(code_to_ldur(4, 1), 720);
-        // Dotted half: 960 + 480 = 1440
-        assert_eq!(code_to_ldur(3, 1), 1440);
-        // Double-dotted quarter: 480 + 240 + 120 = 840
-        assert_eq!(code_to_ldur(4, 2), 840);
-    }
-
-    #[test]
-    fn test_code_to_ldur_edge_cases() {
-        // Code 0 should clamp to 1 (breve)
-        assert_eq!(code_to_ldur(0, 0), 3840);
-        // Code 10 should clamp to 9 (128th)
-        assert_eq!(code_to_ldur(10, 0), 15);
-        // Dots beyond valid range should not panic
-        let result = code_to_ldur(9, 5);
-        assert!(result > 0);
-    }
-
-    #[test]
-    fn test_midi_exporter_new() {
-        let exporter = MidiExporter::new();
-        assert_eq!(exporter.default_tempo, 120);
-        assert!(exporter.timed_events.is_empty());
-    }
-
-    #[test]
-    fn test_midi_exporter_set_tempo() {
-        let mut exporter = MidiExporter::new();
-        exporter.set_tempo(140);
-        assert_eq!(exporter.default_tempo, 140);
-    }
-
-    #[test]
-    fn test_bpm_to_microseconds() {
-        // 120 BPM is the standard tempo (500,000 μs per quarter)
-        assert_eq!(bpm_to_microseconds(120), 500_000);
-
-        // 60 BPM = 1,000,000 μs per quarter (1 second per beat)
-        assert_eq!(bpm_to_microseconds(60), 1_000_000);
-
-        // 240 BPM = 250,000 μs per quarter
-        assert_eq!(bpm_to_microseconds(240), 250_000);
-
-        // Edge case: 0 BPM should default to 120 BPM
-        assert_eq!(bpm_to_microseconds(0), 500_000);
-
-        // Fast tempo: 200 BPM
-        assert_eq!(bpm_to_microseconds(200), 300_000);
-    }
-
-    #[test]
-    fn test_calculate_velocity_simple() {
-        // Note velocity 100, no offsets
-        let vel = calculate_velocity(100, 0, None);
-        assert_eq!(vel, 100);
-    }
-
-    #[test]
-    fn test_calculate_velocity_with_document_offset() {
-        // Note velocity 100, document offset +20
-        let vel = calculate_velocity(100, 20, None);
-        assert_eq!(vel, 120);
-
-        // Note velocity 100, document offset -30
-        let vel = calculate_velocity(100, -30, None);
-        assert_eq!(vel, 70);
-    }
-
-    #[test]
-    fn test_calculate_velocity_with_part_velocity() {
-        // Note velocity 100, no doc offset, part velocity 15
-        let vel = calculate_velocity(100, 0, Some(15));
-        assert_eq!(vel, 115);
-
-        // Note velocity 100, doc offset +10, part velocity +15
-        let vel = calculate_velocity(100, 10, Some(15));
-        assert_eq!(vel, 125);
-    }
-
-    #[test]
-    fn test_calculate_velocity_clamping() {
-        // Velocity too high should clamp to 127
-        let vel = calculate_velocity(127, 50, Some(50));
-        assert_eq!(vel, 127);
-
-        // Velocity too low should clamp to 1 (not 0, which is note-off)
-        let vel = calculate_velocity(5, -100, None);
-        assert_eq!(vel, 1);
-
-        // Zero velocity should clamp to 1
-        let vel = calculate_velocity(0, 0, None);
-        assert_eq!(vel, 1);
-    }
 
     #[test]
     fn velocities_are_those_of_the_original() {

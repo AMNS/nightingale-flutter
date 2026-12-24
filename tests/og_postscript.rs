@@ -1,10 +1,16 @@
 //! Compare what is drawn with the PostScript that original Nightingale 5.3 saved of the
 //! same scores, symbol by symbol. Both are in DDIST, 1/16 point.
 
+use nightingale_core::context::get_context_at;
 use nightingale_core::draw::draw_high_level::render_score;
 use nightingale_core::draw::draw_utils::sonata_char_to_smufl;
+use nightingale_core::edit::{EditOp, EditSession, NoteRef};
+use nightingale_core::midi::export::export_to_midi;
 use nightingale_core::ngl::interpret::{InterpretedScore, ObjData};
+use nightingale_core::ngl::writer::NglWriter;
 use nightingale_core::ngl::{interpret_heap, NglFile};
+use nightingale_core::obj_types::ANote;
+use nightingale_core::pitch_utils::{clef_middle_c_half_ln, qd2half_ln};
 use nightingale_core::render::{types::BarLineType, CommandRenderer, MusicGlyph, RenderCommand};
 use std::collections::BTreeMap;
 
@@ -21,7 +27,7 @@ enum Kind {
 }
 
 /// Something drawn on a page, and the points that say where.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 struct Mark {
     page: usize,
     kind: Kind,
@@ -134,16 +140,22 @@ fn read_postscript(text: &str) -> Vec<Mark> {
     marks
 }
 
-fn drawn(name: &str) -> Vec<Mark> {
-    let bytes = std::fs::read(format!("tests/fixtures/{name}.ngl")).unwrap();
-    let score = interpret_heap(&NglFile::read_from_bytes(&bytes).unwrap()).unwrap();
+fn read(bytes: &[u8]) -> InterpretedScore {
+    interpret_heap(&NglFile::read_from_bytes(bytes).unwrap()).unwrap()
+}
+
+fn open(name: &str) -> InterpretedScore {
+    read(&std::fs::read(format!("tests/fixtures/{name}.ngl")).unwrap())
+}
+
+fn drawn(score: &InterpretedScore) -> Vec<Mark> {
     let mut renderer = CommandRenderer::new();
-    render_score(&score, &mut renderer);
+    render_score(score, &mut renderer);
     let mut marks = Vec::new();
     let mut page = 0;
     let mut started = false;
     let d = |v: &f32| v * 16.0;
-    let half_space = half_space(&score);
+    let half_space = half_space(score);
     for c in renderer.commands() {
         let mut add = |kind, at: &[f32]| {
             let at = at.iter().map(d).collect();
@@ -288,7 +300,7 @@ fn symbols_are_where_og_drew_them() {
         // This score was changed after its first page was saved as PostScript.
         let skip = |m: &Mark| name == "wedding_01_mothers" && m.page == 0;
         let mut og = read_postscript(&String::from_utf8_lossy(&text));
-        let mut ours = drawn(&name);
+        let mut ours = drawn(&open(&name));
         og.retain(|m| !skip(m));
         ours.retain(|m| !skip(m));
         for mark in &og {
@@ -321,4 +333,84 @@ fn symbols_are_where_og_drew_them() {
         }
     }
     assert!(failed.is_empty(), "{}", failed.join("\n"));
+}
+
+/// What we save is the same score: everything is drawn where it was, which the test above
+/// compares with OG, and it sounds the same. Saving that again changes nothing.
+#[test]
+fn saving_keeps_every_symbol_in_its_place() {
+    for name in names() {
+        let score = open(&name);
+        let bytes = NglWriter::new().write_to_bytes(&score).unwrap();
+        let saved = read(&bytes);
+        let (before, after) = (drawn(&score), drawn(&saved));
+        assert_eq!(before.len(), after.len(), "{name}");
+        let moved = before.iter().zip(&after).find(|(a, b)| a != b);
+        assert_eq!(moved, None, "{name}");
+        assert!(export_to_midi(&score) == export_to_midi(&saved), "{name}");
+        let again = NglWriter::new().write_to_bytes(&saved).unwrap();
+        // After the version comes the time it was saved.
+        let same = bytes[..4] == again[..4] && bytes[8..] == again[8..];
+        assert!(same, "{name} changes when saved twice");
+    }
+}
+
+/// Notes that are moved to the next line or space and back are drawn as OG drew them:
+/// stem, accidental, dots and all.
+#[test]
+fn notes_dragged_there_and_back_are_as_og_drew_them() {
+    let (mut all, mut different) = (0, 0);
+    for name in names() {
+        let score = open(&name);
+        let mut notes = Vec::new();
+        for obj in score.walk() {
+            let ObjData::Sync(_) = obj.data else { continue };
+            for (index, n) in score.notes[&obj.header.first_sub_obj].iter().enumerate() {
+                let alone = !(n.rest || n.beamed || n.in_chord || n.tied_l || n.tied_r);
+                if alone && n.header.visible && n.header.sub_type > 0 {
+                    let sync = obj.index;
+                    notes.push((NoteRef { sync, index }, n.clone()));
+                }
+            }
+        }
+        let mut session = EditSession::new(score);
+        for (note, old) in notes {
+            let context = get_context_at(session.score(), note.sync, old.header.staffn);
+            let half_ln = qd2half_ln(old.yqpit) + clef_middle_c_half_ln(context.clef_type as u8);
+            for half_ln in [half_ln + 1, half_ln] {
+                let accident = old.accident;
+                let op = EditOp::SetNotePitch {
+                    note,
+                    half_ln,
+                    accident,
+                };
+                session.apply(op).unwrap();
+            }
+            let key = session.score().get(note.sync).unwrap().header.first_sub_obj;
+            let new = &session.score().notes[&key][note.index];
+            let dots = |n: &ANote| (n.ndots > 0).then_some(n.y_move_dots);
+            let look = |n: &ANote| {
+                (
+                    n.yd,
+                    n.ystem,
+                    n.accident,
+                    n.note_num,
+                    dots(n),
+                    n.yqpit,
+                    n.header.staffn,
+                    n.voice,
+                )
+            };
+            all += 1;
+            if look(new) != look(&old) {
+                different += 1;
+            }
+        }
+    }
+    // In a few places OG's file contradicts itself, mostly dots that are not where OG
+    // would put them for that line or space.
+    assert!(
+        all > 6000 && different * 40 <= all,
+        "{different} of {all} differ"
+    );
 }
