@@ -16,6 +16,7 @@ abstract final class Command {
   static const save = 207;
   static const saveAs = 208;
   static const revert = 209;
+  static const importMidi = 211;
   static const exportMidi = 212;
   static const openNotelist = 215;
   static const print = 220;
@@ -48,6 +49,7 @@ abstract final class Command {
   static const reduce = 704;
   static const enlarge = 705;
   static const redraw = 717;
+  static const palette = 720;
   static const playEntire = 801;
   static const playFromSelection = 802;
   static const playSelection = 803;

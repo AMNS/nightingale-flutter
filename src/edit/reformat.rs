@@ -252,7 +252,7 @@ pub(super) fn range(score: &InterpretedScore, start: Link, end: Link) -> Vec<Lin
 }
 
 /// `MoveNode`.
-pub(super) fn move_before(score: &mut InterpretedScore, link: Link, before: Link) {
+pub(crate) fn move_before(score: &mut InterpretedScore, link: Link, before: Link) {
     if link == before {
         return;
     }

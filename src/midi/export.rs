@@ -93,14 +93,27 @@ fn get_dynam2velo() -> [u8; 24] {
 /// - OG Context.cp:905 (newVelocity = dynam2velo[newDynamic])
 /// - OG Objects.cp:847 (aNote->onVelocity = dynam2velo[context.dynamicType])
 pub fn dynamic_to_velocity(dynamic_type: i8) -> u8 {
-    let dynam2velo = get_dynam2velo();
-
     // Hairpins (22-23) and invalid types default to mf
-    if !(1..22).contains(&dynamic_type) {
-        return 75; // mf default
-    }
-
-    dynam2velo[dynamic_type as usize]
+    let kind = if (1..22).contains(&dynamic_type) {
+        dynamic_type
+    } else {
+        6
+    };
+    crate::prefs::with(|p| {
+        let v = &p.velocities;
+        match kind {
+            2 => v.ppp,
+            3 => v.pp,
+            4 => v.p,
+            5 => v.mp,
+            6 => v.mf,
+            7 => v.f,
+            8 => v.ff,
+            9 => v.fff,
+            // MIDIDynamDialog has only those.
+            n => get_dynam2velo()[n as usize],
+        }
+    })
 }
 
 // =============================================================================

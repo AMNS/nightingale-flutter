@@ -10,7 +10,7 @@ use crate::basic_types::DRect;
 use crate::basic_types::{KsInfo, Link, Rect, NILINK};
 use crate::edit::texts::{font_index, store};
 use crate::layout::LayoutConfig;
-use crate::ngl::interpret::{InterpretedScore, ObjData};
+use crate::ngl::interpret::{InterpretedObject, InterpretedScore, ObjData};
 use crate::ngl::writer::NglWriter;
 use crate::obj_types::PartInfo;
 use std::collections::{BTreeMap, BTreeSet};
@@ -102,6 +102,8 @@ pub fn notelist_to_ngl(notelist: &Notelist) -> Result<Vec<u8>, String> {
     set_heights(&mut score, system_height);
     let voices = number_voices(&mut score, &staves);
     make_parts(&mut score, &staves);
+    put_spans_first(&mut score);
+    join_signs(&mut score);
     fill_contexts(&mut score);
     let writer = NglWriter::new();
     set_headers(&mut score, &voices);
@@ -120,6 +122,74 @@ fn part_of(staves: &[i8], staffn: i8) -> (usize, i8, i8) {
         first = last + 1;
     }
     (0, 1, 1)
+}
+
+/// Beams and tuplets come before their first notes, as OG has them. What looks for the tuplet
+/// of a note relies on that.
+fn put_spans_first(score: &mut InterpretedScore) {
+    let first = |o: &InterpretedObject| match &o.data {
+        ObjData::BeamSet(_) => Some(
+            score
+                .notebeams
+                .get(&o.header.first_sub_obj)?
+                .first()?
+                .bp_sync,
+        ),
+        ObjData::Tuplet(_) => Some(score.tuplets.get(&o.header.first_sub_obj)?.first()?.tp_sync),
+        _ => None,
+    };
+    let spans = score.walk().filter_map(|o| Some((o.index, first(o)?)));
+    let spans: Vec<(Link, Link)> = spans.collect();
+    for (span, sync) in spans {
+        crate::edit::reformat::move_before(score, span, sync);
+    }
+}
+
+/// Clefs, key signatures and time signatures that change on several staves at once are one
+/// object, so that they are above each other. Notelists have a line for each staff.
+fn join_signs(score: &mut InterpretedScore) {
+    macro_rules! join {
+        ($map:ident, $into:expr, $from:expr) => {{
+            let (into, from) = ($into, $from);
+            let more = score.$map.get(&from).cloned().unwrap_or_default();
+            let subs = score.$map.entry(into).or_default();
+            let taken = |n: i8| subs.iter().any(|s| s.header.staffn == n);
+            if more.iter().any(|s| taken(s.header.staffn)) {
+                None
+            } else {
+                subs.extend(more);
+                Some(subs.len())
+            }
+        }};
+    }
+    let links: Vec<Link> = score.walk().map(|o| o.index).collect();
+    let mut into = NILINK;
+    for link in links {
+        let Some((a, b)) = score.get(into).zip(score.get(link)) else {
+            into = link;
+            continue;
+        };
+        let keys = (a.header.first_sub_obj, b.header.first_sub_obj);
+        let joined = match (&a.data, &b.data) {
+            (ObjData::Clef(x), ObjData::Clef(y)) if x.in_measure && y.in_measure => {
+                join!(clefs, keys.0, keys.1)
+            }
+            (ObjData::KeySig(x), ObjData::KeySig(y)) if x.in_measure && y.in_measure => {
+                join!(keysigs, keys.0, keys.1)
+            }
+            (ObjData::TimeSig(x), ObjData::TimeSig(y)) if x.in_measure && y.in_measure => {
+                join!(timesigs, keys.0, keys.1)
+            }
+            _ => None,
+        };
+        match joined {
+            Some(n) => {
+                crate::edit::set_n_entries(score, into, n);
+                crate::edit::unlink(score, link);
+            }
+            None => into = link,
+        }
+    }
 }
 
 /// `FixMeasRectYs`: leave room above and below the staves of a system. A measure reaches from

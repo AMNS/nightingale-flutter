@@ -192,6 +192,35 @@ fn searching() {
 }
 
 #[test]
+fn searching_in_files() {
+    let folder = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures");
+    let mut e =
+        Editor::open(&std::fs::read(format!("{folder}/09_swiss_ann.ngl")).unwrap()).unwrap();
+    assert!(e.form(code::SEARCH_FILES).is_none());
+    let some = notes(&e).into_iter().take(8).map(Selected::Note).collect();
+    e.set_selected(some);
+    e.set_path(Some(format!("{folder}/09_swiss_ann.ngl").into()));
+    let answers = e.form(code::SEARCH_FILES).unwrap().answers();
+    assert_eq!(answers[2], folder);
+    let done = e.submit(code::SEARCH_FILES, &answers).unwrap();
+    assert!(done.note.contains("\n09_swiss_ann.ngl: "), "{}", done.note);
+    let nowhere = ["1", "1", "/no such folder"].map(String::from);
+    assert!(e.submit(code::SEARCH_FILES, &nowhere).is_err());
+}
+
+#[test]
+fn midi_preferences() {
+    let mut e = editors().swap_remove(0).1;
+    let mut answers = e.form(814).unwrap().answers();
+    e.submit(814, &answers).unwrap();
+    assert!(!e.is_changed());
+    answers[0] = "-12".into();
+    e.submit(814, &answers).unwrap();
+    let e = Editor::open(&e.to_bytes().unwrap()).unwrap();
+    assert_eq!(e.form(814).unwrap().answers(), answers);
+}
+
+#[test]
 fn saving_parts() {
     let dir = std::env::temp_dir().join(format!("ngale-parts-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();

@@ -4,10 +4,15 @@
 use super::{Clipboard, Done, Editor, PasteProblem};
 use crate::basic_types::Link;
 use crate::edit::form::{Answers, Form};
+use crate::edit::master::measure_number;
 use crate::edit::select::Selected;
 use crate::edit::NoteRef;
 use crate::ngl::interpret::{InterpretedScore, ObjData};
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
+use std::path::{Path, PathBuf};
+
+/// How many files to list
+const MOST_FILES: usize = 20;
 
 /// What to compare
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -74,6 +79,59 @@ fn matches(line: &[(Look, Vec<NoteRef>)], pattern: &Pattern) -> bool {
     })
 }
 
+fn order(score: &InterpretedScore) -> HashMap<Link, usize> {
+    let all = score.walk().enumerate();
+    all.map(|(i, o)| (o.index, i)).collect()
+}
+
+/// Everywhere the pattern is, in order: the place, the voice and the notes
+fn places(score: &InterpretedScore, pattern: &Pattern) -> Vec<(usize, i8, Vec<NoteRef>)> {
+    let order = order(score);
+    let mut found = Vec::new();
+    if pattern.notes.is_empty() {
+        return found;
+    }
+    for (v, line) in lines(score, None) {
+        for part in line.windows(pattern.notes.len()) {
+            if matches(part, pattern) {
+                let place = order.get(&part[0].1[0].sync).copied().unwrap_or(0);
+                let notes = part.iter().flat_map(|n| n.1.clone()).collect();
+                found.push((place, v, notes));
+            }
+        }
+    }
+    found.sort_by_key(|f: &(usize, i8, Vec<NoteRef>)| (f.0, f.1));
+    found
+}
+
+/// The scores in a folder and those in it, in order. Not beyond a few folders deep, nor more
+/// than anyone would wait for.
+fn scores_in(folder: &Path) -> Vec<PathBuf> {
+    const DEEP: usize = 6;
+    const MOST: usize = 2000;
+    let mut files = Vec::new();
+    let mut folders = vec![(folder.to_owned(), 0)];
+    while let Some((folder, depth)) = folders.pop() {
+        for entry in std::fs::read_dir(folder).into_iter().flatten().flatten() {
+            let path = entry.path();
+            let hidden = entry.file_name().to_string_lossy().starts_with('.');
+            let Ok(kind) = entry.file_type() else {
+                continue;
+            };
+            if kind.is_dir() && !hidden && depth < DEEP {
+                folders.push((path, depth + 1));
+            } else if kind.is_file() && files.len() < MOST {
+                let is_score = path
+                    .extension()
+                    .is_some_and(|e| e.eq_ignore_ascii_case("ngl"));
+                files.extend(is_score.then_some(path));
+            }
+        }
+    }
+    files.sort();
+    files
+}
+
 impl Editor {
     /// The notes to look for: those selected, or on the clipboard, of the first voice.
     fn pattern(&self) -> Vec<Look> {
@@ -117,18 +175,79 @@ impl Editor {
     }
 
     pub(super) fn search(&mut self, mut asked: Answers) -> Result<Done, PasteProblem> {
+        self.pattern = Some(self.asked_pattern(&mut asked));
+        self.search_again()
+    }
+
+    fn asked_pattern(&self, asked: &mut Answers) -> Pattern {
         let pitches = match asked.choice() {
             0 => Pitches::Ignore,
             1 => Pitches::Same,
             _ => Pitches::Transposed,
         };
-        let durations = asked.is_on();
-        self.pattern = Some(Pattern {
+        Pattern {
             notes: self.pattern(),
             pitches,
-            durations,
-        });
-        self.search_again()
+            durations: asked.is_on(),
+        }
+    }
+
+    /// Search in Files: the same, and in which folder
+    pub(super) fn files_form(&self) -> Option<Form> {
+        let folder = self.path.as_ref().and_then(|p| p.parent());
+        let home = || std::env::var_os("HOME").map(std::path::PathBuf::from);
+        let folder = folder.map(Path::to_owned).or_else(home);
+        let folder = folder.map_or(String::new(), |f| f.to_string_lossy().into_owned());
+        let form = self
+            .search_form()?
+            .text("In the scores in this folder", &folder);
+        Some(form)
+    }
+
+    /// `SearchFilesMelody`: which scores of a folder, and of those in it, have the pattern,
+    /// and where.
+    pub(super) fn search_files(&mut self, mut asked: Answers) -> Result<Done, PasteProblem> {
+        let pattern = self.asked_pattern(&mut asked);
+        let folder = Path::new(asked.text().trim());
+        if !folder.is_dir() {
+            return Err(PasteProblem::Alert(format!(
+                "There is no folder \u{201c}{}\u{201d}.",
+                folder.display()
+            )));
+        }
+        let files = scores_in(folder);
+        let mut found = Vec::new();
+        let mut matches = 0;
+        for file in &files {
+            let Some(here) = std::fs::read(file).ok().and_then(|b| Editor::open(&b).ok()) else {
+                continue;
+            };
+            let places = places(here.score(), &pattern);
+            let Some(first) = places.first() else {
+                continue;
+            };
+            matches += places.len();
+            let name = file.strip_prefix(folder).unwrap_or(file).display();
+            let measure = measure_number(here.score(), first.2[0].sync);
+            found.push(format!(
+                "{name}: {}, first in measure {measure}",
+                places.len()
+            ));
+        }
+        let more = found.len().saturating_sub(MOST_FILES);
+        found.truncate(MOST_FILES);
+        if more > 0 {
+            found.push(format!("and {more} more"));
+        }
+        found.insert(
+            0,
+            format!("Matches: {matches}, in {} scores searched", files.len()),
+        );
+        self.pattern = Some(pattern);
+        Ok(Done {
+            page: None,
+            note: found.join("\n"),
+        })
     }
 
     /// Select the next place after what is selected, or after the insertion point.
@@ -137,24 +256,11 @@ impl Editor {
             return Ok(Done::default());
         };
         let score = self.score();
-        let order: std::collections::HashMap<Link, usize> = score
-            .walk()
-            .enumerate()
-            .map(|(i, o)| (o.index, i))
-            .collect();
+        let order = order(score);
         let place = |l: Link| order.get(&l).copied().unwrap_or(0);
         let start = self.start().map_or(0, place);
         let voice = self.selected_voice();
-        let mut found: Vec<(usize, i8, Vec<NoteRef>)> = Vec::new();
-        for (v, line) in lines(score, None) {
-            for part in line.windows(pattern.notes.len()) {
-                if matches(part, &pattern) {
-                    let notes = part.iter().flat_map(|n| n.1.clone()).collect();
-                    found.push((place(part[0].1[0].sync), v, notes));
-                }
-            }
-        }
-        found.sort_by_key(|f| (f.0, f.1));
+        let found = places(score, &pattern);
         let now = (
             start,
             if self.selected.is_empty() {

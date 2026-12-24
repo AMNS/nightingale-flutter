@@ -5,6 +5,7 @@
 //! samples with [`synth`]. The front end only has to pass those on to the speakers.
 
 pub mod export;
+pub mod import;
 pub mod performance;
 pub mod player;
 pub mod synth;

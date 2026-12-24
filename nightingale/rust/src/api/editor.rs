@@ -6,18 +6,20 @@
 use nightingale_core::draw::draw_object::ENDING_LABELS;
 use nightingale_core::edit::durations::{NewDuration, SetDuration};
 use nightingale_core::edit::editor::{
-    write_file, Done, Editor, MouseDrag, PasteProblem, Picture, PlayWhat,
+    save_file, write_file, Done, Editor, MouseDrag, PasteProblem, Picture, PlayWhat,
 };
-use nightingale_core::edit::form::{Field, Kind};
+use nightingale_core::edit::form::{Field, Form, Kind};
 use nightingale_core::edit::pitches::Change;
 use nightingale_core::edit::place::{self, PagePoint, PageRect};
 use nightingale_core::edit::reformat::Reformat;
 use nightingale_core::edit::select;
 use nightingale_core::edit::texts::{self, NewTempo, NewText, TextPlace};
 use nightingale_core::midi::export::export_to_midi;
+use nightingale_core::midi::import::{is_midi, MidiFile};
 use nightingale_core::midi::player::{Request, Sequence};
 use nightingale_core::ngl::interpret::TextStyle;
 use nightingale_core::obj_types::GraphicType;
+use nightingale_core::prefs;
 use nightingale_core::render::{BitmapRenderer, CommandRenderer, Fonts, MusicRenderer};
 use nightingale_core::ui::menu_bar;
 use nightingale_core::ui::tools::{self, Tool, ToolKind};
@@ -60,6 +62,11 @@ pub struct EditorStateDto {
     /// In the last two, only the arrow does anything.
     pub mode: i32,
     pub page_count: i32,
+    /// Size of each page in points, which Page Setup can change
+    pub page_width: f64,
+    pub page_height: f64,
+    /// How many pages are shown side by side
+    pub columns: i32,
     /// Text of an alert to show, or empty.
     pub alert: String,
     /// Where each thing that is selected is.
@@ -148,6 +155,9 @@ fn act(action: impl FnOnce(&mut Editor) -> Result<Option<usize>, String>) -> Edi
         },
         mode: open.map_or(0, |e| e.mode()),
         page_count: open.map_or(0, |e| e.page_count() as i32),
+        page_width: open.map_or(0.0, |e| e.score().page_width_pt as f64),
+        page_height: open.map_or(0.0, |e| e.score().page_height_pt as f64),
+        columns: open.map_or(1, |e| e.page_columns() as i32),
         alert: result.err().unwrap_or_default(),
         selection: open.map_or(Vec::new(), |e| {
             e.selection().into_iter().map(rect_dto).collect()
@@ -172,12 +182,14 @@ fn act(action: impl FnOnce(&mut Editor) -> Result<Option<usize>, String>) -> Edi
     }
 }
 
-/// Open the contents of an .ngl or Notelist file, or a new score if there are none, in place of any score open before.
-pub fn editor_open(data: Vec<u8>) -> EditorStateDto {
+/// Open the contents of an .ngl or Notelist file, or a new score if there are none, in place of
+/// any score open before. For a MIDI file, `answers` are those to `midi_form`.
+pub fn editor_open(data: Vec<u8>, answers: Vec<String>) -> EditorStateDto {
     // Notelists are text that starts with a percent sign.
     let opened = match data.first() {
         None => Editor::new_score(),
         Some(b'%') => Editor::open_notelist(&data),
+        _ if is_midi(&data) => Editor::open_midi(&data, &answers),
         _ => Editor::open(&data),
     };
     let alert = opened.as_ref().err().cloned();
@@ -424,7 +436,29 @@ pub struct FieldDto {
 /// What a menu command asks for before it does anything, or null.
 #[flutter_rust_bridge::frb(sync)]
 pub fn editor_form(code: i32) -> Option<FormDto> {
-    let form = editor().as_ref()?.form(code)?;
+    editor().as_ref()?.form(code).map(form_dto)
+}
+
+/// What to ask before a MIDI file is imported, or what is wrong with it.
+#[derive(Debug, Clone)]
+pub struct MidiFormDto {
+    pub form: Option<FormDto>,
+    pub alert: String,
+}
+
+/// Import MIDI File: what to ask. The answers go to `editor_open`.
+#[flutter_rust_bridge::frb(sync)]
+pub fn midi_form(data: Vec<u8>, name: String) -> MidiFormDto {
+    match MidiFile::read(&data) {
+        Ok(file) => MidiFormDto {
+            form: Some(form_dto(file.form(&name))),
+            alert: String::new(),
+        },
+        Err(alert) => MidiFormDto { form: None, alert },
+    }
+}
+
+fn form_dto(form: Form) -> FormDto {
     let field = |f: Field| {
         let (mut options, mut range) = (Vec::new(), (0.0, 0.0));
         let kind = match f.kind {
@@ -458,11 +492,11 @@ pub fn editor_form(code: i32) -> Option<FormDto> {
             max: range.1,
         }
     };
-    Some(FormDto {
+    FormDto {
         title: form.title,
         fields: form.fields.into_iter().map(field).collect(),
         ok: form.ok,
-    })
+    }
 }
 
 /// Do a menu command with the answers to its form: one for each field but text to read.
@@ -606,11 +640,20 @@ pub fn editor_save(path: String) -> EditorStateDto {
     act(|e| {
         let bytes = e.to_bytes()?;
         let path = PathBuf::from(path);
-        write_file(&path, &bytes)?;
+        save_file(&path, &bytes)?;
         e.set_path(Some(path));
         e.mark_saved();
         Ok(None)
     })
+}
+
+/// Read the preferences from the file the user has for them. Returns what went wrong, if
+/// anything.
+#[flutter_rust_bridge::frb(sync)]
+pub fn load_preferences() -> String {
+    let place = prefs::usual_place();
+    let done = place.map_or(Ok(()), |path| prefs::load(&path));
+    done.err().unwrap_or_default()
 }
 
 /// Tell where the open score's file is. Extract Parts saves the parts beside it.

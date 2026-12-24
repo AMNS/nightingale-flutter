@@ -4,7 +4,8 @@ use super::systems::part_name;
 use super::{Done, Editor, PasteProblem};
 use crate::draw::render_score;
 use crate::edit::form::{Answers, Form};
-use crate::edit::parts;
+use crate::edit::{master, parts};
+use crate::midi::import::MidiFile;
 use crate::ngl::writer::NglWriter;
 use crate::render::PdfRenderer;
 use std::path::{Path, PathBuf};
@@ -22,7 +23,41 @@ pub fn write_file(path: &Path, bytes: &[u8]) -> Result<(), String> {
         })
 }
 
+/// Save a score's file, after a copy of the one there was if the preferences say so.
+pub fn save_file(path: &Path, bytes: &[u8]) -> Result<(), String> {
+    if crate::prefs::with(|p| p.backup) && path.exists() {
+        let mut copy = path.as_os_str().to_owned();
+        copy.push(".bkp");
+        std::fs::copy(path, PathBuf::from(copy))
+            .map_err(|err| format!("The backup copy couldn't be made: {err}"))?;
+    }
+    write_file(path, bytes)
+}
+
 impl Editor {
+    /// `ImportMIDIFile`: a new score from a MIDI file, with the answers to its form.
+    pub fn open_midi(bytes: &[u8], answers: &[String]) -> Result<Self, String> {
+        let file = MidiFile::read(bytes)?;
+        let text = file.to_notelist(&mut Answers::new(answers));
+        let mut new = Self::open_notelist(text.as_bytes())?;
+        let parts: Vec<_> = file.parts().collect();
+        new.session.change_quietly(|score| {
+            for infos in [&mut score.part_infos, &mut score.master_part_infos] {
+                for (info, (name, channel, program)) in infos.iter_mut().skip(1).zip(&parts) {
+                    if !name.is_empty() {
+                        master::set_name(&mut info.name, name);
+                        master::set_name(&mut info.short_name, name);
+                    }
+                    info.channel = *channel;
+                    info.patch_num = program.map_or(1, |p| p + 1);
+                }
+            }
+        });
+        // It isn't in a file of its own yet.
+        new.saved_at = None;
+        Ok(new)
+    }
+
     /// `SaveNotelist`: what is selected, in the encoding OG reads.
     pub fn to_notelist(&self, name: &str) -> Result<Vec<u8>, String> {
         if self.selected.is_empty() {

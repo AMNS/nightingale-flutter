@@ -6,12 +6,13 @@
 pub(crate) mod commands;
 mod files;
 mod format;
-pub use files::write_file;
+pub use files::{save_file, write_file};
 mod info;
 mod lyrics;
 mod master;
 pub use master::Picture;
 mod notes;
+mod preferences;
 mod quick;
 mod search;
 mod settings;
@@ -21,6 +22,7 @@ mod view;
 use super::clipboard::{self, Clip};
 use super::cross_system::Truncated;
 use super::marks::{MOD_FERMATA, MOD_TREMOLO1};
+use super::master::Master;
 use super::place::{self, NoteClick, PagePoint, PageRect};
 use super::reformat::{self, CantReformat, Reformat};
 use super::systems::CantEditSystem;
@@ -36,6 +38,7 @@ use crate::ngl::interpret::{InterpretedScore, ObjData};
 use crate::ngl::writer::NglWriter;
 use crate::ngl::{interpret_heap, NglFile};
 use crate::obj_types::{BarlineType, DynamicType, PsMeasType};
+use crate::prefs;
 use crate::respace;
 use crate::time_stamps::{time_sig_dur, MAX_SAFE_MEASDUR};
 use crate::ui::tools::{Tool, ToolKind};
@@ -152,7 +155,7 @@ pub struct Editor {
     pattern: Option<search::Pattern>,
     path: Option<std::path::PathBuf>,
     /// The Master Page, while it is open
-    master: Option<super::master::Master>,
+    master: Option<Master>,
     /// What is selected in Work on Page Format, while that is on
     format: Option<format::Format>,
 }
@@ -218,10 +221,24 @@ impl Editor {
 
     /// `NewDocScore`: one part of two staves, and nothing on them.
     pub fn new_score() -> Result<Self, String> {
-        const NEW: &[u8] = b"%%Notelist-V2 file='Untitled' partstaves=2 0 startmeas=1\n\
-            C stf=1 type=3\nC stf=2 type=10\nK stf=1 KS=0\nK stf=2 KS=0\n\
-            T stf=1 num=4 denom=4\nT stf=2 num=4 denom=4\n";
-        Self::open_notelist(NEW)
+        let (time, size, margin) =
+            prefs::with(|p| (p.time_signature, p.staff_size, p.first_page_margin));
+        let [num, denom] = time;
+        let text = format!(
+            "%%Notelist-V2 file='Untitled' partstaves=2 0 startmeas=1\n\
+             C stf=1 type=3\nC stf=2 type=10\nK stf=1 KS=0\nK stf=2 KS=0\n\
+             T stf=1 num={num} denom={denom}\nT stf=2 num={num} denom={denom}\n"
+        );
+        let mut new = Self::open_notelist(text.as_bytes())?;
+        if let Ok(mut m) = Master::of(new.score()) {
+            let old = reformat::title_margin(new.score());
+            if size != m.staff_size() as i32 || old != Some(margin as i16) {
+                m.set_staff_size(size.clamp(0, 8) as i16, true);
+                m.set_first_margin(margin);
+                new.session = EditSession::new(m.apply());
+            }
+        }
+        Ok(new)
     }
 
     /// The end of `NotelistToNight`: space the whole score, tighter if it has no short notes,
@@ -245,7 +262,14 @@ impl Editor {
         let _ = self.justify(true);
         self.selected.clear();
         self.caret = None;
-        self.session = EditSession::new(self.score().clone());
+        // Notelists say when things are, but the score has yet to be told.
+        let mut score = self.score().clone();
+        let measures = score.walk().filter(|o| reformat::is_measure(&o.data));
+        let measures: Vec<Link> = measures.map(|o| o.index).collect();
+        for m in measures {
+            crate::time_stamps::fix_time_stamps(&mut score, m);
+        }
+        self.session = EditSession::new(score);
         self.undo_pages.clear();
         self.saved_at = Some(0);
     }

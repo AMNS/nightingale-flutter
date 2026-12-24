@@ -2,6 +2,7 @@
 
 use super::format::code as format;
 use super::master::code as master;
+use super::preferences::code as preferences;
 use super::{truncated_note, Caret, Done, EditError, Editor, PasteProblem};
 use crate::basic_types::Link;
 use crate::edit::beaming::{self, CantBeam};
@@ -89,6 +90,7 @@ pub mod code {
     pub const SEARCH: i32 = 323;
     pub const FLOW_IN: i32 = 513;
     pub const SEARCH_AGAIN: i32 = 324;
+    pub const SEARCH_FILES: i32 = 226;
     /// The second dialog of QuickChange
     pub const QUICK_VALUE: i32 = 10319;
     pub const OCTAVE_SIGN: i32 = 1109;
@@ -110,6 +112,11 @@ impl Editor {
         let all = [
             (master::MASTER_PAGE, true),
             (format::PAGE_FORMAT, true),
+            (preferences::SCREEN_LAYOUT, true),
+            (preferences::PAGE_SETUP, true),
+            (preferences::PREFERENCES, true),
+            (preferences::DYNAMICS, true),
+            (preferences::MODIFIERS, true),
             (code::PASTE_MERGE, self.can_merge()),
             (code::DOUBLE, !self.selected.is_empty()),
             (
@@ -171,6 +178,8 @@ impl Editor {
             (code::GET_INFO, self.has_info()),
             (code::MODIFIER_INFO, self.has_modifier()),
             (code::SEARCH, self.can_search()),
+            (code::SEARCH_FILES, self.can_search()),
+            (preferences::MIDI, true),
             (code::FLOW_IN, notes),
             (code::SEARCH_AGAIN, self.can_search_again()),
             (code::TRANSPOSED_SCORE, true),
@@ -189,6 +198,11 @@ impl Editor {
     pub fn form(&self, code: i32) -> Option<Form> {
         match code {
             master::MASTER_PAGE | 901..=999 => self.master_form(code),
+            preferences::SCREEN_LAYOUT => Some(self.screen_layout_form()),
+            preferences::PAGE_SETUP => self.page_setup_form(),
+            preferences::PREFERENCES => Some(self.preferences_form()),
+            preferences::DYNAMICS => Some(self.dynamics_form()),
+            preferences::MODIFIERS => Some(self.modifiers_form()),
             code::DOUBLE => self.double_form(),
             code::ADD_SYSTEM => self.add_system_form(),
             code::FILL_EMPTY => self.fill_form(),
@@ -198,6 +212,8 @@ impl Editor {
             code::GET_INFO => self.info_form(),
             code::MODIFIER_INFO => self.modifier_form(),
             code::SEARCH => self.search_form(),
+            code::SEARCH_FILES => self.files_form(),
+            preferences::MIDI => Some(self.midi_form()),
             code::FLOW_IN => Some(self.flow_form()),
             code::QUICK_VALUE => self.quick_value_form(),
             code::MULTIBAR_RESTS => Some(self.multibar_form()),
@@ -220,6 +236,11 @@ impl Editor {
         let mut asked = Answers::new(answers);
         match code {
             master::MASTER_PAGE | 901..=999 => self.master_submit(code, asked),
+            preferences::SCREEN_LAYOUT => self.set_screen_layout(asked),
+            preferences::PAGE_SETUP => self.set_page(asked),
+            preferences::PREFERENCES => self.set_preferences(asked),
+            preferences::DYNAMICS => self.set_dynamics(asked),
+            preferences::MODIFIERS => self.set_modifiers(asked),
             code::ADD_SYSTEM => self.add_system(Some(match asked.choice() {
                 0 => Overflow::Page,
                 _ => Overflow::Score,
@@ -232,6 +253,8 @@ impl Editor {
             code::GET_INFO => self.set_info(asked),
             code::MODIFIER_INFO => self.set_modifier(asked),
             code::SEARCH => self.search(asked),
+            code::SEARCH_FILES => self.search_files(asked),
+            preferences::MIDI => self.set_midi(asked),
             code::FLOW_IN => self.flow_in(asked),
             code::QUICK_VALUE => self.quick_change(asked),
             code::MULTIBAR_RESTS => self.set_multibar_rests(asked),
@@ -257,6 +280,7 @@ impl Editor {
     pub fn command(&mut self, code: i32, anyway: bool) -> Result<Done, PasteProblem> {
         match code {
             master::MASTER_PAGE | 901..=999 => self.master_command(code, anyway),
+            preferences::PAGE_SETUP => Err(PasteProblem::Alert(self.alert(EditError::OldHeader))),
             format::PAGE_FORMAT => self.toggle_format(),
             format::HIDE => self.hide_staves(anyway),
             format::SHOW => self.show_staves(anyway),
@@ -1064,7 +1088,7 @@ mod tests {
                 code::PART_MIDI,
                 code::TRANSPOSE_KEY,
             ];
-            whole.contains(&c) || c / 100 == 7
+            whole.contains(&c) || matches!(c / 100, 7 | 8)
         };
         let on_selection = |&c: &i32| c >= 600 && !always(c);
         assert!(!editor.commands().iter().any(on_selection));

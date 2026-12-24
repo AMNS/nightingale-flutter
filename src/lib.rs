@@ -43,6 +43,7 @@ pub mod obj_types;
 pub mod objects;
 pub mod og_render;
 pub mod pitch_utils;
+pub mod prefs;
 pub mod render;
 pub mod respace;
 pub mod space_time;

@@ -1,0 +1,187 @@
+//! Preferences (OG's "Nightingale Prefs" file and its CNFG, MIDI and MIDM resources): what is
+//! the same for all scores. They start as those of Nightingale 5.6, and are kept in a TOML
+//! file.
+
+use serde::{Deserialize, Serialize};
+use std::path::{Path, PathBuf};
+use std::sync::{RwLock, RwLockReadGuard};
+
+/// How a modifier changes the notes that have it: `modNRVelOffsets` and `modNRDurFactors`
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Effect {
+    pub velocity: i32,
+    /// In percent of how long the note is played otherwise
+    pub duration: i32,
+}
+
+/// The modifiers in the MIDI Modifier Effects dialog
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Modifiers {
+    pub staccato: Effect,
+    pub wedge: Effect,
+    pub accent: Effect,
+    pub heavy_accent: Effect,
+    pub heavy_accent_staccato: Effect,
+    pub tenuto: Effect,
+}
+
+const fn effect(velocity: i32, duration: i32) -> Effect {
+    Effect { velocity, duration }
+}
+
+impl Default for Modifiers {
+    fn default() -> Self {
+        Self {
+            staccato: effect(0, 60),
+            wedge: effect(10, 40),
+            accent: effect(40, 100),
+            heavy_accent: effect(50, 100),
+            heavy_accent_staccato: effect(50, 100),
+            tenuto: effect(0, 120),
+        }
+    }
+}
+
+/// Velocities of dynamic marks, `dynam2velo`
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Velocities {
+    pub ppp: u8,
+    pub pp: u8,
+    pub p: u8,
+    pub mp: u8,
+    pub mf: u8,
+    pub f: u8,
+    pub ff: u8,
+    pub fff: u8,
+}
+
+impl Default for Velocities {
+    fn default() -> Self {
+        Self {
+            ppp: 15,
+            pp: 25,
+            p: 35,
+            mp: 55,
+            mf: 75,
+            f: 90,
+            ff: 105,
+            fff: 120,
+        }
+    }
+}
+
+/// Widths of lines, in percent of a space between staff lines
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct LineWidths {
+    pub staff: i32,
+    pub ledger: i32,
+    pub stem: i32,
+    pub barline: i32,
+}
+
+impl Default for LineWidths {
+    fn default() -> Self {
+        Self {
+            staff: 8,
+            ledger: 13,
+            stem: 8,
+            barline: 10,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Preferences {
+    /// `config.titleMargin`, in points
+    pub first_page_margin: i32,
+    /// `config.defaultTSNum` and `config.defaultTSDenom`
+    pub time_signature: [i32; 2],
+    /// `config.defaultRastral`
+    pub staff_size: i32,
+    /// `config.makeBackup`
+    pub backup: bool,
+    pub line_widths: LineWidths,
+    pub velocities: Velocities,
+    pub modifiers: Modifiers,
+    /// `config.useModNREffects`
+    pub use_modifiers: bool,
+}
+
+impl Default for Preferences {
+    fn default() -> Self {
+        Self {
+            first_page_margin: 36,
+            time_signature: [4, 4],
+            staff_size: 5,
+            backup: false,
+            line_widths: LineWidths::default(),
+            velocities: Velocities::default(),
+            modifiers: Modifiers::default(),
+            use_modifiers: true,
+        }
+    }
+}
+
+static NOW: RwLock<Option<Preferences>> = RwLock::new(None);
+/// Where they are kept, once `load` has said so. Until then changes aren't kept.
+static PLACE: RwLock<Option<PathBuf>> = RwLock::new(None);
+
+fn now() -> RwLockReadGuard<'static, Option<Preferences>> {
+    NOW.read().unwrap_or_else(|e| e.into_inner())
+}
+
+/// Something of the preferences
+pub fn with<T>(get: impl Fn(&Preferences) -> T) -> T {
+    match now().as_ref() {
+        Some(p) => get(p),
+        None => get(&Preferences::default()),
+    }
+}
+
+pub fn get() -> Preferences {
+    with(Preferences::clone)
+}
+
+/// Read them from a file, if it is there, and keep later changes in it.
+pub fn load(path: &Path) -> Result<(), String> {
+    *PLACE.write().unwrap_or_else(|e| e.into_inner()) = Some(path.to_owned());
+    let text = match std::fs::read_to_string(path) {
+        Ok(text) => text,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        Err(e) => return Err(format!("The preferences can't be read: {e}")),
+    };
+    let new = toml::from_str(&text).map_err(|e| format!("The preferences can't be read: {e}"))?;
+    *NOW.write().unwrap_or_else(|e| e.into_inner()) = Some(new);
+    Ok(())
+}
+
+/// Take over changed ones, and write them to the file.
+pub fn set(new: Preferences) -> Result<(), String> {
+    let text = toml::to_string_pretty(&new).map_err(|e| e.to_string())?;
+    *NOW.write().unwrap_or_else(|e| e.into_inner()) = Some(new);
+    let place = PLACE.read().unwrap_or_else(|e| e.into_inner()).clone();
+    let Some(path) = place else { return Ok(()) };
+    if let Some(folder) = path.parent() {
+        std::fs::create_dir_all(folder).map_err(|e| format!("Can't keep the preferences: {e}"))?;
+    }
+    crate::edit::editor::write_file(&path, text.as_bytes())
+}
+
+/// Where applications keep such files
+pub fn usual_place() -> Option<PathBuf> {
+    let dir = |name: &str| std::env::var_os(name).filter(|d| !d.is_empty());
+    let folder = if cfg!(target_os = "macos") {
+        PathBuf::from(dir("HOME")?).join("Library/Application Support/Nightingale")
+    } else if cfg!(windows) {
+        PathBuf::from(dir("APPDATA")?).join("Nightingale")
+    } else {
+        let config = dir("XDG_CONFIG_HOME").map(PathBuf::from);
+        let config = config.or_else(|| Some(PathBuf::from(dir("HOME")?).join(".config")))?;
+        config.join("nightingale")
+    };
+    Some(folder.join("preferences.toml"))
+}

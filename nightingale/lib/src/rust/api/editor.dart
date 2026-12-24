@@ -6,12 +6,14 @@
 import '../frb_generated.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These functions are ignored because they are not marked as `pub`: `act_or_ask`, `act`, `drag`, `editor`, `look`, `point`, `rect_dto`, `take_fonts`, `tool_for`
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
+// These functions are ignored because they are not marked as `pub`: `act_or_ask`, `act`, `drag`, `editor`, `form_dto`, `look`, `point`, `rect_dto`, `take_fonts`, `tool_for`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
 
-/// Open the contents of an .ngl or Notelist file, or a new score if there are none, in place of any score open before.
-Future<EditorStateDto> editorOpen({required List<int> data}) =>
-    RustLib.instance.api.crateApiEditorEditorOpen(data: data);
+/// Open the contents of an .ngl or Notelist file, or a new score if there are none, in place of
+/// any score open before. For a MIDI file, `answers` are those to `midi_form`.
+Future<EditorStateDto> editorOpen(
+        {required List<int> data, required List<String> answers}) =>
+    RustLib.instance.api.crateApiEditorEditorOpen(data: data, answers: answers);
 
 /// The pages of the open score. The count is 0 if none is open.
 EditorPagesDto editorPages() =>
@@ -102,6 +104,10 @@ Future<AskedDto> editorCommand({required int code, required bool anyway}) =>
 FormDto? editorForm({required int code}) =>
     RustLib.instance.api.crateApiEditorEditorForm(code: code);
 
+/// Import MIDI File: what to ask. The answers go to `editor_open`.
+MidiFormDto midiForm({required List<int> data, required String name}) =>
+    RustLib.instance.api.crateApiEditorMidiForm(data: data, name: name);
+
 /// Do a menu command with the answers to its form: one for each field but text to read.
 Future<AskedDto> editorSubmit(
         {required int code, required List<String> answers}) =>
@@ -182,6 +188,11 @@ Future<EditorStateDto> editorSetInsertByPosition({required bool byPosition}) =>
 /// Save the open score as an .ngl file, replacing any file at that path.
 Future<EditorStateDto> editorSave({required String path}) =>
     RustLib.instance.api.crateApiEditorEditorSave(path: path);
+
+/// Read the preferences from the file the user has for them. Returns what went wrong, if
+/// anything.
+String loadPreferences() =>
+    RustLib.instance.api.crateApiEditorLoadPreferences();
 
 /// Tell where the open score's file is. Extract Parts saves the parts beside it.
 void editorSetPath({String? path}) =>
@@ -540,6 +551,13 @@ class EditorStateDto {
   final int mode;
   final int pageCount;
 
+  /// Size of each page in points, which Page Setup can change
+  final double pageWidth;
+  final double pageHeight;
+
+  /// How many pages are shown side by side
+  final int columns;
+
   /// Text of an alert to show, or empty.
   final String alert;
 
@@ -578,6 +596,9 @@ class EditorStateDto {
     required this.changedPage,
     required this.mode,
     required this.pageCount,
+    required this.pageWidth,
+    required this.pageHeight,
+    required this.columns,
     required this.alert,
     required this.selection,
     this.caret,
@@ -599,6 +620,9 @@ class EditorStateDto {
       changedPage.hashCode ^
       mode.hashCode ^
       pageCount.hashCode ^
+      pageWidth.hashCode ^
+      pageHeight.hashCode ^
+      columns.hashCode ^
       alert.hashCode ^
       selection.hashCode ^
       caret.hashCode ^
@@ -622,6 +646,9 @@ class EditorStateDto {
           changedPage == other.changedPage &&
           mode == other.mode &&
           pageCount == other.pageCount &&
+          pageWidth == other.pageWidth &&
+          pageHeight == other.pageHeight &&
+          columns == other.columns &&
           alert == other.alert &&
           selection == other.selection &&
           caret == other.caret &&
@@ -826,6 +853,28 @@ class MenuItemDto {
           shift == other.shift &&
           option == other.option &&
           submenu == other.submenu;
+}
+
+/// What to ask before a MIDI file is imported, or what is wrong with it.
+class MidiFormDto {
+  final FormDto? form;
+  final String alert;
+
+  const MidiFormDto({
+    this.form,
+    required this.alert,
+  });
+
+  @override
+  int get hashCode => form.hashCode ^ alert.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is MidiFormDto &&
+          runtimeType == other.runtimeType &&
+          form == other.form &&
+          alert == other.alert;
 }
 
 /// Where the mouse went down and up, and its height when last moved without a modifier
