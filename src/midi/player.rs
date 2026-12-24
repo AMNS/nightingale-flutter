@@ -170,8 +170,8 @@ impl Player {
 
     /// Milliseconds since the first note, or `None` when all have ended.
     pub fn position(&self) -> Option<f64> {
-        self.playing
-            .then(|| self.played as f64 * 1000.0 / self.rate)
+        let position = self.played as f64 * 1000.0 / self.rate;
+        self.playing.then_some(position)
     }
 
     pub fn is_silent(&self) -> bool {
