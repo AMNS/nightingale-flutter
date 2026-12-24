@@ -22,6 +22,7 @@ quick-xml = "0.37"
 # TOML for the extracted OG UI data (assets/og-ui/og-ui.toml)
 serde = { version = "1", features = ["derive"] }
 toml = "1"
+rustysynth-ext = { version = "1.5", features = ["sf3"] }
 
 # macOS-only: native CoreGraphics PDF rendering for OG reference comparison
 [target.'cfg(target_os = "macos")'.dependencies]
@@ -37,3 +38,15 @@ image = "0.25"
 # The tests draw and edit hundreds of pages.
 [profile.dev]
 opt-level = 1
+
+[profile.dev.package.rustysynth-ext]
+opt-level = 3
+
+[profile.dev.package.symphonia-codec-vorbis]
+opt-level = 3
+
+[profile.dev.package.symphonia-core]
+opt-level = 3
+
+[profile.dev.package.symphonia-format-ogg]
+opt-level = 3

@@ -347,7 +347,7 @@ fn record_merge() {
     let answers = e.form(RECORD_MERGE).unwrap().answers();
     e.submit(RECORD_MERGE, &answers).unwrap();
     // A measure of 4 beats, and then the notes
-    let heard = e.take_sequence();
+    let heard = e.take_sequence().notes;
     let tune: Vec<_> = heard
         .iter()
         .filter(|n| n.key < 77 && n.end - n.start > 60.0)
