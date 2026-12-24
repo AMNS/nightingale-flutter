@@ -15,7 +15,7 @@ PODS := $(APP)/macos/Pods/Manifest.lock
 # The version that pubspec.yaml pins.
 FRB := $(shell sed -n 's/^  flutter_rust_bridge: *//p' $(APP)/pubspec.yaml)
 
-.PHONY: run build fresh-pods bindings codegen-tool test check clean help
+.PHONY: run build fresh-pods bindings codegen-tool test ui-test check clean help
 
 run: $(BINDINGS) fresh-pods  ## Run the app
 	cd $(APP) && flutter run -d $(DEVICE)
@@ -52,6 +52,9 @@ codegen-tool:
 test: $(BINDINGS)  ## Run the Rust and Flutter tests
 	cargo test --all
 	cd $(APP) && flutter test
+
+ui-test: $(BINDINGS)  ## Try the app itself with the mouse and keys (Linux; needs xvfb)
+	cd $(APP) && xvfb-run -a -s "-screen 0 1400x1000x24" flutter test integration_test -d linux
 
 check: $(BINDINGS)  ## Run the checks CI does before the tests
 	cargo fmt --all -- --check

@@ -204,3 +204,9 @@ CI should:
 | Test files | 11 (.rs files under tests/) |
 | Test fixtures | 26 NGL + 41 Notelist + 55 MusicXML |
 | Insta snapshots | 87 |
+
+## The app itself
+
+`nightingale/integration_test/` starts the real app with the real engine, and uses its menus,
+mouse and keys. CI runs it on a virtual screen and keeps pictures of the window ("app-pictures"
+among the artifacts of a run). To run it on Linux: `make ui-test`.
