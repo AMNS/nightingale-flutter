@@ -7,7 +7,7 @@ import '../frb_generated.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
 // These functions are ignored because they are not marked as `pub`: `act_or_ask`, `act`, `drag`, `editor`, `look`, `point`, `rect_dto`, `take_fonts`, `tool_for`, `write_file`
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
 
 /// Open the contents of an .ngl file, in place of any score open before.
 Future<EditorStateDto> editorOpen({required List<int> data}) =>
@@ -112,6 +112,12 @@ Future<AskedDto> editorTranspose(
         steps: steps,
         semitones: semitones,
         slashes: slashes);
+
+/// Set the durations of the selected notes and rests. `anyway` is the answer to the question.
+Future<AskedDto> editorSetDuration(
+        {required SetDurationDto how, required bool anyway}) =>
+    RustLib.instance.api
+        .crateApiEditorEditorSetDuration(how: how, anyway: anyway);
 
 /// Whether a new octave sign for the selected notes is probably to go above them.
 bool editorOctaveSignAbove() =>
@@ -869,6 +875,49 @@ class ReformatRangeDto {
           title == other.title &&
           hasFirst == other.hasFirst &&
           titleMargin == other.titleMargin;
+}
+
+/// What the Set Duration dialog asks. See `durations::SetDuration`.
+class SetDurationDto {
+  /// 0 to leave the written durations, 1 to halve and 2 to double them, and 3 to set them.
+  final int written;
+
+  /// Code of a duration, 1 for a breve to 9 for a 128th, and its dots.
+  final int duration;
+  final int dots;
+
+  /// Remove gaps in voices afterwards.
+  final bool compact;
+
+  /// Play durations in percent of the written ones, or 0 to leave them.
+  final int played;
+
+  const SetDurationDto({
+    required this.written,
+    required this.duration,
+    required this.dots,
+    required this.compact,
+    required this.played,
+  });
+
+  @override
+  int get hashCode =>
+      written.hashCode ^
+      duration.hashCode ^
+      dots.hashCode ^
+      compact.hashCode ^
+      played.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is SetDurationDto &&
+          runtimeType == other.runtimeType &&
+          written == other.written &&
+          duration == other.duration &&
+          dots == other.dots &&
+          compact == other.compact &&
+          played == other.played;
 }
 
 /// The narrowest and widest spacing of the measures with anything selected, in percent of
