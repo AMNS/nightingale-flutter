@@ -43,3 +43,5 @@ nightingale/.flutter-plugins-dependencies
 assets/fonts/Sonata.ttf
 
 /Nightingale-macos.zip
+/coverage/
+/nightingale/coverage/
