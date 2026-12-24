@@ -267,3 +267,21 @@ fn controllers_come_back_as_symbols() {
         ]
     );
 }
+
+/// `GetTrackInfo`: what "Info…" shows
+#[test]
+fn info() {
+    let info = |notes: &[(u32, u32, u8)]| MidiFile::read(&midi(notes, &[])).unwrap().info();
+    let [about, heads, row] = &info(&[(0, 480, 60), (480, 240, 62), (720, 240, 64)])[..] else {
+        panic!("one track");
+    };
+    assert_eq!(about, "480 ticks per quarter. Approx. 2 quarters.");
+    assert_eq!(row, "1\t3\t0\teighths\t960\t1");
+    assert_eq!(row.matches('\t').count(), heads.matches('\t').count());
+    let grid = |notes: &[(u32, u32, u8)]| info(notes)[2].split('\t').nth(3).unwrap().to_owned();
+    assert_eq!(
+        grid(&[(0, 160, 60), (160, 160, 62), (320, 160, 64)]),
+        "eighths*3"
+    );
+    assert_eq!(grid(&[(0, 100, 60), (101, 100, 62)]), "(none)");
+}

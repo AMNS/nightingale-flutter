@@ -325,7 +325,11 @@ class _ScoreBrowserState extends State<ScoreBrowser> {
     final asked = midiForm(data: bytes, name: path.split(RegExp(r'[/\\]')).last);
     final form = asked.form;
     if (form == null) return _alert(asked.alert);
-    final answers = await askForm(context, form);
+    final answers = await askForm(
+      context,
+      form,
+      onInfo: () => showMidiInfo(context, asked.info),
+    );
     if (answers == null || !mounted) return;
     await _load(
       title: _titleOf(path),

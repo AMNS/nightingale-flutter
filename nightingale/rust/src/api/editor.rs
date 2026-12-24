@@ -107,6 +107,8 @@ pub struct EditorStateDto {
     pub opened: Vec<OpenedDto>,
     /// What to scroll to, if anything
     pub bring_into_view: Option<PageRectDto>,
+    /// A command to go on with, or 0
+    pub next: i32,
 }
 
 /// A score that was opened
@@ -207,9 +209,11 @@ fn open_behind(scores: Vec<(String, Editor)>) -> Vec<OpenedDto> {
 fn act(action: impl FnOnce(&mut Editor) -> Result<Option<usize>, String>) -> EditorStateDto {
     let mut guard = editor();
     let mut opened = Vec::new();
+    let mut next = 0;
     let (result, show, open) = match guard.as_mut() {
         Some(e) => {
             let result = action(e);
+            next = e.take_next().unwrap_or(0);
             opened = open_behind(e.take_extracted());
             (result, e.take_shown(), Some(&*e))
         }
@@ -252,6 +256,7 @@ fn act(action: impl FnOnce(&mut Editor) -> Result<Option<usize>, String>) -> Edi
         message: open.map_or(Vec::new(), |e| e.message().to_vec()),
         opened,
         bring_into_view: show.map(rect_dto),
+        next,
     }
 }
 
@@ -632,6 +637,8 @@ pub fn editor_form(code: i32) -> Option<FormDto> {
 pub struct MidiFormDto {
     pub form: Option<FormDto>,
     pub alert: String,
+    /// What "Info…" shows: a line, then a table with tabs between its columns
+    pub info: Vec<String>,
 }
 
 /// Import MIDI File: what to ask. The answers go to `editor_open`.
@@ -641,8 +648,13 @@ pub fn midi_form(data: Vec<u8>, name: String) -> MidiFormDto {
         Ok(file) => MidiFormDto {
             form: Some(form_dto(file.form(&name))),
             alert: String::new(),
+            info: file.info(),
         },
-        Err(alert) => MidiFormDto { form: None, alert },
+        Err(alert) => MidiFormDto {
+            form: None,
+            alert,
+            info: Vec::new(),
+        },
     }
 }
 

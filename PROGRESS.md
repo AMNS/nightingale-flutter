@@ -58,8 +58,8 @@
 - [x] MIDI keyboards: Step Record Insert and Merge, MIDI Thru (`src/edit/record.rs`,
       `src/edit/editor/step.rs`, `nightingale/rust/src/keyboard.rs`)
 - [x] Record Insert, Record Merge, Transcribe Recording and the metronome (`src/edit/editor/take.rs`)
-- [ ] N101 and N102 files: settings in the header are lost when they are saved, and those with
-      dynamics can't be saved once edited
+- N101 and N102 files open here, though not in OG 6.0. Settings in their headers are lost when they
+  are saved, and those with dynamics can't be saved once edited
 
 ### What is left of Nightingale 6.0
 The version to match is the last of `develop` (15 June 2024, "to be build 52" of 6.0), from
@@ -96,6 +96,8 @@ doc/DetailedVersionHistory_2012ToPresent.txt and a comparison of its resources w
       Windows and Linux (`.github/workflows/release.yml`); `make package` on a Mac makes the Mac's
 - [x] Spacing as in 6.0: lyrics and arpeggio signs make room for themselves
       (`SyncGraphicWidthLR`), and ledger lines of notes in a row don't touch (`ConsiderLedgerLines`)
+- [x] A question before a tie over a barline changes the pitch of what it goes to, and what is in a
+      MIDI file ("Info…" when importing it)
 - Left out: Combine Parts (by request); NoteScan and Finale ETF files, MIDI Map, the Test menu;
   Paste as Cue and artificial harmonics, which OG never finished
 

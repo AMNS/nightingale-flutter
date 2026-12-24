@@ -24,10 +24,11 @@ Future<List<String>?> askForm(
   BuildContext context,
   FormDto form, {
   List<String>? before,
+  VoidCallback? onInfo,
 }) {
   return showDialog<List<String>>(
     context: context,
-    builder: (_) => FormDialog(form: form, before: before),
+    builder: (_) => FormDialog(form: form, before: before, onInfo: onInfo),
   );
 }
 
@@ -35,7 +36,15 @@ class FormDialog extends StatefulWidget {
   final FormDto form;
   final List<String>? before;
 
-  const FormDialog({super.key, required this.form, this.before});
+  /// For an “Info…” button, if there is one
+  final VoidCallback? onInfo;
+
+  const FormDialog({
+    super.key,
+    required this.form,
+    this.before,
+    this.onInfo,
+  });
 
   @override
   State<FormDialog> createState() => _FormDialogState();
@@ -229,6 +238,8 @@ class _FormDialogState extends State<FormDialog> {
           ),
         ),
         actions: [
+          if (widget.onInfo != null)
+            TextButton(onPressed: widget.onInfo, child: const Text('Info…')),
           if (_asked.isNotEmpty)
             TextButton(
               onPressed: () => Navigator.of(context).pop(),
@@ -243,4 +254,54 @@ class _FormDialogState extends State<FormDialog> {
       ),
     );
   }
+}
+
+/// `MFInfoDialog`: a line, then a table with tabs between its columns.
+Future<void> showMidiInfo(BuildContext context, List<String> info) {
+  return showDialog<void>(
+    context: context,
+    builder: (context) => AlertDialog(
+      title: const Text('MIDI File Info'),
+      content: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(info.first),
+            const SizedBox(height: 8),
+            SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: Table(
+                defaultColumnWidth: const IntrinsicColumnWidth(),
+                children: [
+                  for (final (i, line) in info.skip(1).indexed)
+                    TableRow(
+                      children: [
+                        for (final text in line.split('\t'))
+                          Padding(
+                            padding: const EdgeInsets.fromLTRB(0, 2, 16, 2),
+                            child: Text(
+                              text,
+                              style: i == 0
+                                  ? const TextStyle(fontWeight: FontWeight.bold)
+                                  : null,
+                            ),
+                          ),
+                      ],
+                    ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          autofocus: true,
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('OK'),
+        ),
+      ],
+    ),
+  );
 }

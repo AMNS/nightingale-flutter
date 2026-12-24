@@ -90,4 +90,29 @@ void main() {
     await tester.pumpAndSettle();
     expect(answers, ['4', '1']);
   });
+
+  testWidgets('what is in a MIDI file is a table', (tester) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Builder(
+          builder: (context) => TextButton(
+            onPressed: () => showMidiInfo(context, const [
+              '480 ticks per quarter.',
+              'Track\tNotes',
+              '1\t12',
+            ]),
+            child: const Text('show'),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('show'));
+    await tester.pumpAndSettle();
+    expect(find.text('480 ticks per quarter.'), findsOneWidget);
+    expect(find.text('Notes'), findsOneWidget);
+    expect(find.text('12'), findsOneWidget);
+    await tester.tap(find.text('OK'));
+    await tester.pumpAndSettle();
+    expect(find.text('12'), findsNothing);
+  });
 }
