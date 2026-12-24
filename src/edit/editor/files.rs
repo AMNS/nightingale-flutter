@@ -1,0 +1,118 @@
+//! Commands that write files: Extract Parts, Save Selection as Notelist, and Print.
+
+use super::systems::part_name;
+use super::{Done, Editor, PasteProblem};
+use crate::draw::render_score;
+use crate::edit::form::{Answers, Form};
+use crate::edit::parts;
+use crate::ngl::writer::NglWriter;
+use crate::render::PdfRenderer;
+use std::path::{Path, PathBuf};
+
+/// Write a file. It is written beside its place first, so a failure can't leave half of it.
+pub fn write_file(path: &Path, bytes: &[u8]) -> Result<(), String> {
+    let mut partial = path.as_os_str().to_owned();
+    partial.push(".partial");
+    let partial = PathBuf::from(partial);
+    std::fs::write(&partial, bytes)
+        .and_then(|_| std::fs::rename(&partial, path))
+        .map_err(|err| {
+            let _ = std::fs::remove_file(&partial);
+            format!("The file couldn't be saved: {err}")
+        })
+}
+
+impl Editor {
+    /// `SaveNotelist`: what is selected, in the encoding OG reads.
+    pub fn to_notelist(&self, name: &str) -> Result<Vec<u8>, String> {
+        if self.selected.is_empty() {
+            return Err("Select what to save as a Notelist first.".into());
+        }
+        let text = crate::notelist::save::to_notelist(self.score(), &self.selected, name);
+        let mac = crate::draw::draw_utils::utf8_char_to_mac_roman;
+        Ok(text.chars().map(|c| mac(c).unwrap_or(b'?')).collect())
+    }
+
+    /// The score as OG prints it, without what the View menu shows on the screen.
+    pub fn to_pdf(&self, music_font: Option<Vec<u8>>) -> Vec<u8> {
+        let score = self.score();
+        let mut pdf = PdfRenderer::new(score.page_width_pt, score.page_height_pt);
+        if let Some(font) = music_font {
+            pdf.load_music_font(font);
+        }
+        render_score(score, &mut pdf);
+        pdf.finish()
+    }
+
+    /// The file the score is in, if it has one.
+    pub fn set_path(&mut self, path: Option<PathBuf>) {
+        self.path = path;
+    }
+
+    pub(super) fn can_extract(&self) -> bool {
+        self.score().part_infos.len() > 2
+    }
+
+    /// `ExtractDialog`
+    pub(super) fn extract_form(&self) -> Form {
+        let score = self.score();
+        // Halfway between the score's spacing and the usual one
+        let percent = crate::edit::reformat::space_percent(score);
+        let percent = ((percent + 100) / 2).clamp(10, 100);
+        let only = format!("Extract only {}", self.short_part_name(self.chosen_part()));
+        Form::new("Extract Parts")
+            .radio("", &["Extract all parts", &only], 0)
+            .check("Respace and reformat extracted parts", true)
+            .number("Respace at", percent as i32, 10, 500)
+            .after("% of normal")
+            .note("The parts are saved in the folder of the score, with their names after its own.")
+    }
+
+    /// `DoExtract`. The parts are saved, not left open.
+    pub(super) fn extract_parts(&mut self, mut asked: Answers) -> Result<Done, PasteProblem> {
+        let alert = |text: String| PasteProblem::Alert(text);
+        let Some(path) = self.path.clone() else {
+            return Err(alert(
+                "Save the score first: its parts go into the same folder.".into(),
+            ));
+        };
+        let only = (asked.choice() == 1).then(|| self.chosen_part());
+        let reformat = asked.is_on();
+        let percent = reformat.then(|| asked.number().clamp(10, 500) as i16);
+        let score = self.score();
+        let stem = path.file_stem().map(|s| s.to_string_lossy().into_owned());
+        let stem = stem.unwrap_or_else(|| "Untitled".into());
+        let mut saved: Vec<String> = Vec::new();
+        for (i, part) in score.part_infos.iter().enumerate().skip(1) {
+            if only.is_some_and(|only| only != i) {
+                continue;
+            }
+            // BuildPartFilename
+            let safe = |c: char| {
+                if "/\\:*?\"<>|".contains(c) || c.is_control() {
+                    '_'
+                } else {
+                    c
+                }
+            };
+            let name: String = part_name(&part.name).chars().map(safe).collect();
+            let name = match name.trim() {
+                "" => format!("Part {i}"),
+                name => name.to_string(),
+            };
+            let mut file = format!("{stem}-{name}.ngl");
+            if saved.contains(&file) {
+                file = format!("{stem}-{name} {i}.ngl");
+            }
+            let new = parts::extract(score, i, percent).map_err(|e| alert(self.alert(e)))?;
+            let bytes = NglWriter::new().write_to_bytes(&new);
+            let bytes = bytes.map_err(|e| alert(e.to_string()))?;
+            write_file(&path.with_file_name(&file), &bytes).map_err(alert)?;
+            saved.push(file);
+        }
+        Ok(Done {
+            page: None,
+            note: format!("Saved {}.", saved.join(", ")),
+        })
+    }
+}

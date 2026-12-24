@@ -180,3 +180,47 @@ fn a_new_score_has_two_staves_and_takes_notes() {
     assert_eq!(measures.count(), 1);
     assert!(Editor::open(&editor.to_bytes().unwrap()).is_ok());
 }
+
+/// Notelists of all of a score say what is in it: opened, they have the same notes.
+#[test]
+fn saved_notelists_have_the_same_notes() {
+    use super::view_tests::editors;
+    let music = |s: &InterpretedScore| {
+        let mut all = Vec::new();
+        for o in s.walk().filter(|o| matches!(o.data, ObjData::Sync(_))) {
+            let notes = s.get_notes(o.header.first_sub_obj);
+            let mut here: Vec<_> = notes
+                .iter()
+                .map(|n| {
+                    let num = if n.rest { 0 } else { n.note_num };
+                    (n.header.staffn, num, n.header.sub_type, n.ndots, n.rest)
+                })
+                .collect();
+            here.sort();
+            all.extend(here);
+        }
+        all
+    };
+    let (mut same, mut not) = (0, Vec::new());
+    for (name, mut e) in editors() {
+        e.select_all();
+        let bytes = e.to_notelist(&name).unwrap();
+        match Editor::open_notelist(&bytes) {
+            Ok(new) if music(new.score()) == music(e.score()) => same += 1,
+            Ok(new) => {
+                let (a, b) = (music(e.score()), music(new.score()));
+                let at = a.iter().zip(&b).take_while(|(a, b)| a == b).count();
+                not.push(format!(
+                    "{name} {} {} {at} {:?} {:?}",
+                    a.len(),
+                    b.len(),
+                    a.get(at),
+                    b.get(at)
+                ));
+            }
+            Err(p) => not.push(format!("{name}: {p}")),
+        }
+    }
+    assert!(not.is_empty(), "{not:#?}");
+    assert!(same > 50, "{same}");
+}

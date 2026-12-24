@@ -110,6 +110,7 @@ impl Form {
 }
 
 /// The answers, one for each field that is not a `Note`, in order.
+#[derive(Clone)]
 pub struct Answers<'a> {
     values: std::slice::Iter<'a, String>,
 }

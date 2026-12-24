@@ -1,0 +1,346 @@
+//! Get Info and Modifier Info (OG CFilesEditor/InfoDialog.cp): the numbers behind a symbol.
+
+use super::{Done, Editor, PasteProblem};
+use crate::basic_types::{Ddist, NILINK};
+use crate::context::get_context_at;
+use crate::edit::form::{Answers, Form};
+use crate::edit::notes::part_and_voice;
+use crate::edit::select::Selected;
+use crate::edit::{note_at, MarkRef, NoteRef};
+use crate::ngl::interpret::{InterpretedScore, ObjData};
+use crate::obj_types::{AModNr, ANote};
+
+/// `XSTD_OFFSET`
+const NO_OFFSET: i32 = 16;
+
+/// A distance that can be changed: what it is called, and where it is
+type Distance = (
+    &'static str,
+    for<'a, 'b> fn(&'a mut Place<'b>) -> Option<&'a mut Ddist>,
+);
+
+/// What has the distances of something selected
+struct Place<'a> {
+    object: Option<&'a mut crate::obj_types::ObjectHeader>,
+    sub: Sub<'a>,
+}
+
+enum Sub<'a> {
+    None,
+    Note(&'a mut ANote),
+    Two(&'a mut Ddist, &'a mut Ddist),
+    One(&'a mut Ddist),
+    Dynamic(&'a mut crate::obj_types::ADynamic),
+    Slur(&'a mut crate::obj_types::ASlur),
+}
+
+fn group<'a>(p: &'a mut Place<'_>) -> Option<&'a mut Ddist> {
+    p.object.as_mut().map(|o| &mut o.xd)
+}
+
+fn group_down<'a>(p: &'a mut Place<'_>) -> Option<&'a mut Ddist> {
+    p.object.as_mut().map(|o| &mut o.yd)
+}
+
+fn across<'a>(p: &'a mut Place<'_>) -> Option<&'a mut Ddist> {
+    match &mut p.sub {
+        Sub::Note(n) => Some(&mut n.xd),
+        Sub::Two(x, _) | Sub::One(x) => Some(x),
+        Sub::Slur(s) => Some(&mut s.seg.knot.h),
+        _ => None,
+    }
+}
+
+fn down<'a>(p: &'a mut Place<'_>) -> Option<&'a mut Ddist> {
+    match &mut p.sub {
+        Sub::Note(n) => Some(&mut n.yd),
+        Sub::Two(_, y) => Some(y),
+        Sub::Dynamic(d) => Some(&mut d.yd),
+        Sub::Slur(s) => Some(&mut s.seg.knot.v),
+        _ => None,
+    }
+}
+
+fn end_across<'a>(p: &'a mut Place<'_>) -> Option<&'a mut Ddist> {
+    match &mut p.sub {
+        Sub::Dynamic(d) => Some(&mut d.endxd),
+        Sub::Slur(s) => Some(&mut s.end_knot.h),
+        _ => None,
+    }
+}
+
+fn end_down<'a>(p: &'a mut Place<'_>) -> Option<&'a mut Ddist> {
+    match &mut p.sub {
+        Sub::Dynamic(d) => Some(&mut d.endyd),
+        Sub::Slur(s) => Some(&mut s.end_knot.v),
+        _ => None,
+    }
+}
+
+fn stem<'a>(p: &'a mut Place<'_>) -> Option<&'a mut Ddist> {
+    match &mut p.sub {
+        Sub::Note(n) if !n.rest => Some(&mut n.ystem),
+        _ => None,
+    }
+}
+
+const ALL: [Distance; 7] = [
+    ("Group Horiz.", group),
+    ("Symbol Horiz.", across),
+    ("Vertical", down),
+    ("RightEnd H", end_across),
+    ("RightEnd V", end_down),
+    ("Stem vert.", stem),
+    ("Vertical", group_down),
+];
+
+/// Which of them something has
+fn distances(score: &InterpretedScore, what: &Selected) -> &'static [usize] {
+    match (what, score.get(what.link()).map(|o| &o.data)) {
+        (Selected::Note(_), _) => &[0, 1, 2, 5],
+        (Selected::Mark(MarkRef::Slur(..)), _) => &[1, 2, 3, 4],
+        (Selected::Mark(MarkRef::Dynamic(_)), Some(ObjData::Dynamic(d))) => {
+            match d.last_sync_l != NILINK {
+                true => &[0, 2, 3, 4],
+                false => &[0, 2],
+            }
+        }
+        (_, Some(ObjData::Clef(_))) => &[0, 1, 2],
+        (_, Some(ObjData::TimeSig(_))) => &[0, 1, 2],
+        (_, Some(ObjData::KeySig(_))) => &[0, 1],
+        (_, Some(ObjData::Measure(_) | ObjData::PsMeas(_) | ObjData::RptEnd(_))) => &[0],
+        _ => &[0, 6],
+    }
+}
+
+fn place<'a>(score: &'a mut InterpretedScore, what: &Selected) -> Option<Place<'a>> {
+    let link = what.link();
+    let at = score.objects.iter().position(|o| o.index == link)?;
+    let key = score.objects[at].header.first_sub_obj;
+    let staffn = match what {
+        Selected::Sign(s) => s.staves.0,
+        _ => 0,
+    };
+    let sub = match (what, &score.objects[at].data) {
+        (Selected::Note(n), ObjData::GrSync(_)) => {
+            Sub::Note(score.grnotes.get_mut(&key)?.get_mut(n.index)?)
+        }
+        (Selected::Note(n), _) => Sub::Note(score.notes.get_mut(&key)?.get_mut(n.index)?),
+        (Selected::Mark(MarkRef::Slur(_, i)), _) => {
+            Sub::Slur(score.slurs.get_mut(&key)?.get_mut(*i)?)
+        }
+        (Selected::Mark(MarkRef::Dynamic(_)), _) => {
+            Sub::Dynamic(score.dynamics.get_mut(&key)?.first_mut()?)
+        }
+        (_, ObjData::Clef(_)) => {
+            let mut subs = score.clefs.get_mut(&key)?.iter_mut();
+            let s = subs.find(|s| s.header.staffn == staffn)?;
+            Sub::Two(&mut s.xd, &mut s.yd)
+        }
+        (_, ObjData::TimeSig(_)) => {
+            let mut subs = score.timesigs.get_mut(&key)?.iter_mut();
+            let s = subs.find(|s| s.header.staffn == staffn)?;
+            Sub::Two(&mut s.xd, &mut s.yd)
+        }
+        (_, ObjData::KeySig(_)) => {
+            let mut subs = score.keysigs.get_mut(&key)?.iter_mut();
+            let s = subs.find(|s| s.header.staffn == staffn)?;
+            Sub::One(&mut s.xd)
+        }
+        _ => Sub::None,
+    };
+    let o = &mut score.objects[at];
+    Some(Place {
+        object: Some(&mut o.header),
+        sub,
+    })
+}
+
+impl Editor {
+    /// What Get Info is about: the first thing selected.
+    fn info_about(&self) -> Option<Selected> {
+        let (first, _) = self.selected_range()?;
+        let mut all = self.selected.iter();
+        all.find(|s| s.link() == first)
+            .copied()
+            .filter(|s| !matches!(s, Selected::Mark(MarkRef::Modifier(..))))
+    }
+
+    pub(super) fn has_info(&self) -> bool {
+        self.info_about().is_some()
+    }
+
+    fn staff_of_selected(&self, what: &Selected) -> i8 {
+        let items = crate::edit::select::items(self.score(), None);
+        let item = items.iter().find(|i| i.what == *what);
+        item.map_or(1, |i| i.staffn).max(1)
+    }
+
+    /// Quarter-spaces on the staff of something
+    fn unit(&self, what: &Selected) -> f64 {
+        let staffn = self.staff_of_selected(what);
+        let ctx = get_context_at(self.score(), what.link(), staffn);
+        let lines = (ctx.staff_lines as f64 - 1.0).max(1.0);
+        (ctx.staff_height as f64 / lines / 4.0).max(1.0)
+    }
+
+    /// `SyncInfoDialog`, `ExtendInfoDialog` and `GenInfoDialog`
+    pub(super) fn info_form(&self) -> Option<Form> {
+        let what = self.info_about()?;
+        let mut score = self.score().clone();
+        let unit = self.unit(&what);
+        let kind = match (&what, &score.get(what.link())?.data) {
+            (Selected::Note(n), data) => {
+                let rest = note_at(&score, *n).is_ok_and(|n| n.rest);
+                match (rest, data) {
+                    (true, _) => "Rest",
+                    (_, ObjData::GrSync(_)) => "Grace Note",
+                    _ => "Note",
+                }
+            }
+            (_, ObjData::Slur(s)) if s.tie => "Tie",
+            (_, data) => match data {
+                ObjData::Slur(_) => "Slur",
+                ObjData::Dynamic(_) => "Dynamic",
+                ObjData::Clef(_) => "Clef",
+                ObjData::KeySig(_) => "Key Signature",
+                ObjData::TimeSig(_) => "Time Signature",
+                ObjData::Measure(_) => "Barline",
+                ObjData::Tempo(_) => "Tempo Mark",
+                ObjData::Ending(_) => "Ending",
+                _ => "Graphic",
+            },
+        };
+        let mut form = Form::new("Get Info")
+            .note(format!("Type: {kind}"))
+            .note(format!("Staff no. {}", self.staff_of_selected(&what)));
+        if let Some(voice) = self.voice_of(&what) {
+            let number = part_and_voice(&score, voice).map_or(voice, |v| v.1);
+            form = form.note(format!("Voice no. {number}"));
+        }
+        let which = distances(&score, &what);
+        let mut at = place(&mut score, &what)?;
+        for &i in which {
+            let (name, get) = ALL[i];
+            let value = get(&mut at).map_or(0, |d| *d);
+            let shown = (value as f64 / unit * 100.0).round() / 100.0;
+            form = form.decimal(name, shown, f64::MIN, f64::MAX).after("q-s");
+        }
+        if let Selected::Note(n) = what {
+            let n = note_at(self.score(), n).ok()?;
+            let number = |form: Form, name: &str, value: i32, min: i32, max: i32| {
+                form.number(name, value, min, max)
+            };
+            form = form.check("Small?", n.small);
+            if !n.rest {
+                form = number(form, "Accidental H-", n.xmove_acc as i32, 0, 31);
+                form = number(form, "Shape", n.head_shape as i32, 0, 10);
+                form = number(form, "MIDI note no.", n.note_num as i32, 1, 127);
+                form = number(form, "Velocity: On", n.on_velocity as i32, 0, 127);
+                form = number(form, "Velocity: Off", n.off_velocity as i32, 0, 127);
+            }
+            form = number(form, "Aug. dots H", n.x_move_dots as i32, 0, 7);
+            form = number(form, "Aug. dots V", n.y_move_dots as i32, 0, 3);
+            form = number(form, "Play delay", n.play_time_delta as i32, -32767, 32767);
+            form = number(form, "Play dur.", n.play_dur as i32, 1, 32767);
+        }
+        Some(form.note("q-s: quarter-spaces"))
+    }
+
+    pub(super) fn set_info(&mut self, mut asked: Answers) -> Result<Done, PasteProblem> {
+        let Some(what) = self.info_about() else {
+            return Ok(Done::default());
+        };
+        let unit = self.unit(&what);
+        let which = distances(self.score(), &what);
+        self.change_selected(|score| {
+            if let Some(mut at) = place(score, &what) {
+                for &i in which {
+                    let new = asked.decimal();
+                    let Some(d) = ALL[i].1(&mut at) else { continue };
+                    // What is shown is rounded.
+                    let shown = (*d as f64 / unit * 100.0).round() / 100.0;
+                    if (new - shown).abs() > 0.001 {
+                        let most = i16::MAX as f64;
+                        *d = (new * unit).round().clamp(-most, most) as Ddist;
+                    }
+                }
+                if let Sub::Note(n) = at.sub {
+                    n.small = asked.is_on();
+                    if !n.rest {
+                        n.xmove_acc = asked.number().clamp(0, 31) as u8;
+                        n.head_shape = asked.number().clamp(0, 10) as u8;
+                        n.note_num = asked.number().clamp(1, 127) as u8;
+                        n.on_velocity = asked.number().clamp(0, 127) as u8;
+                        n.off_velocity = asked.number().clamp(0, 127) as u8;
+                    }
+                    n.x_move_dots = asked.number().clamp(0, 7) as u8;
+                    n.y_move_dots = asked.number().clamp(0, 3) as u8;
+                    n.play_time_delta = asked.number().clamp(-32767, 32767) as i16;
+                    n.play_dur = asked.number().clamp(1, 32767) as i16;
+                }
+            }
+            Ok(String::new())
+        })
+    }
+
+    /// The modifier selected, or the first of a note's.
+    fn modifier(&self) -> Option<(NoteRef, usize)> {
+        let chosen = self.selected.iter().find_map(|s| match s {
+            Selected::Mark(MarkRef::Modifier(n, i)) => Some((*n, *i)),
+            _ => None,
+        });
+        chosen.or_else(|| {
+            let notes = self.selected_notes().into_iter();
+            let mut notes = notes;
+            notes
+                .find(|&n| self.modifier_at(n, 0).is_some())
+                .map(|n| (n, 0))
+        })
+    }
+
+    fn modifier_at(&self, at: NoteRef, index: usize) -> Option<&AModNr> {
+        let first = note_at(self.score(), at).ok()?.first_mod;
+        self.score().modnrs.get(&first)?.get(index)
+    }
+
+    pub(super) fn has_modifier(&self) -> bool {
+        self.modifier().is_some()
+    }
+
+    /// `ModNRInfoDialog`
+    pub(super) fn modifier_form(&self) -> Option<Form> {
+        let (note, index) = self.modifier()?;
+        let m = self.modifier_at(note, index)?;
+        Some(
+            Form::new("Modifier Info")
+                .number(
+                    "Horiz.",
+                    m.xstd as i32 - NO_OFFSET,
+                    -NO_OFFSET,
+                    NO_OFFSET - 1,
+                )
+                .after("eighth-spaces")
+                .number("Vertical", m.ystdpit as i32, -127, 127)
+                .after("eighth-spaces from middle C")
+                .number("Data", m.data as i32, -128, 127),
+        )
+    }
+
+    pub(super) fn set_modifier(&mut self, mut asked: Answers) -> Result<Done, PasteProblem> {
+        let Some((note, index)) = self.modifier() else {
+            return Ok(Done::default());
+        };
+        let (x, y, data) = (asked.number(), asked.number(), asked.number());
+        self.change_selected(|score| {
+            let first = note_at(score, note)?.first_mod;
+            let all = score.modnrs.get_mut(&first);
+            if let Some(m) = all.and_then(|m| m.get_mut(index)) {
+                m.xstd = (x + NO_OFFSET).clamp(0, 2 * NO_OFFSET - 1) as u8;
+                m.ystdpit = y.clamp(-127, 127) as i8;
+                m.data = data.clamp(-128, 127) as i8;
+            }
+            Ok(String::new())
+        })
+    }
+}

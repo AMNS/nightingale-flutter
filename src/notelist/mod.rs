@@ -14,6 +14,7 @@
 
 pub mod editable;
 pub mod parser;
+pub mod save;
 pub mod to_score;
 
 pub use parser::{parse_notelist, Notelist, NotelistRecord, ParseError};

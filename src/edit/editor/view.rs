@@ -110,7 +110,7 @@ impl Editor {
         self.selected.iter().find_map(|s| self.voice_of(s))
     }
 
-    fn voice_of(&self, what: &Selected) -> Option<i8> {
+    pub(super) fn voice_of(&self, what: &Selected) -> Option<i8> {
         let score = self.score();
         match what {
             Selected::Note(n) => note_at(score, *n).ok().map(|n| n.voice),
@@ -120,6 +120,11 @@ impl Editor {
             },
             _ => None,
         }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn selection_for_test(&self) -> Vec<Selected> {
+        self.selected.clone()
     }
 
     #[cfg(test)]

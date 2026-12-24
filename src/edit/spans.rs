@@ -32,7 +32,7 @@ pub struct Spans {
 }
 
 /// The syncs a beam, tuplet or octave sign includes.
-pub(super) fn members(score: &InterpretedScore, link: Link) -> Vec<Link> {
+pub(crate) fn members(score: &InterpretedScore, link: Link) -> Vec<Link> {
     let Some(obj) = score.get(link) else {
         return Vec::new();
     };
