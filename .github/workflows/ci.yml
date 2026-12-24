@@ -25,7 +25,7 @@ jobs:
         uses: dtolnay/rust-toolchain@master
         with:
           toolchain: 1.101.0
-          components: rustfmt, clippy, llvm-tools
+          components: rustfmt, clippy
 
       - name: Cache Cargo registry + build
         uses: actions/cache@v4
@@ -52,12 +52,53 @@ jobs:
       - name: Install pdftoppm, to turn PDFs into bitmaps
         run: sudo apt-get update -q && sudo apt-get install -y poppler-utils
 
-      - name: Install cargo-llvm-cov, to see what the tests run
+      - name: cargo test
+        run: cargo test --all
+        # Leaves PDFs, exported MusicXML and bitmap differences in test-output/.
+
+      - name: Upload test output
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: visual-test-output
+          path: test-output/
+          retention-days: 30
+          if-no-files-found: warn
+
+  # ─── Rust core: how much of it the tests run ────────────────────────────────
+  # Measuring makes the tests take three times as long, so pull requests don't wait for it.
+  coverage:
+    name: Rust coverage
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: 1.101.0
+          components: llvm-tools
+
+      - name: Cache Cargo registry + build
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: ${{ runner.os }}-coverage-${{ hashFiles('**/Cargo.lock') }}
+          restore-keys: ${{ runner.os }}-coverage-
+
+      - name: Install pdftoppm, to turn PDFs into bitmaps
+        run: sudo apt-get update -q && sudo apt-get install -y poppler-utils
+
+      - name: Install cargo-llvm-cov
         uses: taiki-e/install-action@cargo-llvm-cov
 
-      - name: cargo test
+      - name: Tests
         run: cargo llvm-cov --all --no-report
-        # Leaves PDFs, exported MusicXML and bitmap differences in test-output/.
 
       - name: What the tests run
         run: |
@@ -72,15 +113,6 @@ jobs:
           name: coverage-rust
           path: coverage/
           retention-days: 30
-
-      - name: Upload test output
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: visual-test-output
-          path: test-output/
-          retention-days: 30
-          if-no-files-found: warn
 
   # ─── Flutter: pub get + analyze + build linux ───────────────────────────────
   flutter:
