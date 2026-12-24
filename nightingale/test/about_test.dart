@@ -62,13 +62,13 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 300));
     expect(find.text('v. $appVersion'), findsOneWidget);
-    expect(find.text('Donald Byrd'), findsOneWidget);
+    expect(find.text('Program by'), findsOneWidget);
     // Not while it pauses at the top. Then it goes on until the names after his are there.
     expect(find.text('Dave Winzler'), findsNothing);
     for (var i = 0; i < 300; i++) {
       await tester.pump(const Duration(milliseconds: 70));
     }
-    expect(find.text('Donald Byrd'), findsNothing);
+    expect(find.text('Program by'), findsNothing);
     await tester.tap(find.text('OK'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 300));
