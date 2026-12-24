@@ -36,7 +36,7 @@ fn midi(notes: &[(u32, u32, u8)], times: &[(u32, u8, u8)]) -> Vec<u8> {
 fn transcribe(bytes: &[u8], grid: i32) -> String {
     MidiFile::read(bytes)
         .unwrap()
-        .transcribe(WHOLE / grid, true, 999)
+        .transcribe(WHOLE / grid, true, true, 999)
 }
 
 /// The notes and rests: value, dots, key and ties, with | for barlines
@@ -130,7 +130,7 @@ fn triplets() {
         written(&transcribe(&file, 16)),
         "[3 60:5 62:5 64:5 65:5 67:5 [3 69:4 71:5 72:4 |"
     );
-    let score = Editor::open_midi(&file, &["2", "1", "999"].map(String::from)).unwrap();
+    let score = Editor::open_midi(&file, &["2", "1", "0", "1", "999"].map(String::from)).unwrap();
     let tuplets = score
         .score()
         .walk()
@@ -165,7 +165,7 @@ fn spelling() {
 fn damaged_files_are_refused_or_cut_short() {
     let file = midi(&[(0, 480, 60), (480, 480, 62)], &[]);
     for n in 0..file.len() {
-        let _ = MidiFile::read(&file[..n]).map(|f| f.transcribe(120, true, 999));
+        let _ = MidiFile::read(&file[..n]).map(|f| f.transcribe(120, true, true, 999));
     }
     assert!(MidiFile::read(b"%%Notelist").is_err());
     let mut film = file.clone();
@@ -207,4 +207,63 @@ fn sample_scores_come_back() {
         assert!(bad.is_empty(), "{name}: measures {bad:?}");
     }
     assert!(same * 100 >= all * 97, "{same} of {all}");
+}
+
+/// A measure that is far too low or high for its clef gets another, at the barline before.
+#[test]
+fn clefs_change() {
+    let low = [
+        (0, 1920, 72),
+        (1920, 1920, 40),
+        (3840, 1920, 43),
+        (5760, 1920, 76),
+    ];
+    let file = midi(&low, &[]);
+    let text = transcribe(&file, 4);
+    let clefs = text.lines().filter(|l| l.starts_with("C ")).count();
+    assert_eq!(clefs, 3, "{text}");
+    let answers = |clefs: &str| ["2", "1", "1", clefs, "999"].map(String::from);
+    let count = |clefs: &str| {
+        let e = Editor::open_midi(&file, &answers(clefs)).unwrap();
+        let clefs = e.score().walk();
+        clefs
+            .filter(|o| matches!(&o.data, ObjData::Clef(c) if c.in_measure))
+            .count()
+    };
+    assert_eq!((count("1"), count("0")), (2, 0));
+}
+
+/// The pedal's symbols and pan settings are where the controllers changed.
+#[test]
+fn controllers_come_back_as_symbols() {
+    let mut file = midi(&[(0, 480, 60), (480, 480, 62), (960, 480, 64)], &[]);
+    // At the start: pan 20, pedal down and down again. At the end: up.
+    let track = file.windows(4).position(|w| w == b"MTrk").unwrap() + 8;
+    let start = [0, 0xB0, 10, 20, 0, 0xB0, 64, 127, 0, 0xB0, 64, 100];
+    let end = [0, 0xB0, 64, 0];
+    let last = file.len() - 4;
+    file.splice(last..last, end);
+    file.splice(track..track, start);
+    let length = (file.len() - track) as u32;
+    file.splice(track - 4..track, length.to_be_bytes());
+    let answers = ["2", "1", "1", "1", "999"].map(String::from);
+    let e = Editor::open_midi(&file, &answers).unwrap();
+    assert!(!e.can_undo() && e.is_changed());
+    let events = crate::midi::export::export_to_midi(e.score(), None);
+    let again = MidiFile::read(&events).unwrap();
+    let controls: Vec<_> = again
+        .controls()
+        .next()
+        .unwrap()
+        .iter()
+        .map(|c| c.1)
+        .collect();
+    assert_eq!(
+        controls,
+        [
+            Control::Pan(20),
+            Control::Pedal(true),
+            Control::Pedal(false)
+        ]
+    );
 }

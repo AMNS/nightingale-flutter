@@ -13,6 +13,10 @@ const QUARTER: i32 = 480;
 const WHOLE: i32 = 4 * QUARTER;
 /// The shortest note there is, a 128th
 const SHORTEST: i32 = 15;
+/// Notelist codes of clefs
+const TREBLE_CLEF: u8 = 3;
+const BASS_CLEF: u8 = 10;
+const MIDDLE_C: u64 = 60;
 /// `MAXSTAVES`
 const MAX_TRACKS: usize = 64;
 
@@ -84,7 +88,14 @@ pub(crate) fn transcribe(
         ..MidiFile::default()
     };
     let grid = GRIDS[how.grid.min(GRIDS.len() - 1)].1;
-    file.transcribe(WHOLE / grid, how.triplets, most_bars)
+    file.transcribe(WHOLE / grid, how.triplets, false, most_bars)
+}
+
+/// What a controller does that has a symbol in a score
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Control {
+    Pedal(bool),
+    Pan(u8),
 }
 
 #[derive(Debug, Clone, Default)]
@@ -93,6 +104,8 @@ struct Track {
     channel: u8,
     program: Option<u8>,
     notes: Vec<Note>,
+    /// What its controllers do, and when
+    controls: Vec<(f64, Control)>,
     /// Its clef, and whether black keys are flats, if that is known
     written: Option<(u8, bool)>,
 }
@@ -243,6 +256,22 @@ impl MidiFile {
                         on.push((channel, key, now, data[1] & 0x7F));
                     }
                 }
+                0xB0 => {
+                    let new = match data[0] {
+                        64 => Control::Pedal(data[1] > 63),
+                        10 => Control::Pan(data[1] & 0x7F),
+                        _ => continue,
+                    };
+                    let track = channels.entry(channel).or_default();
+                    let same_kind = |c: &Control| {
+                        matches!(c, Control::Pedal(_)) == matches!(new, Control::Pedal(_))
+                    };
+                    let last = track.controls.iter().rev().map(|c| c.1).find(same_kind);
+                    // Pedals begin up.
+                    if last.unwrap_or(Control::Pedal(false)) != new {
+                        track.controls.push((now, new));
+                    }
+                }
                 0xC0 => {
                     let track = channels.entry(channel).or_default();
                     track.program.get_or_insert(data[0] & 0x7F);
@@ -312,6 +341,8 @@ impl MidiFile {
             ))
             .menu("Quantize to", grid_names(), USUAL_GRID)
             .check("Recognize triplets", true)
+            .check("Guess beams by beat", false)
+            .check("Add clef changes", true)
             .number("Transcribe only the first", 999, 1, 999)
             .after("bars.")
     }
@@ -322,12 +353,21 @@ impl MidiFile {
         tracks.map(|t| (t.name.as_str(), t.channel, t.program))
     }
 
-    /// `MIDNight2Night`: the file as a Notelist, with the answers to the form
-    pub fn to_notelist(&self, asked: &mut Answers) -> String {
+    /// What the controllers of each part do that has a symbol, and when, in ticks
+    pub fn controls(&self) -> impl Iterator<Item = &[(f64, Control)]> {
+        let tracks = self.tracks.iter().take(MAX_TRACKS);
+        tracks.map(|t| t.controls.as_slice())
+    }
+
+    /// `MIDNight2Night`: the file as a Notelist, with the answers to the form, and whether to
+    /// beam it
+    pub fn to_notelist(&self, asked: &mut Answers) -> (String, bool) {
         let grid = GRIDS[asked.choice().min(GRIDS.len() - 1)].1;
         let triplets = asked.is_on();
+        let beams = asked.is_on();
+        let clefs = asked.is_on();
         let bars = asked.number().max(1) as usize;
-        self.transcribe(WHOLE / grid, triplets, bars)
+        (self.transcribe(WHOLE / grid, triplets, clefs, bars), beams)
     }
 }
 
@@ -781,7 +821,13 @@ impl MidiFile {
         bars
     }
 
-    fn transcribe(&self, grid: i32, find_triplets: bool, most: usize) -> String {
+    fn transcribe(
+        &self,
+        grid: i32,
+        find_triplets: bool,
+        change_clefs: bool,
+        most: usize,
+    ) -> String {
         let tracks: Vec<&Track> = self.tracks.iter().take(MAX_TRACKS).collect();
         // Until the last note has begun: in a file, how long it sounds matters less.
         let all = tracks
@@ -832,12 +878,28 @@ impl MidiFile {
             out,
             "%%Notelist-V2 file='Untitled'  partstaves={staves}0 startmeas=1"
         );
-        for (staffn, track) in (1..).zip(&tracks) {
+        // `ChangeClefs`
+        let new_clef = |staff: &[Written], now: u8| {
+            let keys = staff.iter().flat_map(|w| w.piece.keys.iter());
+            let keys: Vec<u64> = keys.map(|k| k.0 as u64).collect();
+            let average = keys.iter().sum::<u64>().checked_div(keys.len() as u64)?;
+            match now {
+                BASS_CLEF if average > MIDDLE_C + 4 => Some(TREBLE_CLEF),
+                TREBLE_CLEF if average < MIDDLE_C - 3 => Some(BASS_CLEF),
+                _ => None,
+            }
+        };
+        let mut clefs = Vec::new();
+        for (staff, track) in tracks.iter().enumerate() {
             let sum: u64 = track.notes.iter().map(|n| n.key as u64).sum();
             let average = sum / track.notes.len().max(1) as u64;
-            let clef = if average < 56 { 10 } else { 3 };
-            let clef = track.written.map_or(clef, |w| w.0);
-            let _ = writeln!(out, "C stf={staffn} type={clef}");
+            let clef = if average < 56 { BASS_CLEF } else { TREBLE_CLEF };
+            let mut clef = track.written.map_or(clef, |w| w.0);
+            if change_clefs {
+                clef = new_clef(&written[0][staff], clef).unwrap_or(clef);
+            }
+            let _ = writeln!(out, "C stf={} type={clef}", staff + 1);
+            clefs.push(clef);
         }
         let mut before: Option<Bar> = None;
         let mut tempi = self.tempi.clone();
@@ -848,7 +910,7 @@ impl MidiFile {
         }
         tempi.reverse();
         let mut tempo = 0;
-        for (bar, staves) in bars.iter().zip(&written) {
+        for (i, (bar, staves)) in bars.iter().zip(&written).enumerate() {
             for staffn in 1..=tracks.len() {
                 if before.is_none_or(|b| b.sharps != bar.sharps) {
                     let sign = if bar.sharps < 0 { " b" } else { " #" };
@@ -901,6 +963,13 @@ impl MidiFile {
                     let w = &staves[staff][i];
                     let flats = tracks[staff].written.map(|w| w.1);
                     write_note(&mut out, staff + 1, w, bar, flats, &mut shown[staff]);
+                }
+            }
+            // A new clef goes before the barline.
+            for (staff, next) in written.get(i + 1).into_iter().flatten().enumerate() {
+                if let Some(clef) = new_clef(next, clefs[staff]).filter(|_| change_clefs) {
+                    let _ = writeln!(out, "C stf={} type={clef}", staff + 1);
+                    clefs[staff] = clef;
                 }
             }
             let last = bar.end() == end;

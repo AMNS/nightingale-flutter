@@ -357,7 +357,6 @@ impl Editor {
         let _ = self.reformat(&how, true);
         self.select_all();
         let _ = self.justify(true);
-        self.selected.clear();
         // Notelists say when things are, but the score has yet to be told.
         let mut score = self.score().clone();
         let measures = score.walk().filter(|o| reformat::is_measure(&o.data));
@@ -365,10 +364,18 @@ impl Editor {
         for m in measures {
             crate::time_stamps::fix_time_stamps(&mut score, m);
         }
-        self.caret = first_place(&score);
+        self.session = EditSession::new(score);
+        self.start_anew();
+    }
+
+    /// As if the score had just been opened: nothing to undo, and nothing selected
+    fn start_anew(&mut self) {
+        let score = self.session.score().clone();
         self.session = EditSession::new(score);
         self.undo_pages.clear();
         self.undo_names.clear();
+        self.selected.clear();
+        self.caret = first_place(self.session.score());
         self.saved_at = Some(0);
     }
 
@@ -699,10 +706,17 @@ impl Editor {
     /// A pedal mark. Its text is what its controller is set to, and its look is that of
     /// rehearsal marks, but it is drawn in the music font.
     fn add_pedal(&mut self, mouse: MouseDrag, down: bool) -> Result<Option<usize>, String> {
+        let text = self.pedal_mark(down)?;
+        self.check_mark(mouse)?;
+        self.add_text(mouse, text)
+    }
+
+    /// "Ped.", or its end
+    fn pedal_mark(&self, down: bool) -> Result<NewText, String> {
         /// `GRStaffHeight`
         const STAFF_HEIGHT: u8 = 9;
         let look = super::texts::style_for(self.score(), GraphicType::GrRehearsal);
-        let text = NewText {
+        Ok(NewText {
             kind: match down {
                 true => GraphicType::GrSusPedalDown,
                 false => GraphicType::GrSusPedalUp,
@@ -716,9 +730,7 @@ impl Editor {
                 ..look.ok_or("This score has no text styles.")?
             },
             expanded: false,
-        };
-        self.check_mark(mouse)?;
-        self.add_text(mouse, text)
+        })
     }
 
     /// Things that have to be attached to something in a system
@@ -759,25 +771,30 @@ impl Editor {
         let Some((mouse, pan)) = self.patch_at else {
             return Ok(Done::default());
         };
-        let (kind, least, most) = match pan {
-            true => (GraphicType::GrMidiPan, 0, 127),
-            false => (GraphicType::GrMidiPatch, 1, 128),
-        };
+        let (least, most) = if pan { (0, 127) } else { (1, 128) };
         let number = number.clamp(least, most);
         self.last_patch[pan as usize] = number;
-        let look = super::texts::style_for(self.score(), kind);
-        let look = look.ok_or(PasteProblem::Alert("This score has no text styles.".into()))?;
-        let text = NewText {
-            kind,
-            text: number.to_string(),
-            style: crate::defs::FONT_THISITEMONLY,
-            look,
-            expanded: false,
-        };
+        let text = self.patch_mark(pan, number).map_err(PasteProblem::Alert)?;
         let page = self.add_text(mouse, text).map_err(PasteProblem::Alert)?;
         Ok(Done {
             page,
             note: String::new(),
+        })
+    }
+
+    /// A MIDI patch change, or a pan setting
+    fn patch_mark(&self, pan: bool, number: i32) -> Result<NewText, String> {
+        let kind = match pan {
+            true => GraphicType::GrMidiPan,
+            false => GraphicType::GrMidiPatch,
+        };
+        let look = super::texts::style_for(self.score(), kind);
+        Ok(NewText {
+            kind,
+            text: number.to_string(),
+            style: crate::defs::FONT_THISITEMONLY,
+            look: look.ok_or("This score has no text styles.")?,
+            expanded: false,
         })
     }
 

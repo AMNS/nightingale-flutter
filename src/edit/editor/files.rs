@@ -2,10 +2,14 @@
 
 use super::systems::part_name;
 use super::{Done, Editor, PasteProblem};
+use crate::defs::NOONE;
 use crate::draw::render_score;
 use crate::edit::form::{Answers, Form};
+use crate::edit::texts::TextPlace;
+use crate::edit::EditOp;
 use crate::edit::{master, parts};
-use crate::midi::import::MidiFile;
+use crate::midi::import::{Control, MidiFile};
+use crate::ngl::interpret::ObjData;
 use crate::ngl::writer::NglWriter;
 use crate::render::PdfRenderer;
 use std::path::{Path, PathBuf};
@@ -38,7 +42,7 @@ impl Editor {
     /// `ImportMIDIFile`: a new score from a MIDI file, with the answers to its form.
     pub fn open_midi(bytes: &[u8], answers: &[String]) -> Result<Self, String> {
         let file = MidiFile::read(bytes)?;
-        let text = file.to_notelist(&mut Answers::new(answers));
+        let (text, beams) = file.to_notelist(&mut Answers::new(answers));
         let mut new = Self::open_notelist(text.as_bytes())?;
         let parts: Vec<_> = file.parts().collect();
         new.session.change_quietly(|score| {
@@ -53,9 +57,59 @@ impl Editor {
                 }
             }
         });
+        for (staffn, controls) in (1..).zip(file.controls()) {
+            for &(time, control) in controls {
+                new.add_control(staffn, time, control)?;
+            }
+        }
+        if beams {
+            new.select_all();
+            // If they can't be, they stay as they are.
+            let _ = new.beam_by_beat(true);
+        }
+        new.start_anew();
         // It isn't in a file of its own yet.
         new.saved_at = None;
         Ok(new)
+    }
+
+    /// `AddControlChanges`: the symbol for what a controller does, at the first notes or rests
+    /// from that time on, or else the last.
+    fn add_control(&mut self, staffn: i8, time: f64, control: Control) -> Result<(), String> {
+        let score = self.score();
+        let mut bar = 0;
+        let mut syncs = score.walk().filter_map(|o| match &o.data {
+            ObjData::Measure(m) => {
+                bar = m.l_time_stamp;
+                None
+            }
+            ObjData::Sync(s) => Some((bar + s.time_stamp as i32, o.index)),
+            _ => None,
+        });
+        let mut last = None;
+        let at = syncs.find(|s| {
+            last = Some(s.1);
+            s.0 as f64 + 1.0 >= time
+        });
+        let link = at.map(|s| s.1);
+        drop(syncs);
+        let Some(link) = link.or(last) else {
+            return Ok(());
+        };
+        let text = match control {
+            Control::Pedal(down) => self.pedal_mark(down)?,
+            Control::Pan(to) => self.patch_mark(true, to as i32)?,
+        };
+        let place = TextPlace::Object {
+            link,
+            staffn,
+            voice: NOONE,
+            half_ln: -2,
+        };
+        self.session
+            .apply(EditOp::InsertText { place, text })
+            .map(|_| ())
+            .map_err(|e| self.alert(e))
     }
 
     /// `SaveNotelist`: what is selected, in the encoding OG reads.
