@@ -1586,6 +1586,21 @@ pub fn set_palette_size(across: i32, down: i32) -> String {
     done.err().unwrap_or_default()
 }
 
+/// Where the palette floats in the window, from the left and the top
+#[flutter_rust_bridge::frb(sync)]
+pub fn palette_place() -> Vec<i32> {
+    let (left, top) = tools::palette_place();
+    vec![left, top]
+}
+
+/// Returns what went wrong, if anything.
+#[flutter_rust_bridge::frb(sync)]
+pub fn set_palette_place(left: i32, top: i32) -> String {
+    tools::set_palette_place(left, top)
+        .err()
+        .unwrap_or_default()
+}
+
 /// Have two cells of the palette change places. They are counted row by row, from 0. Returns
 /// what went wrong, if anything.
 #[flutter_rust_bridge::frb(sync)]

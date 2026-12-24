@@ -242,6 +242,17 @@ pub fn set_palette_size(across: usize, down: usize) -> Result<(), String> {
     prefs::set(new)
 }
 
+/// Where the palette floats in the window
+pub fn palette_place() -> (i32, i32) {
+    prefs::with(|p| (p.palette.left, p.palette.top))
+}
+
+pub fn set_palette_place(left: i32, top: i32) -> Result<(), String> {
+    let mut new = prefs::get();
+    (new.palette.left, new.palette.top) = (left, top);
+    prefs::set(new)
+}
+
 /// `SwapTools`: have what is in two places of the palette change places. OG asks when it quits
 /// whether to keep this; here it is kept.
 pub fn swap_tools(one: usize, other: usize) -> Result<(), String> {

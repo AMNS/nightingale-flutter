@@ -1,17 +1,19 @@
 import 'dart:io' show File, Platform, Process;
 
+import 'package:file_selector/file_selector.dart';
 import 'package:material_ui/material_ui.dart';
+
+/// Whether to ask for the path of a file as text, instead of with the system's own dialog,
+/// which tests can't use.
+bool typedPaths = false;
 
 /// Ask which file to open. Null if the user cancels.
 Future<String?> askOpenPath(BuildContext context) async {
-  if (Platform.isMacOS) {
-    final answer = await _askMac(
-      'POSIX path of (choose file with prompt "Open a score:")',
-      const [],
-    );
-    if (answer.worked) return answer.path;
+  if (!typedPaths) {
+    // Any file: those of the original need not have an extension.
+    final file = await openFile();
+    return file?.path;
   }
-  if (!context.mounted) return null;
   final home = Platform.environment['HOME'] ?? '';
   return showDialog<String>(
     context: context,
@@ -19,26 +21,19 @@ Future<String?> askOpenPath(BuildContext context) async {
   );
 }
 
-/// Ask where to save. The Mac's dialog asks whether to replace a file that is there, as
-/// does the other. Null if the user cancels.
+/// Ask where to save. The dialog asks whether to replace a file that is there. Null if the user cancels.
 Future<String?> askSavePath(
   BuildContext context, {
   required String name,
   String? directory,
 }) async {
-  if (Platform.isMacOS) {
-    final answer = await _askMac(
-      directory == null
-          ? 'POSIX path of (choose file name with prompt "Save as:" '
-                'default name (item 1 of argv))'
-          : 'POSIX path of (choose file name with prompt "Save as:" '
-                'default name (item 1 of argv) '
-                'default location (POSIX file (item 2 of argv)))',
-      [name, if (directory != null) directory],
+  if (!typedPaths) {
+    final place = await getSaveLocation(
+      suggestedName: name,
+      initialDirectory: directory,
     );
-    if (answer.worked) return answer.path;
+    return place?.path;
   }
-  if (!context.mounted) return null;
   final home = Platform.environment['HOME'] ?? '';
   return showDialog<String>(
     context: context,
@@ -57,39 +52,6 @@ Future<void> openInViewer(String path) async {
       ? ('explorer', [path])
       : ('xdg-open', [path]);
   await Process.start(program, arguments);
-}
-
-/// Show one of the Mac's own dialogs with AppleScript. File names are arguments, never
-/// part of the script.
-Future<({bool worked, String? path})> _askMac(
-  String expression,
-  List<String> arguments,
-) async {
-  try {
-    final result = await Process.run('/usr/bin/osascript', [
-      '-e',
-      'on run argv',
-      // Or the dialog can open behind the window.
-      '-e',
-      'tell current application to activate',
-      '-e',
-      'return $expression',
-      '-e',
-      'end run',
-      ...arguments,
-    ]);
-    if (result.exitCode == 0) {
-      final path = (result.stdout as String).trimRight();
-      return (worked: true, path: path.isEmpty ? null : path);
-    }
-    // -128 is that the user canceled.
-    final canceled = (result.stderr as String).contains('-128');
-    if (!canceled) debugPrint('[Nightingale] ${result.stderr}');
-    return (worked: canceled, path: null);
-  } catch (e) {
-    debugPrint('[Nightingale] No file dialog: $e');
-    return (worked: false, path: null);
-  }
 }
 
 /// Asks for a path, and when saving, whether to replace a file that is there.

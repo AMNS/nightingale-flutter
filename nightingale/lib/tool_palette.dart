@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/services.dart' show HardwareKeyboard;
 import 'package:material_ui/material_ui.dart';
 
@@ -255,6 +257,124 @@ class _ToolPaletteState extends State<ToolPalette> {
             ),
     );
   }
+}
+
+/// A small window for the palette, inside that of the score: it is moved by its title bar, and
+/// has a box to close it.
+class FloatingPalette extends StatefulWidget {
+  final Offset place;
+  final ValueChanged<Offset> onMoved;
+  final VoidCallback onClosed;
+  final Widget child;
+
+  const FloatingPalette({
+    super.key,
+    required this.place,
+    required this.onMoved,
+    required this.onClosed,
+    required this.child,
+  });
+
+  @override
+  State<FloatingPalette> createState() => _FloatingPaletteState();
+}
+
+class _FloatingPaletteState extends State<FloatingPalette> {
+  static const double _barHeight = 14;
+  late Offset _place = widget.place;
+
+  Widget _bar() {
+    return GestureDetector(
+      key: const ValueKey('palette-bar'),
+      behavior: HitTestBehavior.opaque,
+      onPanUpdate: (details) => setState(() => _place += details.delta),
+      onPanEnd: (_) => widget.onMoved(_place),
+      child: SizedBox(
+        height: _barHeight,
+        child: Row(
+          children: [
+            Tooltip(
+              message: 'Hide Palette',
+              child: GestureDetector(
+                key: const ValueKey('palette-close'),
+                behavior: HitTestBehavior.opaque,
+                onTap: widget.onClosed,
+                child: Container(
+                  width: 9,
+                  height: 9,
+                  margin: const EdgeInsets.symmetric(horizontal: 4),
+                  decoration: BoxDecoration(border: Border.all()),
+                ),
+              ),
+            ),
+            const Expanded(child: CustomPaint(painter: _BarPainter())),
+            const SizedBox(width: 4),
+          ],
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return LayoutBuilder(
+      builder: (context, room) {
+        // Its title bar has to stay where it can be reached.
+        _place = Offset(
+          _place.dx.clamp(0, math.max(0, room.maxWidth - 40)),
+          _place.dy.clamp(0, math.max(0, room.maxHeight - 2 * _barHeight)),
+        );
+        return Stack(
+          children: [
+            Positioned(
+              left: _place.dx,
+              top: _place.dy,
+              child: Container(
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  border: Border.all(),
+                  boxShadow: const [
+                    BoxShadow(offset: Offset(1, 1), color: Colors.black54),
+                  ],
+                ),
+                child: IntrinsicWidth(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      _bar(),
+                      Container(
+                        decoration: const BoxDecoration(
+                          border: Border(top: BorderSide()),
+                        ),
+                        padding: const EdgeInsets.fromLTRB(5, 5, 5, 0),
+                        child: widget.child,
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ],
+        );
+      },
+    );
+  }
+}
+
+/// The lines in the title bar of a small window
+class _BarPainter extends CustomPainter {
+  const _BarPainter();
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    for (var y = 3.5; y < size.height - 2; y += 2) {
+      canvas.drawLine(Offset(0, y), Offset(size.width, y), Paint());
+    }
+  }
+
+  @override
+  bool shouldRepaint(_BarPainter old) => false;
 }
 
 /// One cell of the picture of the palette

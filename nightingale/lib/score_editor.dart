@@ -9,6 +9,7 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'compare_screen.dart' show rgbaToImage;
+import 'edition.dart';
 import 'file_dialogs.dart';
 import 'form_dialog.dart';
 import 'layout_dialogs.dart';
@@ -47,6 +48,10 @@ class ScoreEditor extends StatefulWidget {
   /// Opened so that it can only be saved as another file.
   final bool readOnly;
 
+  /// Whether the palette is beside the score, with buttons for a few commands. Otherwise it
+  /// floats, as in the original.
+  final bool developer;
+
   /// Told whether there are unsaved changes, after every action.
   final ValueChanged<bool> onUnsavedChanged;
 
@@ -65,6 +70,7 @@ class ScoreEditor extends StatefulWidget {
     required this.zoom,
     required this.path,
     this.readOnly = false,
+    required this.developer,
     required this.onUnsavedChanged,
     required this.onCommandsChanged,
     required this.onSavedAs,
@@ -256,6 +262,19 @@ class ScoreEditorState extends State<ScoreEditor>
   /// The one that the mouse uses. The Master Page and Work on Page Format have no others.
   int get _tool => _state.mode == 0 ? _chosen : arrowTool;
 
+
+  Offset _palettePlace = _savedPalettePlace();
+
+  static Offset _savedPalettePlace() {
+    final place = palettePlace();
+    return Offset(place[0].toDouble(), place[1].toDouble());
+  }
+
+  void _showOrHidePalette() {
+    setState(() => _paletteShown = !_paletteShown);
+    _tellCommands();
+    _focus.requestFocus();
+  }
 
   /// Columns and rows of the palette that are shown
   (int, int) _paletteSize = _savedPaletteSize();
@@ -458,10 +477,7 @@ class ScoreEditorState extends State<ScoreEditor>
       ),
       Command.redraw: MenuCommand(_redrawAll),
       Command.palette: MenuCommand(
-        () {
-          setState(() => _paletteShown = !_paletteShown);
-          _tellCommands();
-        },
+        _showOrHidePalette,
         text: _paletteShown ? 'Hide Palette' : 'Show Palette',
       ),
       Command.playEntire: MenuCommand(() => _play(1)),
@@ -1813,25 +1829,44 @@ class ScoreEditorState extends State<ScoreEditor>
 
   @override
   Widget build(BuildContext context) {
+    final score = Column(
+      children: [
+        if (_isRecording) _recordingBar(),
+        Expanded(child: _pages()),
+        _messageBox(),
+      ],
+    );
     return Focus(
       focusNode: _focus,
       autofocus: true,
       onKeyEvent: _onKey,
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Expanded(
-            child: Column(
+      child: widget.developer
+          ? Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [Expanded(child: score), _sidePanel()],
+            )
+          : Stack(
               children: [
-                if (_isRecording) _recordingBar(),
-                Expanded(child: _pages()),
-                _messageBox(),
+                Positioned.fill(child: score),
+                if (_paletteShown && _state.mode == 0)
+                  Positioned.fill(
+                    child: FloatingPalette(
+                      place: _palettePlace,
+                      onMoved: (place) {
+                        _palettePlace = place;
+                        _tellIfWrong(
+                          setPalettePlace(
+                            left: place.dx.round(),
+                            top: place.dy.round(),
+                          ),
+                        );
+                      },
+                      onClosed: _showOrHidePalette,
+                      child: _palette(),
+                    ),
+                  ),
               ],
             ),
-          ),
-          _sidePanel(),
-        ],
-      ),
     );
   }
 
@@ -1882,6 +1917,27 @@ class ScoreEditorState extends State<ScoreEditor>
   /// What a command is called now, if that isn't what the menu says
   String? _nameOf(int code) =>
       _state.names.where((n) => n.code == code).firstOrNull?.text;
+
+  Widget _palette() {
+    return ToolPalette(
+      tools: _tools,
+      selected: _drag?.tool ?? _tool,
+      onSelected: (tool) {
+        _pickTool(tool.code);
+        if (_isRecording && !_inRealTime) _stepTool('', tool.code);
+        _focus.requestFocus();
+      },
+      size: _paletteSize,
+      onResized: (across, down) => setState(() {
+        _paletteSize = (across, down);
+        _tellIfWrong(setPaletteSize(across: across, down: down));
+      }),
+      onSwapped: (one, other) => setState(() {
+        _tellIfWrong(swapTools(one: one, other: other));
+        _tools = paletteTools();
+      }),
+    );
+  }
 
   Widget _sidePanel() {
     return SingleChildScrollView(
@@ -1959,24 +2015,7 @@ class ScoreEditorState extends State<ScoreEditor>
             ],
           ),
           if (_paletteShown)
-            ToolPalette(
-            tools: _tools,
-            selected: _drag?.tool ?? _tool,
-            onSelected: (tool) {
-              _pickTool(tool.code);
-              if (_isRecording && !_inRealTime) _stepTool('', tool.code);
-              _focus.requestFocus();
-            },
-            size: _paletteSize,
-            onResized: (across, down) => setState(() {
-              _paletteSize = (across, down);
-              _tellIfWrong(setPaletteSize(across: across, down: down));
-            }),
-            onSwapped: (one, other) => setState(() {
-              _tellIfWrong(swapTools(one: one, other: other));
-              _tools = paletteTools();
-            }),
-          ),
+            _palette(),
           const SizedBox(height: 8),
           Row(
             children: [
@@ -1994,16 +2033,40 @@ class ScoreEditorState extends State<ScoreEditor>
     );
   }
 
+  /// What the pages lie on. The original always shows scroll bars.
+  Widget _desk(Widget pages) {
+    if (widget.developer) {
+      return Container(key: _view, color: Colors.grey.shade200, child: pages);
+    }
+    Widget bar(ScrollController controller, int depth, Widget child) =>
+        RawScrollbar(
+          controller: controller,
+          thumbVisibility: true,
+          trackVisibility: true,
+          thickness: 14,
+          thumbColor: const Color(0xFFB0B0B0),
+          trackColor: const Color(0xFFEEEEEE),
+          trackBorderColor: const Color(0xFFA0A0A0),
+          notificationPredicate: (n) => n.depth == depth,
+          child: child,
+        );
+    return PaperBack(
+      key: _view,
+      child: ScrollConfiguration(
+        behavior: ScrollConfiguration.of(context).copyWith(scrollbars: false),
+        child: bar(_scroll, 1, bar(_across, 0, pages)),
+      ),
+    );
+  }
+
   Widget _pages() {
     final size = _pageSize * widget.zoom;
     final columns = _columns;
     return Listener(
       onPointerDown: (event) => _mouse = event.position,
       onPointerMove: (event) => _mouse = event.position,
-      child: Container(
-      key: _view,
-      color: Colors.grey.shade200,
-      child: LayoutBuilder(
+      child: _desk(
+      LayoutBuilder(
         builder: (context, room) => SingleChildScrollView(
           controller: _across,
           scrollDirection: Axis.horizontal,

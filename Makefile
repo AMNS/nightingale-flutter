@@ -15,12 +15,15 @@ PODS := $(APP)/macos/Pods/Manifest.lock
 # The version that pubspec.yaml pins.
 FRB := $(shell sed -n 's/^  flutter_rust_bridge: *//p' $(APP)/pubspec.yaml)
 
-.PHONY: run build fresh-pods bindings codegen-tool test ui-test check clean help
+.PHONY: run run-release build fresh-pods bindings codegen-tool test ui-test check clean help
 
-run: $(BINDINGS) fresh-pods  ## Run the app
+run: $(BINDINGS) fresh-pods  ## Run the app, with the samples and tools for developers
 	cd $(APP) && flutter run -d $(DEVICE)
 
-build: $(BINDINGS) fresh-pods  ## Build a release of the app
+run-release: $(BINDINGS) fresh-pods  ## Run it as others get it, as much like the original as it can be
+	cd $(APP) && flutter run -d $(DEVICE) --release
+
+build: $(BINDINGS) fresh-pods  ## Build it as others get it
 	cd $(APP) && flutter build $(DEVICE) --release
 
 bindings: $(BINDINGS)  ## Generate the Dart side of the Rust API, if it is out of date

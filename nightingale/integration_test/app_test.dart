@@ -16,11 +16,13 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:nightingale/file_dialogs.dart';
 import 'package:nightingale/main.dart';
 import 'package:nightingale/menus.dart';
 import 'package:nightingale/open_scores.dart';
 import 'package:nightingale/score_page.dart';
 import 'package:nightingale/src/rust/frb_generated.dart';
+import 'package:nightingale/tool_palette.dart';
 
 const _window = ValueKey('window');
 
@@ -36,8 +38,12 @@ extension on WidgetTester {
   }
 
   Future<void> start() async {
+    typedPaths = true;
     await pumpWidget(
-      const RepaintBoundary(key: _window, child: NightingaleApp()),
+      RepaintBoundary(
+        key: _window,
+        child: NightingaleApp(key: UniqueKey(), developer: true),
+      ),
     );
     await until(() => find.byType(ScorePage).evaluate().isNotEmpty, 'a score');
     await until(() => message.isNotEmpty, 'a message');
@@ -255,6 +261,51 @@ void main() {
     await t.tap(find.widgetWithText(TextButton, 'Go To'));
     await t.pump(const Duration(seconds: 1));
     await t.picture('7-gone-there');
+    expect(find.byType(AlertDialog), findsNothing);
+  });
+
+  testWidgets('the edition for others looks like the original', (t) async {
+    typedPaths = true;
+    await t.pumpWidget(
+      const RepaintBoundary(
+        key: _window,
+        child: NightingaleApp(developer: false),
+      ),
+    );
+    // It begins with asking for a file.
+    await t.until(() => find.byType(TextField).evaluate().isNotEmpty, 'a dialog');
+    final score = File('../tests/fixtures/15_selfsame_twin.ngl').absolute.path;
+    await t.enterText(find.byType(TextField), score);
+    await t.pump();
+    await t.tap(find.text('Open').last);
+    await t.until(() => find.byType(ScorePage).evaluate().isNotEmpty, 'a score');
+    await t.until(() => t.page.image != null, 'it is drawn');
+    expect(find.text('OG Compare'), findsNothing);
+    expect(find.byTooltip('Save (⌘S)'), findsNothing);
+
+    // The palette can be moved, closed and brought back.
+    final bar = find.byKey(const ValueKey('palette-bar'));
+    final before = t.getTopLeft(bar);
+    await t.drag(bar, const Offset(120, 60), kind: PointerDeviceKind.mouse);
+    await t.pump(const Duration(milliseconds: 300));
+    expect(t.getTopLeft(bar).dx, greaterThan(before.dx + 60));
+    await t.picture('8-plain');
+    await t.drag(bar, const Offset(-120, -60), kind: PointerDeviceKind.mouse);
+    await t.pump(const Duration(milliseconds: 300));
+    await t.tap(find.byKey(const ValueKey('palette-close')));
+    await t.pump(const Duration(milliseconds: 300));
+    expect(find.byType(ToolPalette), findsNothing);
+    expect(await t.choose(Command.palette), 'Show Palette');
+    await t.pump(const Duration(milliseconds: 300));
+    expect(find.byType(ToolPalette), findsOneWidget);
+
+    await t.choose(Command.selectAll);
+    await t.pump(const Duration(seconds: 1));
+    await t.choose(Command.transpose);
+    await t.until(() => find.byType(AlertDialog).evaluate().isNotEmpty, 'a dialog');
+    await t.picture('9-plain-dialog');
+    await t.sendKeyEvent(LogicalKeyboardKey.enter);
+    await t.pump(const Duration(milliseconds: 500));
     expect(find.byType(AlertDialog), findsNothing);
   });
 }
