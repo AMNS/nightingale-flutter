@@ -5,7 +5,6 @@ on:
     branches: [main]
   pull_request:
     branches: [main]
-  # The Mac build runs only when started by hand, from the Actions tab.
   workflow_dispatch:
 
 env:
@@ -26,7 +25,7 @@ jobs:
         uses: dtolnay/rust-toolchain@master
         with:
           toolchain: 1.101.0
-          components: rustfmt, clippy
+          components: rustfmt, clippy, llvm-tools
 
       - name: Cache Cargo registry + build
         uses: actions/cache@v4
@@ -53,9 +52,26 @@ jobs:
       - name: Install pdftoppm, to turn PDFs into bitmaps
         run: sudo apt-get update -q && sudo apt-get install -y poppler-utils
 
+      - name: Install cargo-llvm-cov, to see what the tests run
+        uses: taiki-e/install-action@cargo-llvm-cov
+
       - name: cargo test
-        run: cargo test --all
+        run: cargo llvm-cov --all --no-report
         # Leaves PDFs, exported MusicXML and bitmap differences in test-output/.
+
+      - name: What the tests run
+        run: |
+          mkdir -p coverage
+          cargo llvm-cov report --lcov --output-path coverage/rust.info
+          cargo llvm-cov report --html --output-dir coverage
+          scripts/coverage-summary.sh "Rust" coverage/rust.info
+
+      - name: Upload what the tests run
+        uses: actions/upload-artifact@v4
+        with:
+          name: coverage-rust
+          path: coverage/
+          retention-days: 30
 
       - name: Upload test output
         if: always()
@@ -130,13 +146,16 @@ jobs:
         run: flutter analyze
 
       - name: flutter test
-        run: flutter test
+        run: flutter test --coverage --coverage-path coverage/widgets.info
         # No Rust bridge calls — tests use mock RenderCommandDto data only.
 
       - name: Try the app itself, on a virtual screen
-        run: xvfb-run -a -s "-screen 0 1400x1000x24" flutter test integration_test -d linux
+        run: xvfb-run -a -s "-screen 0 1400x1000x24" flutter test integration_test -d linux --coverage --coverage-path coverage/app.info
         env:
           PRINT_PICTURES: 1
+
+      - name: What the tests run
+        run: ../scripts/coverage-summary.sh "Flutter" coverage/widgets.info coverage/app.info
 
       - name: Upload pictures of the app
         if: always()
