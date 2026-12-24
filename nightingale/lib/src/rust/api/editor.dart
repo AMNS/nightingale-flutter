@@ -7,9 +7,9 @@ import '../frb_generated.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
 // These functions are ignored because they are not marked as `pub`: `act_or_ask`, `act`, `drag`, `editor`, `look`, `point`, `rect_dto`, `take_fonts`, `tool_for`, `write_file`
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
 
-/// Open the contents of an .ngl file, in place of any score open before.
+/// Open the contents of an .ngl or Notelist file, or a new score if there are none, in place of any score open before.
 Future<EditorStateDto> editorOpen({required List<int> data}) =>
     RustLib.instance.api.crateApiEditorEditorOpen(data: data);
 
@@ -340,6 +340,19 @@ void editorSilence() => RustLib.instance.api.crateApiEditorEditorSilence();
 Future<PlayingDto> editorPlay({required int what}) =>
     RustLib.instance.api.crateApiEditorEditorPlay(what: what);
 
+/// How fast to play, in percent of the tempos marked.
+int playbackSpeed() => RustLib.instance.api.crateApiEditorPlaybackSpeed();
+
+void setPlaybackSpeed({required int percent}) =>
+    RustLib.instance.api.crateApiEditorSetPlaybackSpeed(percent: percent);
+
+MuteDto? editorMuteInfo() =>
+    RustLib.instance.api.crateApiEditorEditorMuteInfo();
+
+/// Leave a part out when playing, or none if it is 0.
+void editorMute({required int number}) =>
+    RustLib.instance.api.crateApiEditorEditorMute(number: number);
+
 /// Milliseconds since the start of what is being played, or -1 when it has ended.
 int playPosition() => RustLib.instance.api.crateApiEditorPlayPosition();
 
@@ -492,6 +505,9 @@ class EditorStateDto {
 
   /// The menu commands that `editor_command` can do now, by their codes.
   final Int32List commands;
+
+  /// Those of them for something that is on now.
+  final Int32List checked;
   final bool canUndo;
   final bool canRedo;
 
@@ -510,6 +526,7 @@ class EditorStateDto {
     required this.hasTupled,
     required this.hasOctaveSigns,
     required this.commands,
+    required this.checked,
     required this.canUndo,
     required this.canRedo,
     required this.unsaved,
@@ -528,6 +545,7 @@ class EditorStateDto {
       hasTupled.hashCode ^
       hasOctaveSigns.hashCode ^
       commands.hashCode ^
+      checked.hashCode ^
       canUndo.hashCode ^
       canRedo.hashCode ^
       unsaved.hashCode;
@@ -548,6 +566,7 @@ class EditorStateDto {
           hasTupled == other.hasTupled &&
           hasOctaveSigns == other.hasOctaveSigns &&
           commands == other.commands &&
+          checked == other.checked &&
           canUndo == other.canUndo &&
           canRedo == other.canRedo &&
           unsaved == other.unsaved;
@@ -710,6 +729,34 @@ class MouseDto {
           pitchY == other.pitchY &&
           upX == other.upX &&
           upY == other.upY;
+}
+
+/// What to ask before muting a part.
+class MuteDto {
+  /// The part with what is selected or the insertion point, counting from 1.
+  final int number;
+  final String name;
+
+  /// The part that is muted now, or 0.
+  final int muted;
+
+  const MuteDto({
+    required this.number,
+    required this.name,
+    required this.muted,
+  });
+
+  @override
+  int get hashCode => number.hashCode ^ name.hashCode ^ muted.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is MuteDto &&
+          runtimeType == other.runtimeType &&
+          number == other.number &&
+          name == other.name &&
+          muted == other.muted;
 }
 
 /// A rectangle on a page.
