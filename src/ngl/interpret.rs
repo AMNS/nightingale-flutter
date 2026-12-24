@@ -2336,6 +2336,9 @@ pub fn interpret_heap(ngl: &NglFile) -> Result<InterpretedScore, String> {
         }
     }
 
+    if !ngl.segments.is_empty() {
+        super::n106::set_segments(&mut score, ngl);
+    }
     Ok(score)
 }
 

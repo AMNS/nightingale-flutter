@@ -163,7 +163,8 @@ pub fn add_slur(score: &mut InterpretedScore, note: NoteRef, last: Link) -> Resu
     if first == last {
         return Err(EditError::SlurToSelf);
     }
-    if end.header.staffn != staffn {
+    // A slur has room for two staves next to each other.
+    if (end.header.staffn - staffn).abs() > 1 {
         return Err(EditError::CrossStaff);
     }
     // SwapEndpoints, if it was drawn from right to left.
@@ -370,9 +371,30 @@ pub fn control_points(span: i32, rise: i32, line: i32, tie: bool, up: bool) -> (
     (turn(x, y), turn(-x, y))
 }
 
+/// `CheckCrossness` and `SwapEndpoints`: say which staves a slur goes between. Its own staff is
+/// the upper one. A half of one across systems has only the staff that its note is on.
+fn set_staves(score: &mut InterpretedScore, slur: Link) {
+    let Some(ObjData::Slur(s)) = score.get(slur).map(|o| &o.data) else {
+        return;
+    };
+    let staff = |sync| main_note(score, sync, s.voice).map(|(_, n)| n.header.staffn);
+    let ends = [staff(s.first_sync_l), staff(s.last_sync_l)];
+    let (first, last) = match ends {
+        [Some(first), Some(last)] => (first, last),
+        [Some(one), None] | [None, Some(one)] => (one, one),
+        [None, None] => return,
+    };
+    if let Some(ObjData::Slur(s)) = score.get_mut(slur).map(|o| &mut o.data) {
+        s.ext_header.staffn = first.min(last);
+        s.cross_staff = (first != last) as u8;
+        s.cross_stf_back = (last < first) as u8;
+    }
+}
+
 /// Give a tie or slur its standard shape: `GetSlurContext`, `GetTiesCurveDir` or
 /// `GetSlurTieCurveDir`, and `SetSlurCtlPoints`.
 pub fn shape_slur(score: &mut InterpretedScore, slur: Link) {
+    set_staves(score, slur);
     let Some(obj) = score.get(slur) else { return };
     let key = obj.header.first_sub_obj;
     let ObjData::Slur(s) = &obj.data else { return };
@@ -390,7 +412,11 @@ pub fn shape_slur(score: &mut InterpretedScore, slur: Link) {
     let at = |sync: Link, n: &ANote| {
         let measure = measure_of(score, sync).map_or(0, xd);
         let x = ctx.staff_left as i32 + measure + xd(sync) + n.xd as i32;
-        (x, ctx.staff_top as i32 + n.yd as i32)
+        let top = match n.header.staffn == staffn {
+            true => ctx.staff_top,
+            false => get_context_at(score, sync, n.header.staffn).staff_top,
+        };
+        (x, top as i32 + n.yd as i32)
     };
     let end_note = |sync: Link, index: i8, starts: bool| {
         let notes = voice_notes(score, sync, voice);

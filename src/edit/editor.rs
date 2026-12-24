@@ -546,7 +546,9 @@ impl Editor {
             ToolKind::Space => return self.add_space(mouse),
             // The front end asks which, or says all that it was dragged over.
             ToolKind::Patch | ToolKind::Pan | ToolKind::Threader => return Ok(None),
-            ToolKind::NotYet => return Err(format!("The {} tool isn't ready yet.", tool.name)),
+            ToolKind::NotYet => {
+                return Err("Chord frames need the font Seville, which can't be included.".into())
+            }
             ToolKind::AugmentationDot => return self.add_dot(mouse.down),
             ToolKind::Slur => return self.add_slur(mouse),
             ToolKind::Drag => return self.drag(mouse),
@@ -1723,7 +1725,7 @@ impl Editor {
                 "Nightingale cannot beam notes on non-adjacent staves.".into()
             }
             EditError::Attached(_) => {
-                "Deleting a note with a repeat ending attached isn't ready yet.".into()
+                "A repeat sign is attached to this note. Delete that first.".into()
             }
             EditError::NoSlurEnd => "The slur or tie doesn't have a valid end note.".into(),
             EditError::SlurToSelf => {
@@ -1733,7 +1735,9 @@ impl Editor {
                                         doesn't allow overlapping or nested ties or slurs."
                 .into(),
             EditError::NoSlurHere => "You cannot insert a slur here.".into(),
-            EditError::CrossStaff => "Slurs from one staff to another aren't ready yet.".into(),
+            EditError::CrossStaff => {
+                "A slur or tie can only go to a staff next to the one that it starts on.".into()
+            },
             EditError::NoTuplet => "A tuplet must be two or more notes or rests, one after \
                                     another in the same voice and measure, that are not in a \
                                     tuplet already."

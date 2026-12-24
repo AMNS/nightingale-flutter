@@ -39,6 +39,7 @@ use std::path::Path;
 use crate::defs::{HIGH_TYPE, OBJ_TYPE};
 
 use super::error::{NglError, Result};
+use super::n106::{self, Segments};
 
 /// NGL file version
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -113,6 +114,8 @@ pub struct NglFile {
     pub string_pool: Vec<u8>,
     /// All heaps (types 0-24)
     pub heaps: Vec<HeapData>,
+    /// Segments of notehead graphs, if it was an N106 file
+    pub segments: Segments,
 }
 
 impl NglFile {
@@ -129,6 +132,11 @@ impl NglFile {
 
     /// Read an NGL file from a byte slice.
     pub fn read_from_bytes(data: &[u8]) -> Result<Self> {
+        if data.starts_with(b"N106") {
+            let (old, segments) = n106::to_n105(data)?;
+            let file = Self::read_from_bytes(&old)?;
+            return Ok(Self { segments, ..file });
+        }
         let mut cursor = Cursor::new(data);
 
         // 1. Version tag (4 bytes at offset 0)
@@ -194,6 +202,7 @@ impl NglFile {
             score_header_raw,
             string_pool,
             heaps,
+            segments: Segments::new(),
         })
     }
 }

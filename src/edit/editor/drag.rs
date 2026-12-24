@@ -7,7 +7,7 @@
 use super::settings::alert;
 use super::{Done, Editor, PasteProblem};
 use crate::basic_types::{Link, NILINK};
-use crate::defs::FIRSTHAIRPIN_DYNAM;
+use crate::defs::{FIRSTHAIRPIN_DYNAM, FONT_THISITEMONLY};
 use crate::draw::draw_object::ENDING_LABELS;
 use crate::edit::drag::{self, Axis, Grip, Thing};
 use crate::edit::form::{Answers, Form};
@@ -16,7 +16,7 @@ use crate::edit::place::{self, PagePoint};
 use crate::edit::select::{self, Selected};
 use crate::edit::signs::{self, SignPlace};
 use crate::edit::{note_at, remove_all, texts, EditError, MarkRef, SignRef};
-use crate::ngl::interpret::{InterpretedScore, ObjData};
+use crate::ngl::interpret::{InterpretedScore, ObjData, TextStyle};
 use crate::obj_types::GraphicType;
 use crate::ui::tools::{palette, ToolKind};
 
@@ -90,6 +90,19 @@ fn modifiers() -> Vec<(u8, String)> {
         _ => None,
     });
     all.collect()
+}
+
+/// How a text looks now
+fn look_of(score: &InterpretedScore, g: &crate::obj_types::Graphic) -> TextStyle {
+    let font = score.font_names.get(g.font_ind.max(0) as usize);
+    TextStyle {
+        font_name: font.cloned().unwrap_or_default(),
+        rel_f_size: g.rel_f_size != 0,
+        font_size: g.font_size,
+        font_style: g.font_style,
+        lyric: false,
+        enclosure: g.enclosure,
+    }
 }
 
 impl Editor {
@@ -292,14 +305,14 @@ impl Editor {
                     let now = styles.iter().position(|s| s.0 as i16 == g.info);
                     let mut names: Vec<String> = styles.into_iter().map(|s| s.1).collect();
                     let count = names.len();
-                    if now.is_none() {
-                        names.push("This Item Only".into());
-                    }
-                    Form::new("Text")
+                    names.push("This Item Only".into());
+                    let form = Form::new("Text")
                         .text("Text", &text)
                         .menu("Style", names, now.unwrap_or(count))
                         .check("Lyric", is(GraphicType::GrLyric))
                         .check("Expanded", g.info2 != 0)
+                        .note("The rest is for This Item Only.");
+                    self.look_fields(form, &look_of(score, g))
                 } else if is(GraphicType::GrRehearsal) {
                     Form::new("Rehearsal Mark").text("Rehearsal mark", &text)
                 } else if is(GraphicType::GrMidiPatch) {
@@ -425,11 +438,16 @@ impl Editor {
                 if kinds.contains(&g.graphic_type) && result.is_ok() {
                     let style = styles.get(asked.choice()).map(|s| s.0);
                     let (lyric, expanded) = (asked.is_on(), asked.is_on());
-                    if let Some(style) = style.filter(|&s| s as i16 != g.info) {
-                        let look = new.text_styles.get(style as usize - 1).cloned();
-                        match look {
+                    let old = look_of(self.score(), g);
+                    match style {
+                        Some(style) if style as i16 == g.info => {}
+                        Some(style) => match new.text_styles.get(style as usize - 1).cloned() {
                             Some(look) => texts::set_style(new, link, style, &look),
                             None => result = Err(EditError::NoSuchPlace),
+                        },
+                        None => {
+                            let look = self.asked_look(asked, old)?;
+                            texts::set_style(new, link, FONT_THISITEMONLY, &look);
                         }
                     }
                     if let Some(ObjData::Graphic(g)) = new.get_mut(link).map(|o| &mut o.data) {

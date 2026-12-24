@@ -266,9 +266,8 @@ impl Editor {
         all
     }
 
-    pub(super) fn text_style_form(&self) -> Option<Form> {
-        let (name, number) = styles().into_iter().nth(self.style)?;
-        let now = self.score().text_styles.get(number as usize - 1)?;
+    /// The fields for a font, its size, bold and italic
+    pub(super) fn look_fields(&self, form: Form, now: &TextStyle) -> Form {
         let fonts = self.fonts();
         let font = fonts.iter().position(|f| *f == now.font_name).unwrap_or(0);
         let (points, relative) = match now.rel_f_size {
@@ -276,19 +275,49 @@ impl Editor {
             false => (now.font_size as i32, 3),
         };
         let sizes = SIZES.map(String::from).to_vec();
+        form.menu("Font", fonts, font)
+            .radio(
+                "Size",
+                &["Absolute", "Staff Relative"],
+                now.rel_f_size as usize,
+            )
+            .number("Absolute", points, 4, 127)
+            .after("pts")
+            .menu("Staff Relative", sizes, relative.min(SIZES.len() - 1))
+            .check("Bold", now.font_style & BOLD != 0)
+            .check("Italic", now.font_style & ITALIC != 0)
+    }
+
+    /// The answers to `look_fields`
+    pub(super) fn asked_look(
+        &self,
+        asked: &mut Answers,
+        old: TextStyle,
+    ) -> Result<TextStyle, PasteProblem> {
+        let font_name = self.fonts().get(asked.choice()).cloned();
+        let relative = asked.choice() == 1;
+        let (points, size) = (asked.number(), asked.choice() + 1);
+        if !relative && !(4..=127).contains(&points) {
+            return Err(alert("Text size must be between 4 and 127 points."));
+        }
+        let mut font_style = old.font_style & !(BOLD | ITALIC);
+        font_style |= if asked.is_on() { BOLD } else { 0 };
+        font_style |= if asked.is_on() { ITALIC } else { 0 };
+        Ok(TextStyle {
+            font_name: font_name.unwrap_or(old.font_name),
+            rel_f_size: relative,
+            font_size: if relative { size as u8 } else { points as u8 },
+            font_style,
+            ..old
+        })
+    }
+
+    pub(super) fn text_style_form(&self) -> Option<Form> {
+        let (name, number) = styles().into_iter().nth(self.style)?;
+        let now = self.score().text_styles.get(number as usize - 1)?;
+        let form = Form::new(format!("Define Text Style: {name}"));
         Some(
-            Form::new(format!("Define Text Style: {name}"))
-                .menu("Font", fonts, font)
-                .radio(
-                    "Size",
-                    &["Absolute", "Staff Relative"],
-                    now.rel_f_size as usize,
-                )
-                .number("Absolute", points, 4, 127)
-                .after("pts")
-                .menu("Staff Relative", sizes, relative.min(SIZES.len() - 1))
-                .check("Bold", now.font_style & BOLD != 0)
-                .check("Italic", now.font_style & ITALIC != 0)
+            self.look_fields(form, now)
                 .check("Treat Style as Lyric", now.lyric)
                 .radio("Enclosure", &["None", "Box"], (now.enclosure == 1) as usize),
         )
@@ -301,22 +330,11 @@ impl Editor {
         let Some(old) = self.score().text_styles.get(number as usize - 1).cloned() else {
             return Ok(Done::default());
         };
-        let font_name = self.fonts().get(asked.choice()).cloned();
-        let relative = asked.choice() == 1;
-        let (points, size) = (asked.number(), asked.choice() + 1);
-        if !relative && !(4..=127).contains(&points) {
-            return Err(alert("Text size must be between 4 and 127 points."));
-        }
-        let mut font_style = old.font_style & !(BOLD | ITALIC);
-        font_style |= if asked.is_on() { BOLD } else { 0 };
-        font_style |= if asked.is_on() { ITALIC } else { 0 };
+        let look = self.asked_look(&mut asked, old)?;
         let new = TextStyle {
-            font_name: font_name.unwrap_or(old.font_name),
-            rel_f_size: relative,
-            font_size: if relative { size as u8 } else { points as u8 },
-            font_style,
             lyric: asked.is_on(),
             enclosure: asked.choice() as u8,
+            ..look
         };
         self.change_selected(|score| {
             settings::set_text_style(score, number, &new)?;

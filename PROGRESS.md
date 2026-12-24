@@ -66,6 +66,7 @@ doc/DetailedVersionHistory_2012ToPresent.txt and a comparison of its resources w
 - [x] Pedal and pan when playing and in MIDI files, patches in MIDI files; muted parts left out of
       them; the pedal's own symbols and the MIDI pan tool
 - [x] The Space tool. (Chord frames are drawn with a font, Seville, that can't be included.)
+- [x] Slurs and ties to a neighbouring staff
 - [x] Selecting and deleting tuplets, octave signs and beams; all of OG's Get Info; beams for
       grace notes
 - [x] Beams across staves or systems: making, changing, dragging. Beams are drawn with OG's own
@@ -73,7 +74,11 @@ doc/DetailedVersionHistory_2012ToPresent.txt and a comparison of its resources w
 - [x] The Clipboard and Search Pattern, shown in place of the score (`editor/windows.rs`); all of
       OG's search options and Find All
 - [x] Engraver settings: stem lengths, beam slope, spacing tables, slur widths
-- [ ] N106, the file format of 6.0, which has room for the colours of notehead graphs
+- [x] A blinking insertion point; texts with a font and size of their own (This Item Only) when
+      double-clicked
+- [x] N106, the file format of 6.0, which has room for the colours of notehead graphs
+      (`src/ngl/n106.rs`). Worked out from OG's declarations: not yet tried with a file that
+      6.0 made, nor with 6.0 opening one of ours
 - Left out: Combine Parts (by request); NoteScan and Finale ETF files, MIDI Map, the Test menu;
   Paste as Cue and artificial harmonics, which OG never finished
 

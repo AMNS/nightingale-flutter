@@ -1,3 +1,4 @@
+import 'dart:async' show Timer;
 import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart' show ValueListenable, listEquals;
@@ -153,8 +154,38 @@ class _ScorePageState extends State<ScorePage> {
   /// Where the mouse is, in screen pixels, if it is over the page.
   final ValueNotifier<Offset?> _mouse = ValueNotifier(null);
 
+  /// The insertion point blinks: `MEIdleCaret`.
+  final ValueNotifier<bool> _caretOn = ValueNotifier(true);
+  Timer? _blinking;
+
+  /// The Mac's usual `GetCaretTime`: 32 ticks
+  static const _caretTime = Duration(milliseconds: 533);
+
+  @override
+  void initState() {
+    super.initState();
+    _blink();
+  }
+
+  @override
+  void didUpdateWidget(ScorePage old) {
+    super.didUpdateWidget(old);
+    if (widget.caret != old.caret) _blink();
+  }
+
+  /// Show the insertion point at once wherever it is now, and blink from then on.
+  void _blink() {
+    _blinking?.cancel();
+    _caretOn.value = true;
+    _blinking = widget.caret == null
+        ? null
+        : Timer.periodic(_caretTime, (_) => _caretOn.value = !_caretOn.value);
+  }
+
   @override
   void dispose() {
+    _blinking?.cancel();
+    _caretOn.dispose();
     _mouse.dispose();
     super.dispose();
   }
@@ -203,6 +234,7 @@ class _ScorePageState extends State<ScorePage> {
               handles: widget.handles,
               cursor: widget.cursor,
               mouse: _mouse,
+              caretOn: _caretOn,
             ),
             child: RawImage(
               image: widget.image,
@@ -233,6 +265,7 @@ class _OverlayPainter extends CustomPainter {
   final List<Offset> handles;
   final DrawnCursor? cursor;
   final ValueListenable<Offset?> mouse;
+  final ValueListenable<bool> caretOn;
 
   _OverlayPainter({
     required this.zoom,
@@ -247,7 +280,8 @@ class _OverlayPainter extends CustomPainter {
     required this.handles,
     required this.cursor,
     required this.mouse,
-  }) : super(repaint: mouse);
+    required this.caretOn,
+  }) : super(repaint: Listenable.merge([mouse, caretOn]));
 
   static final Paint _invert = Paint()
     ..color = Colors.white
@@ -268,7 +302,7 @@ class _OverlayPainter extends CustomPainter {
       if (over != null) canvas.drawRect(_onScreen(over), _invert);
     }
     final point = caret;
-    if (point != null) {
+    if (point != null && caretOn.value) {
       // One screen pixel wide at any zoom.
       final line = _onScreen(point);
       canvas.drawRect(

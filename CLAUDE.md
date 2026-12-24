@@ -104,7 +104,8 @@ with ~30 fields spanning Logical, Graphical, and Performance domains.
 
 - N103: Legacy (files from ~2002). Smaller DOCUMENTHDR.
 - N105: Current (Nightingale 5.6). Larger header with expanded font table.
-- N106: Proposed future format (see NgaleFileFormatStatus.txt and NTypesNEW.h)
+- N106: Nightingale 6.0. No bit fields. Converted to and from N105 (`src/ngl/n106.rs`); only
+  scores with coloured notehead graphs are saved in it
 
 Previous reverse engineering produced a working NGL→MusicXML converter in Python
 (see conversation history). The `4B 40` note record marker pattern and 30-byte records

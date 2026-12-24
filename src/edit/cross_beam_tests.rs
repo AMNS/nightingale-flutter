@@ -183,3 +183,52 @@ fn beams_across_systems() {
     }
     assert!(tried > 2, "{tried}");
 }
+
+/// Slurs from one staff to the other, down and up, drawn from left to right and back
+#[test]
+fn slurs_across_staves() {
+    let (session, notes) = back_and_forth(&[EIGHTH_L_DUR; 4]);
+    let slurs = |score: &InterpretedScore| -> Vec<(i8, u8, u8)> {
+        let all = score.walk().filter_map(|o| match &o.data {
+            ObjData::Slur(s) => Some((s.ext_header.staffn, s.cross_staff, s.cross_stf_back)),
+            _ => None,
+        });
+        all.collect()
+    };
+    for (from, to, back) in [(0, 1, 0), (1, 0, 0), (1, 2, 1), (0, 3, 0)] {
+        let mut session = EditSession::new(session.score().clone());
+        let slur = EditOp::AddSlur {
+            note: notes[from],
+            to: Some(notes[to].sync),
+        };
+        session.apply(slur).unwrap();
+        assert_eq!(slurs(session.score()), [(1, 1, back)], "{from} {to}");
+        assert!(faults(session.score()).is_empty());
+        let curve = |score: &InterpretedScore| {
+            let mut drawing = CommandRenderer::new();
+            crate::draw::render_score(score, &mut drawing);
+            let curves = drawing.commands().iter().filter_map(|c| match c {
+                RenderCommand::Slur { p0, p3, .. } => Some([p0.x, p0.y, p3.x, p3.y]),
+                _ => None,
+            });
+            curves.collect::<Vec<_>>()
+        };
+        let drawn = curve(session.score());
+        let [[x0, y0, x1, y1]] = drawn[..] else {
+            panic!("{drawn:?}")
+        };
+        // It goes to the right, and about as far down or up as the staves are apart.
+        assert!(x1 > x0, "{drawn:?}");
+        let down = if back == 1 { y0 - y1 } else { y1 - y0 };
+        assert!((25.0..120.0).contains(&down), "{from} {to}: {drawn:?}");
+        assert_eq!(curve(&saved(session.score())), drawn);
+    }
+    // One on a single staff is as before.
+    let mut session = EditSession::new(session.score().clone());
+    let slur = EditOp::AddSlur {
+        note: notes[1],
+        to: Some(notes[3].sync),
+    };
+    session.apply(slur).unwrap();
+    assert_eq!(slurs(session.score()), [(2, 0, 0)]);
+}
