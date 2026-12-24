@@ -148,7 +148,11 @@ fn act(action: impl FnOnce(&mut Editor) -> Result<Option<usize>, String>) -> Edi
 
 /// Open the contents of an .ngl file, in place of any score open before.
 pub fn editor_open(data: Vec<u8>) -> EditorStateDto {
-    let opened = Editor::open(&data);
+    // Notelists are text that starts with a percent sign.
+    let opened = match data.first() {
+        Some(b'%') => Editor::open_notelist(&data),
+        _ => Editor::open(&data),
+    };
     let alert = opened.as_ref().err().cloned();
     {
         let mut open = editor();

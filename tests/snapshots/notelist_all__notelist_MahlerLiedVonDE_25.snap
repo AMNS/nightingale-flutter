@@ -7,17 +7,18 @@ BarLine: 15
 Beam: 17
 BeginPage: 2
 Brace: 4
+ConnectorLine: 4
 EndPage: 2
-LedgerLine: 131
-Line: 43
-MusicChar: 341
+LedgerLine: 91
+Line: 71
+MusicChar: 348
 NoteStem: 129
 SetMusicSize: 12
 SetWidths: 1
 Slur: 50
 Staff: 12
 TextString: 2
-TOTAL: 761
+TOTAL: 760
 
 === STAVES ===
 y=72.0 x=[72.0..558.0] lines=5 spacing=6.00
@@ -86,6 +87,6 @@ Smufl(57954): 16
 Smufl(58595): 7
 Smufl(58596): 1
 Smufl(58597): 8
-Smufl(59522): 4
-Smufl(59524): 5
+Smufl(59522): 8
+Smufl(59524): 8
 Smufl(59525): 1

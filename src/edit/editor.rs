@@ -131,6 +131,42 @@ impl Editor {
         })
     }
 
+    /// Open the contents of a Notelist file, as a score that can be edited like any other.
+    pub fn open_notelist(bytes: &[u8]) -> Result<Self, String> {
+        let text = crate::ngl::reader::mac_roman_to_string(bytes);
+        let notelist = crate::notelist::parser::parse_notelist(text.as_bytes());
+        let notelist = notelist.map_err(|e| e.to_string())?;
+        let mut score = Self::open(&crate::notelist::editable::notelist_to_ngl(&notelist)?)?;
+        score.space_out();
+        Ok(score)
+    }
+
+    /// The end of `NotelistToNight`: space the whole score, tighter if it has no short notes,
+    /// and break it into full systems.
+    fn space_out(&mut self) {
+        let notes = self.score().notes.values().flatten();
+        let shortest = notes.map(|n| n.header.sub_type).max().unwrap_or(0);
+        let percent = match shortest {
+            0 => 100,
+            crate::defs::EIGHTH_L_DUR => 85,
+            n if n < crate::defs::EIGHTH_L_DUR => 70,
+            _ => 100,
+        };
+        self.select_all();
+        // If one can't be done, it stays as it was.
+        let _ = self.respace(percent, true);
+        self.select_all();
+        let how = Reformat::usual(self.score());
+        let _ = self.reformat(&how, true);
+        self.select_all();
+        let _ = self.justify(true);
+        self.selected.clear();
+        self.caret = None;
+        self.session = EditSession::new(self.score().clone());
+        self.undo_pages.clear();
+        self.saved_at = Some(0);
+    }
+
     pub fn score(&self) -> &InterpretedScore {
         self.session.score()
     }

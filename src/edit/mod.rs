@@ -1018,6 +1018,8 @@ mod durations_tests;
 #[cfg(test)]
 mod mark_tests;
 #[cfg(test)]
+mod notelist_tests;
+#[cfg(test)]
 mod ottavas_tests;
 #[cfg(test)]
 mod pitches_tests;

@@ -389,9 +389,7 @@ pub fn draw_part_names(
         // Reference: SpaceTime.cp ConnectDWidth() lines 525-543
         //
         // indent = d_indent_first (system 1) or d_indent_other (subsequent).
-        // Many NGL files store d_indent_first=0 even when the first system is
-        // indented (the indent is baked into the system rect). For these cases
-        // we right-align the name to the left of the brace.
+        // Without an indent, we right-align the name to the left of the brace.
         //
         // Reference: DrawObject.cp:360-377, SpaceTime.cp:525-543
         let indent = if system_num <= 1 {
