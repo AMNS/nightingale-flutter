@@ -6,7 +6,7 @@
 //! voice; dynamics, tempo marks and endings with the last note on their staff.
 
 use super::unlink;
-use crate::accidentals::effective_acc;
+use crate::accidentals::{acc_before, effective_acc, keep_after_tied};
 use crate::basic_types::{Link, NILINK};
 use crate::context::get_context_at;
 use crate::defs::{AC_DBLFLAT, AC_DBLSHARP, FIRSTHAIRPIN_DYNAM};
@@ -41,11 +41,23 @@ pub fn remove_slurs(score: &mut InterpretedScore, sync: Link, voice: i8, ties: b
         .map(|o| o.index)
         .collect();
     for slur in found {
-        if let Some(other) = other_half(score, slur) {
-            remove_slur(score, other);
-        }
-        remove_slur(score, slur);
+        remove_whole_slur(score, slur);
     }
+}
+
+/// Delete a slur or a set of ties, with its other half if it goes on in another system. Does
+/// nothing if it is gone already.
+pub fn remove_whole_slur(score: &mut InterpretedScore, slur: Link) {
+    let left = score.get(slur).map_or(NILINK, |o| o.header.left);
+    if score.get(left).map(|o| o.header.right) != Some(slur) {
+        return;
+    }
+    // In old files, half of a slur can be all there is.
+    let other = other_half(score, slur).filter(|&o| other_half(score, o) == Some(slur));
+    if let Some(other) = other {
+        remove_slur(score, other);
+    }
+    remove_slur(score, slur);
 }
 
 /// `XSysSlurMatch`: the rest of a slur that goes on to the next system. The first
@@ -85,7 +97,13 @@ pub(super) fn remove_slur(score: &mut InterpretedScore, slur: Link) {
     let (voice, tie) = (s.voice, s.tie);
     if tie {
         let (staffn, last) = (s.ext_header.staffn, s.last_sync_l);
-        let same_measure = measure_of(score, s.first_sync_l) == measure_of(score, last);
+        // The second half of a tie starts at the first measure of its system.
+        let from_note = matches!(
+            score.get(s.first_sync_l).map(|o| &o.data),
+            Some(ObjData::Sync(_))
+        );
+        let same_measure =
+            from_note && measure_of(score, s.first_sync_l) == measure_of(score, last);
         if !same_measure {
             fix_accs_for_no_tie(score, last, voice, staffn);
         }
@@ -136,6 +154,10 @@ fn fix_accs_for_no_tie(score: &mut InterpretedScore, sync: Link, voice: i8, staf
     for (i, acc) in fixes {
         if let Some(n) = score.notes.get_mut(&key).and_then(|v| v.get_mut(i)) {
             n.accident = acc;
+            // Notes after it sound as before.
+            let (staffn, pos) = (n.header.staffn, qd2half_ln(n.yqpit));
+            let before = acc_before(score, sync, staffn, pos);
+            keep_after_tied(score, sync, staffn, pos, before);
         }
     }
 }

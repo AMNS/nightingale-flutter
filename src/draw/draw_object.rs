@@ -1100,15 +1100,28 @@ pub fn draw_slur(
     ctx: &ContextState,
     renderer: &mut dyn MusicRenderer,
 ) {
+    for (_, [p0, c1, c2, p3], dashed) in slur_curves(score, obj, ctx) {
+        renderer.slur(p0, c1, c2, p3, dashed);
+    }
+}
+
+/// The curves of a slur or a set of ties: which of its subobjects each is, its points on the
+/// page, and whether it is dashed.
+pub fn slur_curves(
+    score: &InterpretedScore,
+    obj: &InterpretedObject,
+    ctx: &ContextState,
+) -> Vec<(usize, [Point; 4], bool)> {
     use crate::defs::MEASURE_TYPE;
     use crate::ngl::interpret::ObjData;
     use crate::render::types::ddist_wide_to_render;
 
+    let mut curves = Vec::new();
     if let ObjData::Slur(slur) = &obj.data {
         let staffn = slur.ext_header.staffn;
         let staff_ctx = match ctx.get(staffn) {
             Some(c) => c,
-            None => return,
+            None => return curves,
         };
         let voice = slur.voice;
 
@@ -1131,7 +1144,7 @@ pub fn draw_slur(
             }
         }
         let (Some(first_ctx), Some(last_ctx)) = (ctx.get(first_staff), ctx.get(last_staff)) else {
-            return;
+            return curves;
         };
         let left = |link| staff_ctx.staff_left as i32 + score.sys_rel_xd(link);
         let system_right = match score.get(slur.last_sync_l).map(|o| &o.data) {
@@ -1141,14 +1154,14 @@ pub fn draw_slur(
 
         // DrawSLUR
         let subs = score.get_slur_subs(obj.header.first_sub_obj, obj.header.n_entries);
-        for aslur in subs.iter().filter(|s| s.visible) {
+        for (index, aslur) in subs.iter().enumerate().filter(|(_, s)| s.visible) {
             let find = |sync, is_start| {
-                let index = if is_start {
+                let which = if is_start {
                     aslur.first_ind
                 } else {
                     aslur.last_ind
                 };
-                find_slur_note(score, sync, voice, is_start, slur.tie.then_some(index))
+                find_slur_note(score, sync, voice, is_start, slur.tie.then_some(which))
             };
             let first = (!first_is_measure).then(|| find(slur.first_sync_l, true));
             let last = (!last_is_system).then(|| find(slur.last_sync_l, false));
@@ -1194,15 +1207,16 @@ pub fn draw_slur(
             let y0 = y_first + seg.knot.v as i32;
             let x3 = x_last + aslur.end_knot.h as i32;
             let y3 = y_last + aslur.end_knot.v as i32;
-            renderer.slur(
+            let curve = [
                 point(x0, y0),
                 point(x0 + seg.c0.h as i32, y0 + seg.c0.v as i32),
                 point(x3 + seg.c1.h as i32, y3 + seg.c1.v as i32),
                 point(x3, y3),
-                aslur.dashed,
-            );
+            ];
+            curves.push((index, curve, aslur.dashed));
         }
     }
+    curves
 }
 
 /// Find the note in a sync that a slur attaches to.
@@ -3294,11 +3308,25 @@ pub fn draw_ottava(
     // OG: octxdFirst = firstxd + p->xdFirst
     //     octydFirst = dTop + p->ydFirst
     //     octxdLast = lastxd + lastNoteWidth + p->xdLast
-    // We skip lastNoteWidth for now (minor adjustment).
+    // SymDWidthRight: how far the last notes on the staff reach
+    let last_width = {
+        let obj = score.get(last_sync_l);
+        let notes = obj.and_then(|o| match o.data {
+            ObjData::Sync(_) => score.notes.get(&o.header.first_sub_obj),
+            ObjData::GrSync(_) => score.grnotes.get(&o.header.first_sub_obj),
+            _ => None,
+        });
+        let notes = notes.into_iter().flatten();
+        let ours = notes.filter(|n| n.header.staffn == staffn);
+        let widths: Vec<_> = ours.map(crate::respace::width_info).collect();
+        let width = crate::space_time::sync_width_right(&widths, false);
+        // std2d
+        width as i32 * ln_space as i32 / 8
+    };
     // Reference: Ottava.cp:583-588
     let octxd_first = firstxd + ottava.xd_first as i32;
     let octyd_first = d_top + ottava.yd_first as i32;
-    let octxd_last = lastxd + ottava.xd_last as i32;
+    let octxd_last = lastxd + last_width + ottava.xd_last as i32;
     // octydLast not used in bracket (bracket is horizontal)
 
     if !ottava.number_vis {
@@ -3331,20 +3359,16 @@ pub fn draw_ottava(
     // octaveNumSize: config.octaveNumSize, default 110%
     let oct_num_size: f32 = 110.0;
 
-    // Draw each digit of the number as a Sonata italic glyph
-    let num_str = format!("{}", number);
-    let mut char_x = num_x;
-    let glyph_advance = ddist_wide_to_render(ln_space as i32) * oct_num_size / 100.0 * 0.55;
-    for ch in num_str.chars() {
-        if let Some(digit) = ch.to_digit(10) {
-            let glyph_code = sonata_italic_digit(digit as u8);
-            renderer.music_char(char_x, num_y, MusicGlyph::Sonata(glyph_code), oct_num_size);
-            char_x += glyph_advance;
-        }
+    // NumToSonataStr: italic digits, as for tuplets. SMuFL's stand on the baseline too.
+    let num_str = number.to_string();
+    let digit_width = ln_space as f32 / 16.0 * oct_num_size / 100.0 * ITALIC_DIGIT_WIDTH;
+    for (i, digit) in num_str.bytes().enumerate() {
+        let glyph = MusicGlyph::Smufl(0xE880 + (digit - b'0') as u32);
+        let x = num_x + i as f32 * digit_width;
+        renderer.music_char(x, num_y, glyph, oct_num_size);
     }
 
-    // Estimate the width of the number string in DDIST
-    let num_width_ddist = (num_str.len() as i32) * (ln_space as i32 * 55 / 100);
+    let num_width_ddist = (num_str.len() as f32 * digit_width * 16.0) as i32;
     // XFUDGE = 4 points = 64 DDIST
     let x_fudge = 64i32;
 
@@ -3407,21 +3431,8 @@ fn get_oct_type_info(oct_sign_type: u8) -> (i32, bool) {
     }
 }
 
-/// Map a decimal digit (0-9) to the Sonata italic digit glyph code.
-///
-/// These are the MCH_idigits[] values from vars.h:330.
-/// Used by NumToSonataStr() (MusicFont.cp:352-366) for tuplet numbers,
-/// ottava numbers, etc.
-///
-/// Reference: vars.h line 330
-fn sonata_italic_digit(digit: u8) -> u8 {
-    const MCH_IDIGITS: [u8; 10] = [0xBC, 0xC1, 0xAA, 0xA3, 0xA2, 0xB0, 0xA4, 0xA6, 0xA5, 0xBB];
-    if (digit as usize) < MCH_IDIGITS.len() {
-        MCH_IDIGITS[digit as usize]
-    } else {
-        MCH_IDIGITS[0]
-    }
-}
+/// Width of an italic digit of OG's music font, in staff spaces.
+const ITALIC_DIGIT_WIDTH: f32 = 0.76;
 
 /// Get the ending label string for an ending number code.
 ///

@@ -1142,6 +1142,8 @@ pub enum MarkRef {
     Modifier(NoteRef, usize),
     /// Text, a tempo mark, an ending, a line or an arpeggio sign.
     Text(Link),
+    /// A slur, or which of a set of ties.
+    Slur(Link, usize),
 }
 
 /// About where the marks of an object are.
@@ -1236,6 +1238,26 @@ pub(super) fn mark_rects(
                 }
             }
             found
+        }
+        ObjData::Slur(s) if obj.header.visible => {
+            // GetSlurBBox
+            let curves = crate::draw::draw_object::slur_curves(score, obj, context).into_iter();
+            let rects = curves.map(|(index, points, _)| {
+                let ends = |of: fn(&crate::render::types::Point) -> f32| {
+                    let all = points.iter().map(of);
+                    all.fold((f32::MAX, f32::MIN), |(a, b), v| (a.min(v), b.max(v)))
+                };
+                let ((left, right), (top, bottom)) = (ends(|p| p.x), ends(|p| p.y));
+                let rect = PageRect {
+                    page,
+                    left,
+                    top: top - 1.0,
+                    right,
+                    bottom: bottom + 1.0,
+                };
+                (MarkRef::Slur(obj.index, index), s.ext_header.staffn, rect)
+            });
+            rects.collect()
         }
         _ => {
             let rect = text_rect(score, obj, context, page);

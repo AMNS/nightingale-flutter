@@ -11,7 +11,9 @@
 use super::notes::{fix_dots, fix_sync_voice_as, ottava_offset, set_beamed_ystem};
 use super::spans::{self, check_beam, main_note, members, role_for_moved, slant_beam};
 use super::{grace, signs, EditError, NoteRef};
-use crate::accidentals::{acc_before, del_note_fix_accs, effective_acc, ins_note_fix_accs};
+use crate::accidentals::{
+    acc_before, del_note_fix_accs, effective_acc, ins_note_fix_accs, keep_after_tied,
+};
 use crate::basic_types::{Ddist, Link, NILINK};
 use crate::context::get_context_at;
 use crate::defs::{AC_DBLFLAT, AC_DBLSHARP, AC_FLAT, AC_NATURAL, AC_SHARP};
@@ -37,6 +39,8 @@ pub enum Change {
     Diatonic { octaves: i16, steps: i16 },
     /// `Respell`: the same pitches another way.
     Respell,
+    /// To another octave on the staff, with the same pitch: for octave signs.
+    Place { up: i16 },
 }
 
 /// What could only be spelled in a simpler way than asked: triple sharps and flats.
@@ -203,6 +207,10 @@ fn sounding_acc(score: &InterpretedScore, at: NoteRef) -> u8 {
         .unwrap_or(usual)
 }
 
+fn is_slash(note: &ANote) -> bool {
+    note.head_shape == HeadShape::SlashShape as u8
+}
+
 /// Transpose or respell notes, grace notes and chord symbols. With `slashes`, also notes that
 /// look like chord slashes.
 pub fn change_pitches(
@@ -212,7 +220,6 @@ pub fn change_pitches(
     change: Change,
     slashes: bool,
 ) -> Result<Simplified, EditError> {
-    let is_slash = |n: &ANote| n.head_shape == HeadShape::SlashShape as u8;
     let mut notes = in_order(score, notes);
     notes.retain(|&at| {
         slashes || change == Change::Respell || !note(score, at).is_some_and(is_slash)
@@ -239,6 +246,8 @@ pub fn change_pitches(
     }
 
     let mut simplified = Simplified::default();
+    let is_bare = |at: &&NoteRef| note(score, **at).is_some_and(|n| n.accident == 0);
+    let bare: HashSet<NoteRef> = notes.iter().filter(is_bare).copied().collect();
     let stems = Stems::before(score, &notes);
     // What each note sounds like now. Changing one never changes how those after it sound.
     let accs: Vec<u8> = notes.iter().map(|&at| sounding_acc(score, at)).collect();
@@ -258,6 +267,9 @@ pub fn change_pitches(
             }
         }
     }
+    // For octave signs, only what was put there just now
+    let new_only = matches!(change, Change::Place { .. });
+    notes.retain(|at| !new_only || bare.contains(at));
     remove_accidentals(score, &notes, true);
     stems.fix(score);
 
@@ -304,6 +316,7 @@ fn change_note(
             (up + 7 * octaves, new.1 as u8)
         }
         Change::Diatonic { octaves, steps } => (steps + 7 * octaves, old.accident),
+        Change::Place { up } => (up, old.accident),
         Change::Respell => {
             let Some((new, up)) = respelled(spelling).filter(|_| moves(&old, change)) else {
                 return Ok(true);
@@ -316,11 +329,19 @@ fn change_note(
 
     let ctx = get_context_at(score, at.sync, staffn);
     let new_pos = pos - up;
+    let mut new_acc = new_acc;
+    let mut shown = matches!(change, Change::Chromatic { .. });
+    if matches!(change, Change::Place { .. }) && old.accident == 0 && !old.tied_l {
+        // Another accidental would apply there.
+        if acc_before(score, at.sync, staffn, new_pos) != acc {
+            (new_acc, shown) = (acc, true);
+        }
+    }
     let note_num = match change {
         Change::Chromatic {
             octaves, semitones, ..
         } => old.note_num as i16 + semitones + 12 * octaves,
-        Change::Respell => old.note_num as i16,
+        Change::Respell | Change::Place { .. } => old.note_num as i16,
         Change::Diatonic { .. } => {
             let tied = old.tied_l && old.accident == 0;
             let from = tied.then(|| tied_from(score, at, 2 * new_pos)).flatten();
@@ -348,7 +369,7 @@ fn change_note(
         n.yd -= moved;
         n.ystem -= moved;
         n.note_num = note_num as u8;
-        if n.accident == 0 && matches!(change, Change::Chromatic { .. }) {
+        if n.accident == 0 && shown {
             n.acc_soft = true;
         }
         n.accident = new_acc;
@@ -382,6 +403,9 @@ fn change_chord_symbol(text: &str, change: Change) -> (String, bool) {
     /// `SonataAcc`, read as Mac Roman.
     const ACCS: [char; 5] = ['\u{222b}', 'b', 'n', '#', '\u{2039}'];
     let natural = AC_NATURAL as i16;
+    if matches!(change, Change::Place { .. }) {
+        return (text.to_owned(), true);
+    }
     let mut new = String::new();
     let mut spelled = true;
     let mut rest = text.chars().peekable();
@@ -448,6 +472,13 @@ impl Stems {
                 .take(16)
                 .any(|v| (v.0, v.1) == (at.sync, voice))
             {
+                continue;
+            }
+            // Chord slashes have no stems, and don't get any.
+            let mut ours = notes_at(score, at.sync).into_iter().flatten();
+            let ours = ours.by_ref().filter(|n| n.voice == voice);
+            let stemless = |n: &ANote| is_slash(n) && n.ystem == n.yd;
+            if ours.into_iter().all(stemless) {
                 continue;
             }
             let shared = !n.beamed && is_shared(score, at.sync, n.header.staffn, voice);
@@ -645,8 +676,11 @@ pub fn add_redundant(score: &mut InterpretedScore, notes: &[NoteRef], naturals: 
         };
         n.accident = acc;
         let (staffn, pos) = (n.header.staffn, qd2half_ln(n.yqpit));
-        // Only changes something if it had this by a tie.
-        ins_note_fix_accs(score, at.sync, staffn, pos, acc);
+        let before = acc_before(score, at.sync, staffn, pos);
+        if acc != before {
+            // It had this by a tie.
+            keep_after_tied(score, at.sync, staffn, pos, before);
+        }
         changed.push(at);
     }
     arrange_accidentals(score, &changed);

@@ -64,6 +64,8 @@ pub struct EditorStateDto {
     pub has_notes: bool,
     pub has_beamed: bool,
     pub has_tupled: bool,
+    /// Whether any selected note is in an octave sign.
+    pub has_octave_signs: bool,
     /// The menu commands that `editor_command` can do now, by their codes.
     pub commands: Vec<i32>,
     pub can_undo: bool,
@@ -135,6 +137,7 @@ fn act(action: impl FnOnce(&mut Editor) -> Result<Option<usize>, String>) -> Edi
         has_notes: open.is_some_and(|e| e.has_notes()),
         has_beamed: open.is_some_and(|e| e.has_beamed()),
         has_tupled: open.is_some_and(|e| e.has_tupled()),
+        has_octave_signs: open.is_some_and(|e| e.has_octave_signs()),
         commands: open.map_or(Vec::new(), |e| e.commands()),
         can_undo: open.is_some_and(|e| e.can_undo()),
         can_redo: open.is_some_and(|e| e.can_redo()),
@@ -371,6 +374,26 @@ pub fn editor_transpose(
         }
     };
     act_or_ask(|e| e.change_pitches(change, slashes))
+}
+
+/// Whether a new octave sign for the selected notes is probably to go above them.
+#[flutter_rust_bridge::frb(sync)]
+pub fn editor_octave_sign_above() -> bool {
+    editor().as_ref().is_none_or(|e| e.octave_sign_above())
+}
+
+/// Put an octave sign with the selected notes: 1 to 3 for 8va, 15ma and 22ma, and 4 to 6 for
+/// those below.
+pub fn editor_add_octave_sign(kind: i32) -> AskedDto {
+    act_or_ask(|e| e.add_octave_sign(kind.clamp(1, 6) as u8))
+}
+
+/// Attach to each selected note what a tool of the palette stands for.
+pub fn editor_add_modifiers(tool: i32) -> AskedDto {
+    act_or_ask(|e| match tools::tool_for_code(tool as u8).map(|t| t.kind) {
+        Some(ToolKind::Modifier(code)) => e.add_modifiers(code),
+        _ => Ok(Done::default()),
+    })
 }
 
 /// Take away the redundant accidentals of the selected notes, or only the soft ones, which

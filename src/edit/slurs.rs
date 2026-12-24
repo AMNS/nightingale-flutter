@@ -493,3 +493,53 @@ pub fn shape_slur(score: &mut InterpretedScore, slur: Link) {
         sub.end_pt = end;
     }
 }
+
+/// `FlipSelSlur`: turn a slur, or one of a set of ties, over: its curve to the other side of
+/// the line between its ends, and the ends to the other side of the notes.
+pub fn flip(score: &mut InterpretedScore, slur: Link, index: usize) {
+    let Some(ends) = ends_of(score, slur, index) else {
+        return;
+    };
+    let ((x0, y0), (x1, y1)) = ends;
+    let (x, y) = ((x1 - x0) as f64, (y1 - y0) as f64);
+    let length = x.hypot(y);
+    let key = score.get(slur).map_or(NILINK, |o| o.header.first_sub_obj);
+    let Some(sub) = score.slurs.get_mut(&key).and_then(|v| v.get_mut(index)) else {
+        return;
+    };
+    // RotateSlurCtrlPts there and back, and in between the other way up
+    let mirrored = |p: DPoint| {
+        let (cos, sin) = match length > 0.0 {
+            true => (x / length, y / length),
+            false => (1.0, 0.0),
+        };
+        let (h, v) = (p.h as f64, p.v as f64);
+        let (along, across) = (h * cos + v * sin, h * sin - v * cos);
+        DPoint {
+            h: (along * cos - across * sin) as Ddist,
+            v: (along * sin + across * cos) as Ddist,
+        }
+    };
+    sub.seg.c0 = mirrored(sub.seg.c0);
+    sub.seg.c1 = mirrored(sub.seg.c1);
+    sub.seg.knot.v = -sub.seg.knot.v;
+    sub.end_knot.v = -sub.end_knot.v;
+}
+
+/// Where the curve of a slur starts and ends on its page.
+fn ends_of(score: &InterpretedScore, slur: Link, index: usize) -> Option<((i32, i32), (i32, i32))> {
+    let obj = score.get(slur)?;
+    let ObjData::Slur(s) = &obj.data else {
+        return None;
+    };
+    let mut context = crate::context::ContextState::new(crate::draw::helpers::count_staves(score));
+    for staffn in [s.ext_header.staffn, s.ext_header.staffn + 1] {
+        if let Some(ctx) = context.get_mut(staffn) {
+            *ctx = get_context_at(score, slur, staffn);
+        }
+    }
+    let curves = crate::draw::draw_object::slur_curves(score, obj, &context);
+    let (_, points, _) = curves.into_iter().find(|c| c.0 == index)?;
+    let at = |p: &crate::render::types::Point| ((p.x * 16.0) as i32, (p.y * 16.0) as i32);
+    Some((at(&points[0]), at(&points[3])))
+}
