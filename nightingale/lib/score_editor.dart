@@ -181,6 +181,7 @@ class _ScoreEditorState extends State<ScoreEditor>
     alert: '',
     selection: const [],
     commands: Int32List(0),
+    checked: Int32List(0),
     canPaste: false,
     hasNotes: false,
     hasBeamed: false,
