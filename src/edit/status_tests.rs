@@ -60,3 +60,44 @@ fn go_to_pages_and_measures() {
     assert!(refused(go("1", "")));
     assert!(refused(go("2", "Z")));
 }
+
+/// Notes that move to the other staff of a part keep their pitches, and can then be beamed
+/// with those of the first.
+#[test]
+fn notes_move_to_another_staff() {
+    use super::editor::commands::code::{QUICK_CHANGE, QUICK_VALUE};
+    use super::select::Selected;
+    let mut e = Editor::open(&four_notes().to_bytes().unwrap()).unwrap();
+    e.select_all();
+    let notes: Vec<_> = e
+        .selection_for_test()
+        .into_iter()
+        .filter_map(|s| match s {
+            Selected::Note(n) => Some(n),
+            _ => None,
+        })
+        .collect();
+    let at = |e: &Editor| {
+        let n = super::note_at(e.score(), notes[1]).unwrap();
+        (n.header.staffn, n.note_num, n.yqpit)
+    };
+    let (staffn, key, place) = at(&e);
+    assert_eq!(staffn, 1);
+    e.set_selected(vec![Selected::Note(notes[1])]);
+    let form = e.form(QUICK_CHANGE).unwrap();
+    let super::form::Kind::Menu(names) = &form.fields[0].kind else {
+        panic!("a menu")
+    };
+    let which = names.iter().position(|n| n == "Note/Rest staff").unwrap();
+    e.submit(QUICK_CHANGE, &[which.to_string()]).unwrap();
+    assert_eq!(e.form(QUICK_VALUE).unwrap().answers(), ["1"]);
+    let refused = e.submit(QUICK_VALUE, &["3".into()]);
+    assert!(matches!(refused, Err(PasteProblem::Alert(_))));
+    e.submit(QUICK_VALUE, &["2".into()]).unwrap();
+    assert_eq!(at(&e), (2, key, place));
+    assert_eq!(
+        super::clipboard_tests::faults(e.score()),
+        Vec::<String>::new()
+    );
+    assert_eq!(undo_text(&e), "Undo QuickChange");
+}

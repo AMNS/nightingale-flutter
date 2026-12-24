@@ -38,6 +38,7 @@ pub mod settings;
 pub mod signs;
 pub mod slurs;
 pub mod spans;
+mod staves;
 pub mod systems;
 pub mod texts;
 pub mod transpose_key;
