@@ -534,6 +534,10 @@ class EditorPagesDto {
 class EditorStateDto {
   /// The page to redraw, counting from 0, or -1 for none.
   final int changedPage;
+
+  /// 0 for the usual look at the score, 1 for its Master Page and 2 for Work on Page Format.
+  /// In the last two, only the arrow does anything.
+  final int mode;
   final int pageCount;
 
   /// Text of an alert to show, or empty.
@@ -572,6 +576,7 @@ class EditorStateDto {
 
   const EditorStateDto({
     required this.changedPage,
+    required this.mode,
     required this.pageCount,
     required this.alert,
     required this.selection,
@@ -592,6 +597,7 @@ class EditorStateDto {
   @override
   int get hashCode =>
       changedPage.hashCode ^
+      mode.hashCode ^
       pageCount.hashCode ^
       alert.hashCode ^
       selection.hashCode ^
@@ -614,6 +620,7 @@ class EditorStateDto {
       other is EditorStateDto &&
           runtimeType == other.runtimeType &&
           changedPage == other.changedPage &&
+          mode == other.mode &&
           pageCount == other.pageCount &&
           alert == other.alert &&
           selection == other.selection &&
