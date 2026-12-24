@@ -135,7 +135,7 @@ int? commandForKey(
   PhysicalKeyboardKey? physical,
 }) {
   final typed = _character(key);
-  final digit = _digits.indexOf(physical);
+  final digit = physical == null ? -1 : _digits.indexOf(physical);
   // With the Shift key, some keys are known by another character: Command-+ is with it, and
   // so is Shift-Command-9, which then comes as a parenthesis.
   bool isFor(MenuItemDto item) {
