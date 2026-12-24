@@ -5,6 +5,8 @@ use super::synth::Synth;
 
 /// What the note that is being entered is called in the synthesizer.
 const FEEDBACK: u32 = u32::MAX;
+/// And the notes of a MIDI keyboard: this, plus the key.
+const THRU: u32 = u32::MAX - 128;
 
 #[derive(Debug, Clone, Copy)]
 struct Event {
@@ -20,6 +22,8 @@ pub enum Request {
     Play(Sequence),
     /// Play this key until told otherwise, in place of the last one asked for.
     Feedback(Option<u8>),
+    /// A key of a MIDI keyboard was pressed this hard, or let go: `MIDI Thru`.
+    Thru(u8, Option<u8>),
     /// `AllNotesOff`, and stop playing.
     Stop,
 }
@@ -91,6 +95,13 @@ impl Player {
                 self.synth.note_off(FEEDBACK);
                 if let Some(key) = key {
                     self.synth.note_on(FEEDBACK, key, FEEDBACK_VELOCITY);
+                }
+            }
+            Request::Thru(key, velocity) => {
+                let note = THRU + (key & 127) as u32;
+                self.synth.note_off(note);
+                if let Some(velocity) = velocity {
+                    self.synth.note_on(note, key, velocity);
                 }
             }
             Request::Stop => {

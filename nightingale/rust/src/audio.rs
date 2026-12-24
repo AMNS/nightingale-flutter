@@ -130,7 +130,10 @@ fn run(messages: Receiver<Message>, shared: Arc<Shared>) {
             Err(RecvTimeoutError::Disconnected) => return,
         };
         last_used = Instant::now();
-        let quiet = matches!(request, Request::Stop | Request::Feedback(None));
+        let quiet = matches!(
+            request,
+            Request::Stop | Request::Feedback(None) | Request::Thru(_, None)
+        );
         if output.is_none() && !quiet {
             shared.silent.store(false, SeqCst);
             match open(&shared) {

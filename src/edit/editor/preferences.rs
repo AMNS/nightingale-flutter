@@ -21,6 +21,7 @@ pub mod code {
     pub const PAGE_SETUP: i32 = 219;
     pub const PREFERENCES: i32 = 225;
     pub const MIDI: i32 = 814;
+    pub const THRU: i32 = 816;
     pub const DYNAMICS: i32 = 817;
     pub const MODIFIERS: i32 = 818;
 }
@@ -208,6 +209,21 @@ impl Editor {
             performance::set_settings(score, &new);
             Ok(String::new())
         })
+    }
+
+    /// `MIDIThruDialog`, but there is only one thing to hear it on.
+    pub(super) fn thru_form(&self) -> Form {
+        Form::new("MIDI Thru Preferences").check(
+            "Play what comes from the MIDI keyboard when recording",
+            prefs::with(|p| p.recording.thru),
+        )
+    }
+
+    pub(super) fn set_thru(&mut self, mut asked: Answers) -> Result<Done, PasteProblem> {
+        let mut new = prefs::get();
+        new.recording.thru = asked.is_on();
+        prefs::set(new).map_err(alert)?;
+        Ok(Done::default())
     }
 
     /// `MIDIDynamDialog`

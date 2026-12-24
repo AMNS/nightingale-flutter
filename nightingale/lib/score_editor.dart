@@ -202,6 +202,7 @@ class _ScoreEditorState extends State<ScoreEditor>
     hasOctaveSigns: false,
     canUndo: false,
     canRedo: false,
+    recording: '',
     unsaved: false,
   );
 
@@ -257,6 +258,10 @@ class _ScoreEditorState extends State<ScoreEditor>
   _Drag? _drag;
   EntryMark? _mark;
   _Playing? _playing;
+
+  /// While Step Record is going on: looks whether anything has been played.
+  Timer? _listening;
+  bool get _isRecording => _listening != null;
   late final Ticker _clock;
   ui.Image? _cursors;
 
@@ -283,6 +288,10 @@ class _ScoreEditorState extends State<ScoreEditor>
     final names = {for (final n in _state.names) n.code: n.text};
     VoidCallback? when(bool can, Future<EditorStateDto> Function() action) =>
         can ? () => _act(action) : null;
+    if (_isRecording) {
+      widget.onCommandsChanged({});
+      return;
+    }
     if (_state.mode != 0) {
       widget.onCommandsChanged({
         // Its menu is there even when nothing in it can be used.
@@ -379,6 +388,8 @@ class _ScoreEditorState extends State<ScoreEditor>
         checked: playbackSpeed() != 100,
       ),
       Command.allNotesOff: MenuCommand(_allNotesOff),
+      Command.stepRecordInsert: MenuCommand(() => _stepRecord(merge: false)),
+      Command.stepRecordMerge: MenuCommand(() => _stepRecord(merge: true)),
     });
   }
 
@@ -510,6 +521,83 @@ class _ScoreEditorState extends State<ScoreEditor>
   void _allNotesOff() {
     _stop();
     stopPlaying();
+  }
+
+  // ── Step Record ───────────────────────────────────────────
+
+  /// Enter what is played on a MIDI keyboard, with durations from the computer's.
+  Future<void> _stepRecord({required bool merge}) async {
+    _stop();
+    await _last;
+    if (!mounted || _isRecording) return;
+    final tool = _tool == arrowTool ? _oldTool : _tool;
+    final problem = openKeyboard();
+    if (problem.isNotEmpty) {
+      await _alert(problem);
+      return;
+    }
+    await _askThen((_) => editorStepStart(merge: merge, tool: tool));
+    if (_state.recording.isEmpty || !mounted) return closeKeyboard();
+    var busy = false;
+    setState(() {
+      _listening = Timer.periodic(const Duration(milliseconds: 25), (_) async {
+        if (busy || !editorStepWaiting()) return;
+        busy = true;
+        await _askThen((_) => editorStepPlay());
+        busy = false;
+        _checkRecording();
+      });
+    });
+    _tellCommands();
+    _focus.requestFocus();
+  }
+
+  /// It ends by itself when there is no room for more.
+  void _checkRecording() {
+    if (!_isRecording) return;
+    final at = _state.caret;
+    if (_state.recording.isNotEmpty) {
+      if (at != null) {
+        _bringIntoView(at);
+        _bringAcross(at, evenIfFar: true);
+      }
+      return;
+    }
+    _endListening();
+    if (mounted) setState(() {});
+    _tellCommands();
+  }
+
+  void _endListening() {
+    _listening?.cancel();
+    _listening = null;
+    closeKeyboard();
+  }
+
+  Future<void> _stopRecording() async {
+    if (!_isRecording) return;
+    _listening?.cancel();
+    await _askThen((_) => editorStepStop());
+    _checkRecording();
+  }
+
+  /// A key of the computer's keyboard while recording. Those for notes and rests also pick
+  /// the tool.
+  void _stepKey(KeyEvent event) {
+    if (event is! KeyDownEvent) return;
+    final escape = event.logicalKey == LogicalKeyboardKey.escape;
+    final character = escape ? '\u001b' : event.character;
+    if (character == null || character.isEmpty) return;
+    final own = escape || character == ' ' || character == '.';
+    final code = own ? -1 : toolCodeForKey(character: character);
+    if (!own && !_tools.any((t) => t.code == code && t.ready)) return;
+    if (!own) _pickTool(code);
+    _stepTool(character, code);
+  }
+
+  Future<void> _stepTool(String character, int code) async {
+    await _askThen((_) => editorStepKey(character: character, tool: code));
+    _checkRecording();
   }
 
   /// Play the note that is being entered or moved, when it becomes another.
@@ -656,6 +744,7 @@ class _ScoreEditorState extends State<ScoreEditor>
     _cursors?.dispose();
     _redraw?.cancel();
     if (_playing != null) stopPlaying();
+    if (_isRecording) _endListening();
     _clock.dispose();
     _scroll.dispose();
     _across.dispose();
@@ -1011,6 +1100,13 @@ class _ScoreEditorState extends State<ScoreEditor>
   KeyEventResult _onKey(FocusNode node, KeyEvent event) {
     if (event is KeyUpEvent) return KeyEventResult.ignored;
     final keyboard = HardwareKeyboard.instance;
+    if (_isRecording) {
+      if (keyboard.isMetaPressed || keyboard.isControlPressed) {
+        return KeyEventResult.ignored;
+      }
+      _stepKey(event);
+      return KeyEventResult.handled;
+    }
     final key = event.logicalKey;
     if (_playing != null) {
       // Command-period stops, and Command-slash also selects what was being played.
@@ -1053,6 +1149,10 @@ class _ScoreEditorState extends State<ScoreEditor>
 
   void _onDown(int page, Offset at) {
     _focus.requestFocus();
+    if (_isRecording) {
+      _stopRecording();
+      return;
+    }
     if (_playing != null) {
       _stop(select: true);
       return;
@@ -1336,9 +1436,29 @@ class _ScoreEditorState extends State<ScoreEditor>
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Expanded(child: _pages()),
+          Expanded(
+            child: Column(
+              children: [
+                if (_isRecording) _recordingBar(),
+                Expanded(child: _pages()),
+              ],
+            ),
+          ),
           _sidePanel(),
         ],
+      ),
+    );
+  }
+
+  /// `RecordMessage`
+  Widget _recordingBar() {
+    return Container(
+      width: double.infinity,
+      color: Colors.black,
+      padding: const EdgeInsets.all(6),
+      child: Text(
+        _state.recording,
+        style: const TextStyle(color: Colors.white, fontSize: 13),
       ),
     );
   }
@@ -1354,12 +1474,16 @@ class _ScoreEditorState extends State<ScoreEditor>
               IconButton(
                 tooltip: 'Undo',
                 icon: const Icon(Icons.undo),
-                onPressed: _state.canUndo ? () => _act(editorUndo) : null,
+                onPressed: _state.canUndo && !_isRecording
+                    ? () => _act(editorUndo)
+                    : null,
               ),
               IconButton(
                 tooltip: 'Redo',
                 icon: const Icon(Icons.redo),
-                onPressed: _state.canRedo ? () => _act(editorRedo) : null,
+                onPressed: _state.canRedo && !_isRecording
+                    ? () => _act(editorRedo)
+                    : null,
               ),
               IconButton(
                 tooltip: 'Cut (⌘X)',
@@ -1378,7 +1502,7 @@ class _ScoreEditorState extends State<ScoreEditor>
               IconButton(
                 tooltip: 'Paste (⌘V)',
                 icon: const Icon(Icons.content_paste),
-                onPressed: _state.canPaste ? _paste : null,
+                onPressed: _state.canPaste && !_isRecording ? _paste : null,
               ),
             ],
           ),
@@ -1401,12 +1525,16 @@ class _ScoreEditorState extends State<ScoreEditor>
               IconButton(
                 tooltip: 'Save (⌘S)',
                 icon: const Icon(Icons.save_outlined),
-                onPressed: _save,
+                onPressed: _isRecording ? null : _save,
               ),
               IconButton(
                 tooltip: _playing == null ? 'Play from here (⌘2)' : 'Stop (⌘.)',
                 icon: Icon(_playing == null ? Icons.play_arrow : Icons.stop),
-                onPressed: _playing == null ? () => _play(2) : _stop,
+                onPressed: _isRecording
+                    ? null
+                    : _playing == null
+                    ? () => _play(2)
+                    : _stop,
               ),
             ],
           ),
@@ -1416,6 +1544,7 @@ class _ScoreEditorState extends State<ScoreEditor>
             selected: _drag?.tool ?? _tool,
             onSelected: (tool) {
               _pickTool(tool.code);
+              if (_isRecording) _stepTool('', tool.code);
               _focus.requestFocus();
             },
           ),
@@ -1424,7 +1553,9 @@ class _ScoreEditorState extends State<ScoreEditor>
             children: [
               Checkbox(
                 value: _byPosition,
-                onChanged: (value) => _setByPosition(value ?? false),
+                onChanged: _isRecording
+                    ? null
+                    : (value) => _setByPosition(value ?? false),
               ),
               const Text('Insert By Position', style: TextStyle(fontSize: 12)),
             ],

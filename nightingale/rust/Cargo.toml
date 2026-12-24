@@ -13,6 +13,9 @@ encoding-next = "0.3"
 # Sound. From 0.17 on it refers to functions that only macOS 14.2 and later have.
 cpal = "=0.16.0"
 
+# MIDI keyboards
+midir = "0.11.2"
+
 # macOS-only: needed for OG comparison (CoreGraphics PDF rendering)
 [target.'cfg(target_os = "macos")'.dependencies]
 core-graphics = "0.24"

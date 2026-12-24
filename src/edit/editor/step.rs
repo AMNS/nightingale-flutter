@@ -127,6 +127,11 @@ impl Step {
         self.time - self.start > MAX_SAFE_MEASDUR || self.count >= MOST
     }
 
+    /// Whether anything has been recorded.
+    pub(super) fn any(&self) -> bool {
+        !self.entered.is_empty()
+    }
+
     fn page(&self) -> usize {
         let last = self.entered.last();
         last.map_or(0, |n| place::page_of(&self.score, n.sync))
@@ -141,6 +146,11 @@ impl Editor {
     /// Whether Step Record is going on.
     pub fn is_stepping(&self) -> bool {
         self.step.is_some()
+    }
+
+    /// Whether keys were pressed that others may still come to, for a chord.
+    pub fn step_is_waiting(&self) -> bool {
+        self.step.as_ref().is_some_and(|s| !s.waiting.is_empty())
     }
 
     /// What to show meanwhile (`RecordMessage`), or empty.

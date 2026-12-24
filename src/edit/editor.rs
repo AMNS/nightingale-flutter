@@ -299,6 +299,7 @@ impl Editor {
     pub fn is_changed(&self) -> bool {
         self.saved_at != Some(self.undo_pages.len())
             || self.master.as_ref().is_some_and(|m| m.is_changed())
+            || self.step.as_ref().is_some_and(|s| s.any())
     }
 
     /// How many pages the score has.

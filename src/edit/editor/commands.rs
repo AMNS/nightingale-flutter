@@ -116,6 +116,7 @@ impl Editor {
             (preferences::PAGE_SETUP, true),
             (preferences::PREFERENCES, true),
             (preferences::DYNAMICS, true),
+            (preferences::THRU, true),
             (preferences::MODIFIERS, true),
             (code::PASTE_MERGE, self.can_merge()),
             (code::DOUBLE, !self.selected.is_empty()),
@@ -202,6 +203,7 @@ impl Editor {
             preferences::PAGE_SETUP => self.page_setup_form(),
             preferences::PREFERENCES => Some(self.preferences_form()),
             preferences::DYNAMICS => Some(self.dynamics_form()),
+            preferences::THRU => Some(self.thru_form()),
             preferences::MODIFIERS => Some(self.modifiers_form()),
             code::DOUBLE => self.double_form(),
             code::ADD_SYSTEM => self.add_system_form(),
@@ -240,6 +242,7 @@ impl Editor {
             preferences::PAGE_SETUP => self.set_page(asked),
             preferences::PREFERENCES => self.set_preferences(asked),
             preferences::DYNAMICS => self.set_dynamics(asked),
+            preferences::THRU => self.set_thru(asked),
             preferences::MODIFIERS => self.set_modifiers(asked),
             code::ADD_SYSTEM => self.add_system(Some(match asked.choice() {
                 0 => Overflow::Page,
