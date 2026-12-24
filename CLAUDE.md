@@ -411,6 +411,8 @@ src/draw/
 
 ## Conventions
 
+- CI: no jobs on macOS runners. GitHub hardly ever has one free. The owner builds for the Mac
+  himself, with `make package`
 - Rust code: `snake_case`, modules mirror the original C file organization
 - Tests: every ported function gets at least one test with data from a real .ngl file
 - Comments: when porting, include a reference to the original C file and line number
