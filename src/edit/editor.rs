@@ -151,6 +151,8 @@ pub struct Editor {
     doing: String,
     /// What is to be brought into view
     bring: Option<PageRect>,
+    /// Parts that are to be opened as scores
+    extracted: Vec<(String, Editor)>,
     /// Length of `undo_pages` when last saved; `None` if that state is gone.
     saved_at: Option<usize>,
     pub by_position: bool,
@@ -260,6 +262,7 @@ impl Editor {
             redo_names: Vec::new(),
             doing: String::new(),
             bring: None,
+            extracted: Vec::new(),
             saved_at: Some(0),
             by_position: false,
             muted: None,

@@ -14,6 +14,8 @@ class DialogKeys extends StatelessWidget {
 
   /// How far to the right and down
   final void Function(int right, int down)? onArrow;
+  /// What keys do together with the Command key
+  final Map<String, VoidCallback> commands;
   final Widget child;
 
   const DialogKeys({
@@ -21,8 +23,11 @@ class DialogKeys extends StatelessWidget {
     required this.onOk,
     this.onTyped,
     this.onArrow,
+    this.commands = const {},
     required this.child,
   });
+
+  static const _forText = [LogicalKeyboardKey.keyC, LogicalKeyboardKey.keyA];
 
   static bool get _isEditing {
     final context = FocusManager.instance.primaryFocus?.context;
@@ -32,12 +37,17 @@ class DialogKeys extends StatelessWidget {
 
   KeyEventResult _onKey(FocusNode node, KeyEvent event) {
     final keyboard = HardwareKeyboard.instance;
-    if (event is KeyUpEvent ||
-        _isEditing ||
-        keyboard.isMetaPressed ||
-        keyboard.isControlPressed) {
-      return KeyEventResult.ignored;
+    if (event is KeyUpEvent) return KeyEventResult.ignored;
+    if (keyboard.isMetaPressed || keyboard.isControlPressed) {
+      final run = commands[event.logicalKey.keyLabel.toUpperCase()];
+      // Those for text are for text, while it is being edited.
+      if (run == null || _isEditing && _forText.contains(event.logicalKey)) {
+        return KeyEventResult.ignored;
+      }
+      run();
+      return KeyEventResult.handled;
     }
+    if (_isEditing) return KeyEventResult.ignored;
     final key = event.logicalKey;
     if (key == LogicalKeyboardKey.enter ||
         key == LogicalKeyboardKey.numpadEnter) {

@@ -154,24 +154,40 @@ impl Editor {
             .check("Respace and reformat extracted parts", true)
             .number("Respace at", percent as i32, 10, 500)
             .after("% of normal")
-            .note("The parts are saved in the folder of the score, with their names after its own.")
+            .radio(
+                "Save the parts in the folder of the score, or leave them open?",
+                &["Save immediately", "Leave open"],
+                self.path.is_none() as usize,
+            )
     }
 
-    /// `DoExtract`. The parts are saved, not left open.
+    /// The parts that were extracted and are to be left open, with their names
+    pub fn take_extracted(&mut self) -> Vec<(String, Editor)> {
+        std::mem::take(&mut self.extracted)
+    }
+
+    /// `DoExtract`
     pub(super) fn extract_parts(&mut self, mut asked: Answers) -> Result<Done, PasteProblem> {
         let alert = |text: String| PasteProblem::Alert(text);
-        let Some(path) = self.path.clone() else {
-            return Err(alert(
-                "Save the score first: its parts go into the same folder.".into(),
-            ));
-        };
         let only = (asked.choice() == 1).then(|| self.chosen_part());
         let reformat = asked.is_on();
-        let percent = reformat.then(|| asked.number().clamp(10, 500) as i16);
+        let at = asked.number().clamp(10, 500) as i16;
+        let percent = reformat.then_some(at);
+        let leave_open = asked.choice() == 1;
+        let path = match &self.path {
+            Some(path) => path.clone(),
+            None if leave_open => PathBuf::from("Untitled.ngl"),
+            None => {
+                return Err(alert(
+                    "Save the score first: its parts go into the same folder.".into(),
+                ))
+            }
+        };
         let score = self.score();
         let stem = path.file_stem().map(|s| s.to_string_lossy().into_owned());
         let stem = stem.unwrap_or_else(|| "Untitled".into());
         let mut saved: Vec<String> = Vec::new();
+        let mut open = Vec::new();
         for (i, part) in score.part_infos.iter().enumerate().skip(1) {
             if only.is_some_and(|only| only != i) {
                 continue;
@@ -194,10 +210,22 @@ impl Editor {
                 file = format!("{stem}-{name} {i}.ngl");
             }
             let new = parts::extract(score, i, percent).map_err(|e| alert(self.alert(e)))?;
+            if leave_open {
+                let name = file.trim_end_matches(".ngl").to_string();
+                let mut part = Editor::of(new);
+                part.saved_at = None;
+                open.push((name, part));
+                saved.push(file);
+                continue;
+            }
             let bytes = NglWriter::new().write_to_bytes(&new);
             let bytes = bytes.map_err(|e| alert(e.to_string()))?;
             write_file(&path.with_file_name(&file), &bytes).map_err(alert)?;
             saved.push(file);
+        }
+        if leave_open {
+            self.extracted = open;
+            return Ok(Done::default());
         }
         Ok(Done {
             page: None,

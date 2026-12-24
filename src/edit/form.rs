@@ -35,7 +35,7 @@ pub enum Kind {
     },
     Text,
     Check,
-    /// One of a few, all shown.
+    /// One of a few, all shown. After a tab is the key that chooses it, with the Command key.
     Radio(Vec<String>),
     /// One of many, in a menu.
     Menu(Vec<String>),

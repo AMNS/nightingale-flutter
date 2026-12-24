@@ -284,6 +284,11 @@ class _DurationDialogState extends State<_DurationDialog> {
 
     return DialogKeys(
       onOk: _setPlayed && _percent == null ? null : _done,
+      commands: {
+        'H': () => setState(() => _written = 1),
+        'D': () => setState(() => _written = 2),
+        'S': () => setState(() => _written = 3),
+      },
       onTyped: (character) {
         final code = widget.toolForKey?.call(character) ?? -1;
         final note = noteTools.indexOf(code);

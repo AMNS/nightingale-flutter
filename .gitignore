@@ -42,3 +42,4 @@ nightingale/.flutter-plugins-dependencies
 # for the og_comparison test suite; it is not required for normal builds.
 assets/fonts/Sonata.ttf
 
+/Nightingale-macos.zip

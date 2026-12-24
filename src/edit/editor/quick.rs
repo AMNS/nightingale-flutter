@@ -28,6 +28,7 @@ enum Words {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Quick {
     Voice,
+    Staff,
     Velocity,
     Appearance,
     Size,
@@ -193,6 +194,7 @@ impl Editor {
             "Note/Rest",
             &[
                 ("voice", Quick::Voice),
+                ("staff", Quick::Staff),
                 ("velocity", Quick::Velocity),
                 ("appearance", Quick::Appearance),
                 ("size", Quick::Size),
@@ -324,6 +326,13 @@ impl Editor {
                 let now = first.and_then(|n| part_and_voice(score, n.voice));
                 number(form, now.map_or(1, |v| v.1) as i32, 1, 31)
             }
+            Quick::Staff => {
+                let now = first.map_or(1, |n| {
+                    let part = score.part_infos.get(part_of(score, n.header.staffn));
+                    n.header.staffn - part.map_or(1, |p| p.first_staff) + 1
+                });
+                number(form, now as i32, 1, 64)
+            }
             Quick::Velocity => number(form, first.map_or(75, |n| n.on_velocity) as i32, 0, 127),
             Quick::Appearance => {
                 let names = SHAPES.map(|s| s.0.to_string()).to_vec();
@@ -368,6 +377,15 @@ impl Editor {
         let c = self.chosen();
         if what == Quick::Voice {
             return self.change_voice(&c.notes, asked.number());
+        }
+        if what == Quick::Staff {
+            let mut score = self.score().clone();
+            crate::edit::staves::move_to_staff(&mut score, &c.notes, asked.number())
+                .map_err(PasteProblem::Alert)?;
+            return self.change_selected(|old| {
+                *old = score;
+                Ok(String::new())
+            });
         }
         if let (Quick::Velocity, n) = (what, asked.clone().number()) {
             if !(0..=127).contains(&n) {
@@ -676,7 +694,7 @@ fn apply(
                 }
             }
         }
-        Quick::Voice => {}
+        Quick::Voice | Quick::Staff => {}
     }
     Ok(())
 }

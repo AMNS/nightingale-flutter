@@ -540,7 +540,10 @@ class _ScoreBrowserState extends State<ScoreBrowser> {
                   scores: _scores,
                   front: _front,
                   onChosen: _bringToFront,
-                  onClosed: _close,
+                  // As in the original, with the Option key it is for all.
+                  onClosed: (score) => HardwareKeyboard.instance.isAltPressed
+                      ? _closeAll()
+                      : _close(score),
                 ),
                 if (_loading) const LinearProgressIndicator(minHeight: 2),
 
@@ -593,6 +596,18 @@ class _ScoreBrowserState extends State<ScoreBrowser> {
         onCommandsChanged: (commands) {
           if (score == _front) _commands.value = commands;
         },
+        onOpened: (opened) => setState(() {
+          for (final part in opened) {
+            _scores.add(
+              OpenScore(
+                id: part.id,
+                pages: part.pages,
+                title: part.title,
+                zoom: score.zoom,
+              )..unsaved = true,
+            );
+          }
+        }),
         onSavedAs: (path) => setState(() {
           score
             ..path = path

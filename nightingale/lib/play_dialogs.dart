@@ -122,6 +122,10 @@ class _PlaybackSpeedDialogState extends State<_PlaybackSpeedDialog> {
   Widget build(BuildContext context) {
     return DialogKeys(
       onOk: _percent == null ? null : _done,
+      commands: {
+        for (final (i, percent) in _usual.indexed)
+          '${i + 1}': () => setState(() => _text.text = '$percent'),
+      },
       child: AlertDialog(
         content: Wrap(
           crossAxisAlignment: WrapCrossAlignment.center,

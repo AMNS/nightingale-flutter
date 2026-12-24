@@ -62,7 +62,7 @@ fn quick_changes() {
                 })
                 .collect();
             let result = e.submit(code::QUICK_VALUE, &answers);
-            if what.contains("voice") {
+            if what.contains("voice") || what.contains("staff") {
                 // Only without ties, beams and so on
                 if result.is_ok() {
                     e.undo();
@@ -236,7 +236,13 @@ fn saving_parts() {
         .find(|(n, _)| n == "wedding_11_penjinskya")
         .unwrap()
         .1;
-    let answers = e.form(code::EXTRACT).unwrap().answers();
+    let mut answers = e.form(code::EXTRACT).unwrap().answers();
+    assert_eq!(answers[3], "1", "there is no folder to save them in");
+    e.submit(code::EXTRACT, &answers).unwrap();
+    let open = e.take_extracted();
+    assert_eq!(open.len(), e.score().part_infos.len() - 1);
+    assert!(open.iter().all(|(_, part)| part.is_changed()));
+    answers[3] = "0".into();
     assert!(e.submit(code::EXTRACT, &answers).is_err());
     e.set_path(Some(dir.join("Penjinskya.ngl")));
     e.submit(code::EXTRACT, &answers).unwrap();

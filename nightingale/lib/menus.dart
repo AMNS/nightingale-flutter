@@ -32,6 +32,7 @@ abstract final class Command {
   static const selectAll = 316;
   static const pasteMerge = 306;
   static const hideStaff = 1301;
+  static const deletePart = 902;
   static const respace = 515;
   static const reformat = 516;
   static const justify = 517;

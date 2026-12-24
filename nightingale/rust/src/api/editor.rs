@@ -102,8 +102,18 @@ pub struct EditorStateDto {
     pub unsaved: bool,
     /// What the message box says before and after the size at which the score is shown
     pub message: Vec<String>,
+    /// Scores that were opened behind this one: parts that were extracted
+    pub opened: Vec<OpenedDto>,
     /// What to scroll to, if anything
     pub bring_into_view: Option<PageRectDto>,
+}
+
+/// A score that was opened
+#[derive(Debug, Clone)]
+pub struct OpenedDto {
+    pub id: i32,
+    pub title: String,
+    pub pages: EditorPagesDto,
 }
 
 /// A place on a page, in points from its top left corner
@@ -175,11 +185,33 @@ fn handles_of(e: &Editor) -> Vec<PointDto> {
     .collect()
 }
 
+/// Numbers for scores
+fn next_id() -> i32 {
+    static LAST: AtomicI32 = AtomicI32::new(0);
+    LAST.fetch_add(1, Ordering::Relaxed) + 1
+}
+
+fn open_behind(scores: Vec<(String, Editor)>) -> Vec<OpenedDto> {
+    let mut others = OTHERS.lock().unwrap_or_else(|e| e.into_inner());
+    let scores = scores.into_iter().map(|(title, editor)| {
+        let id = next_id();
+        let pages = pages_of(Some(&editor));
+        others.push((id, editor));
+        OpenedDto { id, title, pages }
+    });
+    scores.collect()
+}
+
 /// Do something to the open score, and report the result.
 fn act(action: impl FnOnce(&mut Editor) -> Result<Option<usize>, String>) -> EditorStateDto {
     let mut guard = editor();
+    let mut opened = Vec::new();
     let (result, show, open) = match guard.as_mut() {
-        Some(e) => (action(e), e.take_shown(), Some(&*e)),
+        Some(e) => {
+            let result = action(e);
+            opened = open_behind(e.take_extracted());
+            (result, e.take_shown(), Some(&*e))
+        }
         None => (Err("No score is open.".to_string()), None, None),
     };
     EditorStateDto {
@@ -217,6 +249,7 @@ fn act(action: impl FnOnce(&mut Editor) -> Result<Option<usize>, String>) -> Edi
         recording: open.map_or(String::new(), |e| e.step_message().to_string()),
         unsaved: open.is_some_and(|e| e.is_changed()),
         message: open.map_or(Vec::new(), |e| e.message().to_vec()),
+        opened,
         bring_into_view: show.map(rect_dto),
     }
 }
@@ -234,8 +267,7 @@ pub fn editor_open(data: Vec<u8>, answers: Vec<String>) -> EditorStateDto {
     };
     match opened {
         Ok(new) => {
-            static LAST: AtomicI32 = AtomicI32::new(0);
-            let id = LAST.fetch_add(1, Ordering::Relaxed) + 1;
+            let id = next_id();
             bring_to_front(&mut editor(), Some((id, new)));
             act(|_| Ok(None))
         }
@@ -309,8 +341,10 @@ pub struct EditorPagesDto {
 /// The pages of the open score. The count is 0 if none is open.
 #[flutter_rust_bridge::frb(sync)]
 pub fn editor_pages() -> EditorPagesDto {
-    let guard = editor();
-    let open = guard.as_ref();
+    pages_of(editor().as_ref())
+}
+
+fn pages_of(open: Option<&Editor>) -> EditorPagesDto {
     EditorPagesDto {
         count: open.map_or(0, |e| e.page_count() as i32),
         width: open.map_or(0.0, |e| e.score().page_width_pt as f64),

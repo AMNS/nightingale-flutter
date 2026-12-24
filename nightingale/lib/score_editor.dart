@@ -61,6 +61,9 @@ class ScoreEditor extends StatefulWidget {
   /// Told the new file when the score is saved as another.
   final ValueChanged<String> onSavedAs;
 
+  /// Told of scores that were opened behind this one.
+  final ValueChanged<List<OpenedDto>> onOpened;
+
   const ScoreEditor({
     super.key,
     required this.pages,
@@ -74,6 +77,7 @@ class ScoreEditor extends StatefulWidget {
     required this.onUnsavedChanged,
     required this.onCommandsChanged,
     required this.onSavedAs,
+    required this.onOpened,
   });
 
   @override
@@ -251,6 +255,7 @@ class ScoreEditorState extends State<ScoreEditor>
     recording: '',
     unsaved: false,
     message: const [],
+    opened: const [],
   );
 
   /// Done when the user has seen the last alert.
@@ -997,6 +1002,7 @@ class ScoreEditorState extends State<ScoreEditor>
       }
       if (!mounted) return;
       setState(() => _state = state);
+      if (state.opened.isNotEmpty) widget.onOpened(state.opened);
       final show = state.bringIntoView;
       if (show != null) {
         // There may be more pages now.
@@ -1347,6 +1353,13 @@ class ScoreEditorState extends State<ScoreEditor>
       return KeyEventResult.handled;
     }
     if (key == LogicalKeyboardKey.backspace || key == LogicalKeyboardKey.delete) {
+      // In the Master Page, it is for the selected part.
+      if (_state.mode == 1) {
+        if (_state.commands.contains(Command.deletePart)) {
+          unawaited(_command(Command.deletePart));
+        }
+        return KeyEventResult.handled;
+      }
       _act(editorDelete);
       return KeyEventResult.handled;
     }

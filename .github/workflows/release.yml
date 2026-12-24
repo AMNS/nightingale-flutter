@@ -95,7 +95,9 @@ jobs:
 
   draft:
     name: Draft the release
-    if: startsWith(github.ref, 'refs/tags/v')
+    # Also if a build failed: GitHub sometimes has no Mac free. Then `make package` on a Mac
+    # makes the missing file, to be added to the draft by hand.
+    if: ${{ !cancelled() && startsWith(github.ref, 'refs/tags/v') }}
     needs: build
     runs-on: ubuntu-latest
     permissions:
