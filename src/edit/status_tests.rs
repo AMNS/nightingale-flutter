@@ -41,6 +41,9 @@ fn the_message_box_says_where_the_selection_is() {
     assert_eq!(e.message()[1], "VOICE 1 OF Guitar");
     e.command(501, false).unwrap();
     assert_eq!(e.message()[0], "Master Page");
+    let new = Editor::new_score().unwrap();
+    assert!(new.caret().is_some());
+    assert!(new.message()[0].starts_with("page 1 m.1"));
 }
 
 #[test]

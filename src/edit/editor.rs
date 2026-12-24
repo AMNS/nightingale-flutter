@@ -358,7 +358,6 @@ impl Editor {
         self.select_all();
         let _ = self.justify(true);
         self.selected.clear();
-        self.caret = None;
         // Notelists say when things are, but the score has yet to be told.
         let mut score = self.score().clone();
         let measures = score.walk().filter(|o| reformat::is_measure(&o.data));
@@ -366,6 +365,7 @@ impl Editor {
         for m in measures {
             crate::time_stamps::fix_time_stamps(&mut score, m);
         }
+        self.caret = first_place(&score);
         self.session = EditSession::new(score);
         self.undo_pages.clear();
         self.undo_names.clear();
