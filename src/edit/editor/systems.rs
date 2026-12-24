@@ -252,6 +252,15 @@ impl Editor {
         parts.map(|p| part_name(&p.name)).collect()
     }
 
+    /// A part's name, or its short one if that is too long for a dialog
+    pub(super) fn short_part_name(&self, part: usize) -> String {
+        let info = self.score().part_infos.get(part);
+        info.map_or_else(String::new, |p| match part_name(&p.name) {
+            name if name.chars().count() > 14 => part_name(&p.short_name),
+            name => name,
+        })
+    }
+
     /// `DoubleDialog`
     pub(super) fn double_form(&self) -> Option<Form> {
         let score = self.score();

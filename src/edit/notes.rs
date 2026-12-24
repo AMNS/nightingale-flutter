@@ -46,6 +46,15 @@ pub fn voice_role(score: &InterpretedScore, voice: i8, staffn: i8) -> VoiceRole 
     }
 }
 
+/// `Int2UserVoice`: the part a voice is in, by its place in `part_infos`, and its
+/// number there.
+pub fn part_and_voice(score: &InterpretedScore, voice: i8) -> Option<(usize, i8)> {
+    let at = VOICE_TAB_OFFSET + 2 * voice.max(0) as usize;
+    let entry = score.score_header_raw.as_ref()?.get(at..at + 2)?;
+    let (part, number) = (entry[0] as usize, (entry[1] & 0x1f) as i8);
+    (part > 0 && number > 0).then_some((part, number))
+}
+
 /// `Int2UserVoice`: the number users know a voice by, counting from 1 in its part.
 pub fn user_voice(score: &InterpretedScore, voice: i8) -> i8 {
     let header = score.score_header_raw.as_ref();

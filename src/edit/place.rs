@@ -511,6 +511,8 @@ pub struct NoteClick {
     /// OG's "Insert By Position" (`doc->insertMode`): place the note by where the
     /// click is, not by when the voice's last note ends.
     pub by_position: bool,
+    /// `doc->lookVoice`: the voice being looked at. Otherwise it is the staff's own.
+    pub voice: Option<i8>,
 }
 
 /// `GetInsRect` allows this much above and below a system, in points.
@@ -582,11 +584,11 @@ pub fn entry_feedback(
 }
 
 /// `InsertNote`: the edit a click with a note or rest tool calls for. `None` if
-/// it is not in a system. With "Look at All Voices", OG's voice is the staff.
+/// it is not in a system. `USEVOICE`: with "Look at All Voices", the voice is the staff.
 pub fn note_entry(score: &InterpretedScore, click: &NoteClick) -> Option<EditOp> {
     let system = system_at(score, click.down)?;
     let staffn = staff_at(&system, score, click.down.y)?;
-    let voice = staffn;
+    let voice = click.voice.unwrap_or(staffn);
     // ForceInMeasure: not before the system's first, invisible barline.
     let x = click.down.x.max(system.lefts.first()?.1 + 1.0);
     let note = NewNote {

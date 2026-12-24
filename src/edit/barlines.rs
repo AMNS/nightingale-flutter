@@ -220,7 +220,7 @@ pub(super) fn left_measure(score: &InterpretedScore, link: Link) -> Result<Link,
 
 /// `IsFakeMeasure`: whether a Measure only ends the one before, or goes on from the
 /// last one of the system before.
-pub(super) fn is_fake(score: &InterpretedScore, measure: Link) -> bool {
+pub(crate) fn is_fake(score: &InterpretedScore, measure: Link) -> bool {
     let first_in_system = |m: Link| starts_system(score, m);
     let is_empty = |m: Link| {
         let end = end_meas_search(score, m);

@@ -3,8 +3,9 @@
 // One score is open at a time. The logic is in nightingale_core::edit::editor;
 // this converts types. Positions are in points from a page's top left corner.
 
-use nightingale_core::draw::draw_high_level::render_score;
+use nightingale_core::draw::draw_high_level::render_view;
 use nightingale_core::draw::draw_object::ENDING_LABELS;
+use nightingale_core::draw::view::View;
 use nightingale_core::edit::durations::{NewDuration, SetDuration};
 use nightingale_core::edit::editor::{Done, Editor, MouseDrag, PasteProblem, PlayWhat};
 use nightingale_core::edit::form::{Field, Kind};
@@ -696,11 +697,12 @@ pub fn editor_render_page(
         rgba: Vec::new(),
     };
     // Copy the score, so the mouse need not wait while it is drawn.
-    let Some(score) = editor().as_ref().map(|e| e.score().clone()) else {
+    let open = editor().as_ref().map(|e| (e.score().clone(), e.view()));
+    let Some((score, view)) = open else {
         return result;
     };
     let page_num = page as u32 + 1;
-    result.look = look(&score, page_num);
+    result.look = look(&score, &view, page_num);
     if shown == Some(result.look) {
         return result;
     }
@@ -711,7 +713,7 @@ pub fn editor_render_page(
         Some(fonts) => renderer.set_fonts(fonts),
         None => load_fonts_for_bitmap(&mut renderer, &font_dir),
     }
-    render_score(&score, &mut renderer);
+    render_view(&score, &view, &mut renderer);
     if let Some((width, height, rgba)) = renderer.take_page(0) {
         (result.width, result.height) = (width as i32, height as i32);
         result.rgba = rgba;
@@ -722,10 +724,10 @@ pub fn editor_render_page(
 }
 
 /// Stands for everything on a page, to tell whether it has changed.
-fn look(score: &InterpretedScore, page_num: u32) -> i64 {
+fn look(score: &InterpretedScore, view: &View, page_num: u32) -> i64 {
     let mut renderer = CommandRenderer::new();
     renderer.set_only_page(page_num);
-    render_score(score, &mut renderer);
+    render_view(score, view, &mut renderer);
     let mut hasher = DefaultHasher::new();
     for command in renderer.commands() {
         format!("{command:?}").hash(&mut hasher);

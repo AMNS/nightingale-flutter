@@ -7,7 +7,7 @@
 
 use crate::context::ContextState;
 use crate::ngl::interpret::{InterpretedScore, ObjData};
-use crate::render::MusicRenderer;
+use crate::render::{Color, MusicRenderer};
 
 use super::draw_beam::draw_beamset;
 use super::draw_nrgr::{collect_slur_endpoints, collect_tie_endpoints, draw_grsync, draw_sync};
@@ -18,6 +18,10 @@ use super::draw_object::{
 };
 use super::draw_tuplet::draw_tuplet;
 use super::helpers::{count_staves, first_staff_lnspace, TieEndpoint};
+use super::view::{
+    draw_sync_line, frame_system, shade_measure, voice_color, voice_of, with_invisibles,
+    ColorVoices, View,
+};
 
 /// Render an entire score through a MusicRenderer.
 ///
@@ -33,6 +37,18 @@ use super::helpers::{count_staves, first_staff_lnspace, TieEndpoint};
 ///
 /// Reference: DrawHighLevel.cp, DrawScoreRange(), lines 1145-1289
 pub fn render_score(score: &InterpretedScore, renderer: &mut dyn MusicRenderer) {
+    render_view(score, &View::default(), renderer);
+}
+
+/// Render a score as the View menu says.
+pub fn render_view(score: &InterpretedScore, view: &View, renderer: &mut dyn MusicRenderer) {
+    match view.invisibles {
+        true => render(&with_invisibles(score), view, renderer),
+        false => render(score, view, renderer),
+    }
+}
+
+fn render(score: &InterpretedScore, view: &View, renderer: &mut dyn MusicRenderer) {
     let num_staves = count_staves(score);
     if num_staves == 0 {
         return;
@@ -49,6 +65,8 @@ pub fn render_score(score: &InterpretedScore, renderer: &mut dyn MusicRenderer) 
     );
 
     let mut ctx = ContextState::new(num_staves);
+    ctx.view = *view;
+    let colored = view.color_voices != ColorVoices::None || view.look_voice.is_some();
 
     // Collect tie endpoints during the walk for post-draw tie rendering.
     // tie_starts: notes with tied_r (start of tie arc)
@@ -88,6 +106,10 @@ pub fn render_score(score: &InterpretedScore, renderer: &mut dyn MusicRenderer) 
             continue;
         }
 
+        let color = voice_of(&obj.data).filter(|_| colored);
+        if let Some(voice) = color {
+            renderer.set_color(voice_color(score, view, voice));
+        }
         match &obj.data {
             // PAGE objects trigger page breaks for multi-page NGL scores.
             // Notelist-generated scores have no PAGE objects, so this is a no-op.
@@ -114,6 +136,9 @@ pub fn render_score(score: &InterpretedScore, renderer: &mut dyn MusicRenderer) 
             // This prevents ties/slurs from matching across distant systems and
             // producing wild diagonal lines.
             ObjData::System(_) => {
+                if view.system_boxes {
+                    frame_system(obj, renderer);
+                }
                 if !tie_starts.is_empty() || !tie_ends.is_empty() {
                     draw_ties(&tie_starts, &tie_ends, renderer);
                     tie_starts.clear();
@@ -136,6 +161,9 @@ pub fn render_score(score: &InterpretedScore, renderer: &mut dyn MusicRenderer) 
                 first_meas_in_system = true;
             }
             ObjData::Measure(_) => {
+                if view.duration_problems {
+                    shade_measure(score, obj, &ctx, renderer);
+                }
                 draw_measure(score, obj, &ctx, renderer, first_meas_in_system);
                 first_meas_in_system = false;
             }
@@ -158,6 +186,7 @@ pub fn render_score(score: &InterpretedScore, renderer: &mut dyn MusicRenderer) 
             ObjData::Clef(_) if obj.header.visible => draw_clef(score, obj, &ctx, renderer),
             ObjData::KeySig(_) if obj.header.visible => draw_keysig(score, obj, &ctx, renderer),
             ObjData::TimeSig(_) if obj.header.visible => draw_timesig(score, obj, &ctx, renderer),
+            ObjData::BeamSet(_) | ObjData::Tuplet(_) if view.pianoroll => {}
             ObjData::BeamSet(_) if obj.header.visible => draw_beamset(score, obj, &ctx, renderer),
             ObjData::Tuplet(_) if obj.header.visible => draw_tuplet(score, obj, &ctx, renderer),
             ObjData::Slur(_) if obj.header.visible => draw_slur(score, obj, &ctx, renderer),
@@ -170,6 +199,12 @@ pub fn render_score(score: &InterpretedScore, renderer: &mut dyn MusicRenderer) 
             ObjData::GrSync(_) if obj.header.visible => draw_grsync(score, obj, &ctx, renderer),
             ObjData::PsMeas(_) if obj.header.visible => draw_psmeas(score, obj, &ctx, renderer),
             _ => {}
+        }
+        if color.is_some() {
+            renderer.set_color(Color::BLACK);
+        }
+        if view.sync_lines && matches!(obj.data, ObjData::Sync(_) | ObjData::GrSync(_)) {
+            draw_sync_line(score, obj, &ctx, renderer);
         }
     }
 

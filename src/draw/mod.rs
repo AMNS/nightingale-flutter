@@ -29,5 +29,6 @@ pub mod helpers;
 
 // Keep score_renderer as a backward-compatible re-export shim.
 pub mod score_renderer;
+pub mod view;
 
 pub use score_renderer::render_score;

@@ -373,6 +373,11 @@ impl EditSession {
         Ok(result)
     }
 
+    /// Change something that isn't undone, such as the table of voices.
+    fn change_quietly<T>(&mut self, change: impl FnOnce(&mut InterpretedScore) -> T) -> T {
+        change(&mut self.score)
+    }
+
     /// Undo the last change. Returns `false` if there is nothing to undo.
     pub fn undo(&mut self) -> bool {
         let Some(previous) = self.undo.pop() else {
@@ -1043,3 +1048,5 @@ mod systems_tests;
 mod text_tests;
 #[cfg(test)]
 mod tuplet_tests;
+#[cfg(test)]
+mod view_tests;

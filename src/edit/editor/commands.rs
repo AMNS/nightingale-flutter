@@ -57,6 +57,14 @@ pub mod code {
     pub const BEAM_BY_BEAT: i32 = 1101;
     pub const BREAK_BEAM: i32 = 1103;
     pub const FLIP_FRACTIONAL_BEAM: i32 = 1104;
+    pub const LOOK_AT: i32 = 708;
+    pub const ALL_VOICES: i32 = 709;
+    pub const DURATION_PROBLEMS: i32 = 710;
+    pub const SYNC_LINES: i32 = 711;
+    pub const INVISIBLES: i32 = 712;
+    pub const SYSTEM_BOXES: i32 = 713;
+    pub const COLOR_VOICES: i32 = 714;
+    pub const PIANOROLL: i32 = 715;
     pub const OCTAVE_SIGN: i32 = 1109;
     pub const TRANSPOSED_SCORE: i32 = 821;
 }
@@ -104,6 +112,14 @@ impl Editor {
                 code::FLIP_DIRECTION,
                 notes || !self.selected_slurs().is_empty(),
             ),
+            (code::LOOK_AT, !self.score().part_infos.is_empty()),
+            (code::ALL_VOICES, self.look.is_some()),
+            (code::DURATION_PROBLEMS, true),
+            (code::SYNC_LINES, true),
+            (code::INVISIBLES, true),
+            (code::SYSTEM_BOXES, true),
+            (code::COLOR_VOICES, true),
+            (code::PIANOROLL, true),
             (code::TRANSPOSED_SCORE, true),
             (code::BEAM_BY_BEAT, notes),
             (code::BREAK_BEAM, beamed),
@@ -122,6 +138,7 @@ impl Editor {
             code::DOUBLE => self.double_form(),
             code::ADD_SYSTEM => self.add_system_form(),
             code::FILL_EMPTY => self.fill_form(),
+            code::LOOK_AT => self.look_form(),
             _ => None,
         }
     }
@@ -136,6 +153,7 @@ impl Editor {
             })),
             code::DOUBLE => self.double(asked),
             code::FILL_EMPTY => self.fill_empty(asked),
+            code::LOOK_AT => self.look_at(asked),
             _ => Ok(Done::default()),
         }
     }
@@ -160,6 +178,13 @@ impl Editor {
             }
             code::ADD_SYSTEM => self.add_system(None),
             code::ADD_PAGE => self.add_page(),
+            code::ALL_VOICES
+            | code::DURATION_PROBLEMS
+            | code::SYNC_LINES
+            | code::INVISIBLES
+            | code::SYSTEM_BOXES
+            | code::COLOR_VOICES
+            | code::PIANOROLL => Ok(self.toggle_view(code)),
             code::MOVE_MEASURES_UP => self.move_measures(Way::Up),
             code::MOVE_MEASURES_DOWN => self.move_measures(Way::Down),
             code::MOVE_SYSTEM_UP => self.move_system(Way::Up),
@@ -184,10 +209,9 @@ impl Editor {
     /// The commands for something that is on now.
     pub fn checked(&self) -> Vec<i32> {
         let transposed = performance::is_transposed(self.score());
-        transposed
-            .then_some(code::TRANSPOSED_SCORE)
-            .into_iter()
-            .collect()
+        let mut on = self.shown_specially();
+        on.extend(transposed.then_some(code::TRANSPOSED_SCORE));
+        on
     }
 
     /// `PLTransposedScore`. The first time there is a transposing part, it says what this does.
