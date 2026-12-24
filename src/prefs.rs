@@ -182,6 +182,9 @@ impl Default for Recording {
 pub struct Palette {
     pub across: usize,
     pub down: usize,
+    /// Where it floats in the window
+    pub left: i32,
+    pub top: i32,
     /// Which cell of the usual palette is in each place, or empty if none has moved
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub order: Vec<usize>,
@@ -192,6 +195,8 @@ impl Default for Palette {
         Self {
             across: 8,
             down: 12,
+            left: 8,
+            top: 8,
             order: Vec::new(),
         }
     }

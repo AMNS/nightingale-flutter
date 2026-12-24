@@ -84,6 +84,11 @@ doc/DetailedVersionHistory_2012ToPresent.txt and a comparison of its resources w
       scrolling along with a drag; a tool palette that can be resized and rearranged; a menu
       bar on Linux and Windows (`editor/status.rs`, `nightingale/lib/open_scores.dart`)
 - [x] Importing MIDI files: clef changes, beams, and symbols for the pedal and pan
+- [x] The keys of OG's dialogs
+- [x] An edition for others, 0.0.1-alpha, that looks as much like OG as it can: no samples or
+      buttons, a floating palette, OG's background, native file dialogs (`edition.dart`).
+      `make run-release` shows it. A tag like v0.0.1-alpha drafts a release with builds for
+      macOS, Windows and Linux (`.github/workflows/release.yml`)
 - Left out: Combine Parts (by request); NoteScan and Finale ETF files, MIDI Map, the Test menu;
   Paste as Cue and artificial harmonics, which OG never finished
 

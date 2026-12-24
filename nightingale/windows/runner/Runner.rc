@@ -89,13 +89,13 @@ BEGIN
     BEGIN
         BLOCK "040904e4"
         BEGIN
-            VALUE "CompanyName", "com.example" "\0"
-            VALUE "FileDescription", "nightingale_app" "\0"
+            VALUE "CompanyName", "Avian Music Notation Foundation" "\0"
+            VALUE "FileDescription", "Nightingale" "\0"
             VALUE "FileVersion", VERSION_AS_STRING "\0"
-            VALUE "InternalName", "nightingale_app" "\0"
-            VALUE "LegalCopyright", "Copyright (C) 2026 com.example. All rights reserved." "\0"
-            VALUE "OriginalFilename", "nightingale_app.exe" "\0"
-            VALUE "ProductName", "nightingale_app" "\0"
+            VALUE "InternalName", "Nightingale" "\0"
+            VALUE "LegalCopyright", "Copyright (C) 2026 Avian Music Notation Foundation. All rights reserved." "\0"
+            VALUE "OriginalFilename", "Nightingale.exe" "\0"
+            VALUE "ProductName", "Nightingale" "\0"
             VALUE "ProductVersion", VERSION_AS_STRING "\0"
         END
     END
