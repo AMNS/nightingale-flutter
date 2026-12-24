@@ -113,6 +113,19 @@ Future<AskedDto> editorTranspose(
         semitones: semitones,
         slashes: slashes);
 
+/// Whether a new octave sign for the selected notes is probably to go above them.
+bool editorOctaveSignAbove() =>
+    RustLib.instance.api.crateApiEditorEditorOctaveSignAbove();
+
+/// Put an octave sign with the selected notes: 1 to 3 for 8va, 15ma and 22ma, and 4 to 6 for
+/// those below.
+Future<AskedDto> editorAddOctaveSign({required int kind}) =>
+    RustLib.instance.api.crateApiEditorEditorAddOctaveSign(kind: kind);
+
+/// Attach to each selected note what a tool of the palette stands for.
+Future<AskedDto> editorAddModifiers({required int tool}) =>
+    RustLib.instance.api.crateApiEditorEditorAddModifiers(tool: tool);
+
 /// Take away the redundant accidentals of the selected notes, or only the soft ones, which
 /// the program put there.
 Future<AskedDto> editorDeleteRedundantAccidentals({required bool onlySoft}) =>
@@ -468,6 +481,9 @@ class EditorStateDto {
   final bool hasBeamed;
   final bool hasTupled;
 
+  /// Whether any selected note is in an octave sign.
+  final bool hasOctaveSigns;
+
   /// The menu commands that `editor_command` can do now, by their codes.
   final Int32List commands;
   final bool canUndo;
@@ -486,6 +502,7 @@ class EditorStateDto {
     required this.hasNotes,
     required this.hasBeamed,
     required this.hasTupled,
+    required this.hasOctaveSigns,
     required this.commands,
     required this.canUndo,
     required this.canRedo,
@@ -503,6 +520,7 @@ class EditorStateDto {
       hasNotes.hashCode ^
       hasBeamed.hashCode ^
       hasTupled.hashCode ^
+      hasOctaveSigns.hashCode ^
       commands.hashCode ^
       canUndo.hashCode ^
       canRedo.hashCode ^
@@ -522,6 +540,7 @@ class EditorStateDto {
           hasNotes == other.hasNotes &&
           hasBeamed == other.hasBeamed &&
           hasTupled == other.hasTupled &&
+          hasOctaveSigns == other.hasOctaveSigns &&
           commands == other.commands &&
           canUndo == other.canUndo &&
           canRedo == other.canRedo &&
