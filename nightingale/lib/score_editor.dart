@@ -650,7 +650,8 @@ class _ScoreEditorState extends State<ScoreEditor>
   Future<void> _respace() async {
     // Not until what was done before is there.
     await _last;
-    final now = mounted ? editorSpacing() : null;
+    if (!mounted) return;
+    final now = editorSpacing();
     if (now == null) return;
     final percent = await askSpacing(context, least: now.least, most: now.most);
     if (percent != null && mounted) {
@@ -661,7 +662,8 @@ class _ScoreEditorState extends State<ScoreEditor>
 
   Future<void> _askAndReformat() async {
     await _last;
-    final range = mounted ? editorReformatRange() : null;
+    if (!mounted) return;
+    final range = editorReformatRange();
     if (range == null) return;
     final choice = await askReformat(
       context,
