@@ -262,7 +262,14 @@ impl Editor {
         let _ = self.justify(true);
         self.selected.clear();
         self.caret = None;
-        self.session = EditSession::new(self.score().clone());
+        // Notelists say when things are, but the score has yet to be told.
+        let mut score = self.score().clone();
+        let measures = score.walk().filter(|o| reformat::is_measure(&o.data));
+        let measures: Vec<Link> = measures.map(|o| o.index).collect();
+        for m in measures {
+            crate::time_stamps::fix_time_stamps(&mut score, m);
+        }
+        self.session = EditSession::new(score);
         self.undo_pages.clear();
         self.saved_at = Some(0);
     }

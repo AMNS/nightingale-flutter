@@ -744,7 +744,7 @@ fn insert_object(
 
 /// Take an object out of the list. It keeps its slot, so other links stay valid,
 /// and the writer leaves out objects that are not in the list.
-fn unlink(score: &mut InterpretedScore, link: Link) {
+pub(crate) fn unlink(score: &mut InterpretedScore, link: Link) {
     let Some((left, right)) = score.get(link).map(|o| (o.header.left, o.header.right)) else {
         return;
     };
@@ -869,7 +869,7 @@ fn existing_note(
     score.notes.get(&key)?.iter().position(found)
 }
 
-fn set_n_entries(score: &mut InterpretedScore, sync: Link, n: usize) {
+pub(crate) fn set_n_entries(score: &mut InterpretedScore, sync: Link, n: usize) {
     if let Some(o) = score.get_mut(sync) {
         o.header.n_entries = n as u8;
     }
@@ -1070,4 +1070,4 @@ mod text_tests;
 #[cfg(test)]
 mod tuplet_tests;
 #[cfg(test)]
-mod view_tests;
+pub(crate) mod view_tests;
