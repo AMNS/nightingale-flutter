@@ -173,6 +173,8 @@ pub struct Editor {
     shaping: Option<super::drag::Thing>,
     /// What was double-clicked last
     opened: Option<super::drag::Thing>,
+    /// Where a patch change is to be entered
+    patch_at: Option<MouseDrag>,
     /// `playTempoPercent`: how fast to play while recording
     pub play_percent: i32,
 }
@@ -229,6 +231,7 @@ impl Editor {
             dragging: None,
             shaping: None,
             opened: None,
+            patch_at: None,
             play_percent: 100,
         })
     }
@@ -481,6 +484,10 @@ impl Editor {
             // The front end asks for the text first, then calls the functions below.
             ToolKind::Text | ToolKind::Rehearsal | ToolKind::ChordSymbol => return Ok(None),
             ToolKind::Tempo | ToolKind::Ending => return Ok(None),
+            ToolKind::ChordSlash => return self.add_chord_slash(mouse),
+            ToolKind::Pedal(down) => return self.add_pedal(mouse, down),
+            // The front end asks which, or says all that it was dragged over.
+            ToolKind::Patch | ToolKind::Threader => return Ok(None),
             ToolKind::NotYet => return Err(format!("The {} tool isn't ready yet.", tool.name)),
             ToolKind::AugmentationDot => return self.add_dot(mouse.down),
             ToolKind::Slur => return self.add_slur(mouse),
@@ -508,6 +515,141 @@ impl Editor {
                 Ok(Some(done))
             }
             None => Ok(None),
+        }
+    }
+
+    /// `AddChordSlash`: a quarter note on the middle line that looks like a slash, and is
+    /// silent.
+    fn add_chord_slash(&mut self, mouse: MouseDrag) -> Result<Option<usize>, String> {
+        let click = NoteClick {
+            down: mouse.down,
+            pitch_y: mouse.down.y,
+            accident: 0,
+            l_dur: crate::defs::QTR_L_DUR,
+            rest: false,
+            grace: false,
+            by_position: self.by_position,
+            voice: self.look.map(|l| l.voice),
+        };
+        let Some(mut op) = place::note_entry(self.score(), &click) else {
+            return Ok(None);
+        };
+        if let EditOp::InsertSync { note, .. } | EditOp::AddNoteToSync { note, .. } = &mut op {
+            note.half_ln = 4;
+            if let EditOp::AddNoteToSync { sync, note } = op {
+                let there = place::notes_of(self.score(), sync);
+                if there.iter().any(|n| n.voice == note.voice) {
+                    let voice = super::notes::user_voice(self.score(), note.voice);
+                    return Err(format!(
+                        "Can't insert a chord slash in voice {voice} here; that voice already has \
+                         a note, rest, or chord slash."
+                    ));
+                }
+            }
+        }
+        let entered = self.session.change(|score| {
+            let at = super::apply_to(score, op)?;
+            let note = at.and_then(|at| clipboard::notes_mut(score, at.sync)?.get_mut(at.index));
+            if let Some(n) = note {
+                n.ystem = n.yd;
+                n.head_shape = crate::obj_types::HeadShape::SlashShape as u8;
+                n.on_velocity = 0;
+            }
+            Ok(at)
+        });
+        let entered = entered.map_err(|e| self.alert(e))?;
+        self.selected = entered.into_iter().map(Selected::Note).collect();
+        self.changed(mouse.down.page);
+        Ok(Some(mouse.down.page))
+    }
+
+    /// `InsertMusicChar`: "Ped." or an asterisk, as text in the music font. Later versions of
+    /// OG have symbols of their own for these, which Nightingale 5.6 doesn't know.
+    fn add_pedal(&mut self, mouse: MouseDrag, down: bool) -> Result<Option<usize>, String> {
+        /// `GRStaffHeight`
+        const STAFF_HEIGHT: u8 = 9;
+        let text = NewText {
+            kind: crate::obj_types::GraphicType::GrString,
+            // 0xA1 in Mac Roman
+            text: if down { "\u{b0}" } else { "*" }.into(),
+            style: crate::defs::FONT_THISITEMONLY,
+            look: crate::ngl::interpret::TextStyle {
+                font_name: "Sonata".into(),
+                rel_f_size: true,
+                font_size: STAFF_HEIGHT,
+                font_style: 0,
+                lyric: false,
+                enclosure: 0,
+            },
+            expanded: false,
+        };
+        self.check_mark(mouse)?;
+        self.add_text(mouse, text)
+    }
+
+    /// Things that have to be attached to something in a system
+    fn check_mark(&self, mouse: MouseDrag) -> Result<(), String> {
+        let at = place::text_place(self.score(), mouse.down, mouse.pitch_y);
+        let on = match at {
+            TextPlace::Object { link, .. } => self.score().get(link).map(|o| &o.data),
+            TextPlace::Page { .. } => None,
+        };
+        match on {
+            None | Some(ObjData::GrSync(_)) => Err(
+                "A Graphic within a system must be attached to a barline, note/rest, clef, key \
+                 signature, time signature, or spacer."
+                    .into(),
+            ),
+            _ => Ok(()),
+        }
+    }
+
+    /// Get ready to enter a patch change here: its dialog is `take_next`.
+    pub fn ask_patch(&mut self, mouse: MouseDrag) -> Result<Done, PasteProblem> {
+        self.check_mark(mouse).map_err(PasteProblem::Alert)?;
+        self.patch_at = Some(mouse);
+        self.next = Some(commands::code::PATCH);
+        Ok(Done::default())
+    }
+
+    pub(super) fn set_patch(&mut self, number: i32) -> Result<Done, PasteProblem> {
+        let Some(mouse) = self.patch_at else {
+            return Ok(Done::default());
+        };
+        let kind = crate::obj_types::GraphicType::GrMidiPatch;
+        let look = super::texts::style_for(self.score(), kind);
+        let look = look.ok_or(PasteProblem::Alert("This score has no text styles.".into()))?;
+        let text = NewText {
+            kind,
+            text: number.clamp(0, 128).to_string(),
+            style: crate::defs::FONT_THISITEMONLY,
+            look,
+            expanded: false,
+        };
+        let page = self.add_text(mouse, text).map_err(PasteProblem::Alert)?;
+        Ok(Done {
+            page,
+            note: String::new(),
+        })
+    }
+
+    /// `threadCursor`: select everything a path passes over, and with `extend`, keep what was
+    /// selected before.
+    pub fn thread(&mut self, path: &[PagePoint], extend: bool) {
+        let Some(first) = path.first().filter(|_| self.mode() == 0) else {
+            return;
+        };
+        let items = select::items(self.score(), Some(first.page));
+        let found = select::thread(&items, path);
+        let found = found.into_iter().filter(|s| self.is_looked_at(s));
+        let found: Vec<Selected> = found.collect();
+        if !extend {
+            self.selected.clear();
+        }
+        for what in found {
+            if !self.selected.contains(&what) {
+                self.selected.push(what);
+            }
         }
     }
 

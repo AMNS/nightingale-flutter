@@ -1074,6 +1074,8 @@ mod systems_tests;
 #[cfg(test)]
 mod text_tests;
 #[cfg(test)]
+mod tool_tests;
+#[cfg(test)]
 mod tuplet_tests;
 #[cfg(test)]
 pub(crate) mod view_tests;

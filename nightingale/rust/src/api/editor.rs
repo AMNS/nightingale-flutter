@@ -1055,6 +1055,21 @@ pub fn editor_add_text(
     act(|e| e.add_text(mouse.drag(), text))
 }
 
+/// Enter a MIDI patch change here, after the dialog that is `next`.
+pub fn editor_ask_patch(mouse: MouseDto) -> AskedDto {
+    act_or_ask(|e| e.ask_patch(mouse.drag()))
+}
+
+/// Select everything that a path passes over. With `extend`, what was selected stays so.
+pub fn editor_thread(page: i32, xs: Vec<f64>, ys: Vec<f64>, extend: bool) -> EditorStateDto {
+    let path = xs.iter().zip(&ys).map(|(&x, &y)| point(page, x, y));
+    let path: Vec<PagePoint> = path.collect();
+    act(|e| {
+        e.thread(&path, extend);
+        Ok(None)
+    })
+}
+
 /// Enter a rehearsal mark, or a chord symbol with its seven parts separated by DEL.
 /// `parentheses` is for a chord symbol's extensions.
 pub fn editor_add_label(
@@ -1137,19 +1152,22 @@ pub fn editor_entry_feedback(
     let (down, mouse) = (point(page, down_x, down_y), point(page, x, y));
     let (rest, staffn) = match tool_for(tool)?.kind {
         ToolKind::Note(_) | ToolKind::Grace(_) => (false, None),
-        ToolKind::Rest(_) => (true, None),
+        ToolKind::Rest(_) | ToolKind::ChordSlash => (true, None),
         ToolKind::Drag => (false, Some(place::draggable(score, down)?.1)),
         ToolKind::Dynamic(DIM..=CRESC) => return None,
         ToolKind::Dynamic(_) => (false, Some(place::dynamic_staff(score, down)?)),
         ToolKind::Modifier(_) | ToolKind::Tremolo => {
             (false, Some(place::modifiable(score, down)?.1))
         }
-        ToolKind::Text | ToolKind::Rehearsal | ToolKind::ChordSymbol | ToolKind::Tempo => {
-            match place::text_place(score, down, pitch_y as f32) {
-                TextPlace::Object { staffn, .. } => (false, Some(staffn)),
-                TextPlace::Page { .. } => return None,
-            }
-        }
+        ToolKind::Text
+        | ToolKind::Rehearsal
+        | ToolKind::ChordSymbol
+        | ToolKind::Tempo
+        | ToolKind::Pedal(_)
+        | ToolKind::Patch => match place::text_place(score, down, pitch_y as f32) {
+            TextPlace::Object { staffn, .. } => (false, Some(staffn)),
+            TextPlace::Page { .. } => return None,
+        },
         _ => return None,
     };
     let f = place::entry_feedback(score, down, mouse, pitch_y as f32, rest, staffn)?;

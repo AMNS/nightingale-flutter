@@ -52,6 +52,14 @@ pub enum ToolKind {
     Line,
     Tempo,
     Ending,
+    /// A slash in place of a chord, a quarter note long
+    ChordSlash,
+    /// "Ped." or, if false, its end
+    Pedal(bool),
+    /// A MIDI program change, after asking which.
+    Patch,
+    /// Selects all that it is dragged over.
+    Threader,
     /// Nothing happens yet.
     NotYet,
 }
@@ -127,7 +135,7 @@ pub const TOOLS: &[Tool] = &[
     tool(b'S', "sf", Dynamic(15)),
     tool(b'>', "Diminuendo hairpin", Dynamic(22)),
     tool(b'<', "Crescendo hairpin", Dynamic(23)),
-    tool(b'6', "Chord slash", NotYet),
+    tool(b'6', "Chord slash", ToolKind::ChordSlash),
     tool(b'`', "Slur or tie", Slur),
     tool(b'U', "Fermata", Modifier(10)),
     tool(b'u', "Trill", Modifier(11)),
@@ -154,19 +162,19 @@ pub const TOOLS: &[Tool] = &[
     tool(b'5', "Fingering 5", Modifier(5)),
     tool(b'A', "Text", ToolKind::Text),
     tool(b'c', "Rehearsal mark", ToolKind::Rehearsal),
-    tool(b'z', "MIDI patch change", NotYet),
+    tool(b'z', "MIDI patch change", ToolKind::Patch),
     tool(b'7', "Chord symbol", ToolKind::ChordSymbol),
     tool(b'g', "Arpeggio sign", ToolKind::Arpeggio(false)),
     tool(b'G', "Non-arpeggio sign", ToolKind::Arpeggio(true)),
     tool(b'_', "Line", ToolKind::Line),
-    tool(0xB6, "Pedal down", NotYet),
-    tool(0xFA, "Pedal up", NotYet),
+    tool(0xB6, "Pedal down", ToolKind::Pedal(true)),
+    tool(0xFA, "Pedal up", ToolKind::Pedal(false)),
     tool(0x7C, "MIDI pan", NotYet),
     tool(0xB1, "Chord frame", NotYet),
     tool(b'M', "Tempo mark", ToolKind::Tempo),
     tool(b'O', "Space", NotYet),
     tool(b'!', "Ending", ToolKind::Ending),
-    tool(b'd', "Threader", NotYet),
+    tool(b'd', "Threader", ToolKind::Threader),
     tool(b'j', "Drag", Drag),
 ];
 

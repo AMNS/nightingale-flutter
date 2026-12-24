@@ -196,7 +196,7 @@ pub(crate) fn font_index(score: &mut InterpretedScore, name: &str) -> i8 {
 /// The style that rehearsal marks and chord symbols always have.
 pub fn style_for(score: &InterpretedScore, kind: GraphicType) -> Option<TextStyle> {
     let font = match kind {
-        GraphicType::GrRehearsal => FONT_RM,
+        GraphicType::GrRehearsal | GraphicType::GrMidiPatch => FONT_RM,
         GraphicType::GrChordSym => FONT_CS,
         _ => return None,
     };
@@ -342,6 +342,7 @@ pub fn insert_text(
             }
             // Whether to draw parentheses around extensions
             GraphicType::GrChordSym => g.info = new.expanded as i16,
+            GraphicType::GrMidiPatch => g.info = text.parse().unwrap_or(0),
             _ => {}
         }
     }

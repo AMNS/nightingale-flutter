@@ -9,6 +9,10 @@ const int arrowTool = 3;
 const int slurTool = 0x60;
 const int dragTool = 0x6a;
 
+/// Codes of the one that selects what it is dragged over, and of the one for MIDI patches.
+const int threaderTool = 0x64;
+const int patchTool = 0x7A;
+
 /// Codes of the hairpin tools, and of the one that asks how many slashes.
 const int crescendoTool = 0x3C;
 const Set<int> hairpinTools = {crescendoTool, 0x3E};

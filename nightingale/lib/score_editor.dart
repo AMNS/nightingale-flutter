@@ -3,7 +3,7 @@ import 'dart:io' show Directory, File;
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 
-import 'package:flutter/foundation.dart' show Int32List, kDebugMode;
+import 'package:flutter/foundation.dart' show Float64List, Int32List, kDebugMode;
 import 'package:flutter/scheduler.dart' show Ticker;
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
@@ -100,6 +100,9 @@ class _Drag {
   /// Where the mouse was when that was last asked for.
   Offset? pulledTo;
 
+  /// Where the threader has been
+  final List<Offset> path;
+
   /// The line or space it is on, or null away from the system, and what is being heard.
   int? halfLine;
   (int, int)? heard;
@@ -109,7 +112,10 @@ class _Drag {
   int highest = 0;
   int lowest = 0;
 
-  _Drag(this.page, this.down, this.tool) : at = down, pitchY = down.dy;
+  _Drag(this.page, this.down, this.tool)
+    : at = down,
+      pitchY = down.dy,
+      path = [down];
 }
 
 /// The score is being played.
@@ -1345,6 +1351,10 @@ class _ScoreEditorState extends State<ScoreEditor>
       _pulling ??= _pull(drag);
       return;
     }
+    if (drag.tool == threaderTool) {
+      setState(() => drag.path.add(at));
+      return;
+    }
     final keyboard = HardwareKeyboard.instance;
     // Drags with a modifier key are measured in screen pixels.
     final accidental = keyboard.isShiftPressed
@@ -1388,6 +1398,21 @@ class _ScoreEditorState extends State<ScoreEditor>
     if (drag.tool != _tool && drag.tool != dragTool) _pickTool(drag.tool);
     if (textTools.contains(drag.tool)) {
       unawaited(_askAndAddText(drag));
+      return;
+    }
+    if (drag.tool == threaderTool) {
+      _act(
+        () => editorThread(
+          page: drag.page,
+          xs: Float64List.fromList([for (final p in drag.path) p.dx]),
+          ys: Float64List.fromList([for (final p in drag.path) p.dy]),
+          extend: drag.extend,
+        ),
+      );
+      return;
+    }
+    if (drag.tool == patchTool) {
+      unawaited(_addPatch(drag));
       return;
     }
     final asksSlashes = drag.tool == tremoloTool && feedback != null;
@@ -1470,6 +1495,24 @@ class _ScoreEditorState extends State<ScoreEditor>
         ),
       );
     }
+  }
+
+  Future<void> _addPatch(_Drag drag) async {
+    final mouse = MouseDto(
+      page: drag.page,
+      x: drag.down.dx,
+      y: drag.down.dy,
+      pitchY: drag.pitchY,
+      upX: drag.at.dx,
+      upY: drag.at.dy,
+    );
+    var next = 0;
+    await _askThen((_) async {
+      final result = await editorAskPatch(mouse: mouse);
+      next = result.next;
+      return result;
+    });
+    if (next != 0) await _command(next);
   }
 
   /// Enter text, a tempo mark or an ending, after asking what.
@@ -1856,6 +1899,7 @@ class _ScoreEditorState extends State<ScoreEditor>
   /// The line or ending being drawn, once it is long enough to be entered.
   List<Offset> _lines(_Drag drag) {
     final (from, to) = (drag.down, drag.at);
+    if (drag.tool == threaderTool) return List.of(drag.path);
     if (drag.tool == lineTool && (to - from).distance >= 2) return [from, to];
     if (drag.tool == endingTool && (to.dx - from.dx).abs() >= 2) {
       // Two staff spaces up, at the usual size.

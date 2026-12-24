@@ -666,7 +666,8 @@ pub fn sonata_char_to_smufl(ch: u8) -> Option<u32> {
         0xDE => Some(0xE048), // coda (alternate position, used by Briard) -> coda
 
         // Pedal markings (from vars.h symtable[]: GRSusPedalDown at line 263)
-        0xB6 => Some(0xE650), // sustain pedal down "Ped." -> keyboardPedalPed
+        0xB6 | 0xA1 => Some(0xE650), // sustain pedal down "Ped." -> keyboardPedalPed
+        0x2A => Some(0xE655),        // '*' = sustain pedal up -> keyboardPedalUp
 
         // Rest glyphs (MCH_rests[] from vars.h)
         0xE3 => Some(0xE4E2), // rests[0] -> restDoubleWhole (breve)

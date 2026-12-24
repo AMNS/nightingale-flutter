@@ -22,7 +22,8 @@
 - [x] Dynamics, hairpins, articulations, ornaments, fingerings, tremolo (`marks.rs`)
 - [x] Quick redraws: optimized debug builds, fonts kept, unchanged pages skipped
 - [x] Text, rehearsal marks, chord symbols, tempo marks, endings, lines, arpeggios (`texts.rs`)
-- [ ] The other tools: pedal, chord slash, spacer, chord frame, MIDI patch and pan
+- [x] Chord slash, pedal, MIDI patch change and threader tools
+- [ ] The other tools: spacer, chord frame, MIDI pan (the last two are newer than 5.6)
 - [x] Selecting many things at once; deleting them; beaming notes (`select.rs`)
 - [x] Making and removing tuplets (`tuplets.rs`)
 - [x] Insertion point; cut, copy and paste (`clipboard.rs`)
