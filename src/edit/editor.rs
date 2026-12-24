@@ -4,6 +4,7 @@
 //! an edit that cannot be done shows an alert and changes nothing.
 
 pub(crate) mod commands;
+mod notes;
 mod settings;
 mod systems;
 mod view;
@@ -1333,6 +1334,9 @@ impl Editor {
             }
             EditError::NotMacRoman(c) => format!("Nightingale files can't hold the character \u{201c}{c}\u{201d}."),
             EditError::TooLong => "Text can't be longer than 255 characters.".into(),
+            EditError::KeyByDiminishedSecond => {
+                "Nightingale can't transpose key signatures a diminished second.".into()
+            }
             EditError::OldHeader => "This score was saved by an old version of Nightingale, \
                                     and its settings can't be changed yet."
                 .into(),

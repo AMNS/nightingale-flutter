@@ -130,6 +130,23 @@ pub(crate) fn store(score: &mut InterpretedScore, text: &str) -> Result<i32, Edi
     Ok(used as i32)
 }
 
+/// Give a graphic another text.
+pub(super) fn set_text(
+    score: &mut InterpretedScore,
+    graphic: Link,
+    text: &str,
+) -> Result<(), EditError> {
+    let key = score
+        .get(graphic)
+        .map_or(NILINK, |o| o.header.first_sub_obj);
+    let at = store(score, text)?;
+    for g in score.graphics.get_mut(&key).into_iter().flatten() {
+        g.str_offset = at;
+    }
+    score.graphic_strings.insert(key, text.to_string());
+    Ok(())
+}
+
 /// `FontName2Index`: a font's place in the score's table, adding it if need be. If the
 /// table is full, OG uses the font added last.
 pub(crate) fn font_index(score: &mut InterpretedScore, name: &str) -> i8 {

@@ -21,6 +21,7 @@ pub mod form;
 pub mod grace;
 pub mod marks;
 pub mod merge;
+pub mod multivoice;
 pub mod notes;
 pub mod ottavas;
 pub mod pitches;
@@ -33,6 +34,7 @@ pub mod slurs;
 pub mod spans;
 pub mod systems;
 pub mod texts;
+pub mod transpose_key;
 pub mod tuplets;
 
 use crate::accidentals::del_note_fix_accs;
@@ -244,6 +246,8 @@ pub enum EditError {
     Unison(NoteRef),
     /// A rest has no pitch.
     IsRest,
+    /// A key signature can't go up or down a diminished second.
+    KeyByDiminishedSecond,
     /// Double sharps can't go up an augmented unison.
     CantSharpen,
     /// A MIDI note number would be out of range.
@@ -1035,6 +1039,8 @@ mod durations_tests;
 mod mark_tests;
 #[cfg(test)]
 mod merge_tests;
+#[cfg(test)]
+mod note_command_tests;
 #[cfg(test)]
 mod notelist_tests;
 #[cfg(test)]

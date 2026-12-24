@@ -122,6 +122,11 @@ impl Editor {
         }
     }
 
+    #[cfg(test)]
+    pub(crate) fn set_selected(&mut self, selected: Vec<Selected>) {
+        self.selected = selected;
+    }
+
     /// The voices of the things selected that have one
     #[cfg(test)]
     pub(crate) fn selected_voices(&self) -> Vec<i8> {

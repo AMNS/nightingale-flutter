@@ -73,6 +73,11 @@ pub mod code {
     pub const PART_MIDI: i32 = 820;
     /// The second dialog of Define Text Styles
     pub const TEXT_STYLE: i32 = 10506;
+    pub const REALIGN: i32 = 518;
+    pub const MULTIBAR_RESTS: i32 = 606;
+    pub const TRANSPOSE_KEY: i32 = 611;
+    pub const MULTIVOICE: i32 = 620;
+    pub const FANCY_TUPLET: i32 = 1107;
     pub const OCTAVE_SIGN: i32 = 1109;
     pub const TRANSPOSED_SCORE: i32 = 821;
 }
@@ -134,6 +139,11 @@ impl Editor {
             (code::MEASURE_NUMBERS, true),
             (code::PAGE_NUMBERS, true),
             (code::PART_MIDI, true),
+            (code::REALIGN, !self.selected.is_empty()),
+            (code::MULTIBAR_RESTS, self.has_long_rest()),
+            (code::TRANSPOSE_KEY, self.is_before_first()),
+            (code::MULTIVOICE, notes),
+            (code::FANCY_TUPLET, self.fancy_tuplet().is_some()),
             (code::TRANSPOSED_SCORE, true),
             (code::BEAM_BY_BEAT, notes),
             (code::BREAK_BEAM, beamed),
@@ -153,6 +163,10 @@ impl Editor {
             code::ADD_SYSTEM => self.add_system_form(),
             code::FILL_EMPTY => self.fill_form(),
             code::LOOK_AT => self.look_form(),
+            code::MULTIBAR_RESTS => Some(self.multibar_form()),
+            code::TRANSPOSE_KEY => self.transpose_key_form(),
+            code::MULTIVOICE => Some(self.multivoice_form()),
+            code::FANCY_TUPLET => self.fancy_form(),
             code::SCORE_INFO => Some(self.score_info()),
             code::LEFT_END => Some(self.left_end_form()),
             code::TEXT_STYLES => Some(self.text_styles_form()),
@@ -175,6 +189,10 @@ impl Editor {
             code::DOUBLE => self.double(asked),
             code::FILL_EMPTY => self.fill_empty(asked),
             code::LOOK_AT => self.look_at(asked),
+            code::MULTIBAR_RESTS => self.set_multibar_rests(asked),
+            code::TRANSPOSE_KEY => self.transpose_key(asked),
+            code::MULTIVOICE => self.set_multivoice(asked),
+            code::FANCY_TUPLET => self.make_fancy(asked),
             code::SCORE_INFO => self.set_comment(asked),
             code::LEFT_END => self.set_left_end(asked),
             code::TEXT_STYLES => {
@@ -210,6 +228,13 @@ impl Editor {
             }
             code::ADD_SYSTEM => self.add_system(None),
             code::ADD_PAGE => self.add_page(),
+            code::REALIGN => self.realign(),
+            code::TRANSPOSE_KEY => Err(PasteProblem::Alert(
+                "To use Transpose Key, select initial clefs, key signatures, and/or time \
+                 signatures in the first system (and nothing else). Every staff that has any of \
+                 these items selected will be transposed."
+                    .into(),
+            )),
             code::ALL_VOICES
             | code::DURATION_PROBLEMS
             | code::SYNC_LINES
@@ -356,7 +381,7 @@ impl Editor {
     }
 
     /// The syncs, and grace syncs if wanted, with selected notes, by voice and in order.
-    fn selected_syncs(&self, graces: bool) -> BTreeMap<i8, Vec<Link>> {
+    pub(super) fn selected_syncs(&self, graces: bool) -> BTreeMap<i8, Vec<Link>> {
         let score = self.score();
         let mut found = BTreeMap::<i8, Vec<Link>>::new();
         let chosen: std::collections::HashSet<(Link, usize)> = self
@@ -833,7 +858,7 @@ impl Editor {
 }
 
 /// Respace the measures that something has changed in.
-fn respace(score: &mut InterpretedScore, syncs: &[Link]) {
+pub(super) fn respace(score: &mut InterpretedScore, syncs: &[Link]) {
     for measure in ottavas::measures_of(score, syncs) {
         crate::respace::respace_measure(score, measure);
     }

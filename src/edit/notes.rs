@@ -117,6 +117,15 @@ fn y_move_dots(half_ln: i16, role: VoiceRole, stem_down: bool) -> u8 {
     }
 }
 
+/// `voiceTab[voice].voiceRole = role`
+pub(super) fn set_voice_role(score: &mut InterpretedScore, voice: i8, role: u8) {
+    let raw = score.score_header_raw.as_mut();
+    let at = VOICE_TAB_OFFSET + 2 * voice.max(0) as usize + 1;
+    if let Some(entry) = raw.and_then(|h| h.get_mut(at)) {
+        *entry = role << 5 | *entry & 0x1f;
+    }
+}
+
 /// `GetLineAugDotPos`: above the line, but below for a lower voice.
 pub(super) fn line_dot_pos(role: VoiceRole, stem_down: bool) -> u8 {
     match role {
@@ -410,6 +419,16 @@ pub(super) fn arrange_chord(
 
 /// `FixAugDotPos`: put the dots of one voice of a sync where they go.
 pub(super) fn fix_dots(score: &mut InterpretedScore, sync: Link, voice: i8) {
+    fix_dots_as(score, sync, voice, None);
+}
+
+/// The same, as for this role instead of the voice's own, if one is given.
+pub(super) fn fix_dots_as(
+    score: &mut InterpretedScore,
+    sync: Link,
+    voice: i8,
+    role: Option<VoiceRole>,
+) {
     let key = score.get(sync).map_or(NILINK, |o| o.header.first_sub_obj);
     let notes = score.notes.get(&key).into_iter().flatten();
     let ours = notes.filter(|n| n.voice == voice);
@@ -422,7 +441,7 @@ pub(super) fn fix_dots(score: &mut InterpretedScore, sync: Link, voice: i8) {
     };
     let (staffn, stem_down) = (main.header.staffn, main.ystem > main.yd);
     let ctx = get_context_at(score, sync, staffn);
-    let role = voice_role(score, voice, staffn);
+    let role = role.unwrap_or_else(|| voice_role(score, voice, staffn));
     for n in score.notes.get_mut(&key).into_iter().flatten() {
         if n.voice == voice && !n.rest {
             n.y_move_dots = y_move_dots(staff_half_ln(n, &ctx), role, stem_down);

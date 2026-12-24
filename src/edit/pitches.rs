@@ -196,7 +196,16 @@ fn sounding_acc(score: &InterpretedScore, at: NoteRef) -> u8 {
     let Some(n) = note(score, at) else {
         return AC_NATURAL;
     };
-    let usual = effective_acc(score, at.sync, n);
+    let mut usual = effective_acc(score, at.sync, n);
+    if n.accident == 0 {
+        // A unison in another voice can have the accidental for both.
+        let same = |o: &&ANote| {
+            let place = o.header.staffn == n.header.staffn && o.yqpit == n.yqpit;
+            place && !o.rest && o.accident != 0 && o.note_num == n.note_num
+        };
+        let other = notes_at(score, at.sync).and_then(|all| all.iter().find(same));
+        usual = other.map_or(usual, |o| o.accident);
+    }
     if !n.tied_l || n.accident != 0 {
         return usual;
     }
@@ -280,7 +289,7 @@ pub fn change_pitches(
         };
         let (text, ok) = change_chord_symbol(text, change);
         simplified.chord_symbols += !ok as usize;
-        score.graphic_strings.insert(key, text);
+        super::texts::set_text(score, link, &text)?;
     }
     Ok(simplified)
 }
