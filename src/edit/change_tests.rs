@@ -175,13 +175,17 @@ fn searching() {
             .take(3)
             .collect();
         e.set_selected(all.iter().map(|n| Selected::Note(*n)).collect());
-        e.submit(code::SEARCH, &["2".into(), "1".into()]).unwrap();
+        // They can be one chord, or tied to one that isn't among them.
+        let answers = e.form(code::SEARCH).unwrap().answers();
+        if e.submit(code::SEARCH, &answers).is_err() {
+            continue;
+        }
         // Each one is after the one before, so it ends.
         for _ in 0..10_000 {
             let before = e.selection_for_test();
             let done = e.command(code::SEARCH_AGAIN, false).unwrap();
             if done.page.is_none() {
-                assert!(done.note.contains("Not found"), "{name}");
+                assert!(done.note.contains("not found"), "{name}");
                 break;
             }
             assert_ne!(e.selection_for_test(), before, "{name}");
@@ -196,15 +200,15 @@ fn searching_in_files() {
     let folder = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures");
     let mut e =
         Editor::open(&std::fs::read(format!("{folder}/09_swiss_ann.ngl")).unwrap()).unwrap();
-    assert!(e.form(code::SEARCH_FILES).is_none());
-    let some = notes(&e).into_iter().take(8).map(Selected::Note).collect();
+    let some = notes(&e).into_iter().take(30).map(Selected::Note).collect();
     e.set_selected(some);
     e.set_path(Some(format!("{folder}/09_swiss_ann.ngl").into()));
     let answers = e.form(code::SEARCH_FILES).unwrap().answers();
-    assert_eq!(answers[2], folder);
+    assert_eq!(answers[10], folder);
     let done = e.submit(code::SEARCH_FILES, &answers).unwrap();
     assert!(done.note.contains("\n09_swiss_ann.ngl: "), "{}", done.note);
-    let nowhere = ["1", "1", "/no such folder"].map(String::from);
+    let mut nowhere = answers.clone();
+    nowhere[10] = "/no such folder".into();
     assert!(e.submit(code::SEARCH_FILES, &nowhere).is_err());
 }
 

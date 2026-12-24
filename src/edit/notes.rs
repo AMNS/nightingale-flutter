@@ -14,14 +14,12 @@ use crate::ngl::interpret::{InterpretedScore, ObjData};
 use crate::obj_types::{ANote, Context, SubObjHeader};
 use crate::objects::{arrange_chord_notes, VoiceRole};
 use crate::pitch_utils::{clef_middle_c_half_ln, pitch_to_midi, qd2half_ln, NOTE_OFFSET};
+use crate::prefs;
 use crate::time_stamps::{end_meas_search, measure_of, time_sig_at, time_sig_dur};
 use crate::utility::{calc_ystem, nflags, DFLT_XMOVEACC};
 
 // From the CNFG resource of the Nightingale 5.6 application, which overrides the
 // fallback values in Initialize.cp. In quarter-spaces, or as noted.
-pub(super) const STEMLEN_NORMAL: i16 = 14;
-pub(super) const STEMLEN_2V: i16 = 12;
-const STEMLEN_OUTSIDE: i16 = 11;
 pub(super) const LEGATO_PCT: i32 = 95;
 const NOTEOFF_VELOCITY: u8 = 64;
 const REST_MV_OFFSET: i16 = 4; // half-spaces
@@ -82,11 +80,13 @@ fn stem_len(half_ln: i16, stem_down: bool, role: VoiceRole, ctx: &Context) -> i1
     } else {
         half_ln < 0
     };
-    match (role, outside) {
-        (VoiceRole::Single, _) => STEMLEN_NORMAL,
-        (_, true) => STEMLEN_OUTSIDE,
-        (_, false) => STEMLEN_2V,
-    }
+    let engraving = prefs::with(|p| p.engraving);
+    let len = match (role, outside) {
+        (VoiceRole::Single, _) => engraving.stem,
+        (_, true) => engraving.stem_outside,
+        (_, false) => engraving.stem_two_voices,
+    };
+    len as i16
 }
 
 /// `GetNoteYStem`: stem end for a note that is not in a chord or beamed.

@@ -80,6 +80,8 @@ pub struct LineWidths {
     pub ledger: i32,
     pub stem: i32,
     pub barline: i32,
+    /// Slurs and ties, in the middle: `config.slurMidLW`
+    pub slur: i32,
 }
 
 impl Default for LineWidths {
@@ -89,6 +91,39 @@ impl Default for LineWidths {
             ledger: 13,
             stem: 8,
             barline: 10,
+            slur: 30,
+        }
+    }
+}
+
+/// How notes are engraved. These are in effect whenever something is engraved anew.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Engraving {
+    /// Lengths of stems, in quarters of a space: `config.stemLenNormal`, `config.stemLen2v` and
+    /// `config.stemLenOutside`, for two voices on a staff, and `config.stemLenGrace`
+    pub stem: i32,
+    pub stem_two_voices: i32,
+    pub stem_outside: i32,
+    pub stem_grace: i32,
+    /// `config.relBeamSlope`, in percent of the slope from the first note to the last
+    pub beam_slope: i32,
+    /// `config.spAfterBar`, in eighths of a space
+    pub space_after_bar: i32,
+    /// `config.hAccStep`: how far accidentals of a chord are moved to avoid each other
+    pub accidental_offset: i32,
+}
+
+impl Default for Engraving {
+    fn default() -> Self {
+        Self {
+            stem: 14,
+            stem_two_voices: 12,
+            stem_outside: 11,
+            stem_grace: 10,
+            beam_slope: 25,
+            space_after_bar: 12,
+            accidental_offset: 4,
         }
     }
 }
@@ -152,6 +187,7 @@ pub struct Preferences {
     /// `config.makeBackup`
     pub backup: bool,
     pub line_widths: LineWidths,
+    pub engraving: Engraving,
     pub velocities: Velocities,
     pub modifiers: Modifiers,
     /// `config.useModNREffects`
@@ -167,6 +203,7 @@ impl Default for Preferences {
             staff_size: 5,
             backup: false,
             line_widths: LineWidths::default(),
+            engraving: Engraving::default(),
             velocities: Velocities::default(),
             modifiers: Modifiers::default(),
             use_modifiers: true,

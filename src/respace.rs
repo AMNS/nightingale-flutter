@@ -46,6 +46,56 @@ fn space_map(score: &InterpretedScore) -> [f32; 9] {
     map
 }
 
+/// The spacing tables that come with Nightingale (its 'SPTB' resources) after its own: their
+/// numbers, names and the space for each duration from a 128th to a breve, in hundredths of a
+/// space
+pub(crate) const SPACE_TABLES: [(i16, &str, [i32; 9]); 7] = [
+    (
+        0,
+        "(Nightingale's own)",
+        [62, 100, 162, 250, 375, 550, 800, 1150, 1625],
+    ),
+    (
+        131,
+        "Ross & Gomberg",
+        [62, 100, 162, 225, 300, 400, 525, 775, 1150],
+    ),
+    (
+        132,
+        "Fibonacci",
+        [62, 100, 162, 262, 425, 687, 1112, 1800, 2912],
+    ),
+    (
+        134,
+        "Proportional",
+        [40, 80, 160, 320, 640, 1280, 2560, 5120, 10240],
+    ),
+    (
+        135,
+        "Renaissance",
+        [40, 40, 62, 100, 162, 240, 350, 500, 700],
+    ),
+    (
+        136,
+        "Pop/size 5",
+        [20, 40, 80, 160, 320, 640, 1280, 2560, 5120],
+    ),
+    (
+        137,
+        "Pop/size 1",
+        [13, 26, 52, 104, 208, 416, 832, 1664, 3328],
+    ),
+];
+
+/// `FillSpaceMap`: what a score with one of these tables has as its `spaceMap`
+pub(crate) fn space_table(number: i16) -> [i32; 9] {
+    let table = SPACE_TABLES.iter().skip(1).find(|t| t.0 == number);
+    match table {
+        Some((_, _, map)) => map.map(|s| (8.0 * s as f64 / 100.0) as i32),
+        None => IDEAL_SPACE_MAP.map(|s| (s * STD_LINEHT_F) as i32),
+    }
+}
+
 /// Whether noteheads are graphs, which are of other widths.
 pub(crate) fn has_graphs(score: &InterpretedScore) -> bool {
     GraphMode::of(score) == GraphMode::NoteheadGraphs
@@ -266,7 +316,10 @@ pub fn measure_positions(score: &InterpretedScore, measure: Link) -> (Vec<(Link,
 
 /// `measure_positions`, with `percent` of the normal space for durations.
 fn positions_at(score: &InterpretedScore, measure: Link, percent: i32) -> (Vec<(Link, i16)>, i16) {
-    let config = SpacingConfig::SHIPPED;
+    let config = SpacingConfig {
+        sp_after_bar: crate::prefs::with(|p| p.engraving.space_after_bar) as i16,
+        ..SpacingConfig::SHIPPED
+    };
     let bar_right = extents(score, measure)
         .values()
         .next()

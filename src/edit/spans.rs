@@ -8,7 +8,7 @@
 //!
 //! A beam that goes on in the next system is two objects, each with the notes of one system.
 
-use super::notes::{fix_sync_voice, set_beamed_ystem, voice_role, STEMLEN_2V, STEMLEN_NORMAL};
+use super::notes::{fix_sync_voice, set_beamed_ystem, voice_role};
 use super::{insert_object, unlink, EditError};
 use crate::basic_types::{Ddist, Link, NILINK};
 use crate::context::get_context_at;
@@ -17,12 +17,10 @@ use crate::draw::draw_beam::{analyze, flag_leading};
 use crate::ngl::interpret::{InterpretedScore, ObjData};
 use crate::obj_types::{ANote, ANoteBeam, ANoteOttava, BeamSet, Context, ExtObjHeader};
 use crate::objects::VoiceRole;
+use crate::prefs;
 use crate::time_stamps::measure_of;
 use crate::utility::{calc_ystem, nflags};
 use std::collections::HashSet;
-
-/// `config.relBeamSlope` in the 5.6 application's CNFG resource, in percent.
-const REL_BEAM_SLOPE: f64 = 25.0;
 
 /// The beam, tuplet and octave sign that cover a place, if any.
 #[derive(Debug, Default, Clone, Copy, PartialEq)]
@@ -501,10 +499,11 @@ pub fn slant_beam(score: &mut InterpretedScore, beam: Link, role: Option<VoiceRo
         return;
     };
     let ctx = get_context_at(score, first, staffn);
+    let engraving = prefs::with(|p| p.engraving);
     let stem_len = match role {
-        VoiceRole::Single => STEMLEN_NORMAL,
-        _ => STEMLEN_2V,
-    };
+        VoiceRole::Single => engraving.stem,
+        _ => engraving.stem_two_voices,
+    } as i16;
 
     let heads: Vec<(Link, Ddist, i8)> = syncs
         .iter()
@@ -548,7 +547,7 @@ pub fn slant_beam(score: &mut InterpretedScore, beam: Link, role: Option<VoiceRo
         lay_stems(score, beam, level, level, false);
         return;
     }
-    let slope = (end_of(first) - end_of(last)) as f64 * REL_BEAM_SLOPE / 100.0;
+    let slope = (end_of(first) - end_of(last)) as f64 * engraving.beam_slope as f64 / 100.0;
     let xd = |link: Link| score.get(link).map_or(0, |o| o.header.xd as i32);
     let sys_xd = |link: Link| xd(link) + measure_of(score, link).map_or(0, xd);
     let start = sys_xd(first);
