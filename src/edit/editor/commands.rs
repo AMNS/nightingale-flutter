@@ -1005,8 +1005,17 @@ mod tests {
     #[test]
     fn commands_are_offered_when_they_do_something() {
         let mut editor = open("wedding_12_swiss_ann");
-        let on_selection =
-            |&c: &i32| c >= 600 && ![code::TRANSPOSED_SCORE, code::FILL_EMPTY].contains(&c);
+        // Those for the whole score, and the View menu's
+        let always = |c: i32| {
+            let whole = [
+                code::TRANSPOSED_SCORE,
+                code::FILL_EMPTY,
+                code::PART_MIDI,
+                code::TRANSPOSE_KEY,
+            ];
+            whole.contains(&c) || c / 100 == 7
+        };
+        let on_selection = |&c: &i32| c >= 600 && !always(c);
         assert!(!editor.commands().iter().any(on_selection));
         for system in systems(editor.score()) {
             let measures = reformat::measures_in(editor.score(), system);
