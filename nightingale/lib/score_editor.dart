@@ -210,6 +210,7 @@ class _ScoreEditorState extends State<ScoreEditor>
     names: const [],
     canPaste: false,
     hasNotes: false,
+    canBeam: false,
     hasBeamed: false,
     hasTupled: false,
     hasOctaveSigns: false,
@@ -363,7 +364,7 @@ class _ScoreEditorState extends State<ScoreEditor>
         checked: _byPosition,
       ),
       Command.beam: MenuCommand(
-        when(_state.hasNotes, editorBeam),
+        when(_state.canBeam, editorBeam),
         text: _state.hasBeamed ? 'Unbeam Notes' : 'Beam Notes',
       ),
       Command.tuplet: MenuCommand(
@@ -1902,7 +1903,9 @@ class _ScoreEditorState extends State<ScoreEditor>
 
   /// What the arrow has passed over, once it has moved sideways.
   Rect? _wipe(_Drag drag) {
-    if (drag.tool != arrowTool || drag.symbol) return null;
+    if (drag.tool != arrowTool && drag.tool != spaceTool || drag.symbol) {
+      return null;
+    }
     // Staves and margins are dragged up and down too.
     final moved = _state.mode == 0
         ? (drag.at.dx - drag.down.dx).abs()

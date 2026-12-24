@@ -127,6 +127,10 @@ impl Editor {
                 (Selected::Sign(s), Some(ObjData::TimeSig(_))) => all.times.push(*s),
                 (Selected::Mark(MarkRef::Slur(l, i)), _) => all.slurs.push((*l, *i)),
                 (Selected::Mark(MarkRef::Dynamic(l)), _) => all.dynamics.push(*l),
+                (Selected::Mark(MarkRef::Span(l)), Some(ObjData::Tuplet(_))) => {
+                    all.tuplets.push(*l)
+                }
+                (Selected::Mark(MarkRef::Span(l)), Some(ObjData::BeamSet(_))) => all.beams.push(*l),
                 (Selected::Mark(MarkRef::Text(l)), Some(ObjData::Tempo(_))) => all.tempos.push(*l),
                 (Selected::Mark(MarkRef::Text(l)), Some(ObjData::Graphic(g))) => {
                     let is = |kind: GraphicType| g.graphic_type == kind as i8;
@@ -147,7 +151,7 @@ impl Editor {
                 _ => {}
             }
         }
-        // Tuplets and beams can't be selected here, so it is those of the notes.
+        // Tuplets and beams aren't selected with their notes here, as they are in OG.
         if !all.notes.is_empty() {
             let syncs: std::collections::HashSet<(Link, i8)> = all
                 .notes
@@ -160,8 +164,14 @@ impl Editor {
                     inside.any(|s| syncs.contains(&(s, voice)))
                 };
                 match &o.data {
-                    ObjData::Tuplet(t) if has(t.voice) => all.tuplets.push(o.index),
-                    ObjData::BeamSet(b) if b.grace == 0 && has(b.voice) => all.beams.push(o.index),
+                    ObjData::Tuplet(t) if has(t.voice) && !all.tuplets.contains(&o.index) => {
+                        all.tuplets.push(o.index)
+                    }
+                    ObjData::BeamSet(b)
+                        if b.grace == 0 && has(b.voice) && !all.beams.contains(&o.index) =>
+                    {
+                        all.beams.push(o.index)
+                    }
                     _ => {}
                 }
             }

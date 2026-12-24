@@ -11,10 +11,10 @@ use super::{attached, find_insert_pt, insert_object, spans, unlink, EditError, N
 use crate::accidentals::{del_note_fix_accs, ins_note_fix_accs};
 use crate::basic_types::{Ddist, Link, NILINK};
 use crate::context::get_context_at;
-use crate::defs::GRSYNC_TYPE;
+use crate::defs::{BEAMSET_TYPE, GRSYNC_TYPE, QTR_L_DUR};
 use crate::duration::simple_l_dur;
 use crate::ngl::interpret::{InterpretedScore, ObjData};
-use crate::obj_types::{ANote, Context, GrSync};
+use crate::obj_types::{ANote, ANoteBeam, BeamSet, Context, ExtObjHeader, GrSync};
 use crate::pitch_utils::{clef_middle_c_half_ln, pitch_to_midi, qd2half_ln, NOTE_OFFSET};
 use crate::respace::respace_measure;
 use crate::time_stamps::{end_meas_search, measure_of};
@@ -125,6 +125,115 @@ pub(super) fn remove_beam(
         }
         fix_grace_voice(score, sync, voice);
     }
+}
+
+/// `CreateGRBeams`: put a beam over grace notes, given all that are selected in a voice. There
+/// has to be more than one sync, in one measure, all of the same duration, on the same staff and
+/// with none in between that is left out. Returns whether that was possible.
+pub(super) fn beam(score: &mut InterpretedScore, syncs: &[Link], voice: i8) -> bool {
+    let all: Vec<Link> = score.walk().map(|o| o.index).collect();
+    let first = all.iter().position(|l| syncs.contains(l));
+    let last = all.iter().rposition(|l| syncs.contains(l));
+    let (Some(first), Some(last)) = (first, last) else {
+        return false;
+    };
+    let in_voice = |link: Link| {
+        let notes = score
+            .grnotes
+            .get(&key_of(score, link))
+            .into_iter()
+            .flatten();
+        notes.filter(|n| n.voice == voice).collect::<Vec<_>>()
+    };
+    let inside = all[first..=last].iter().copied();
+    let inside: Vec<Link> = inside
+        .filter(|&l| is_grace(score, l) && !in_voice(l).is_empty())
+        .collect();
+    let notes: Vec<&ANote> = inside.iter().flat_map(|&l| in_voice(l)).collect();
+    let (l_dur, staffn) = match notes.first() {
+        Some(n) => (n.header.sub_type, n.header.staffn),
+        None => return false,
+    };
+    let fits = |n: &&ANote| {
+        !n.beamed
+            && nflags(n.header.sub_type) > 0
+            && (n.header.sub_type, n.header.staffn) == (l_dur, staffn)
+    };
+    let same_measure = measure_of(score, all[first]) == measure_of(score, all[last]);
+    let all_chosen = inside.iter().all(|l| syncs.contains(l));
+    if inside.len() < 2 || !same_measure || !all_chosen || !notes.iter().all(fits) {
+        return false;
+    }
+    // CalcGRBeamYLevel: level, and above the notes
+    let ctx = get_context_at(score, inside[0], staffn);
+    let stems = notes.iter().flat_map(|n| {
+        let to = |l_dur| grace_ystem(n.yd, l_dur, &ctx, true);
+        [to(l_dur), to(QTR_L_DUR)]
+    });
+    let ystem = stems.min().unwrap_or(0);
+
+    let flags = nflags(l_dur) as i8;
+    let ends = inside.len() - 1;
+    let subs = inside.iter().enumerate().map(|(i, &bp_sync)| ANoteBeam {
+        next: NILINK,
+        bp_sync,
+        startend: match i {
+            0 => flags,
+            i if i == ends => -flags,
+            _ => 0,
+        },
+        fracs: 0,
+        frac_go_left: 0,
+        filler: 0,
+    });
+    let subs: Vec<ANoteBeam> = subs.collect();
+    let key = score.notebeams.keys().max().map_or(1, |k| k + 1);
+    insert_object(score, inside[0], BEAMSET_TYPE, key, subs.len(), |header| {
+        ObjData::BeamSet(BeamSet {
+            header,
+            ext_header: ExtObjHeader { staffn },
+            voice,
+            thin: 0,
+            beam_rests: 0,
+            feather: 0,
+            grace: 1,
+            first_system: 0,
+            cross_staff: 0,
+            cross_system: 0,
+        })
+    });
+    score.notebeams.insert(key, subs);
+    // SetBeamGRNoteStems: of a chord, the lowest note has the stem.
+    for link in inside {
+        let notes = score.grnotes.get_mut(&key_of(score, link));
+        let mut ours: Vec<&mut ANote> = Vec::new();
+        ours.extend(notes.into_iter().flatten().filter(|n| n.voice == voice));
+        let lowest = ours.iter().map(|n| n.yd).max().unwrap_or(0);
+        for n in ours {
+            n.beamed = true;
+            n.ystem = if n.yd == lowest { ystem } else { n.yd };
+        }
+    }
+    true
+}
+
+/// `GRUnbeamx`: take grace notes out of their beams, and beam again what is left on either
+/// side. Returns whether there were any.
+pub(super) fn unbeam(score: &mut InterpretedScore, syncs: &[Link], voice: i8) -> bool {
+    let mut any = false;
+    for found in grace_beams(score, voice) {
+        let inside = found.1.clone();
+        let first = inside.iter().position(|s| syncs.contains(s));
+        let last = inside.iter().rposition(|s| syncs.contains(s));
+        let (Some(first), Some(last)) = (first, last) else {
+            continue;
+        };
+        any = true;
+        remove_beam(score, found, voice);
+        beam(score, &inside[..first], voice);
+        beam(score, &inside[last + 1..], voice);
+    }
+    any
 }
 
 /// Put a grace note on a line or space: its height, pitch and accidental.

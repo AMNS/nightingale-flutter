@@ -234,7 +234,10 @@ fn extents(score: &InterpretedScore, link: Link) -> BTreeMap<i8, Extent> {
             subs.map(|r| on(r.header.staffn, LINE / 2, 5 * LINE / 2))
                 .collect()
         }
-        ObjData::Spacer(s) => [on(s.ext_header.staffn, 0, s.sp_width)].into(),
+        ObjData::Spacer(s) => {
+            let staves = crate::draw::helpers::count_staves(score) as i8;
+            (1..=staves).map(|n| on(n, 0, s.sp_width)).collect()
+        }
         _ => BTreeMap::new(),
     }
 }

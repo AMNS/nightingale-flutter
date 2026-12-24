@@ -98,7 +98,10 @@ impl Editor {
     pub fn nudge(&mut self, right: i32, down: i32, zoom: f64) -> Result<Done, PasteProblem> {
         let things: Vec<Thing> = match self.shaping {
             Some(thing) => vec![thing],
-            None => self.selected.iter().map(|s| Thing::Item(*s)).collect(),
+            None => {
+                let all = self.selected.iter();
+                all.map(|s| drag::thing_of(self.score(), *s)).collect()
+            }
         };
         let one = things.windows(2).all(|t| t[0].link() == t[1].link());
         if self.mode() != 0 || self.is_stepping() || self.is_taking() || things.is_empty() || !one {

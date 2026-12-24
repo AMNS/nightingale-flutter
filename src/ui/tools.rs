@@ -60,6 +60,8 @@ pub enum ToolKind {
     Patch,
     /// A MIDI pan setting, after asking where to.
     Pan,
+    /// Space as wide as it is dragged, on the staves it is dragged over
+    Space,
     /// Selects all that it is dragged over.
     Threader,
     /// Nothing happens yet.
@@ -174,7 +176,7 @@ pub const TOOLS: &[Tool] = &[
     tool(0x7C, "MIDI pan", ToolKind::Pan),
     tool(0xB1, "Chord frame", NotYet),
     tool(b'M', "Tempo mark", ToolKind::Tempo),
-    tool(b'O', "Space", NotYet),
+    tool(b'O', "Space", ToolKind::Space),
     tool(b'!', "Ending", ToolKind::Ending),
     tool(b'd', "Threader", ToolKind::Threader),
     tool(b'j', "Drag", Drag),

@@ -6,10 +6,11 @@ use crate::basic_types::{Ddist, NILINK};
 use crate::context::get_context_at;
 use crate::edit::form::{Answers, Form};
 use crate::edit::notes::part_and_voice;
+use crate::edit::place::notes_of;
 use crate::edit::select::Selected;
 use crate::edit::{note_at, MarkRef, NoteRef};
 use crate::ngl::interpret::{InterpretedScore, ObjData};
-use crate::obj_types::{AModNr, ANote};
+use crate::obj_types::{AModNr, ANote, GraphicType};
 
 /// `XSTD_OFFSET`
 const NO_OFFSET: i32 = 16;
@@ -102,11 +103,167 @@ const ALL: [Distance; 7] = [
     ("Vertical", group_down),
 ];
 
+/// What else there is to see and change about something: numbers, with the least and most
+/// they can be, and distances.
+trait Details {
+    fn number(&mut self, label: &str, value: i32, least: i32, most: i32) -> i32;
+    fn distance(&mut self, label: &str, value: &mut Ddist);
+}
+
+/// Puts them in a dialog
+struct Shown {
+    form: Form,
+    unit: f64,
+}
+
+impl Details for Shown {
+    fn number(&mut self, label: &str, value: i32, least: i32, most: i32) -> i32 {
+        let form = std::mem::replace(&mut self.form, Form::new(""));
+        self.form = form.number(label, value, least, most);
+        value
+    }
+
+    fn distance(&mut self, label: &str, value: &mut Ddist) {
+        let form = std::mem::replace(&mut self.form, Form::new(""));
+        let form = form.decimal(label, shown(*value, self.unit), f64::MIN, f64::MAX);
+        self.form = form.after("q-s");
+    }
+}
+
+/// Sets them to the answers
+struct Set<'a, 'b> {
+    asked: &'a mut Answers<'b>,
+    unit: f64,
+}
+
+impl Details for Set<'_, '_> {
+    fn number(&mut self, _: &str, _: i32, least: i32, most: i32) -> i32 {
+        self.asked.number().clamp(least, most)
+    }
+
+    fn distance(&mut self, _: &str, value: &mut Ddist) {
+        set_distance(value, self.asked.decimal(), self.unit);
+    }
+}
+
+/// In quarter-spaces, as it is shown
+fn shown(d: Ddist, unit: f64) -> f64 {
+    (d as f64 / unit * 100.0).round() / 100.0
+}
+
+/// Set a distance, unless it is still as it was shown: that is rounded.
+fn set_distance(d: &mut Ddist, new: f64, unit: f64) {
+    if (new - shown(*d, unit)).abs() > 0.001 {
+        let most = i16::MAX as f64;
+        *d = (new * unit).round().clamp(-most, most) as Ddist;
+    }
+}
+
+/// The parts of `GenInfoDialog` and `ExtendInfoDialog` that are different for each kind of
+/// object
+fn details(score: &mut InterpretedScore, what: &Selected, with: &mut dyn Details) {
+    let link = what.link();
+    let Some(at) = score.objects.iter().position(|o| o.index == link) else {
+        return;
+    };
+    let key = score.objects[at].header.first_sub_obj;
+    let staffn = match what {
+        Selected::Note(_) | Selected::Mark(MarkRef::Modifier(..)) => return,
+        Selected::Sign(s) => s.staves.0,
+        Selected::Mark(_) => 0,
+    };
+    let is_on = |on: bool| on as i32;
+    match &mut score.objects[at].data {
+        ObjData::Measure(_) => {
+            let subs = score.measures.get_mut(&key).into_iter().flatten();
+            let mut subs: Vec<_> = subs.collect();
+            let Some(first) = subs.first() else { return };
+            let kind = first.header.sub_type;
+            let (x, y) = (first.x_mn_std_offset as i32, first.y_mn_std_offset as i32);
+            let new = with.number("Barline type", kind as i32, 1, 7) as i8;
+            // BAR_HEAVYDBL is not supported.
+            let new = if new == 4 { kind } else { new };
+            let x = with.number("MeasNum H", x, -128, 127);
+            let y = with.number("MeasNum V", y, -128, 127);
+            subs.iter_mut().for_each(|m| m.header.sub_type = new);
+            (subs[0].x_mn_std_offset, subs[0].y_mn_std_offset) = (x as _, y as _);
+        }
+        ObjData::Clef(_) => {
+            let mut subs = score.clefs.get_mut(&key).into_iter().flatten();
+            if let Some(c) = subs.find(|c| c.header.staffn == staffn) {
+                c.small = with.number("Small", c.small as i32, 0, 1) as _;
+            }
+        }
+        ObjData::TimeSig(_) => {
+            let mut subs = score.timesigs.get_mut(&key).into_iter().flatten();
+            if let Some(t) = subs.find(|t| t.header.staffn == staffn) {
+                let kind = t.header.sub_type as i32;
+                t.header.sub_type = with.number("Time sig. type", kind, 1, 10) as i8;
+            }
+        }
+        ObjData::Dynamic(d) => {
+            let hairpin = d.last_sync_l != NILINK;
+            for d in score.dynamics.get_mut(&key).into_iter().flatten().take(1) {
+                if hairpin {
+                    d.mouth_width = with.number("Mouth width", d.mouth_width as i32, 0, 31) as _;
+                    d.other_width = with.number("Other width", d.other_width as i32, 0, 31) as _;
+                } else {
+                    d.small = with.number("Small", d.small as i32, 0, 1) as _;
+                }
+            }
+        }
+        ObjData::Graphic(g) if g.graphic_type == GraphicType::GrArpeggio as i8 => {
+            g.info = with.number("Height", g.info as i32, 1, 999) as i16;
+        }
+        ObjData::Graphic(g) if g.graphic_type == GraphicType::GrDraw as i8 => {
+            g.gu_thickness = with.number("Thickness", g.gu_thickness as i32, 1, 127) as _;
+            with.distance("Right end H", &mut g.info);
+            with.distance("Right end V", &mut g.info2);
+        }
+        ObjData::BeamSet(b) => b.thin = with.number("Thin", b.thin as i32, 0, 1) as _,
+        ObjData::Slur(_) => {
+            let Selected::Mark(MarkRef::Slur(_, i)) = what else {
+                return;
+            };
+            let sub = score.slurs.get_mut(&key).and_then(|s| s.get_mut(*i));
+            if let Some(s) = sub {
+                s.dashed = with.number("Dashed", is_on(s.dashed), 0, 1) != 0;
+            }
+        }
+        ObjData::Spacer(s) => {
+            s.sp_width = with.number("Space width", s.sp_width as i32, 1, 999) as _
+        }
+        ObjData::Ending(e) => {
+            with.distance("Right End H", &mut e.endxd);
+            let most = crate::draw::draw_object::ENDING_LABELS.len() as i32 - 1;
+            e.end_num = with.number("String number", e.end_num as i32, 0, most) as _;
+        }
+        ObjData::Ottava(o) => {
+            with.distance("Left Horiz.", &mut o.xd_first);
+            with.distance("Vertical", &mut o.yd_first);
+            o.yd_last = o.yd_first;
+            with.distance("Right Horiz.", &mut o.xd_last);
+            o.no_cutoff = with.number("noCutoff", o.no_cutoff as i32, 0, 1) as _;
+        }
+        ObjData::Tuplet(t) => {
+            with.distance("Left Horiz.", &mut t.xd_first);
+            with.distance("Left Vert.", &mut t.yd_first);
+            with.distance("Right Horiz.", &mut t.xd_last);
+            with.distance("Right Vert.", &mut t.yd_last);
+            t.num_vis = with.number("accNum vis?", t.num_vis as i32, 0, 1) as _;
+            t.brack_vis = with.number("Bracket vis?", t.brack_vis as i32, 0, 1) as _;
+        }
+        _ => {}
+    }
+}
+
 /// Which of them something has
 fn distances(score: &InterpretedScore, what: &Selected) -> &'static [usize] {
     match (what, score.get(what.link()).map(|o| &o.data)) {
         (Selected::Note(_), _) => &[0, 1, 2, 5],
         (Selected::Mark(MarkRef::Slur(..)), _) => &[1, 2, 3, 4],
+        (Selected::Mark(MarkRef::Span(_)), _) => &[],
+        (Selected::Mark(MarkRef::Space(_)), _) => &[0],
         (Selected::Mark(MarkRef::Dynamic(_)), Some(ObjData::Dynamic(d))) => {
             match d.last_sync_l != NILINK {
                 true => &[0, 2, 3, 4],
@@ -179,6 +336,15 @@ impl Editor {
     }
 
     fn staff_of_selected(&self, what: &Selected) -> i8 {
+        if let Selected::Mark(MarkRef::Span(link)) = what {
+            let staffn = match self.score().get(*link).map(|o| &o.data) {
+                Some(ObjData::Tuplet(t)) => t.ext_header.staffn,
+                Some(ObjData::Ottava(o)) => o.ext_header.staffn,
+                Some(ObjData::BeamSet(b)) => b.ext_header.staffn,
+                _ => 1,
+            };
+            return staffn.max(1);
+        }
         let items = crate::edit::select::items(self.score(), None);
         let item = items.iter().find(|i| i.what == *what);
         item.map_or(1, |i| i.staffn).max(1)
@@ -199,7 +365,9 @@ impl Editor {
         let unit = self.unit(&what);
         let kind = match (&what, &score.get(what.link())?.data) {
             (Selected::Note(n), data) => {
-                let rest = note_at(&score, *n).is_ok_and(|n| n.rest);
+                let rest = notes_of(&score, n.sync)
+                    .get(n.index)
+                    .is_some_and(|n| n.rest);
                 match (rest, data) {
                     (true, _) => "Rest",
                     (_, ObjData::GrSync(_)) => "Grace Note",
@@ -216,6 +384,10 @@ impl Editor {
                 ObjData::Measure(_) => "Barline",
                 ObjData::Tempo(_) => "Tempo Mark",
                 ObjData::Ending(_) => "Ending",
+                ObjData::Tuplet(_) => "Tuplet",
+                ObjData::Ottava(_) => "Octave Sign",
+                ObjData::BeamSet(_) => "Beamset",
+                ObjData::Spacer(_) => "Spacer",
                 _ => "Graphic",
             },
         };
@@ -231,11 +403,14 @@ impl Editor {
         for &i in which {
             let (name, get) = ALL[i];
             let value = get(&mut at).map_or(0, |d| *d);
-            let shown = (value as f64 / unit * 100.0).round() / 100.0;
-            form = form.decimal(name, shown, f64::MIN, f64::MAX).after("q-s");
+            let now = shown(value, unit);
+            form = form.decimal(name, now, f64::MIN, f64::MAX).after("q-s");
         }
+        let mut all = Shown { form, unit };
+        details(&mut score, &what, &mut all);
+        form = all.form;
         if let Selected::Note(n) = what {
-            let n = note_at(self.score(), n).ok()?;
+            let n = notes_of(self.score(), n.sync).get(n.index)?;
             let number = |form: Form, name: &str, value: i32, min: i32, max: i32| {
                 form.number(name, value, min, max)
             };
@@ -266,7 +441,10 @@ impl Editor {
         let unit = self.unit(&what);
         let which = distances(self.score(), &what);
         let is_note = match &what {
-            Selected::Note(n) => note_at(self.score(), *n).is_ok_and(|n| !n.rest),
+            Selected::Note(n) => {
+                let note = notes_of(self.score(), n.sync).get(n.index);
+                note.is_some_and(|n| !n.rest)
+            }
             _ => false,
         };
         if is_note {
@@ -286,12 +464,7 @@ impl Editor {
                 for &i in which {
                     let new = asked.decimal();
                     let Some(d) = ALL[i].1(&mut at) else { continue };
-                    // What is shown is rounded.
-                    let shown = (*d as f64 / unit * 100.0).round() / 100.0;
-                    if (new - shown).abs() > 0.001 {
-                        let most = i16::MAX as f64;
-                        *d = (new * unit).round().clamp(-most, most) as Ddist;
-                    }
+                    set_distance(d, new, unit);
                 }
                 if let Sub::Note(n) = at.sub {
                     n.small = asked.is_on();
@@ -309,6 +482,8 @@ impl Editor {
                     n.play_dur = asked.number().clamp(1, 32767) as i16;
                 }
             }
+            let asked = &mut asked;
+            details(score, &what, &mut Set { asked, unit });
             Ok(String::new())
         })
     }
