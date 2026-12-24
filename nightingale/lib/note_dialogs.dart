@@ -60,17 +60,15 @@ class _OctaveSignDialogState extends State<_OctaveSignDialog> {
   @override
   Widget build(BuildContext context) {
     Widget row(int from) {
-      return Row(
-        mainAxisSize: MainAxisSize.min,
+      return Wrap(
+        spacing: 8,
         children: [
           for (var kind = from; kind < from + 3; kind++)
-            Padding(
-              padding: const EdgeInsets.all(4),
-              child: ChoiceChip(
-                label: Text(octaveSigns[kind - 1]),
-                selected: kind == _kind,
-                onSelected: (_) => setState(() => _kind = kind),
-              ),
+            ChoiceChip(
+              label: Text(octaveSigns[kind - 1]),
+              selected: kind == _kind,
+              showCheckmark: false,
+              onSelected: (_) => setState(() => _kind = kind),
             ),
         ],
       );
@@ -81,7 +79,7 @@ class _OctaveSignDialogState extends State<_OctaveSignDialog> {
       content: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
-        children: [row(1), row(4)],
+        children: [row(1), const SizedBox(height: 8), row(4)],
       ),
       actions: _buttons(context, () => Navigator.of(context).pop(_kind)),
     );
