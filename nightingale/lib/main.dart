@@ -8,6 +8,7 @@ import 'package:flutter/services.dart'
     show HardwareKeyboard, KeyEvent, KeyUpEvent, ServicesBinding;
 import 'src/rust/api/editor.dart';
 import 'src/rust/frb_generated.dart';
+import 'about.dart';
 import 'developer_panel.dart';
 import 'dialog_keys.dart';
 import 'edition.dart';
@@ -23,6 +24,7 @@ Future<void> main([List<String> arguments = const []]) async {
   await RustLib.init();
   final problem = loadPreferences();
   if (problem.isNotEmpty) debugPrint('[Nightingale] $problem');
+  registerLicenses();
   runApp(NightingaleApp(files: arguments));
 }
 
@@ -173,6 +175,7 @@ class _ScoreBrowserState extends State<ScoreBrowser> {
       nextSize(scale, larger: true),
     );
     final all = {
+      Command.about: MenuCommand(() => unawaited(showAbout(context))),
       Command.newScore: MenuCommand(_newScore),
       Command.open: MenuCommand(_openFile),
       Command.openReadOnly: MenuCommand(() => _openFile(readOnly: true)),

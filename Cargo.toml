@@ -4,7 +4,7 @@ version = "0.1.0"
 edition = "2021"
 description = "Nightingale music notation engine — Rust port"
 license = "MPL-2.0"
-repository = "https://github.com/AMNS/Nightingale"
+repository = "https://github.com/AMNS/nightingale-flutter"
 
 [dependencies]
 # Binary parsing (big-endian Mac 68k/PPC formats)

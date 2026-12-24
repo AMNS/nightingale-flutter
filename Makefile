@@ -15,7 +15,7 @@ PODS := $(APP)/macos/Pods/Manifest.lock
 # The version that pubspec.yaml pins.
 FRB := $(shell sed -n 's/^  flutter_rust_bridge: *//p' $(APP)/pubspec.yaml)
 
-.PHONY: test-all run run-release build package fresh-pods bindings codegen-tool test ui-test coverage check clean help
+.PHONY: licenses test-all run run-release build package fresh-pods bindings codegen-tool test ui-test coverage check clean help
 
 run: $(BINDINGS) fresh-pods  ## Run the app, with the samples and tools for developers
 	cd $(APP) && flutter run -d $(DEVICE)
@@ -29,6 +29,12 @@ build: $(BINDINGS) fresh-pods  ## Build it as others get it
 package: DEVICE = macos
 package: build  ## Build it on a Mac and zip it for a release, as Nightingale-macos.zip
 	ditto -c -k --keepParent $(APP)/build/macos/Build/Products/Release/Nightingale.app Nightingale-macos.zip
+
+# See nightingale/rust/about.toml, which also says which licenses are all right.
+licenses:  ## List the licenses of the Rust libraries for the About box, after they change
+	@cargo about --version 2>/dev/null | grep -qF ' 0.9.3' || \
+	  cargo install cargo-about --version 0.9.3 --features cli --locked
+	cd $(APP)/rust && cargo about generate --fail -c about.toml about.hbs -o ../assets/licenses/rust.txt
 
 bindings: $(BINDINGS)  ## Generate the Dart side of the Rust API, if it is out of date
 

@@ -16,6 +16,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:nightingale/about.dart';
 import 'package:nightingale/file_dialogs.dart';
 import 'package:nightingale/main.dart';
 import 'package:nightingale/menus.dart';
@@ -184,6 +185,17 @@ void main() {
     await t.choose(Command.selectAll);
     await t.until(() => t.page.selection.isNotEmpty, 'a selection');
     await t.picture('3-opened-again');
+  });
+
+  testWidgets('it says who made it, and whose work is in it', (t) async {
+    await t.start();
+    expect(await t.choose(Command.about), 'About Nightingale…');
+    await t.until(() => find.byType(AboutBox).evaluate().isNotEmpty, 'the box');
+    await t.picture('about');
+    await t.tap(find.text('Licenses…'));
+    final bravura = find.textContaining('Bravura');
+    await t.until(() => bravura.evaluate().isNotEmpty, 'the licenses');
+    await t.picture('licenses');
   });
 
   testWidgets('what is copied in one score is pasted in another', (t) async {

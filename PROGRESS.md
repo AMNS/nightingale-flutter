@@ -64,6 +64,8 @@ doc/DetailedVersionHistory_2012ToPresent.txt and a comparison of its resources w
 
 - [x] Pedal and pan when playing and in MIDI files, patches in MIDI files; muted parts left out of
       them; the pedal's own symbols and the MIDI pan tool
+- [x] About Nightingale, with the original's credits going by, and the licenses of all that is in
+      the app (`make licenses`, `THIRD_PARTY.md`)
 - [x] The Space tool. (Chord frames are drawn with a font, Seville, that can't be included.)
 - [x] Slurs and ties to a neighbouring staff
 - [x] Selecting and deleting tuplets, octave signs and beams; all of OG's Get Info; beams for
