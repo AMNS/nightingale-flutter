@@ -98,6 +98,32 @@ Future<AskedDto> editorCommand({required int code, required bool anyway}) =>
     RustLib.instance.api
         .crateApiEditorEditorCommand(code: code, anyway: anyway);
 
+/// Transpose the selected notes and chord symbols. Down is negative. If `diatonic`, by steps
+/// within the key, and `semitones` doesn't matter. With `slashes`, also chord slashes.
+Future<AskedDto> editorTranspose(
+        {required bool diatonic,
+        required int octaves,
+        required int steps,
+        required int semitones,
+        required bool slashes}) =>
+    RustLib.instance.api.crateApiEditorEditorTranspose(
+        diatonic: diatonic,
+        octaves: octaves,
+        steps: steps,
+        semitones: semitones,
+        slashes: slashes);
+
+/// Take away the redundant accidentals of the selected notes, or only the soft ones, which
+/// the program put there.
+Future<AskedDto> editorDeleteRedundantAccidentals({required bool onlySoft}) =>
+    RustLib.instance.api
+        .crateApiEditorEditorDeleteRedundantAccidentals(onlySoft: onlySoft);
+
+/// Show the accidentals of all selected notes, with `naturals` also those.
+Future<AskedDto> editorAddRedundantAccidentals({required bool naturals}) =>
+    RustLib.instance.api
+        .crateApiEditorEditorAddRedundantAccidentals(naturals: naturals);
+
 /// Stretch or squeeze the systems with anything selected to fill their staves.
 Future<AskedDto> editorJustify({required bool anyway}) =>
     RustLib.instance.api.crateApiEditorEditorJustify(anyway: anyway);
