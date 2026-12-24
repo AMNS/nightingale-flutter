@@ -51,6 +51,8 @@ enum Quick {
     Numerals,
     BeamThickness,
     LineThickness,
+    PatchVisible,
+    PanVisible,
 }
 
 const VISIBLE: [&str; 2] = ["visible", "invisible"];
@@ -89,6 +91,8 @@ struct Chosen {
     chord_symbols: Vec<Link>,
     tempos: Vec<Link>,
     lines: Vec<Link>,
+    patches: Vec<Link>,
+    pans: Vec<Link>,
     dynamics: Vec<Link>,
     bars: Vec<SignRef>,
     clefs: Vec<SignRef>,
@@ -134,6 +138,10 @@ impl Editor {
                         all.chord_symbols.push(*l);
                     } else if is(GraphicType::GrDraw) {
                         all.lines.push(*l);
+                    } else if is(GraphicType::GrMidiPatch) {
+                        all.patches.push(*l);
+                    } else if is(GraphicType::GrMidiPan) {
+                        all.pans.push(*l);
                     }
                 }
                 _ => {}
@@ -258,6 +266,12 @@ impl Editor {
             "Line",
             &[("thickness", Quick::LineThickness)],
         );
+        offer(
+            !c.patches.is_empty(),
+            "Patch Change",
+            &[(visible, Quick::PatchVisible)],
+        );
+        offer(!c.pans.is_empty(), "Pan", &[(visible, Quick::PanVisible)]);
         all
     }
 
@@ -322,6 +336,8 @@ impl Editor {
             | Quick::ClefVisible
             | Quick::KeyVisible
             | Quick::TimeVisible
+            | Quick::PatchVisible
+            | Quick::PanVisible
             | Quick::Bracket => form.radio("to", &VISIBLE, 0),
             Quick::BarType => form.menu("to", BARS.map(|b| b.0.to_string()).to_vec(), 0),
             Quick::Numerals => form.radio(
@@ -595,6 +611,18 @@ fn apply(
                 .header
                 .visible =
                 visible);
+        }
+        Quick::PatchVisible | Quick::PanVisible => {
+            let visible = asked.choice() == 0;
+            let which = match what {
+                Quick::PatchVisible => &c.patches,
+                _ => &c.pans,
+            };
+            for &link in which {
+                if let Some(o) = score.get_mut(link) {
+                    o.header.visible = visible;
+                }
+            }
         }
         Quick::DynamicVisible | Quick::DynamicSize => {
             let value = asked.choice();

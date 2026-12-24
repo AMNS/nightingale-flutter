@@ -1430,7 +1430,7 @@ class _ScoreEditorState extends State<ScoreEditor>
       );
       return;
     }
-    if (drag.tool == patchTool) {
+    if (drag.tool == patchTool || drag.tool == panTool) {
       unawaited(_addPatch(drag));
       return;
     }
@@ -1527,7 +1527,10 @@ class _ScoreEditorState extends State<ScoreEditor>
     );
     var next = 0;
     await _askThen((_) async {
-      final result = await editorAskPatch(mouse: mouse);
+      final result = await editorAskPatch(
+        mouse: mouse,
+        pan: drag.tool == panTool,
+      );
       next = result.next;
       return result;
     });

@@ -347,7 +347,10 @@ fn saving_keeps_every_symbol_in_its_place() {
         assert_eq!(before.len(), after.len(), "{name}");
         let moved = before.iter().zip(&after).find(|(a, b)| a != b);
         assert_eq!(moved, None, "{name}");
-        assert!(export_to_midi(&score) == export_to_midi(&saved), "{name}");
+        assert!(
+            export_to_midi(&score, None) == export_to_midi(&saved, None),
+            "{name}"
+        );
         let again = NglWriter::new().write_to_bytes(&saved).unwrap();
         // After the version comes the time it was saved.
         let same = bytes[..4] == again[..4] && bytes[8..] == again[8..];

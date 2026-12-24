@@ -1,11 +1,13 @@
 //! The palette's tools for chord slashes, pedals, MIDI patches and threading.
 
 use super::clipboard_tests::faults;
-use super::editor::{Editor, MouseDrag};
+use super::editor::{Editor, MouseDrag, PlayWhat};
 use super::place::PagePoint;
 use super::record_tests::four_notes;
 use super::select::{self, Selected};
 use super::view_tests::drawing;
+use crate::midi::export::{MidiEvent, MidiExporter};
+use crate::midi::performance::Control;
 use crate::ngl::interpret::ObjData;
 use crate::render::{MusicGlyph, RenderCommand};
 use crate::ui::tools::{tool_for_code, Tool};
@@ -109,10 +111,13 @@ fn pedals() {
 fn patches() {
     let mut e = four_notes();
     let at = notes(&e)[1];
-    e.ask_patch(MouseDrag {
-        pitch_y: at.y - 40.0,
-        ..click(at)
-    })
+    e.ask_patch(
+        MouseDrag {
+            pitch_y: at.y - 40.0,
+            ..click(at)
+        },
+        false,
+    )
     .unwrap();
     let next = e.take_next().unwrap();
     let mut answers = e.form(next).unwrap().answers();
@@ -155,4 +160,71 @@ fn threading() {
     assert_eq!(e.selection().len(), 3);
     e.thread(&[n[3]], false);
     assert_eq!(e.selection().len(), 1);
+}
+
+fn below(p: PagePoint) -> MouseDrag {
+    MouseDrag {
+        pitch_y: p.y + 40.0,
+        ..click(p)
+    }
+}
+
+/// Pedals and pan settings are heard, and are in MIDI files, before the notes they are at. A
+/// pedal that goes up and down on one note is down after it.
+#[test]
+fn controllers_are_played_and_exported() {
+    let mut e = four_notes();
+    let places = notes(&e);
+    e.click(tool(0xB6), below(places[0])).unwrap();
+    e.click(tool(0xB6), below(places[2])).unwrap();
+    e.click(tool(0xFA), below(places[2])).unwrap();
+    e.click(tool(0xFA), below(places[3])).unwrap();
+    e.ask_patch(below(places[1]), true).unwrap();
+    let next = e.take_next().unwrap();
+    assert_eq!(e.form(next).unwrap().answers(), ["64"]);
+    e.submit(next, &["20".to_string()]).unwrap();
+
+    let e = reopened(&e);
+    let played = e.perform(PlayWhat::Entire);
+    let what: Vec<_> = played.controls.iter().map(|c| c.control).collect();
+    let expected = [
+        Control::Pedal(true),
+        Control::Pan(20),
+        Control::Pedal(false),
+        Control::Pedal(true),
+        Control::Pedal(false),
+    ];
+    assert_eq!(what, expected);
+    let at = |i: usize| played.syncs[i].start;
+    let when: Vec<_> = played.controls.iter().map(|c| c.start).collect();
+    assert_eq!(when, [at(0), at(1), at(2), at(2), at(3)]);
+
+    let file = MidiExporter::of(e.score(), None);
+    let controls = file.track(1).iter().filter_map(|(_, m)| match m {
+        MidiEvent::Control { control, .. } => Some(*control),
+        _ => None,
+    });
+    let controls: Vec<_> = controls.collect();
+    assert_eq!(controls[1..], expected);
+    assert!(matches!(controls[0], Control::Patch(_)));
+}
+
+/// A part that is muted has a track in a MIDI file, but no notes.
+#[test]
+fn muted_parts_are_left_out_of_midi_files() {
+    let (_, e) = super::view_tests::editors()
+        .into_iter()
+        .find(|(_, e)| e.score().part_infos.len() > 2)
+        .unwrap();
+    let part = e.score().part_infos[1].clone();
+    let sounds = |muted: Option<usize>, staffn: i8| {
+        let file = MidiExporter::of(e.score(), muted);
+        let mut track = file.track(staffn as usize).iter();
+        track.any(|(_, m)| matches!(m, MidiEvent::NoteOn { .. }))
+    };
+    let staves = part.first_staff..=part.last_staff;
+    assert!(staves.clone().any(|s| sounds(None, s)));
+    assert!(!staves.clone().any(|s| sounds(Some(1), s)));
+    let others = part.last_staff + 1..=crate::draw::helpers::count_staves(e.score()) as i8;
+    assert!(others.clone().any(|s| sounds(Some(1), s)));
 }

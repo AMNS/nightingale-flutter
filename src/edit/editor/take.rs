@@ -410,6 +410,7 @@ impl Editor {
                 end: at + click.duration.max(1) as f64,
                 key: click.key.clamp(1, 127) as u8,
                 velocity: click.velocity.clamp(1, 127) as u8,
+                channel: 9,
             })
         };
         let sig = |link: Link| time_sig_at(score, link, take.target.staffn).unwrap_or((4, 4));

@@ -5,7 +5,9 @@
 
 pub(crate) mod commands;
 mod drag;
+use crate::edit::form::Form;
 use crate::notelist::NotelistRecord;
+use crate::obj_types::GraphicType;
 pub use drag::Pulled;
 mod files;
 mod format;
@@ -175,7 +177,9 @@ pub struct Editor {
     /// What was double-clicked last
     opened: Option<super::drag::Thing>,
     /// Where a patch change is to be entered
-    patch_at: Option<MouseDrag>,
+    patch_at: Option<(MouseDrag, bool)>,
+    /// The last patch entered and the last pan setting
+    last_patch: [i32; 2],
     /// `playTempoPercent`: how fast to play while recording
     pub play_percent: i32,
     /// What Set Play Duration was last asked for
@@ -235,6 +239,7 @@ impl Editor {
             shaping: None,
             opened: None,
             patch_at: None,
+            last_patch: [60, 64],
             play_percent: 100,
             legato: 95,
         })
@@ -508,7 +513,7 @@ impl Editor {
             ToolKind::ChordSlash => return self.add_chord_slash(mouse),
             ToolKind::Pedal(down) => return self.add_pedal(mouse, down),
             // The front end asks which, or says all that it was dragged over.
-            ToolKind::Patch | ToolKind::Threader => return Ok(None),
+            ToolKind::Patch | ToolKind::Pan | ToolKind::Threader => return Ok(None),
             ToolKind::NotYet => return Err(format!("The {} tool isn't ready yet.", tool.name)),
             ToolKind::AugmentationDot => return self.add_dot(mouse.down),
             ToolKind::Slur => return self.add_slur(mouse),
@@ -584,23 +589,24 @@ impl Editor {
         Ok(Some(mouse.down.page))
     }
 
-    /// `InsertMusicChar`: "Ped." or an asterisk, as text in the music font. Later versions of
-    /// OG have symbols of their own for these, which Nightingale 5.6 doesn't know.
+    /// A pedal mark. Its text is what its controller is set to, and its look is that of
+    /// rehearsal marks, but it is drawn in the music font.
     fn add_pedal(&mut self, mouse: MouseDrag, down: bool) -> Result<Option<usize>, String> {
         /// `GRStaffHeight`
         const STAFF_HEIGHT: u8 = 9;
+        let look = super::texts::style_for(self.score(), GraphicType::GrRehearsal);
         let text = NewText {
-            kind: crate::obj_types::GraphicType::GrString,
-            // 0xA1 in Mac Roman
-            text: if down { "\u{b0}" } else { "*" }.into(),
+            kind: match down {
+                true => GraphicType::GrSusPedalDown,
+                false => GraphicType::GrSusPedalUp,
+            },
+            text: if down { "127" } else { "0" }.into(),
             style: crate::defs::FONT_THISITEMONLY,
             look: crate::ngl::interpret::TextStyle {
-                font_name: "Sonata".into(),
                 rel_f_size: true,
                 font_size: STAFF_HEIGHT,
-                font_style: 0,
-                lyric: false,
                 enclosure: 0,
+                ..look.ok_or("This score has no text styles.")?
             },
             expanded: false,
         };
@@ -625,24 +631,38 @@ impl Editor {
         }
     }
 
-    /// Get ready to enter a patch change here: its dialog is `take_next`.
-    pub fn ask_patch(&mut self, mouse: MouseDrag) -> Result<Done, PasteProblem> {
+    /// Get ready to enter a patch change or a pan setting here: its dialog is `take_next`.
+    pub fn ask_patch(&mut self, mouse: MouseDrag, pan: bool) -> Result<Done, PasteProblem> {
         self.check_mark(mouse).map_err(PasteProblem::Alert)?;
-        self.patch_at = Some(mouse);
+        self.patch_at = Some((mouse, pan));
         self.next = Some(commands::code::PATCH);
         Ok(Done::default())
     }
 
+    /// `PatchChangeDialog` or `PanSettingDialog`, with what was entered last
+    pub(super) fn patch_form(&self) -> Form {
+        let [patch, pan] = self.last_patch;
+        match self.patch_at {
+            Some((_, true)) => Form::new("MIDI Pan").number("Pan Setting", pan, 0, 127),
+            _ => Form::new("MIDI Patch Change").number("Change to patch", patch, 1, 128),
+        }
+    }
+
     pub(super) fn set_patch(&mut self, number: i32) -> Result<Done, PasteProblem> {
-        let Some(mouse) = self.patch_at else {
+        let Some((mouse, pan)) = self.patch_at else {
             return Ok(Done::default());
         };
-        let kind = crate::obj_types::GraphicType::GrMidiPatch;
+        let (kind, least, most) = match pan {
+            true => (GraphicType::GrMidiPan, 0, 127),
+            false => (GraphicType::GrMidiPatch, 1, 128),
+        };
+        let number = number.clamp(least, most);
+        self.last_patch[pan as usize] = number;
         let look = super::texts::style_for(self.score(), kind);
         let look = look.ok_or(PasteProblem::Alert("This score has no text styles.".into()))?;
         let text = NewText {
             kind,
-            text: number.clamp(0, 128).to_string(),
+            text: number.to_string(),
             style: crate::defs::FONT_THISITEMONLY,
             look,
             expanded: false,
@@ -1569,6 +1589,11 @@ impl Editor {
         self.selected.clear();
         self.keep_settings();
         Some(page)
+    }
+
+    /// `SaveMIDIFile`: the score as the contents of a MIDI file, but for a part that is muted
+    pub fn to_midi(&self) -> Vec<u8> {
+        crate::midi::export::export_to_midi(self.score(), self.muted)
     }
 
     /// The score as the contents of a Nightingale file.

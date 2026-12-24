@@ -58,6 +58,8 @@ pub enum ToolKind {
     Pedal(bool),
     /// A MIDI program change, after asking which.
     Patch,
+    /// A MIDI pan setting, after asking where to.
+    Pan,
     /// Selects all that it is dragged over.
     Threader,
     /// Nothing happens yet.
@@ -169,7 +171,7 @@ pub const TOOLS: &[Tool] = &[
     tool(b'_', "Line", ToolKind::Line),
     tool(0xB6, "Pedal down", ToolKind::Pedal(true)),
     tool(0xFA, "Pedal up", ToolKind::Pedal(false)),
-    tool(0x7C, "MIDI pan", NotYet),
+    tool(0x7C, "MIDI pan", ToolKind::Pan),
     tool(0xB1, "Chord frame", NotYet),
     tool(b'M', "Tempo mark", ToolKind::Tempo),
     tool(b'O', "Space", NotYet),

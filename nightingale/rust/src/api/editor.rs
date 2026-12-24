@@ -13,7 +13,6 @@ use nightingale_core::edit::pitches::Change;
 use nightingale_core::edit::place::{self, PagePoint, PageRect};
 use nightingale_core::edit::reformat::Reformat;
 use nightingale_core::edit::texts::{self, NewTempo, NewText, TextPlace};
-use nightingale_core::midi::export::export_to_midi;
 use nightingale_core::midi::import::{is_midi, MidiFile};
 use nightingale_core::midi::player::{Request, Sequence};
 use nightingale_core::ngl::interpret::TextStyle;
@@ -753,7 +752,7 @@ pub fn editor_set_path(path: Option<String>) {
 /// the menu command. `title` is the name that goes into a Notelist.
 pub fn editor_export(code: i32, path: String, title: String, font_dir: String) -> EditorStateDto {
     let made = match code {
-        212 => editor().as_ref().map(|e| Ok(export_to_midi(e.score()))),
+        212 => editor().as_ref().map(|e| Ok(e.to_midi())),
         222 => editor().as_ref().map(|e| e.to_notelist(&title)),
         _ => editor().as_ref().map(|e| {
             let font = std::fs::read(Path::new(&font_dir).join("Bravura.otf"));
@@ -1060,9 +1059,9 @@ pub fn editor_add_text(
     act(|e| e.add_text(mouse.drag(), text))
 }
 
-/// Enter a MIDI patch change here, after the dialog that is `next`.
-pub fn editor_ask_patch(mouse: MouseDto) -> AskedDto {
-    act_or_ask(|e| e.ask_patch(mouse.drag()))
+/// Enter a MIDI patch change here, or a pan setting, after the dialog that is `next`.
+pub fn editor_ask_patch(mouse: MouseDto, pan: bool) -> AskedDto {
+    act_or_ask(|e| e.ask_patch(mouse.drag(), pan))
 }
 
 /// Select everything that a path passes over. With `extend`, what was selected stays so.
@@ -1243,7 +1242,7 @@ pub fn editor_play(what: i32) -> PlayingDto {
         3 => PlayWhat::Selection,
         _ => PlayWhat::Entire,
     };
-    let (notes, played) = {
+    let (sequence, played) = {
         let guard = editor();
         let Some(e) = guard.as_ref() else {
             return PlayingDto {
@@ -1258,11 +1257,11 @@ pub fn editor_play(what: i32) -> PlayingDto {
             link: s.sync as i32,
             rect: rects.get(&s.sync).copied().map(rect_dto),
         });
-        (performance.notes, played.collect())
+        (Sequence::of(&performance), played.collect())
     };
-    let alert = match notes.is_empty() {
+    let alert = match sequence.is_empty() {
         true => String::new(),
-        false => audio::play(Sequence::new(&notes)).err().unwrap_or_default(),
+        false => audio::play(sequence).err().unwrap_or_default(),
     };
     PlayingDto { played, alert }
 }

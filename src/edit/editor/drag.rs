@@ -300,7 +300,10 @@ impl Editor {
                 } else if is(GraphicType::GrRehearsal) {
                     Form::new("Rehearsal Mark").text("Rehearsal mark", &text)
                 } else if is(GraphicType::GrMidiPatch) {
-                    Form::new("MIDI Patch Change").number("Patch number", g.info as i32, 0, 128)
+                    let now = g.info as i32;
+                    Form::new("MIDI Patch Change").number("Change to patch", now, 1, 128)
+                } else if is(GraphicType::GrMidiPan) {
+                    Form::new("MIDI Pan").number("Pan Setting", g.info as i32, 0, 127)
                 } else if is(GraphicType::GrChordSym) {
                     Form::new("Chord Symbol").text("Chord symbol", &text)
                 } else {
@@ -433,7 +436,8 @@ impl Editor {
                     }
                 }
                 if let Some(ObjData::Graphic(g)) = new.get_mut(link).map(|o| &mut o.data) {
-                    if g.graphic_type == GraphicType::GrMidiPatch as i8 {
+                    let numbers = [GraphicType::GrMidiPatch as i8, GraphicType::GrMidiPan as i8];
+                    if numbers.contains(&g.graphic_type) {
                         g.info = text.parse().unwrap_or(0);
                     }
                 }

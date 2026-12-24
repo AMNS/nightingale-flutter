@@ -222,7 +222,7 @@ impl Editor {
             take::MERGE_TRANSCRIBE => Some(self.transcribe_form()),
             take::METRONOME => Some(self.metronome_form()),
             OPEN_SYMBOL => self.symbol_form(),
-            code::PATCH => Some(Form::new("MIDI Patch Change").number("Patch number", 60, 0, 128)),
+            code::PATCH => Some(self.patch_form()),
             preferences::MODIFIERS => Some(self.modifiers_form()),
             code::DOUBLE => self.double_form(),
             code::GRAPH_MODE => self.graph_form(),
