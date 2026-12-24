@@ -93,6 +93,26 @@ impl Default for LineWidths {
     }
 }
 
+/// The sound of the metronome: `config.metroNote` and those after it
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Metronome {
+    pub key: i32,
+    pub velocity: i32,
+    /// In milliseconds
+    pub duration: i32,
+}
+
+impl Default for Metronome {
+    fn default() -> Self {
+        Self {
+            key: 77,
+            velocity: 90,
+            duration: 50,
+        }
+    }
+}
+
 /// Recording from a MIDI keyboard
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
@@ -105,6 +125,7 @@ pub struct Recording {
     pub delete_redundant: bool,
     /// Whether what is played on the keyboard is heard
     pub thru: bool,
+    pub metronome: Metronome,
 }
 
 impl Default for Recording {
@@ -114,6 +135,7 @@ impl Default for Recording {
             softest: 10,
             delete_redundant: true,
             thru: true,
+            metronome: Metronome::default(),
         }
     }
 }

@@ -156,6 +156,7 @@ impl Editor {
     /// What to show meanwhile (`RecordMessage`), or empty.
     pub fn step_message(&self) -> &'static str {
         match &self.step {
+            None if self.is_taking() => "RECORDING. Click or press any key to stop.",
             None => "",
             Some(s) if s.paused => "PAUSED. Type Esc to go on, or click to stop recording.",
             Some(_) => {

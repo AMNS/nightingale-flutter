@@ -179,9 +179,18 @@ pub(super) fn time_scale(tempo: &Tempo) -> Option<i64> {
 }
 
 /// Converts PDUR ticks to milliseconds (`MakeTConvertTable` and `PDur2RealTime`).
+#[derive(Debug)]
 struct Clock {
     /// From this many ticks, which are this many milliseconds, this is the tempo.
     tempi: Vec<(i64, f64, i64)>,
+}
+
+impl Default for Clock {
+    fn default() -> Self {
+        Self {
+            tempi: vec![(0, 0.0, DEFAULT_TEMPO as i64 * QUARTER)],
+        }
+    }
 }
 
 impl Clock {
@@ -214,6 +223,50 @@ fn effects(score: &InterpretedScore, note: &ANote) -> (i32, i64) {
     result
 }
 
+/// When things are in a score, by its tempo marks
+#[derive(Debug)]
+pub(crate) struct Tempi(Clock);
+
+impl Tempi {
+    pub(crate) fn of(score: &InterpretedScore) -> Self {
+        let mut clock = Clock::default();
+        let mut measure = 0;
+        // As in `perform`, a tempo is in effect from the next sync on.
+        let mut next = None;
+        for obj in score.walk() {
+            match &obj.data {
+                ObjData::Measure(m) => measure = m.l_time_stamp.max(0) as i64,
+                ObjData::Tempo(t) => next = time_scale(t).or(next),
+                ObjData::Sync(s) => {
+                    if let Some(scale) = next.take() {
+                        clock.change(measure + s.time_stamp as i64, scale);
+                    }
+                }
+                _ => {}
+            }
+        }
+        Self(clock)
+    }
+
+    /// Milliseconds from the start of the score to a time in ticks
+    pub(crate) fn milliseconds(&self, ticks: i64) -> f64 {
+        self.0.milliseconds(ticks)
+    }
+
+    /// And the other way around
+    pub(crate) fn ticks(&self, ms: f64) -> f64 {
+        let at = self.0.tempi.iter().rposition(|(_, t, _)| *t <= ms);
+        let (from, start, scale) = self.0.tempi[at.unwrap_or(0)];
+        from as f64 + (ms - start) * scale as f64 / 60_000.0
+    }
+
+    /// `Tempo2TimeScale`: ticks per minute at a time
+    pub(crate) fn scale_at(&self, ticks: i64) -> i64 {
+        let at = self.0.tempi.iter().rfind(|(t, _, _)| *t <= ticks);
+        at.map_or(DEFAULT_TEMPO as i64 * QUARTER, |t| t.2)
+    }
+}
+
 /// `PlaySequence`: what to play from the object `from` on, or if there are `only` some
 /// notes to play, just those. `muted` is the number of a part to leave out, from 1.
 pub fn perform(
@@ -225,9 +278,7 @@ pub fn perform(
     let muted = muted.and_then(|n| score.part_infos.get(n));
     let muted = muted.map(|p| p.first_staff..=p.last_staff);
     let played = |n: NoteRef| only.is_none_or(|o| o.contains(&n));
-    let mut clock = Clock {
-        tempi: vec![(0, 0.0, DEFAULT_TEMPO as i64 * QUARTER)],
-    };
+    let mut clock = Clock::default();
     let mut result = Performance::default();
     let mut started = false;
     let mut measure = 0i64;

@@ -91,6 +91,13 @@ pub fn close() {
     }
 }
 
+/// Milliseconds since the keyboards were opened
+pub fn now() -> f64 {
+    let open = lock(&KEYBOARDS);
+    let since = open.as_ref().map(|k| k.since);
+    since.map_or(0.0, |s| s.elapsed().as_secs_f64() * 1000.0)
+}
+
 pub fn has_messages() -> bool {
     let open = lock(&KEYBOARDS);
     open.as_ref().is_some_and(|k| !lock(&k.messages).is_empty())
