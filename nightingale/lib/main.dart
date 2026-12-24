@@ -16,6 +16,8 @@ import 'qa_compare_screen.dart';
 
 Future<void> main() async {
   await RustLib.init();
+  final problem = loadPreferences();
+  if (problem.isNotEmpty) debugPrint('[Nightingale] $problem');
   runApp(const NightingaleApp());
 }
 

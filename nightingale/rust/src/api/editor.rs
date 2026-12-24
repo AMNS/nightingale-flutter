@@ -6,7 +6,7 @@
 use nightingale_core::draw::draw_object::ENDING_LABELS;
 use nightingale_core::edit::durations::{NewDuration, SetDuration};
 use nightingale_core::edit::editor::{
-    write_file, Done, Editor, MouseDrag, PasteProblem, Picture, PlayWhat,
+    save_file, write_file, Done, Editor, MouseDrag, PasteProblem, Picture, PlayWhat,
 };
 use nightingale_core::edit::form::{Field, Kind};
 use nightingale_core::edit::pitches::Change;
@@ -18,6 +18,7 @@ use nightingale_core::midi::export::export_to_midi;
 use nightingale_core::midi::player::{Request, Sequence};
 use nightingale_core::ngl::interpret::TextStyle;
 use nightingale_core::obj_types::GraphicType;
+use nightingale_core::prefs;
 use nightingale_core::render::{BitmapRenderer, CommandRenderer, Fonts, MusicRenderer};
 use nightingale_core::ui::menu_bar;
 use nightingale_core::ui::tools::{self, Tool, ToolKind};
@@ -60,6 +61,11 @@ pub struct EditorStateDto {
     /// In the last two, only the arrow does anything.
     pub mode: i32,
     pub page_count: i32,
+    /// Size of each page in points, which Page Setup can change
+    pub page_width: f64,
+    pub page_height: f64,
+    /// How many pages are shown side by side
+    pub columns: i32,
     /// Text of an alert to show, or empty.
     pub alert: String,
     /// Where each thing that is selected is.
@@ -148,6 +154,9 @@ fn act(action: impl FnOnce(&mut Editor) -> Result<Option<usize>, String>) -> Edi
         },
         mode: open.map_or(0, |e| e.mode()),
         page_count: open.map_or(0, |e| e.page_count() as i32),
+        page_width: open.map_or(0.0, |e| e.score().page_width_pt as f64),
+        page_height: open.map_or(0.0, |e| e.score().page_height_pt as f64),
+        columns: open.map_or(1, |e| e.page_columns() as i32),
         alert: result.err().unwrap_or_default(),
         selection: open.map_or(Vec::new(), |e| {
             e.selection().into_iter().map(rect_dto).collect()
@@ -606,11 +615,20 @@ pub fn editor_save(path: String) -> EditorStateDto {
     act(|e| {
         let bytes = e.to_bytes()?;
         let path = PathBuf::from(path);
-        write_file(&path, &bytes)?;
+        save_file(&path, &bytes)?;
         e.set_path(Some(path));
         e.mark_saved();
         Ok(None)
     })
+}
+
+/// Read the preferences from the file the user has for them. Returns what went wrong, if
+/// anything.
+#[flutter_rust_bridge::frb(sync)]
+pub fn load_preferences() -> String {
+    let place = prefs::usual_place();
+    let done = place.map_or(Ok(()), |path| prefs::load(&path));
+    done.err().unwrap_or_default()
 }
 
 /// Tell where the open score's file is. Extract Parts saves the parts beside it.

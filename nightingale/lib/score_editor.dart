@@ -136,8 +136,9 @@ class _PageImage {
 
 /// Tells when it comes on the screen, or near it, and when it leaves.
 class _WhileShown extends StatefulWidget {
-  final VoidCallback onShown;
-  final VoidCallback onHidden;
+  /// Returns what is made for it, which [onHidden] gets back.
+  final _PageImage Function() onShown;
+  final ValueChanged<_PageImage> onHidden;
   final Widget child;
 
   const _WhileShown({
@@ -152,15 +153,17 @@ class _WhileShown extends StatefulWidget {
 }
 
 class _WhileShownState extends State<_WhileShown> {
+  late final _PageImage _image;
+
   @override
   void initState() {
     super.initState();
-    widget.onShown();
+    _image = widget.onShown();
   }
 
   @override
   void dispose() {
-    widget.onHidden();
+    widget.onHidden(_image);
     super.dispose();
   }
 
@@ -184,6 +187,9 @@ class _ScoreEditorState extends State<ScoreEditor>
     changedPage: -1,
     mode: 0,
     pageCount: 0,
+    pageWidth: 0,
+    pageHeight: 0,
+    columns: 1,
     alert: '',
     selection: const [],
     commands: Int32List(0),
@@ -524,10 +530,10 @@ class _ScoreEditorState extends State<ScoreEditor>
   /// Show a place on a page, with some room above it.
   void _scrollTo(int page, double y) {
     if (!_scroll.hasClients) return;
-    final height = widget.pages.height * widget.zoom + _pageGap;
+    final height = _pageSize.height * widget.zoom + _pageGap;
     final position = _scroll.position;
     final room = y == 0 ? 0.0 : position.viewportDimension / 3;
-    final to = _pageMargin + page * height + y * widget.zoom - room;
+    final to = _pageMargin + page ~/ _columns * height + y * widget.zoom - room;
     _scroll.jumpTo(
       to.clamp(position.minScrollExtent, position.maxScrollExtent),
     );
@@ -537,8 +543,8 @@ class _ScoreEditorState extends State<ScoreEditor>
   void _bringIntoView(PageRectDto system) {
     if (!_scroll.hasClients) return;
     final position = _scroll.position;
-    final page = widget.pages.height * widget.zoom + _pageGap;
-    final start = _pageMargin + system.page * page;
+    final page = _pageSize.height * widget.zoom + _pageGap;
+    final start = _pageMargin + system.page ~/ _columns * page;
     final top = start + system.top * widget.zoom;
     final bottom = start + system.bottom * widget.zoom;
     final shown = position.pixels;
@@ -554,8 +560,11 @@ class _ScoreEditorState extends State<ScoreEditor>
     if (!_across.hasClients) return;
     final position = _across.position;
     final room = position.viewportDimension;
-    final width = widget.pages.width * widget.zoom;
-    final page = (math.max(room, width + 2 * _pageMargin) - width) / 2;
+    final width = _pageSize.width * widget.zoom;
+    final row = _columns * (width + _pageGap) - _pageGap;
+    final page =
+        (math.max(room, row + 2 * _pageMargin) - row) / 2 +
+        rect.page % _columns * (width + _pageGap);
     final (left, right) = (
       page + rect.left * widget.zoom,
       page + rect.right * widget.zoom,
@@ -567,6 +576,14 @@ class _ScoreEditorState extends State<ScoreEditor>
       (left - room / 6).clamp(position.minScrollExtent, position.maxScrollExtent),
     );
   }
+
+  /// Page Setup changes it.
+  Size get _pageSize => _state.pageWidth > 0
+      ? Size(_state.pageWidth, _state.pageHeight)
+      : Size(widget.pages.width, widget.pages.height);
+
+  /// Pages side by side, from Screen Page Layout
+  int get _columns => math.max(1, _state.columns);
 
   /// Reformatting changes how many there are.
   int get _pageCount =>
@@ -655,13 +672,16 @@ class _ScoreEditorState extends State<ScoreEditor>
     });
   }
 
-  void _pageShown(int page) {
-    _images[page] = _PageImage();
+  _PageImage _pageShown(int page) {
+    final shown = _images[page] = _PageImage();
     _drawPage(page);
+    return shown;
   }
 
-  void _pageHidden(int page) {
-    final old = _images.remove(page)?.image;
+  void _pageHidden(int page, _PageImage shown) {
+    // It may be in another row by now.
+    if (_images[page] == shown) _images.remove(page);
+    final old = shown.image;
     // It may still be in the frame being built.
     if (old != null) {
       WidgetsBinding.instance.addPostFrameCallback((_) => old.dispose());
@@ -1406,7 +1426,8 @@ class _ScoreEditorState extends State<ScoreEditor>
   }
 
   Widget _pages() {
-    final size = Size(widget.pages.width, widget.pages.height) * widget.zoom;
+    final size = _pageSize * widget.zoom;
+    final columns = _columns;
     return Container(
       color: Colors.grey.shade200,
       child: LayoutBuilder(
@@ -1414,21 +1435,32 @@ class _ScoreEditorState extends State<ScoreEditor>
           controller: _across,
           scrollDirection: Axis.horizontal,
           child: SizedBox(
-            width: math.max(room.maxWidth, size.width + 2 * _pageMargin),
+            width: math.max(
+              room.maxWidth,
+              columns * (size.width + _pageGap) - _pageGap + 2 * _pageMargin,
+            ),
             height: room.maxHeight,
             child: ListView.builder(
               controller: _scroll,
               padding: const EdgeInsets.symmetric(vertical: _pageMargin),
-              itemCount: _pageCount,
+              itemCount: (_pageCount + columns - 1) ~/ columns,
               itemExtent: size.height + _pageGap,
-              itemBuilder: (context, index) => _WhileShown(
-                key: ValueKey(index),
-                onShown: () => _pageShown(index),
-                onHidden: () => _pageHidden(index),
-                child: Align(
-                  alignment: Alignment.topCenter,
-                  child: _page(index),
-                ),
+              itemBuilder: (context, row) => Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                spacing: _pageGap,
+                children: [
+                  for (var i = row * columns; i < (row + 1) * columns; i++)
+                    if (i < _pageCount)
+                      _WhileShown(
+                        key: ValueKey(i),
+                        onShown: () => _pageShown(i),
+                        onHidden: (shown) => _pageHidden(i, shown),
+                        child: _page(i),
+                      )
+                    else
+                      SizedBox(width: size.width),
+                ],
               ),
             ),
           ),
@@ -1440,7 +1472,7 @@ class _ScoreEditorState extends State<ScoreEditor>
   Widget _page(int index) {
     return ScorePage(
       image: _images[index]?.image,
-      pageSize: Size(widget.pages.width, widget.pages.height),
+      pageSize: _pageSize,
       zoom: widget.zoom,
       selection: [
         for (final r in _state.selection)
