@@ -6,7 +6,7 @@
 import '../frb_generated.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These functions are ignored because they are not marked as `pub`: `act_or_ask`, `act`, `drag`, `editor`, `look`, `point`, `rect_dto`, `take_fonts`, `tool_for`, `write_file`
+// These functions are ignored because they are not marked as `pub`: `act_or_ask`, `act`, `drag`, `editor`, `look`, `point`, `rect_dto`, `take_fonts`, `tool_for`
 // These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
 
 /// Open the contents of an .ngl or Notelist file, or a new score if there are none, in place of any score open before.
@@ -183,9 +183,19 @@ Future<EditorStateDto> editorSetInsertByPosition({required bool byPosition}) =>
 Future<EditorStateDto> editorSave({required String path}) =>
     RustLib.instance.api.crateApiEditorEditorSave(path: path);
 
-/// Save the open score as a MIDI file.
-Future<EditorStateDto> editorExportMidi({required String path}) =>
-    RustLib.instance.api.crateApiEditorEditorExportMidi(path: path);
+/// Tell where the open score's file is. Extract Parts saves the parts beside it.
+void editorSetPath({String? path}) =>
+    RustLib.instance.api.crateApiEditorEditorSetPath(path: path);
+
+/// Save the open score as a MIDI file or PDF, or what is selected as a Notelist. `code` is
+/// the menu command. `title` is the name that goes into a Notelist.
+Future<EditorStateDto> editorExport(
+        {required int code,
+        required String path,
+        required String title,
+        required String fontDir}) =>
+    RustLib.instance.api.crateApiEditorEditorExport(
+        code: code, path: path, title: title, fontDir: fontDir);
 
 /// The original's menu bar.
 List<MenuDto> menuBar() => RustLib.instance.api.crateApiEditorMenuBar();

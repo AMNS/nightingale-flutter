@@ -334,7 +334,7 @@ fn draw_note(
             // If chord is downstemmed with notes to the left of the stem,
             // shift accidental left by one head width.
             // Reference: DrawNRGR.cp line 341-342
-            let head_width = 1.125 * lnspace;
+            let head_width = 1.125 * lnspace * size / 100.0;
             let chord_note_to_l = chord_note_to_left(anote, anote_list);
             let acc_anchor = if chord_note_to_l {
                 xd_norm - head_width
@@ -354,7 +354,7 @@ fn draw_note(
             // Reference: utility.rs acc_x_offset() implements AccXDOffset from DrawUtils.cp:1519-1527
             let offset_ddist =
                 acc_x_offset(xmove, note_ctx.staff_height, note_ctx.staff_lines as i16);
-            let mut acc_x = acc_anchor - ddist_to_render(offset_ddist);
+            let mut acc_x = acc_anchor - ddist_to_render(offset_ddist) * size / 100.0;
             if anote.courtesy_acc != 0 {
                 // In parentheses, from `config.courtesyAccLXD` and `courtesyAccRXD`, in
                 // eighths of a space. STD_ACCWIDTH and COURTESYACC_PARENWID
