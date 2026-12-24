@@ -16,6 +16,9 @@ jobs:
   rust:
     name: Rust tests
     runs-on: ubuntu-latest
+    env:
+      # Enough for backtraces, and much less to link
+      CARGO_PROFILE_DEV_DEBUG: line-tables-only
 
     steps:
       - uses: actions/checkout@v4
@@ -65,12 +68,14 @@ jobs:
           retention-days: 30
           if-no-files-found: warn
 
-  # ─── Rust core: how much of it the tests run ────────────────────────────────
-  # Measuring makes the tests take three times as long, so pull requests don't wait for it.
+  # ─── Rust core: the thorough tests, and how much of the code they run ───────
+  # With every score, and measuring, they take much longer. Pull requests don't wait for that.
   coverage:
-    name: Rust coverage
+    name: Rust tests with all scores, and coverage
     if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
+    env:
+      ALL_SCORES: 1
 
     steps:
       - uses: actions/checkout@v4

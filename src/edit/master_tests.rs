@@ -7,11 +7,12 @@ use super::master::Master;
 use super::place::{PagePoint, PageRect};
 use super::reformat_tests::bad_structure;
 use super::sign_tests::contradictions;
-use super::view_tests::editors;
+use super::view_tests::{editors, some_editors};
 use crate::draw::render_score;
 use crate::ngl::interpret::{InterpretedScore, ObjData};
 use crate::ngl::writer::NglWriter;
 use crate::render::{CommandRenderer, RenderCommand};
+use crate::test_scores::least;
 use crate::ui::tools::ToolKind;
 
 const MASTER: i32 = 501;
@@ -200,7 +201,7 @@ fn new_scores_get_parts() {
 /// Other paper, with the music on it broken into systems anew
 #[test]
 fn page_setup() {
-    for (name, mut e) in editors() {
+    for (name, mut e) in some_editors() {
         let old = e.score().clone();
         let answers = e.form(219).unwrap().answers();
         e.submit(219, &answers).unwrap();
@@ -251,7 +252,7 @@ fn middle(r: &PageRect) -> PagePoint {
 /// leave.
 #[test]
 fn working_on_the_master_page() {
-    for (name, mut e) in editors() {
+    for (name, mut e) in some_editors() {
         let before = drawn(e.score());
         e.command(MASTER, false).unwrap();
         assert_eq!((e.mode(), e.page_count()), (1, 1));
@@ -310,7 +311,7 @@ fn working_on_the_master_page() {
 #[test]
 fn working_on_page_format() {
     let (mut moved, mut hidden) = (0, 0);
-    for (name, mut e) in editors() {
+    for (name, mut e) in some_editors() {
         let old = e.score().clone();
         e.command(FORMAT, false).unwrap();
         assert_eq!(e.mode(), 2);
@@ -356,7 +357,10 @@ fn working_on_page_format() {
         check(&format!("{name} shown"), &old, e.score());
         hidden += 1;
     }
-    assert!(moved > 20 && hidden > 10, "{moved} {hidden}");
+    assert!(
+        moved > least(20) as i32 && hidden > least(10) as i32,
+        "{moved} {hidden}"
+    );
 }
 
 fn first_staff(score: &InterpretedScore) -> crate::basic_types::Link {

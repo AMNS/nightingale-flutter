@@ -10,12 +10,15 @@ use crate::render::{Color, CommandRenderer, RenderCommand};
 
 /// The sample scores, opened.
 pub(crate) fn editors() -> Vec<(String, Editor)> {
-    let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures");
-    let files = std::fs::read_dir(dir).unwrap().map(|e| e.unwrap().path());
-    let mut files: Vec<_> = files
-        .filter(|p| p.extension().is_some_and(|e| e == "ngl"))
-        .collect();
-    files.sort();
+    open(crate::test_scores::all())
+}
+
+/// Those for tests that take long
+pub(crate) fn some_editors() -> Vec<(String, Editor)> {
+    open(crate::test_scores::some())
+}
+
+fn open(files: Vec<std::path::PathBuf>) -> Vec<(String, Editor)> {
     let open = |p: std::path::PathBuf| {
         let name = p.file_stem().unwrap().to_string_lossy().into_owned();
         (name, Editor::open(&std::fs::read(&p).unwrap()).unwrap())
@@ -42,7 +45,7 @@ const TOGGLES: [i32; 5] = [
 #[test]
 fn view_commands_come_and_go() {
     let mut changed = [0; TOGGLES.len()];
-    for (name, mut e) in editors() {
+    for (name, mut e) in some_editors() {
         for (i, code) in TOGGLES.into_iter().enumerate() {
             let before = drawing(&e);
             let was_on = e.checked().contains(&code);

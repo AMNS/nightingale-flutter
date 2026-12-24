@@ -50,3 +50,6 @@ pub mod space_time;
 pub mod time_stamps;
 pub mod ui;
 pub mod utility;
+
+#[cfg(test)]
+mod test_scores;

@@ -1,6 +1,6 @@
 //! Dynamics and note modifiers put in all over the sample scores.
 
-use super::sign_tests::samples;
+use super::sign_tests::{samples, some_samples};
 use super::*;
 use crate::context::get_context_at;
 use crate::defs::FIRSTHAIRPIN_DYNAM;
@@ -78,7 +78,7 @@ fn dynamics_disagree(score: &InterpretedScore, staffn: i8) -> Vec<Link> {
 #[test]
 fn marks_can_go_on_every_note_and_come_off_again() {
     let mut tried = 0;
-    for (name, score) in samples() {
+    for (name, score) in some_samples() {
         for (i, (at, staffn)) in every_note(&score).into_iter().enumerate().step_by(37) {
             let already = dynamics_disagree(&score, staffn).len();
             let mut session = EditSession::new(score.clone());

@@ -392,13 +392,7 @@ fn edits_inside_a_beam_make_it_again() {
 }
 
 fn fixture_with(found: impl Fn(&InterpretedScore) -> Option<Link>) -> (InterpretedScore, Link) {
-    let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures");
-    let mut paths: Vec<_> = std::fs::read_dir(dir)
-        .unwrap()
-        .map(|e| e.unwrap().path())
-        .filter(|p| p.extension().is_some_and(|e| e == "ngl"))
-        .collect();
-    paths.sort();
+    let paths = crate::test_scores::all();
     let mut scores = paths.iter().map(|p| read(&std::fs::read(p).unwrap()));
     scores
         .find_map(|s| found(&s).map(|link| (s.clone(), link)))

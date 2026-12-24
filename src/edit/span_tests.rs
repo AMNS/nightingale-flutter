@@ -6,7 +6,7 @@ use super::editor::{Editor, MouseDrag};
 use super::place::{PagePoint, PageRect};
 use super::record_tests::four_notes;
 use super::select::{self, Selected};
-use super::view_tests::{drawing, editors};
+use super::view_tests::{drawing, editors, some_editors};
 use super::MarkRef;
 use crate::basic_types::Link;
 use crate::ngl::interpret::ObjData;
@@ -52,7 +52,7 @@ fn spans_can_be_selected_and_deleted() {
         |d| matches!(d, ObjData::BeamSet(_)),
     ];
     let mut done = [0; 3];
-    for (name, e) in editors() {
+    for (name, e) in some_editors() {
         // None of them has an octave sign.
         let notes = |e: &Editor| {
             let items = select::items(e.score(), None).into_iter();

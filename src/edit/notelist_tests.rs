@@ -7,6 +7,7 @@ use super::sign_tests::contradictions;
 use crate::draw::draw_high_level::render_score;
 use crate::ngl::interpret::{InterpretedScore, ObjData};
 use crate::render::CommandRenderer;
+use crate::test_scores::least;
 use std::path::PathBuf;
 
 fn examples() -> Vec<(String, Vec<u8>)> {
@@ -184,7 +185,7 @@ fn a_new_score_has_two_staves_and_takes_notes() {
 /// Notelists of all of a score say what is in it: opened, they have the same notes.
 #[test]
 fn saved_notelists_have_the_same_notes() {
-    use super::view_tests::editors;
+    use super::view_tests::some_editors;
     let music = |s: &InterpretedScore| {
         let mut all = Vec::new();
         for o in s.walk().filter(|o| matches!(o.data, ObjData::Sync(_))) {
@@ -202,7 +203,7 @@ fn saved_notelists_have_the_same_notes() {
         all
     };
     let (mut same, mut not) = (0, Vec::new());
-    for (name, mut e) in editors() {
+    for (name, mut e) in some_editors() {
         e.select_all();
         let bytes = e.to_notelist(&name).unwrap();
         match Editor::open_notelist(&bytes) {
@@ -222,5 +223,5 @@ fn saved_notelists_have_the_same_notes() {
         }
     }
     assert!(not.is_empty(), "{not:#?}");
-    assert!(same > 50, "{same}");
+    assert!(same > least(50), "{same}");
 }

@@ -8,20 +8,23 @@ use crate::context::ContextState;
 use crate::ngl::writer::NglWriter;
 use crate::ngl::{interpret_heap, NglFile};
 use crate::pitch_utils::clef_middle_c_half_ln;
+use crate::test_scores::least;
 
 pub(super) fn read(bytes: &[u8]) -> InterpretedScore {
     interpret_heap(&NglFile::read_from_bytes(bytes).expect("parses")).expect("interprets")
 }
 
 pub(super) fn samples() -> Vec<(String, InterpretedScore)> {
-    let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures");
-    let mut paths: Vec<_> = std::fs::read_dir(dir)
-        .unwrap()
-        .map(|e| e.unwrap().path())
-        .filter(|p| p.extension().is_some_and(|e| e == "ngl"))
-        .collect();
-    paths.sort();
-    let named = paths.into_iter().map(|p| {
+    open(crate::test_scores::all())
+}
+
+/// Those for tests that take long
+pub(super) fn some_samples() -> Vec<(String, InterpretedScore)> {
+    open(crate::test_scores::some())
+}
+
+fn open(files: Vec<std::path::PathBuf>) -> Vec<(String, InterpretedScore)> {
+    let named = files.into_iter().map(|p| {
         let name = p.file_stem().unwrap().to_string_lossy().into_owned();
         (name, read(&std::fs::read(p).unwrap()))
     });
@@ -164,7 +167,7 @@ fn check_saved(name: &str, score: &InterpretedScore) {
 #[test]
 fn new_clefs_move_notes_and_keep_their_pitches() {
     let mut tried = 0;
-    for (name, score) in samples() {
+    for (name, score) in some_samples() {
         let before = contradictions(&score);
         let sounding = pitches(&score);
         let stems = |s: &InterpretedScore| -> Vec<i16> {
@@ -204,13 +207,13 @@ fn new_clefs_move_notes_and_keep_their_pitches() {
             tried += 1;
         }
     }
-    assert!(tried > 20, "{tried}");
+    assert!(tried > least(20), "{tried}");
 }
 
 #[test]
 fn new_key_signatures_keep_notes_sounding_the_same() {
     let (mut tried, mut refused) = (0, 0);
-    for (name, score) in samples() {
+    for (name, score) in some_samples() {
         let before = contradictions(&score);
         let sounding = pitches(&score);
         for (i, link) in places(&score, 1201).into_iter().enumerate() {
@@ -247,7 +250,7 @@ fn new_key_signatures_keep_notes_sounding_the_same() {
             tried += 1;
         }
     }
-    assert!(tried > 20, "{tried}, {refused} refused");
+    assert!(tried > least(20), "{tried}, {refused} refused");
 }
 
 #[test]
@@ -277,7 +280,7 @@ fn new_time_signatures_carry_on_to_the_next() {
 #[test]
 fn new_barlines_split_a_measure() {
     let (mut tried, mut refused) = (0, 0);
-    for (name, mut score) in samples() {
+    for (name, mut score) in some_samples() {
         // In one file, a measure number is out of date.
         super::barlines::number_measures(&mut score, None);
         let score = score;
@@ -322,13 +325,13 @@ fn new_barlines_split_a_measure() {
             tried += 1;
         }
     }
-    assert!(tried > 20, "{tried}, {refused} refused");
+    assert!(tried > least(20), "{tried}, {refused} refused");
 }
 
 #[test]
 fn deleting_signs_and_barlines_keeps_the_pitches() {
     let mut tried = [0; 4];
-    for (name, score) in samples() {
+    for (name, score) in some_samples() {
         // Its hidden opening time signature is 4/4, but its first measure says 3/4, so
         // there is no telling what should be in effect without the next one.
         if name == "wedding_16_prelude_a" {

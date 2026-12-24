@@ -3,7 +3,7 @@
 use super::editor::commands::code;
 use super::editor::Editor;
 use super::settings::{left_ends, measure_numbers, page_numbers, OnPages};
-use super::view_tests::{drawing, editors};
+use super::view_tests::{drawing, editors, some_editors};
 use crate::render::RenderCommand;
 
 const SETTINGS: [i32; 6] = [
@@ -34,7 +34,7 @@ fn reopened(e: &Editor) -> Editor {
 /// OK without changing anything changes nothing.
 #[test]
 fn ok_changes_nothing() {
-    for (name, mut e) in editors() {
+    for (name, mut e) in some_editors() {
         let before = drawing(&e);
         for code in SETTINGS {
             let same = answers(&e, code);
@@ -119,7 +119,7 @@ fn indents_move_the_left_end_only() {
 
 #[test]
 fn styles_parts_and_comments() {
-    for (name, mut e) in editors() {
+    for (name, mut e) in some_editors() {
         // The first style, then the font to 30 points and bold
         e.submit(code::TEXT_STYLES, &["10".into()]).unwrap();
         assert_eq!(e.take_next(), Some(code::TEXT_STYLE));

@@ -5,6 +5,8 @@
 //! to verify that the write cycle preserves ALL rendering-relevant data.
 
 mod common;
+#[path = "../src/test_scores.rs"]
+mod test_scores;
 
 use common::{compare_images_and_diff, save_bitmap_page};
 use nightingale_core::draw::render_score;
@@ -89,25 +91,11 @@ fn create_bitmap_renderer_for_ngl(ngl: &NglFile, dpi: f32) -> BitmapRenderer {
 /// - Visual diffs show 0% pixel differences across all test files
 #[test]
 fn test_roundtrip_visual_fidelity_all_fixtures() {
-    let fixture_dir = PathBuf::from("tests/fixtures");
-    if !fixture_dir.exists() {
-        eprintln!("Fixture directory not found, skipping roundtrip visual test");
-        return;
-    }
-
     let output_dir = PathBuf::from("test-output/roundtrip-visual");
     fs::create_dir_all(&output_dir)
         .expect("Could not create test-output/roundtrip-visual directory");
 
-    let mut fixtures: Vec<_> = fs::read_dir(&fixture_dir)
-        .expect("Could not read fixture directory")
-        .filter_map(|e| e.ok())
-        .map(|e| e.path())
-        .filter(|p| p.extension().is_some_and(|ext| ext == "ngl"))
-        .collect();
-    fixtures.sort();
-
-    assert!(!fixtures.is_empty(), "No NGL fixtures found");
+    let fixtures = test_scores::some();
 
     let mut passed = 0usize;
     let mut skipped = 0usize;

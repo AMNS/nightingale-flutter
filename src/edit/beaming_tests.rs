@@ -2,7 +2,7 @@
 
 use super::beaming::{beam_by_beat, break_beam_before, flip_fractional, flip_stems, CantBeam};
 use super::clipboard_tests::faults;
-use super::sign_tests::{pitches, samples};
+use super::sign_tests::{pitches, samples, some_samples};
 use super::spans::{main_note, members};
 use super::EditSession;
 use crate::basic_types::Link;
@@ -36,7 +36,7 @@ fn beams(score: &InterpretedScore) -> Vec<(i8, Vec<Link>)> {
 #[test]
 fn beaming_by_beat_mostly_gives_the_beams_there_were() {
     let (mut same, mut had) = (0, 0);
-    for (name, score) in samples() {
+    for (name, score) in some_samples() {
         let score = EditSession::new(score).score().clone();
         let mut new = score.clone();
         for (voice, syncs) in voices(&score) {
@@ -76,7 +76,7 @@ fn stems(score: &InterpretedScore) -> Vec<(Link, i8, i16, bool)> {
 
 #[test]
 fn stems_flip_and_flip_back() {
-    for (name, score) in samples() {
+    for (name, score) in some_samples() {
         let score = EditSession::new(score).score().clone();
         let mut new = score.clone();
         for (voice, syncs) in voices(&score) {

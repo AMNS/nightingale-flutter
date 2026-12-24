@@ -7,7 +7,7 @@ use super::place::PagePoint;
 use super::reformat_tests::bad_structure;
 use super::select::{self, Selected};
 use super::sign_tests::contradictions;
-use super::view_tests::{drawing, editors};
+use super::view_tests::{drawing, editors, some_editors};
 use super::MarkRef;
 use crate::ngl::interpret::ObjData;
 use std::collections::BTreeMap;
@@ -113,7 +113,7 @@ fn all_things(e: &Editor) -> Vec<(PagePoint, Thing)> {
 #[test]
 fn everything_can_be_dragged() {
     let mut counts: BTreeMap<String, usize> = BTreeMap::new();
-    for (name, mut e) in editors() {
+    for (name, mut e) in some_editors() {
         let faulty = faults(e.score()).len();
         let bad = bad_structure(e.score()).len();
         let wrong = contradictions(e.score()).len();
@@ -182,7 +182,7 @@ fn everything_can_be_dragged() {
 #[test]
 fn ways_to_go() {
     let mut seen = [0; 3];
-    for (_, mut e) in editors() {
+    for (_, mut e) in some_editors() {
         for (at, thing) in all_things(&e) {
             let link = thing.link();
             let up = moved(at, 1.0, -20.0);
@@ -224,7 +224,7 @@ fn ways_to_go() {
 #[test]
 fn handles_shape_things() {
     let mut counts: BTreeMap<String, usize> = BTreeMap::new();
-    for (name, mut e) in editors() {
+    for (name, mut e) in some_editors() {
         for (at, thing) in all_things(&e) {
             let grips = handles(e.score(), thing);
             let what = kind(&e, thing);
@@ -288,7 +288,7 @@ fn handles_shape_things() {
 #[test]
 fn double_clicks_open_dialogs() {
     let mut counts: BTreeMap<String, usize> = BTreeMap::new();
-    for (name, mut e) in editors() {
+    for (name, mut e) in some_editors() {
         let (faulty, bad) = (faults(e.score()).len(), bad_structure(e.score()).len());
         let wrong = contradictions(e.score()).len();
         for (at, thing) in all_things(&e) {
@@ -320,7 +320,8 @@ fn double_clicks_open_dialogs() {
                     if n == 3 { "2" } else { "3" }.into()
                 }
                 (Thing::Item(Selected::Sign(_)), _) => {
-                    answers[1] = "7".into();
+                    // Some are in 7/8.
+                    answers[1] = if answers[1] == "5" { "7" } else { "5" }.into();
                     answers[2] = "8".into();
                     "0".into()
                 }

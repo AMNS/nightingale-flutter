@@ -18,16 +18,11 @@ fn open(name: &str) -> Editor {
 }
 
 fn all_scores() -> Vec<(String, Editor)> {
-    let mut all = Vec::new();
-    for entry in std::fs::read_dir("tests/fixtures").unwrap() {
-        let path = entry.unwrap().path();
-        if path.extension().is_some_and(|e| e == "ngl") {
-            let name = path.file_stem().unwrap().to_string_lossy().into_owned();
-            all.push((name.clone(), open(&name)));
-        }
-    }
-    all.sort_by(|a, b| a.0.cmp(&b.0));
-    all
+    let named = crate::test_scores::all().into_iter().map(|path| {
+        let name = path.file_stem().unwrap().to_string_lossy().into_owned();
+        (name.clone(), open(&name))
+    });
+    named.collect()
 }
 
 fn first(score: &InterpretedScore) -> Link {

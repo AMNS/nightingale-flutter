@@ -87,6 +87,9 @@ cargo test
 # Run with visual regression tests (slow — ~3min, generates/compares 491 PNGs)
 cargo test --features visual-regression
 
+# With every sample score. The slowest tests use only some otherwise (src/test_scores.rs)
+ALL_SCORES=1 cargo test
+
 # Run a specific test
 cargo test test_ngl_capital_regiment_march
 
