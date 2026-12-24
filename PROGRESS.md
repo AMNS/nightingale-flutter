@@ -83,6 +83,7 @@ doc/DetailedVersionHistory_2012ToPresent.txt and a comparison of its resources w
       is closed; the message box; "Undo Insert" and so on; Go To a measure or rehearsal mark;
       scrolling along with a drag; a tool palette that can be resized and rearranged; a menu
       bar on Linux and Windows (`editor/status.rs`, `nightingale/lib/open_scores.dart`)
+- [x] Importing MIDI files: clef changes, beams, and symbols for the pedal and pan
 - Left out: Combine Parts (by request); NoteScan and Finale ETF files, MIDI Map, the Test menu;
   Paste as Cue and artificial harmonics, which OG never finished
 
