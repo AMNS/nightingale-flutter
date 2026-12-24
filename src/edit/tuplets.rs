@@ -23,7 +23,7 @@ const BELOW: f32 = 22.0;
 /// `MAX_TUPLENUM`.
 const MAX_NUM: i32 = 255;
 /// Times this near each other, in PDUR ticks, are the same: tuplets are rounded.
-const SAME_TIME: i32 = 2;
+pub(super) const SAME_TIME: i32 = 2;
 
 /// `GetTupleDenom`: the usual number of notes that this many take the time of.
 fn usual_denominator(num: i32) -> i32 {
@@ -53,7 +53,7 @@ fn written(score: &InterpretedScore, sync: Link, voice: i8) -> Option<i32> {
 }
 
 /// The syncs of a voice in a measure, in order, with the times they begin.
-fn voice_times(score: &InterpretedScore, measure: Link, voice: i8) -> Vec<(Link, i32)> {
+pub(super) fn voice_times(score: &InterpretedScore, measure: Link, voice: i8) -> Vec<(Link, i32)> {
     let (mut times, _) = object_times(score, measure);
     times.retain(|(l, _)| !voice_notes(score, *l, voice).is_empty());
     times
@@ -234,7 +234,7 @@ pub fn unmake(score: &mut InterpretedScore, tuplet: Link) -> Result<Link, EditEr
 /// Have a voice's notes at some syncs of a measure begin at other times: with what other
 /// voices have then, or in a sync of their own. Gives the syncs they are in afterwards.
 /// The times must be in order. `line` has those of all the measure's objects until now.
-fn retime(
+pub(super) fn retime(
     score: &mut InterpretedScore,
     measure: Link,
     mut line: Vec<(Link, i32)>,

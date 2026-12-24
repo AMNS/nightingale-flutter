@@ -246,7 +246,7 @@ pub fn flip_stems(
 }
 
 /// `SetNRCStem` and `SetGRNStem`: turn a stem that isn't beamed the other way.
-fn flip_stem(score: &mut InterpretedScore, sync: Link, voice: i8) {
+pub(super) fn flip_stem(score: &mut InterpretedScore, sync: Link, voice: i8) {
     let Some(obj) = score.get(sync) else { return };
     let (key, grace) = (
         obj.header.first_sub_obj,

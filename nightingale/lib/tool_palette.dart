@@ -14,6 +14,12 @@ const int crescendoTool = 0x3C;
 const Set<int> hairpinTools = {crescendoTool, 0x3E};
 const int tremoloTool = 0x2F;
 
+/// Codes of the tools for notes, from a breve to a 128th.
+const List<int> noteTools = [
+  0xDD, 0x77, 0x68, 0x71, 0x65, //
+  0x78, 0x72, 0x74, 0x79,
+];
+
 /// Codes of the tools for the modifiers in the original's dialog, in its order.
 const List<int> modifierTools = [
   0x3B, 0xB7, 0x27, 0x2D, 0x5E, 0xDF, // staccato to heavy accent and staccato

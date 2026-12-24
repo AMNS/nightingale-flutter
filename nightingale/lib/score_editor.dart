@@ -214,6 +214,7 @@ class _ScoreEditorState extends State<ScoreEditor>
     showMm: true,
     expanded: false,
   );
+  static DurationChoice _duration = const DurationChoice();
   static int _modifier = modifierTools.first;
   static TransposeChoice _chromatic = const TransposeChoice();
   static TransposeChoice _diatonic = const TransposeChoice();
@@ -285,6 +286,7 @@ class _ScoreEditorState extends State<ScoreEditor>
       for (final code in _state.commands)
         code: MenuCommand(
           switch (code) {
+            Command.setDuration => _setDuration,
             Command.transpose => () => _transpose(diatonic: false),
             Command.transposeDiatonic => () => _transpose(diatonic: true),
             Command.deleteRedundantAccidentals => _deleteRedundant,
@@ -733,6 +735,24 @@ class _ScoreEditorState extends State<ScoreEditor>
           slashes: choice.slashes,
         ),
       );
+    }
+    _focus.requestFocus();
+  }
+
+  Future<void> _setDuration() async {
+    await _last;
+    if (!mounted) return;
+    final choice = await askDuration(context, tools: _tools, last: _duration);
+    if (choice != null && mounted) {
+      _duration = choice;
+      final how = SetDurationDto(
+        written: choice.written,
+        duration: choice.duration,
+        dots: choice.dots,
+        compact: choice.compact,
+        played: choice.setPlayed ? choice.played : 0,
+      );
+      await _askThen((yes) => editorSetDuration(how: how, anyway: yes));
     }
     _focus.requestFocus();
   }

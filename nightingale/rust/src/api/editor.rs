@@ -5,6 +5,7 @@
 
 use nightingale_core::draw::draw_high_level::render_score;
 use nightingale_core::draw::draw_object::ENDING_LABELS;
+use nightingale_core::edit::durations::{NewDuration, SetDuration};
 use nightingale_core::edit::editor::{Done, Editor, MouseDrag, PasteProblem, PlayWhat};
 use nightingale_core::edit::pitches::Change;
 use nightingale_core::edit::place::{self, PagePoint, PageRect};
@@ -374,6 +375,38 @@ pub fn editor_transpose(
         }
     };
     act_or_ask(|e| e.change_pitches(change, slashes))
+}
+
+/// What the Set Duration dialog asks. See `durations::SetDuration`.
+#[derive(Debug, Clone)]
+pub struct SetDurationDto {
+    /// 0 to leave the written durations, 1 to halve and 2 to double them, and 3 to set them.
+    pub written: i32,
+    /// Code of a duration, 1 for a breve to 9 for a 128th, and its dots.
+    pub duration: i32,
+    pub dots: i32,
+    /// Remove gaps in voices afterwards.
+    pub compact: bool,
+    /// Play durations in percent of the written ones, or 0 to leave them.
+    pub played: i32,
+}
+
+/// Set the durations of the selected notes and rests. `anyway` is the answer to the question.
+pub fn editor_set_duration(how: SetDurationDto, anyway: bool) -> AskedDto {
+    let how = SetDuration {
+        written: match how.written {
+            1 => Some(NewDuration::Halve),
+            2 => Some(NewDuration::Double),
+            3 => Some(NewDuration::To(
+                how.duration.clamp(1, 9) as i8,
+                how.dots.clamp(0, 2) as u8,
+            )),
+            _ => None,
+        },
+        compact: how.compact,
+        played: (how.played > 0).then_some(how.played.min(500)),
+    };
+    act_or_ask(|e| e.set_duration(&how, anyway))
 }
 
 /// Whether a new octave sign for the selected notes is probably to go above them.

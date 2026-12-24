@@ -32,7 +32,8 @@
 - [x] Transpose Chromatic and Diatonic, Enharmonic Respell, redundant accidentals, Check Range (`pitches.rs`)
 - [x] Selecting, deleting and flipping slurs and ties; octave signs (`ottavas.rs`); Add and Remove Modifiers
 - [ ] Changing the shape of slurs
-- [ ] Transpose Key; Set Duration; Remove Rhythmic Gaps
+- [x] Set Duration; Remove Rhythmic Gaps (`durations.rs`)
+- [ ] Transpose Key
 - [ ] Paste Merge; adding systems and pages
 - [x] Menu bar from the original's menus (`src/ui/menu_bar.rs`, `nightingale/lib/menus.dart`); most commands still to do
 - [x] Opening and saving any file, MIDI export, asking before quitting with changes
