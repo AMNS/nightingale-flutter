@@ -240,7 +240,7 @@ class _ScoreBrowserState extends State<ScoreBrowser> {
     }
     final commands = _allCommands(_commands.value);
     final code = commandForKey(
-      _menus,
+      menusFor(_menus, _commands.value),
       commands,
       key: event.logicalKey,
       shift: keyboard.isShiftPressed,
@@ -430,7 +430,7 @@ class _ScoreBrowserState extends State<ScoreBrowser> {
       valueListenable: _commands,
       builder: (context, editor, child) => Platform.isMacOS
           ? PlatformMenuBar(
-              menus: platformMenus(_menus, _allCommands(editor)),
+              menus: platformMenus(menusFor(_menus, editor), _allCommands(editor)),
               child: child,
             )
           : child!,

@@ -5,9 +5,12 @@
 
 pub(crate) mod commands;
 mod files;
+mod format;
 pub use files::write_file;
 mod info;
 mod lyrics;
+mod master;
+pub use master::Picture;
 mod notes;
 mod quick;
 mod search;
@@ -148,6 +151,10 @@ pub struct Editor {
     /// What was searched for last
     pattern: Option<search::Pattern>,
     path: Option<std::path::PathBuf>,
+    /// The Master Page, while it is open
+    master: Option<super::master::Master>,
+    /// What is selected in Work on Page Format, while that is on
+    format: Option<format::Format>,
 }
 
 /// The voice looked at.
@@ -157,6 +164,16 @@ struct LookAt {
     /// The part it is in, by its place in `part_infos`, and its number there
     part: usize,
     number: i8,
+}
+
+impl Done {
+    /// Everything is drawn anew, from the first page on.
+    fn first_page() -> Self {
+        Self {
+            page: Some(0),
+            note: String::new(),
+        }
+    }
 }
 
 impl Editor {
@@ -184,6 +201,8 @@ impl Editor {
             quick: String::new(),
             pattern: None,
             path: None,
+            master: None,
+            format: None,
         })
     }
 
@@ -241,20 +260,24 @@ impl Editor {
     }
 
     pub fn can_undo(&self) -> bool {
-        self.session.can_undo()
+        self.master.is_none() && self.session.can_undo()
     }
 
     pub fn can_redo(&self) -> bool {
-        self.session.can_redo()
+        self.master.is_none() && self.session.can_redo()
     }
 
     /// Whether there are changes since the score was opened or saved.
     pub fn is_changed(&self) -> bool {
         self.saved_at != Some(self.undo_pages.len())
+            || self.master.as_ref().is_some_and(|m| m.is_changed())
     }
 
     /// How many pages the score has.
     pub fn page_count(&self) -> usize {
+        if self.master.is_some() {
+            return 1;
+        }
         let pages = self.score().walk();
         pages
             .filter(|o| matches!(o.data, ObjData::Page(_)))
@@ -264,6 +287,11 @@ impl Editor {
 
     /// Where what is selected is.
     pub fn selection(&self) -> Vec<PageRect> {
+        match self.mode() {
+            1 => return self.master_selection(),
+            2 => return self.format_selection(),
+            _ => {}
+        }
         if self.selected.is_empty() {
             return Vec::new();
         }
@@ -271,6 +299,15 @@ impl Editor {
         let all = select::items(self.score(), None).into_iter();
         let all = all.filter(|i| selected.contains(&i.what));
         all.map(|i| i.rect).collect()
+    }
+
+    /// What to show inverted while the arrow is dragged
+    pub fn drag_rect(&self, down: PagePoint, up: PagePoint) -> Option<PageRect> {
+        match self.mode() {
+            1 => self.master_drag(down, up),
+            2 => self.format_drag(down, up),
+            _ => select::wipe_rect(self.score(), down, up),
+        }
     }
 
     /// `DoSelect`, for the arrow: a click selects what is there, and a drag sideways
@@ -312,6 +349,9 @@ impl Editor {
 
     /// `SelectAll`.
     pub fn select_all(&mut self) {
+        if self.mode() != 0 {
+            return;
+        }
         let all = select::items(self.score(), None);
         let mut seen = HashSet::new();
         let all = all.iter().map(|i| i.what);
@@ -364,6 +404,11 @@ impl Editor {
 
     /// Use a tool. Returns the page that changed, if any, or the text of an alert.
     pub fn click(&mut self, tool: &Tool, mouse: MouseDrag) -> Result<Option<usize>, String> {
+        match self.mode() {
+            1 => return Ok(self.master_click(mouse).then_some(0)),
+            2 => return self.format_click(mouse),
+            _ => {}
+        }
         let page = mouse.down.page;
         let (l_dur, rest, grace) = match tool.kind {
             ToolKind::Arrow => {

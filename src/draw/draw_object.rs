@@ -212,6 +212,11 @@ pub fn draw_staff(
                         0.0
                     };
 
+                    // One line, the middle one
+                    let (top_y, n_lines) = match astaff.show_lines {
+                        1 => (top_y + line_spacing * (n_lines / 2) as f32, 1),
+                        _ => (top_y, n_lines),
+                    };
                     renderer.staff(top_y, left_x, right_x, n_lines, line_spacing);
                 }
             }

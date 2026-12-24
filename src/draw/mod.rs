@@ -26,6 +26,7 @@ pub mod draw_object;
 pub mod draw_tuplet;
 pub mod draw_utils;
 pub mod helpers;
+pub mod master;
 
 // Keep score_renderer as a backward-compatible re-export shim.
 pub mod score_renderer;

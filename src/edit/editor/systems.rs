@@ -178,13 +178,15 @@ impl Editor {
             true => "Before",
             false => "After",
         };
-        vec![
+        let mut all = self.master_names();
+        all.extend([
             (code::PASTE, paste),
             (code::CLEAR_PAGES, pages("Clear", count)),
             (code::COPY_PAGES, pages("Copy", count)),
             (code::ADD_SYSTEM, format!("Add System {where_to}")),
             (code::ADD_PAGE, format!("Add Page {where_to}")),
-        ]
+        ]);
+        all
     }
 
     /// `ExtendSelection`: select everything between what is selected, on the same staves.

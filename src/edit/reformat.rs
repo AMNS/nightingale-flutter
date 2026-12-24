@@ -1536,7 +1536,7 @@ pub(super) fn staff_length(score: &InterpretedScore, system: Link) -> i32 {
 }
 
 /// `DanglingContent`: whether a system's last object is beyond its right end.
-fn dangles(score: &InterpretedScore, system: Link) -> bool {
+pub(super) fn dangles(score: &InterpretedScore, system: Link) -> bool {
     let inside = range(score, right(score, system), system_end(score, system));
     let placed = inside.into_iter().rev().find(|&l| {
         matches!(

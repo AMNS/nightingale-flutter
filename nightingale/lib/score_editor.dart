@@ -182,6 +182,7 @@ class _ScoreEditorState extends State<ScoreEditor>
   final Map<int, _PageImage> _images = {};
   EditorStateDto _state = EditorStateDto(
     changedPage: -1,
+    mode: 0,
     pageCount: 0,
     alert: '',
     selection: const [],
@@ -201,7 +202,12 @@ class _ScoreEditorState extends State<ScoreEditor>
   /// Done when the user has seen the last alert.
   Future<void> _alerted = Future.value();
 
-  int _tool = arrowTool;
+  /// The tool in the palette
+  int _chosen = arrowTool;
+
+  /// The one that the mouse uses. The Master Page and Work on Page Format have no others.
+  int get _tool => _state.mode == 0 ? _chosen : arrowTool;
+
 
   /// What Enter switches back to from the arrow.
   int _oldTool = 0x71; // quarter note
@@ -270,6 +276,21 @@ class _ScoreEditorState extends State<ScoreEditor>
     final names = {for (final n in _state.names) n.code: n.text};
     VoidCallback? when(bool can, Future<EditorStateDto> Function() action) =>
         can ? () => _act(action) : null;
+    if (_state.mode != 0) {
+      widget.onCommandsChanged({
+        // Its menu is there even when nothing in it can be used.
+        if (_state.mode == 2) Command.hideStaff: const MenuCommand(null),
+        for (final code in _state.commands)
+          code: MenuCommand(
+            () => _command(code),
+            text: names[code],
+            checked: _state.checked.contains(code),
+          ),
+        Command.undo: MenuCommand(when(_state.canUndo, editorUndo)),
+        Command.redraw: MenuCommand(_redrawAll),
+      });
+      return;
+    }
     widget.onCommandsChanged({
       Command.save: MenuCommand(widget.readOnly ? null : _save),
       Command.saveAs: MenuCommand(_saveAs),
@@ -950,9 +971,10 @@ class _ScoreEditorState extends State<ScoreEditor>
   }
 
   void _pickTool(int code) {
+    if (_state.mode != 0) return;
     setState(() {
       if (_tool != arrowTool) _oldTool = _tool;
-      _tool = code;
+      _chosen = code;
     });
   }
 
@@ -1009,7 +1031,7 @@ class _ScoreEditorState extends State<ScoreEditor>
     }
     // As in the original, dragging a note with the Option key moves it.
     final option = HardwareKeyboard.instance.isAltPressed;
-    final drag = _Drag(page, at, option && _tool == arrowTool ? dragTool : _tool);
+    final drag = _Drag(page, at, option && _tool == arrowTool && _state.mode == 0 ? dragTool : _tool);
     if (drag.tool == slurTool) {
       drag.curvesUp = editorSlurCurvesUp(page: page, x: at.dx, y: at.dy);
     }
@@ -1461,7 +1483,11 @@ class _ScoreEditorState extends State<ScoreEditor>
   /// What the arrow has passed over, once it has moved sideways.
   Rect? _wipe(_Drag drag) {
     if (drag.tool != arrowTool) return null;
-    if ((drag.at.dx - drag.down.dx).abs() < 2) return null;
+    // Staves and margins are dragged up and down too.
+    final moved = _state.mode == 0
+        ? (drag.at.dx - drag.down.dx).abs()
+        : (drag.at - drag.down).distance;
+    if (moved < 2) return null;
     final r = editorWipe(
       page: drag.page,
       x: drag.down.dx,
