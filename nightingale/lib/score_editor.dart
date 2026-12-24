@@ -838,16 +838,16 @@ class ScoreEditorState extends State<ScoreEditor>
   }
 
   @override
-  void didUpdateWidget(ScoreEditor old) {
-    super.didUpdateWidget(old);
-    if (old.readOnly != widget.readOnly) {
+  void didUpdateWidget(ScoreEditor oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.readOnly != widget.readOnly) {
       WidgetsBinding.instance.addPostFrameCallback((_) => _tellCommands());
     }
-    if (old.zoom != widget.zoom) {
+    if (oldWidget.zoom != widget.zoom) {
       _redrawSoon();
       // Stay at the same place in the score.
       if (_scroll.hasClients) {
-        final to = _scroll.offset * widget.zoom / old.zoom;
+        final to = _scroll.offset * widget.zoom / oldWidget.zoom;
         WidgetsBinding.instance.addPostFrameCallback((_) {
           if (mounted && _scroll.hasClients) _scroll.jumpTo(to);
         });
