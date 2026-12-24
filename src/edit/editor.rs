@@ -189,6 +189,8 @@ pub struct Editor {
     opened: Option<super::drag::Thing>,
     /// Where a patch change is to be entered
     patch_at: Option<(MouseDrag, bool)>,
+    /// A tie to ask about: from where, to where, and on what page
+    tie_at: Option<(NoteRef, Option<Link>, usize)>,
     /// The last patch entered and the last pan setting
     last_patch: [i32; 2],
     /// `playTempoPercent`: how fast to play while recording
@@ -283,6 +285,7 @@ impl Editor {
             shaping: None,
             opened: None,
             patch_at: None,
+            tie_at: None,
             last_patch: [60, 64],
             play_percent: 100,
             legato: 95,
@@ -830,8 +833,37 @@ impl Editor {
             let end = place::slur_end(self.score(), mouse.up);
             Some(end.ok_or_else(|| self.alert(EditError::NoSlurEnd))?)
         };
+        let voice = place::notes_of(self.score(), note.sync).get(note.index);
+        let voice = voice.map_or(0, |n| n.voice);
+        let last = to.or_else(|| super::slurs::next_in_voice(self.score(), note.sync, voice));
+        if last.is_some_and(|l| super::slurs::ties_carry_accidentals(self.score(), note, l)) {
+            // `ACCIDENTAL_TIE_ALRT`
+            self.tie_at = Some((note, to, mouse.down.page));
+            self.next = Some(commands::code::CARRY_TIE);
+            return Ok(None);
+        }
         self.apply(EditOp::AddSlur { note, to }, mouse.down.page)?;
         Ok(Some(mouse.down.page))
+    }
+
+    /// Ask whether to make a tie that changes the pitch of what it goes to, and make it.
+    pub(super) fn carry_tie(&mut self, yes: bool) -> Result<Done, PasteProblem> {
+        if !yes {
+            return Err(PasteProblem::Ask(
+                "Some of these notes can be tied under the \u{201c}accidentals on notes tied \
+                 across barlines\u{201d} rule. If you insert ties, MIDI note numbers will be \
+                 changed accordingly."
+                    .into(),
+            ));
+        }
+        let Some((note, to, page)) = self.tie_at.take() else {
+            return Ok(Done::default());
+        };
+        let page = self.apply(EditOp::AddSlur { note, to }, page);
+        Ok(Done {
+            page: Some(page.map_err(PasteProblem::Alert)?),
+            ..Done::default()
+        })
     }
 
     fn add_dynamic(&mut self, mouse: MouseDrag, kind: i8) -> Result<Option<usize>, String> {

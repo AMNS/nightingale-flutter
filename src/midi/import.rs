@@ -69,6 +69,36 @@ pub(crate) fn grid_names() -> Vec<String> {
     GRIDS.iter().map(|g| g.0.to_string()).collect()
 }
 
+/// `Time2LDurQuantum` for all of them: the coarsest grid that they fit, "*3" if it takes
+/// triplets, or "(none)"
+fn grid_of(times: impl Iterator<Item = f64>) -> String {
+    const NAMES: [&str; 8] = [
+        "wholes", "halves", "quarters", "eighths", "16ths", "32nds", "64ths", "128ths",
+    ];
+    let mut finest = 0;
+    let mut triplets = false;
+    for time in times {
+        // The coarsest that this one fits, and whether it's one of triplets
+        let fits = |thirds: bool| {
+            (0..NAMES.len()).find(|&i| {
+                let grid = 4.0 * QUARTER as f64 / (1 << i) as f64;
+                let grid = if thirds { grid * 2.0 / 3.0 } else { grid };
+                let off = time / grid;
+                (off - off.round()).abs() * grid < 0.01
+            })
+        };
+        match (fits(false), fits(true)) {
+            (Some(i), _) => finest = finest.max(i),
+            (None, Some(i)) => {
+                finest = finest.max(i);
+                triplets = true;
+            }
+            _ => return "(none)".into(),
+        }
+    }
+    format!("{}{}", NAMES[finest], if triplets { "*3" } else { "" })
+}
+
 /// Recorded notes as a Notelist (`QuantAllVoices`). `times` are the time signatures: when,
 /// numerator and denominator.
 pub(crate) fn transcribe(
@@ -110,6 +140,20 @@ struct Track {
     written: Option<(u8, bool)>,
 }
 
+/// What is in one track of a file, as “Info…” shows it (`GetTrackInfo`)
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct TrackInfo {
+    pub notes: usize,
+    /// Notes longer than OG can handle
+    pub too_long: usize,
+    /// From 1 to 16
+    pub channels: Vec<u8>,
+    /// The coarsest grid that all attacks fit, if there are notes and there is one
+    pub grid: String,
+    /// In the file's own ticks
+    pub end: u64,
+}
+
 /// What is in a MIDI file
 #[derive(Debug, Clone, Default)]
 pub struct MidiFile {
@@ -120,6 +164,10 @@ pub struct MidiFile {
     keys: Vec<(f64, i32)>,
     /// Time, and quarter notes per minute
     tempi: Vec<(f64, f64)>,
+    /// For each quarter note in the file
+    ticks: u32,
+    /// All tracks in the file, also those without notes
+    infos: Vec<TrackInfo>,
 }
 
 struct Bytes<'a>(&'a [u8]);
@@ -177,7 +225,10 @@ impl MidiFile {
             return Err("This MIDI file holds separate patterns, not a piece.".into());
         }
         let scale = QUARTER as f64 / division as f64;
-        let mut file = Self::default();
+        let mut file = Self {
+            ticks: division as u32,
+            ..Self::default()
+        };
         while let Some(kind) = all.take(4) {
             let Some(length) = all.number(4) else { break };
             // The last one may be cut short.
@@ -290,6 +341,18 @@ impl MidiFile {
             });
         }
         channels.retain(|_, t| !t.notes.is_empty());
+        let notes: Vec<&Note> = channels.values().flat_map(|t| &t.notes).collect();
+        self.infos.push(TrackInfo {
+            notes: notes.len(),
+            too_long: notes.iter().filter(|n| n.end - n.start > 65535.0).count(),
+            channels: channels.keys().map(|c| c + 1).collect(),
+            grid: match notes.is_empty() {
+                true => String::new(),
+                false => grid_of(notes.iter().map(|n| n.start)),
+            },
+            end: ticks,
+        });
+        drop(notes);
         let several = channels.len() > 1;
         for (channel, mut track) in channels {
             track.channel = channel + 1;
@@ -329,6 +392,35 @@ impl MidiFile {
 
     fn count(&self) -> usize {
         self.tracks.iter().map(|t| t.notes.len()).sum()
+    }
+
+    /// `MFInfoDialog`: what the whole file has, the heads of the table, and its rows. All but
+    /// the first have their columns between tabs.
+    pub fn info(&self) -> Vec<String> {
+        let end = self.infos.iter().map(|t| t.end).max().unwrap_or(0);
+        let mut lines = vec![
+            format!(
+                "{} ticks per quarter. Approx. {} quarters.",
+                self.ticks,
+                end / self.ticks.max(1) as u64
+            ),
+            "Track\tNotes\tToo long\tGrid\tEnd\tChannels with notes".to_owned(),
+        ];
+        lines.extend(self.infos.iter().zip(1..).map(|(t, n)| {
+            let channels: Vec<_> = t.channels.iter().map(|c| c.to_string()).collect();
+            let too_long = match t.notes {
+                0 => String::new(),
+                _ => t.too_long.to_string(),
+            };
+            format!(
+                "{n}\t{}\t{too_long}\t{}\t{}\t{}",
+                t.notes,
+                t.grid,
+                t.end,
+                channels.join(" ")
+            )
+        }));
+        lines
     }
 
     /// `TranscribeMIDI` dialog. `name` is the file's.

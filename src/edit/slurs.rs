@@ -156,6 +156,31 @@ pub fn add_slur(score: &mut InterpretedScore, note: NoteRef, last: Link) -> Resu
     connect(score, note, last, true)
 }
 
+/// `HandleTie`: whether `add_slur` would make ties to notes that only have the same pitch if
+/// the tie carries the accidental, so that they would change.
+pub fn ties_carry_accidentals(score: &InterpretedScore, note: NoteRef, last: Link) -> bool {
+    let Ok(clicked) = super::note_at(score, note) else {
+        return false;
+    };
+    let order = |l: Link| score.walk().position(|o| o.index == l);
+    let (first, last) = match order(last) < order(note.sync) {
+        true => (last, note.sync),
+        false => (note.sync, last),
+    };
+    let voice = clicked.voice;
+    let may_tie = || allowed(score, first, last, voice).0;
+    if next_in_voice(score, first, voice) != Some(last) || !may_tie() {
+        return false;
+    }
+    let (a, b) = (
+        voice_notes(score, first, voice),
+        voice_notes(score, last, voice),
+    );
+    let pairs = matching(score, first, last, voice);
+    let mut pairs = pairs.iter().map(|(i, j)| (a[i.0].1, b[j.0].1));
+    pairs.any(|(a, b)| a.note_num != b.note_num)
+}
+
 /// `add_slur`, but only make a tie if `may_tie`.
 pub(crate) fn connect(
     score: &mut InterpretedScore,

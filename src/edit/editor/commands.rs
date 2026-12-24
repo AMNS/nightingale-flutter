@@ -104,6 +104,8 @@ pub mod code {
     pub const TRANSPOSED_SCORE: i32 = 822;
     /// The dialog of the MIDI patch change tool
     pub const PATCH: i32 = 10002;
+    /// A question after the slur tool
+    pub const CARRY_TIE: i32 = 10003;
 }
 
 impl Editor {
@@ -348,6 +350,7 @@ impl Editor {
             take::RECORD_MERGE => Err(self.why_not_record(true)),
             take::TRANSCRIBE => Err(self.why_not_transcribe()),
             code::PASTE_MERGE => self.paste_merge(anyway),
+            code::CARRY_TIE => self.carry_tie(anyway),
             code::CLEAR_SYSTEM => self.clear_system(),
             code::COPY_SYSTEM => {
                 self.copy_system();

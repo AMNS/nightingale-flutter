@@ -42,7 +42,7 @@ fn command_name(command: i32) -> Option<String> {
         code::ADD_SYSTEM => "Add System",
         code::ADD_PAGE => "Add Page",
         code::TEXT_STYLE => "Define Text Styles",
-        code::PATCH => "Insert",
+        code::PATCH | code::CARRY_TIE => "Insert",
         809 | 10810 => "Record",
         811 => "Record Merge",
         super::drag::code::OPEN_SYMBOL => "Edit",

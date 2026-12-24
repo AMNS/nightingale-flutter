@@ -256,6 +256,7 @@ class ScoreEditorState extends State<ScoreEditor>
     unsaved: false,
     message: const [],
     opened: const [],
+    next: 0,
   );
 
   /// Done when the user has seen the last alert.
@@ -1613,20 +1614,29 @@ class ScoreEditorState extends State<ScoreEditor>
       unawaited(_askAndAdd(drag));
       return;
     }
-    _act(
-      () => editorClick(
+    unawaited(_enter(drag));
+  }
+
+  Future<void> _enter(_Drag drag) async {
+    var next = 0;
+    await _act(() async {
+      final state = await editorClick(
         tool: drag.tool,
         page: drag.page,
         x: drag.down.dx,
         y: drag.down.dy,
         pitchY: drag.pitchY,
         accidental: drag.accidental,
-        upX: at.dx,
-        upY: at.dy,
+        upX: drag.at.dx,
+        upY: drag.at.dy,
         extend: drag.extend,
         add: drag.add,
-      ),
-    );
+      );
+      next = state.next;
+      return state;
+    });
+    // A tie that carries an accidental asks first.
+    if (next != 0) await _command(next);
   }
 
   /// Enter what the original asks about first.

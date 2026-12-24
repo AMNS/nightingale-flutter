@@ -229,3 +229,56 @@ fn muted_parts_are_left_out_of_midi_files() {
     let others = part.last_staff + 1..=crate::draw::helpers::count_staves(e.score()) as i8;
     assert!(others.clone().any(|s| sounds(Some(1), s)));
 }
+
+/// `ACCIDENTAL_TIE_ALRT`: a tie over a barline that would change a pitch asks first.
+#[test]
+fn ties_that_carry_accidentals_ask() {
+    let bar = |number: i32, more: &str, alter: &str, sign: &str| {
+        format!(
+            "<measure number=\"{number}\">{more}<note><pitch><step>F</step>{alter}\
+             <octave>4</octave></pitch><duration>4</duration><voice>1</voice>\
+             <type>whole</type>{sign}</note></measure>"
+        )
+    };
+    let start = "<attributes><divisions>1</divisions><time><beats>4</beats>\
+                 <beat-type>4</beat-type></time></attributes>";
+    let first = bar(
+        1,
+        start,
+        "<alter>1</alter>",
+        "<accidental>sharp</accidental>",
+    );
+    let xml = |second: String| {
+        format!(
+            "<score-partwise><part-list><score-part id=\"P1\"><part-name/></score-part>\
+             </part-list><part id=\"P1\">{first}{second}</part></score-partwise>"
+        )
+    };
+    let open = |xml: String| Editor::open_musicxml(xml.as_bytes()).unwrap().0;
+    let pitches = |e: &Editor| {
+        let score = e.score();
+        let syncs = score.walk().filter(|o| matches!(o.data, ObjData::Sync(_)));
+        let all = syncs.flat_map(|o| score.get_notes(o.header.first_sub_obj));
+        all.map(|n| (n.note_num, n.tied_l)).collect::<Vec<_>>()
+    };
+
+    let mut e = open(xml(bar(2, "", "", "")));
+    let first_note = notes(&e)[0];
+    e.click(tool(0x60), click(first_note)).unwrap();
+    let next = e.take_next().unwrap();
+    assert!(!e.can_undo(), "nothing was done yet");
+    let asked = e.command(next, false);
+    assert!(format!("{asked:?}").contains("changed accordingly"));
+    assert_eq!(pitches(&e), [(66, false), (65, false)]);
+    e.command(next, true).unwrap();
+    assert_eq!(pitches(&e), [(66, false), (66, true)]);
+    e.undo();
+    assert_eq!(pitches(&e), [(66, false), (65, false)]);
+
+    // The same pitch, or another note, needs no question.
+    let same = bar(2, "", "<alter>1</alter>", "<accidental>sharp</accidental>");
+    let mut e = open(xml(same));
+    let first_note = notes(&e)[0];
+    e.click(tool(0x60), click(first_note)).unwrap();
+    assert!(e.take_next().is_none() && e.can_undo());
+}
