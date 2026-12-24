@@ -18,6 +18,7 @@ pub mod editor;
 pub mod grace;
 pub mod marks;
 pub mod notes;
+pub mod ottavas;
 pub mod pitches;
 pub mod place;
 pub mod reformat;
@@ -195,6 +196,10 @@ pub enum EditOp {
         note: NoteRef,
         bracket: bool,
     },
+    /// Delete a slur, or a set of ties, also what there is of it in another system.
+    RemoveSlur {
+        link: Link,
+    },
     /// Delete anything of the kinds above.
     RemoveText {
         link: Link,
@@ -237,6 +242,8 @@ pub enum EditError {
     CantSharpen,
     /// A MIDI note number would be out of range.
     PitchRange,
+    /// Too many notes for one octave sign.
+    OttavaTooLong,
     /// The voice has a note or rest in this sync already, so a rest cannot go there.
     VoiceHasNote(i8),
     /// The voice has a rest in this sync, so nothing else can go there.
@@ -459,6 +466,10 @@ fn apply_to(score: &mut InterpretedScore, op: EditOp) -> Result<Option<NoteRef>,
         EditOp::InsertArpeggio { note, bracket } => {
             texts::insert_arpeggio(score, note, bracket).map(|_| Some(note))
         }
+        EditOp::RemoveSlur { link } => {
+            attached::remove_whole_slur(score, link);
+            Ok(None)
+        }
         EditOp::RemoveText { link } => {
             texts::remove(score, link);
             Ok(None)
@@ -590,6 +601,7 @@ fn remove_all(score: &mut InterpretedScore, mut all: Vec<Selected>) -> Result<()
         let (step, link, index) = match *what {
             Selected::Mark(MarkRef::Modifier(n, i)) => (0, n.sync, (n.index, i)),
             Selected::Mark(MarkRef::Dynamic(l) | MarkRef::Text(l)) => (1, l, (0, 0)),
+            Selected::Mark(MarkRef::Slur(l, i)) => (1, l, (i, 0)),
             Selected::Note(n) => (2, n.sync, (n.index, 0)),
             Selected::Sign(s) if is_bar(s.link) => (4, s.link, (0, 0)),
             Selected::Sign(s) => (3, s.link, (s.staves.0 as usize, 0)),
@@ -606,6 +618,7 @@ fn remove_all(score: &mut InterpretedScore, mut all: Vec<Selected>) -> Result<()
                 EditOp::RemoveModifier { note, index }
             }
             Selected::Mark(MarkRef::Text(link)) => EditOp::RemoveText { link },
+            Selected::Mark(MarkRef::Slur(link, _)) => EditOp::RemoveSlur { link },
         };
         apply_to(score, op)?;
     }
@@ -993,6 +1006,8 @@ mod beaming_tests;
 mod clipboard_tests;
 #[cfg(test)]
 mod mark_tests;
+#[cfg(test)]
+mod ottavas_tests;
 #[cfg(test)]
 mod pitches_tests;
 #[cfg(test)]

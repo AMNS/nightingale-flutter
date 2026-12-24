@@ -14,6 +14,14 @@ const int crescendoTool = 0x3C;
 const Set<int> hairpinTools = {crescendoTool, 0x3E};
 const int tremoloTool = 0x2F;
 
+/// Codes of the tools for the modifiers in the original's dialog, in its order.
+const List<int> modifierTools = [
+  0x3B, 0xB7, 0x27, 0x2D, 0x5E, 0xDF, // staccato to heavy accent and staccato
+  0x55, 0x75, 0x6D, 0xB5, 0xA3, 0xA0, // fermata to turn
+  0x30, 0x31, 0x32, 0x33, 0x34, 0x35, // fingerings
+  0x56, 0x44, 0x6F, 0x2B, // up bow to plus
+];
+
 /// The tool palette, drawn with the original's bitmap.
 class ToolPalette extends StatelessWidget {
   final List<ToolDto> tools;
@@ -78,6 +86,63 @@ class ToolPalette extends StatelessWidget {
           behavior: HitTestBehavior.opaque,
           onTap: tool.ready ? () => onSelected(tool) : null,
           child: DecoratedBox(decoration: decoration ?? const BoxDecoration()),
+        ),
+      ),
+    );
+  }
+}
+
+/// The picture of one tool, from the palette.
+class ToolPicture extends StatelessWidget {
+  final ToolDto tool;
+  final bool selected;
+  final VoidCallback onTap;
+
+  const ToolPicture({
+    super.key,
+    required this.tool,
+    required this.selected,
+    required this.onTap,
+  });
+
+  static const double _scale = 2;
+  static const double _width = (ToolPalette._cellWidth - 1) * _scale;
+  static const double _height = (ToolPalette._cellHeight - 1) * _scale;
+
+  @override
+  Widget build(BuildContext context) {
+    return Tooltip(
+      message: tool.name,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: onTap,
+        child: Container(
+          width: _width,
+          height: _height,
+          clipBehavior: Clip.hardEdge,
+          decoration: const BoxDecoration(),
+          foregroundDecoration: selected
+              ? const BoxDecoration(
+                  color: Colors.white,
+                  backgroundBlendMode: BlendMode.difference,
+                )
+              : null,
+          child: Stack(
+            clipBehavior: Clip.hardEdge,
+            children: [
+              Positioned(
+                left: -tool.column * ToolPalette._cellWidth * _scale,
+                top: -tool.row * ToolPalette._cellHeight * _scale,
+                width: ToolPalette._imageWidth * _scale,
+                height: ToolPalette._imageHeight * _scale,
+                child: Image.asset(
+                  'assets/tool_palette.png',
+                  fit: BoxFit.fill,
+                  filterQuality: FilterQuality.none,
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );

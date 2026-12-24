@@ -29,8 +29,10 @@ abstract final class Command {
   static const transposeDiatonic = 610;
   static const deleteRedundantAccidentals = 613;
   static const addRedundantAccidentals = 614;
+  static const addModifiers = 617;
   static const beam = 1102;
   static const tuplet = 1106;
+  static const octaveSign = 1109;
   static const goTo = 701;
   static const goToSelection = 702;
   static const reduce = 704;

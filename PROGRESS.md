@@ -30,7 +30,9 @@
 - [x] Reformat, Justify and Respace (`reformat.rs`, `cross_system.rs`, `src/respace.rs`)
 - [x] Move Measures and Move System Up/Down (`reformat.rs`); Beam by Beat, Break Beam Before, Flip Fractional Beam, Flip Direction (`beaming.rs`)
 - [x] Transpose Chromatic and Diatonic, Enharmonic Respell, redundant accidentals, Check Range (`pitches.rs`)
-- [ ] Transpose Key
+- [x] Selecting, deleting and flipping slurs and ties; octave signs (`ottavas.rs`); Add and Remove Modifiers
+- [ ] Changing the shape of slurs
+- [ ] Transpose Key; Set Duration; Remove Rhythmic Gaps
 - [ ] Paste Merge; adding systems and pages
 - [x] Menu bar from the original's menus (`src/ui/menu_bar.rs`, `nightingale/lib/menus.dart`); most commands still to do
 - [x] Opening and saving any file, MIDI export, asking before quitting with changes

@@ -12,6 +12,7 @@ import 'compare_screen.dart' show rgbaToImage;
 import 'file_dialogs.dart';
 import 'layout_dialogs.dart';
 import 'menus.dart';
+import 'note_dialogs.dart';
 import 'pitch_dialogs.dart';
 import 'score_page.dart';
 import 'sign_dialogs.dart';
@@ -183,6 +184,7 @@ class _ScoreEditorState extends State<ScoreEditor>
     hasNotes: false,
     hasBeamed: false,
     hasTupled: false,
+    hasOctaveSigns: false,
     canUndo: false,
     canRedo: false,
     unsaved: false,
@@ -212,6 +214,7 @@ class _ScoreEditorState extends State<ScoreEditor>
     showMm: true,
     expanded: false,
   );
+  static int _modifier = modifierTools.first;
   static TransposeChoice _chromatic = const TransposeChoice();
   static TransposeChoice _diatonic = const TransposeChoice();
   static EndingChoice _ending = (label: 1, closedLeft: true, closedRight: true);
@@ -286,8 +289,13 @@ class _ScoreEditorState extends State<ScoreEditor>
             Command.transposeDiatonic => () => _transpose(diatonic: true),
             Command.deleteRedundantAccidentals => _deleteRedundant,
             Command.addRedundantAccidentals => _addRedundant,
+            Command.addModifiers => _addModifiers,
+            Command.octaveSign when !_state.hasOctaveSigns => _addOctaveSign,
             _ => () => _askThen((yes) => editorCommand(code: code, anyway: yes)),
           },
+          text: code == Command.octaveSign && _state.hasOctaveSigns
+              ? 'Remove Octave Sign'
+              : null,
         ),
       Command.goTo: MenuCommand(_goToPage),
       Command.goToSelection: MenuCommand(
@@ -725,6 +733,27 @@ class _ScoreEditorState extends State<ScoreEditor>
           slashes: choice.slashes,
         ),
       );
+    }
+    _focus.requestFocus();
+  }
+
+  Future<void> _addOctaveSign() async {
+    await _last;
+    if (!mounted) return;
+    final kind = await askOctaveSign(context, above: editorOctaveSignAbove());
+    if (kind != null && mounted) {
+      await _askThen((_) => editorAddOctaveSign(kind: kind));
+    }
+    _focus.requestFocus();
+  }
+
+  Future<void> _addModifiers() async {
+    await _last;
+    if (!mounted) return;
+    final tool = await askModifier(context, tools: _tools, last: _modifier);
+    if (tool != null && mounted) {
+      _modifier = tool;
+      await _askThen((_) => editorAddModifiers(tool: tool));
     }
     _focus.requestFocus();
   }

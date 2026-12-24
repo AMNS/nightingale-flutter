@@ -716,7 +716,7 @@ fn test_all_ngl_command_stream_hashes() {
         ("tc_old_alpherqt_16", 10769179486177283459),
         ("tc_old_debussy_images_play", 17115873484775846690),
         ("tc_old_kinderszenen_13_6", 7128631717761751492),
-        ("tc_old_ravel_scarbo_10", 17739712610974411324),
+        ("tc_old_ravel_scarbo_10", 4762353157092012879),
         ("tc_old_babbitt_guit_8", 6919915515156781130),
         ("tc_old_berlioz_valse_proteus", 3044292389984848597),
         ("tc_old_berlioz_valse_qt", 3044292389984848597),

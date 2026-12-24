@@ -141,7 +141,7 @@ fn fix_accidental(score: &mut InterpretedScore, from: Link, staffn: i8, pos: i16
                     // they were too, which OG doesn't see to.
                     let before = acc_before(score, cur, staffn, pos);
                     if fixed && barlines > 0 && before != acc_keep {
-                        fix_accidental(score, right, staffn, pos, before);
+                        keep_after_tied(score, cur, staffn, pos, before);
                     }
                     return;
                 }
@@ -150,6 +150,57 @@ fn fix_accidental(score: &mut InterpretedScore, from: Link, staffn: i8, pos: i16
                 }
             }
             _ => {}
+        }
+        cur = right;
+    }
+}
+
+/// A note at `sync` that had its accidental by a tie shows it now. The next note at `pos` in the
+/// measure that isn't tied to it keeps the one it had, `acc_keep`.
+pub(crate) fn keep_after_tied(
+    score: &mut InterpretedScore,
+    sync: Link,
+    staffn: i8,
+    pos: i16,
+    acc_keep: u8,
+) {
+    let here = |n: &ANote| n.header.staffn == staffn && !n.rest && qd2half_ln(n.yqpit) == pos;
+    let mut tied: Vec<i8> = Vec::new();
+    let mut cur = sync;
+    while let Some(obj) = score.get(cur) {
+        let is_sync = matches!(obj.data, ObjData::Sync(_));
+        let is_end = matches!(
+            obj.data,
+            ObjData::Measure(_) | ObjData::System(_) | ObjData::Page(_) | ObjData::Tail(_)
+        );
+        let (key, right) = (obj.header.first_sub_obj, obj.header.right);
+        if is_end {
+            return;
+        }
+        let notes = notes_of(score, cur).into_iter().flatten();
+        let ours: Vec<(i8, bool, bool)> = notes
+            .filter(|n| here(n))
+            .map(|n| (n.voice, n.tied_l, n.tied_r))
+            .collect();
+        let goes_on = |v: &(i8, bool, bool)| cur == sync || v.1 && tied.contains(&v.0);
+        if !ours.is_empty() && !ours.iter().any(goes_on) {
+            let notes = match is_sync {
+                true => score.notes.get_mut(&key),
+                false => score.grnotes.get_mut(&key),
+            };
+            for n in notes.into_iter().flatten() {
+                if here(n) && n.accident == 0 {
+                    n.accident = acc_keep;
+                    n.acc_soft = true;
+                }
+            }
+            return;
+        }
+        for (voice, _, on) in ours {
+            tied.retain(|&v| v != voice);
+            if on {
+                tied.push(voice);
+            }
         }
         cur = right;
     }

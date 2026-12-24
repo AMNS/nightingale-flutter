@@ -131,6 +131,8 @@ pub fn at_point(items: &[Item], p: PagePoint) -> Option<Selected> {
     };
     let rank = |item: &&Item| match item.what {
         Selected::Note(_) => 0,
+        // There can be anything under a slur.
+        Selected::Mark(MarkRef::Slur(..)) => 3,
         Selected::Mark(_) => 1,
         Selected::Sign(_) => 2,
     };
@@ -194,10 +196,15 @@ pub fn wipe(
         return Vec::new();
     };
     let within = |i: &&Item| {
+        let (left, right) = (i.rect.left, i.rect.right);
+        // A slur has to be inside with both ends.
+        let covered = match i.what {
+            Selected::Mark(MarkRef::Slur(..)) => left >= w.rect.left && right <= w.rect.right,
+            _ => left <= w.rect.right && right >= w.rect.left,
+        };
         i.system == w.system
             && (w.staves.0..=w.staves.1).contains(&i.staffn)
-            && i.rect.left <= w.rect.right
-            && i.rect.right >= w.rect.left
+            && covered
             && (w.all_staves || !is_bar_item(score, i.what))
     };
     without_repeats(items.iter().filter(within).map(|i| i.what))

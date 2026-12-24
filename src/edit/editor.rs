@@ -1281,6 +1281,9 @@ impl Editor {
             EditError::PitchRange => {
                 "Transposing would lead to MIDI note number(s) below 1 or above 127.".into()
             }
+            EditError::OttavaTooLong => {
+                "The maximum number of notes/chords in an octave sign is 127.".into()
+            }
             EditError::IsRest => "A rest has no pitch to change.".into(),
             EditError::NotASync(_) | EditError::NoSuchNote(_) => {
                 "That note is no longer there.".into()

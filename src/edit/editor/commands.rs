@@ -6,12 +6,15 @@ use crate::edit::beaming::{self, CantBeam};
 use crate::edit::pitches::{self, Change};
 use crate::edit::reformat::{self, CantReformat, Way};
 use crate::edit::select::Selected;
-use crate::edit::{place, spans, MarkRef, NoteRef};
+use crate::edit::{marks, ottavas, place, slurs, spans, MarkRef, NoteRef};
 use crate::ngl::interpret::{InterpretedScore, ObjData};
 use crate::obj_types::{GraphicType, PartInfo};
 use crate::time_stamps::measure_of;
 use crate::ui::move_meas_sys::{move_meas_sys_state, MoveFacts, MoveMeasSysState};
 use std::collections::BTreeMap;
+
+/// The modifier that rests can have too.
+const MOD_FERMATA: u8 = 10;
 
 /// What `Editor::flip_direction` and Beam by Beat say of beams they can't do.
 const LEFT_ALONE: &str = "Beams across staves, or that go on in another system, aren't ready \
@@ -30,10 +33,13 @@ pub mod code {
     pub const DELETE_REDUNDANT: i32 = 613;
     pub const ADD_REDUNDANT: i32 = 614;
     pub const CHECK_RANGE: i32 = 615;
+    pub const ADD_MODIFIERS: i32 = 617;
+    pub const REMOVE_MODIFIERS: i32 = 618;
     pub const FLIP_DIRECTION: i32 = 621;
     pub const BEAM_BY_BEAT: i32 = 1101;
     pub const BREAK_BEAM: i32 = 1103;
     pub const FLIP_FRACTIONAL_BEAM: i32 = 1104;
+    pub const OCTAVE_SIGN: i32 = 1109;
 }
 
 impl Editor {
@@ -55,10 +61,19 @@ impl Editor {
             (code::ADD_REDUNDANT, notes),
             // OG wants a note to be selected for this too, and then checks the whole score.
             (code::CHECK_RANGE, notes),
-            (code::FLIP_DIRECTION, notes),
+            (code::ADD_MODIFIERS, notes),
+            (code::REMOVE_MODIFIERS, notes),
+            (
+                code::FLIP_DIRECTION,
+                notes || !self.selected_slurs().is_empty(),
+            ),
             (code::BEAM_BY_BEAT, notes),
             (code::BREAK_BEAM, beamed),
             (code::FLIP_FRACTIONAL_BEAM, beamed),
+            (
+                code::OCTAVE_SIGN,
+                self.has_octave_signs() || notes && !self.places_for_octave_sign().is_empty(),
+            ),
         ];
         all.into_iter().filter(|c| c.1).map(|c| c.0).collect()
     }
@@ -75,10 +90,12 @@ impl Editor {
                 self.check_range();
                 Ok(Done::default())
             }
+            code::REMOVE_MODIFIERS => self.remove_modifiers(),
             code::FLIP_DIRECTION => self.flip_direction(),
             code::BEAM_BY_BEAT => self.beam_by_beat(anyway),
             code::BREAK_BEAM => self.break_beams(),
             code::FLIP_FRACTIONAL_BEAM => self.flip_fractional_beams(),
+            code::OCTAVE_SIGN => self.remove_octave_signs(),
             _ => Ok(Done::default()),
         }
     }
@@ -107,7 +124,7 @@ impl Editor {
                 semitones,
             } => (octaves, steps, semitones) == (0, 0, 0),
             Change::Diatonic { octaves, steps } => (octaves, steps) == (0, 0),
-            Change::Respell => false,
+            Change::Respell | Change::Place { .. } => false,
         };
         if nothing || notes.is_empty() && chords.is_empty() {
             return Ok(Done::default());
@@ -237,13 +254,158 @@ impl Editor {
         })
     }
 
-    /// `FlipSelDirection`: turn the stems and beams of the selected notes the other way.
-    pub fn flip_direction(&mut self) -> Result<Done, PasteProblem> {
-        let voices = self.selected_syncs(true);
-        if voices.is_empty() {
+    /// `NMAddModifiers`: attach a modifier to each selected note; to the one with the stem, if
+    /// that is selected, for a chord. Rests can only have fermatas.
+    pub fn add_modifiers(&mut self, code: u8) -> Result<Done, PasteProblem> {
+        let score = self.score();
+        let selected: std::collections::HashSet<(Link, usize)> = self
+            .selected_notes()
+            .iter()
+            .map(|n| (n.sync, n.index))
+            .collect();
+        let mut notes = self.selected_notes();
+        notes.retain(|at| {
+            let Ok(note) = crate::edit::note_at(score, *at) else {
+                return false;
+            };
+            if note.rest && code != MOD_FERMATA {
+                return false;
+            }
+            let key = score.get(at.sync).map_or(0, |o| o.header.first_sub_obj);
+            let main = marks::main_note(score, key, note.voice);
+            main.is_none_or(|m| m == at.index || !selected.contains(&(at.sync, m)))
+        });
+        if notes.is_empty() {
             return Ok(Done::default());
         }
         self.change_selected(|score| {
+            for at in notes {
+                marks::add_modifier(score, at, code, None)?;
+            }
+            Ok(String::new())
+        })
+    }
+
+    /// `NMStripModifiers`: take all modifiers off the selected notes.
+    pub fn remove_modifiers(&mut self) -> Result<Done, PasteProblem> {
+        let notes = self.selected_notes();
+        let any = notes
+            .iter()
+            .any(|&at| crate::edit::note_at(self.score(), at).is_ok_and(|n| n.first_mod != 0));
+        if !any {
+            return Ok(Done::default());
+        }
+        self.change_selected(|score| {
+            for at in notes {
+                while marks::remove_modifier(score, at, 0).is_ok() {}
+            }
+            Ok(String::new())
+        })
+    }
+
+    fn selected_slurs(&self) -> Vec<(Link, usize)> {
+        let slurs = self.selected.iter().filter_map(|s| match s {
+            Selected::Mark(MarkRef::Slur(link, index)) => Some((*link, *index)),
+            _ => None,
+        });
+        slurs.collect()
+    }
+
+    /// The staves with selected notes, and the syncs of those, in order.
+    fn selected_by_staff(&self) -> BTreeMap<i8, Vec<Link>> {
+        let mut found = BTreeMap::<i8, Vec<Link>>::new();
+        let mut notes = std::collections::HashMap::<Link, Vec<usize>>::new();
+        for n in self.selected_notes() {
+            notes.entry(n.sync).or_default().push(n.index);
+        }
+        for obj in self.score().walk() {
+            for &index in notes.get(&obj.index).into_iter().flatten() {
+                let note = ottavas::notes_at(self.score(), obj.index).get(index);
+                let Some(note) = note.filter(|n| !n.rest) else {
+                    continue;
+                };
+                let syncs = found.entry(note.header.staffn).or_default();
+                if syncs.last() != Some(&obj.index) {
+                    syncs.push(obj.index);
+                }
+            }
+        }
+        found
+    }
+
+    /// Whether any selected note is in an octave sign, so that the command removes them.
+    pub fn has_octave_signs(&self) -> bool {
+        self.selected_notes().iter().any(|n| {
+            let notes = ottavas::notes_at(self.score(), n.sync);
+            notes.get(n.index).is_some_and(|n| n.in_ottava)
+        })
+    }
+
+    fn places_for_octave_sign(&self) -> Vec<(i8, Vec<Vec<Link>>)> {
+        let staves = self.selected_by_staff().into_iter();
+        let places = staves.filter_map(|(staffn, syncs)| {
+            Some((staffn, ottavas::can_cover(self.score(), &syncs, staffn)?))
+        });
+        places.collect()
+    }
+
+    /// `GetOttavaAlta`: whether a new octave sign is probably to go above, since the selected
+    /// notes are high on the staff.
+    pub fn octave_sign_above(&self) -> bool {
+        let staves = self.selected_by_staff();
+        if staves.len() != 1 {
+            return true;
+        }
+        let heights = self.selected_notes().into_iter().filter_map(|n| {
+            let notes = ottavas::notes_at(self.score(), n.sync);
+            notes.get(n.index).filter(|n| !n.rest).map(|n| n.yd as i32)
+        });
+        heights.sum::<i32>() <= 0
+    }
+
+    /// `DoOttava`: put an octave sign of one of the six kinds, from 1, over the selected notes
+    /// of each staff.
+    pub fn add_octave_sign(&mut self, kind: u8) -> Result<Done, PasteProblem> {
+        let places = self.places_for_octave_sign();
+        if places.is_empty() || self.has_octave_signs() {
+            return Ok(Done::default());
+        }
+        self.change_selected(|score| {
+            for (staffn, runs) in places {
+                for syncs in runs {
+                    ottavas::create(score, &syncs, staffn, kind)?;
+                    respace(score, &syncs);
+                }
+            }
+            Ok(String::new())
+        })
+    }
+
+    /// `DoRemoveOttava`: take the selected notes out of octave signs.
+    pub fn remove_octave_signs(&mut self) -> Result<Done, PasteProblem> {
+        let staves = self.selected_by_staff();
+        self.change_selected(|score| {
+            for (staffn, syncs) in staves {
+                if ottavas::take_out(score, &syncs, staffn)? {
+                    respace(score, &syncs);
+                }
+            }
+            Ok(String::new())
+        })
+    }
+
+    /// `FlipSelDirection`: turn the stems and beams of the selected notes, and the selected
+    /// slurs, the other way.
+    pub fn flip_direction(&mut self) -> Result<Done, PasteProblem> {
+        let voices = self.selected_syncs(true);
+        let slurs = self.selected_slurs();
+        if voices.is_empty() && slurs.is_empty() {
+            return Ok(Done::default());
+        }
+        self.change_selected(|score| {
+            for (slur, index) in slurs {
+                slurs::flip(score, slur, index);
+            }
             let mut left = 0;
             for (voice, syncs) in voices {
                 left += beaming::flip_stems(score, &syncs, voice)?;
@@ -452,6 +614,13 @@ impl Editor {
     }
 }
 
+/// Respace the measures that something has changed in.
+fn respace(score: &mut InterpretedScore, syncs: &[Link]) {
+    for measure in ottavas::measures_of(score, syncs) {
+        crate::respace::respace_measure(score, measure);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -502,10 +671,13 @@ mod tests {
             (code::DELETE_REDUNDANT, "Delete Redundant Accidentals"),
             (code::ADD_REDUNDANT, "Add Redundant Accidentals…"),
             (code::CHECK_RANGE, "Check Range"),
+            (code::ADD_MODIFIERS, "Add Modifiers…"),
+            (code::REMOVE_MODIFIERS, "Remove Modifiers"),
             (code::FLIP_DIRECTION, "Flip Direction"),
             (code::BEAM_BY_BEAT, "Beam by Beat"),
             (code::BREAK_BEAM, "Break Beam Before"),
             (code::FLIP_FRACTIONAL_BEAM, "Flip Fractional Beam"),
+            (code::OCTAVE_SIGN, "Create Octave Sign…"),
         ] {
             assert_eq!(text(code), Some(name));
         }
@@ -640,6 +812,38 @@ mod tests {
         assert!(alert.contains("above 127"), "{alert}");
         editor.undo();
         assert_eq!(chords(editor.score()), before);
+    }
+
+    #[test]
+    fn octave_signs_and_modifiers_go_on_what_is_selected() {
+        let mut editor = open("04_eating_humble_pie");
+        let system = systems(editor.score())[0];
+        let measure = reformat::measures_in(editor.score(), system)[1];
+        // All notes of one staff
+        let end = crate::time_stamps::end_meas_search(editor.score(), measure);
+        let mut notes = Vec::new();
+        for sync in reformat::range(editor.score(), measure, end) {
+            let here = ottavas::notes_at(editor.score(), sync).iter().enumerate();
+            let ours = here.filter(|(_, n)| n.header.staffn == 1 && !n.rest);
+            notes.extend(ours.map(|(index, _)| NoteRef { sync, index }));
+        }
+        editor.selected = notes.iter().map(|&n| Selected::Note(n)).collect();
+        assert!(editor.commands().contains(&code::OCTAVE_SIGN));
+        assert!(!editor.has_octave_signs());
+        editor.add_octave_sign(1).unwrap();
+        assert!(editor.has_octave_signs());
+        editor.command(code::OCTAVE_SIGN, false).unwrap();
+        assert!(!editor.has_octave_signs());
+
+        let mods = |e: &Editor| e.score().modnrs.values().map(Vec::len).sum::<usize>();
+        let before = mods(&editor);
+        editor.add_modifiers(14).unwrap();
+        // One for each chord
+        let chords: std::collections::HashSet<Link> = notes.iter().map(|n| n.sync).collect();
+        assert_eq!(mods(&editor), before + chords.len());
+        editor.command(code::REMOVE_MODIFIERS, false).unwrap();
+        assert_eq!(mods(&editor), before);
+        assert_eq!(editor.remove_modifiers().unwrap().page, None);
     }
 
     #[test]

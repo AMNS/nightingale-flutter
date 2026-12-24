@@ -26,9 +26,9 @@ fn all_notes(score: &InterpretedScore) -> Vec<NoteRef> {
 
 /// Of each note: where it is, its MIDI number, position, and the accidental in effect, but
 /// for tied notes, which can have it from the measure before.
-type Sounding = (Link, usize, u8, i8, Option<u8>);
+pub(super) type Sounding = (Link, usize, u8, i8, Option<u8>);
 
-fn sounding(score: &InterpretedScore) -> Vec<Sounding> {
+pub(super) fn sounding(score: &InterpretedScore) -> Vec<Sounding> {
     let mut all = Vec::new();
     for o in score.walk() {
         let notes = match o.data {
@@ -46,7 +46,7 @@ fn sounding(score: &InterpretedScore) -> Vec<Sounding> {
     all
 }
 
-fn opened() -> impl Iterator<Item = (String, InterpretedScore)> {
+pub(super) fn opened() -> impl Iterator<Item = (String, InterpretedScore)> {
     let all = samples().into_iter();
     all.map(|(name, score)| (name, EditSession::new(score).score().clone()))
 }
@@ -136,7 +136,7 @@ fn transposing_some_notes_leaves_the_others() {
 
 /// MIDI numbers of notes as they are written, to see whether they agree with the ones they
 /// have.
-fn disagreeing(score: &InterpretedScore) -> usize {
+pub(super) fn disagreeing(score: &InterpretedScore) -> usize {
     let mut n = 0;
     for (sync, i, num, yqpit, acc) in sounding(score) {
         let Some(acc) = acc else { continue };

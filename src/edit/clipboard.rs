@@ -92,8 +92,8 @@ pub fn copy(score: &InterpretedScore, selected: &[Selected]) -> Result<Clip, Edi
                 on.extend(staves.0..=staves.1);
             }
             Selected::Mark(MarkRef::Dynamic(l) | MarkRef::Text(l)) => drop(marks.insert(l)),
-            // Modifiers go with their notes.
-            Selected::Mark(MarkRef::Modifier(..)) => {}
+            // Modifiers go with their notes, and slurs with those at both ends.
+            Selected::Mark(MarkRef::Modifier(..) | MarkRef::Slur(..)) => {}
         }
     }
 

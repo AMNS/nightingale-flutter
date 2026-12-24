@@ -181,7 +181,7 @@ pub fn remove_modifier(
 }
 
 /// `FindMainNote`: the voice's note with the stem, or its only note.
-fn main_note(score: &InterpretedScore, key: Link, voice: i8) -> Option<usize> {
+pub(super) fn main_note(score: &InterpretedScore, key: Link, voice: i8) -> Option<usize> {
     let notes = score.notes.get(&key)?;
     let in_voice = || (0..notes.len()).filter(|&i| notes[i].voice == voice);
     let stemmed = in_voice().find(|&i| notes[i].ystem != notes[i].yd);
