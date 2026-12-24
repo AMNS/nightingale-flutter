@@ -18,7 +18,7 @@ use crate::space_time::{
     sync_width_right, timesig_width_right, NoteWidthInfo, SpacingConfig, EMPTY_MEAS_WIDTH,
     IDEAL_SPACE_MAP, STD_LINEHT_F,
 };
-use crate::time_stamps::{end_meas_search, measure_spine};
+use crate::time_stamps::{calc_note_l_dur, end_meas_search, measure_spine};
 use std::collections::{BTreeMap, BTreeSet};
 
 /// Offset of `spaceMap` in the N103/N105 score header: nine longs, in STDIST.
@@ -457,12 +457,17 @@ fn make_room_before(items: &[Item], before: &mut [i32], at: &mut [i32], config: 
 }
 
 /// The room a system's last measure needs, in DDIST: that of its contents or, if it
-/// has none, of its barline. `MeasJustWidth` (OG DSUtils.cp:984).
+/// has none, of its barline. `MeasJustWidth` and `MeasOccupiedWidth` (OG DSUtils.cp).
 pub(crate) fn meas_just_width(score: &InterpretedScore, measure: Link, staff_height: Ddist) -> i32 {
     let to_ddist = |std: i16| stdist_to_ddist(std as f32, staff_height) as i32;
-    let (objects, width) = measure_positions(score, measure);
-    if let Some(&(last, at)) = objects.last() {
-        return xd_of(score, last) + to_ddist(width - at);
+    if let Some(last) = measure_spine(score, measure).last() {
+        // SymLikelyWidthRight: as much as its duration calls for, or it needs itself
+        let own = extents(score, last.link).values().map(|e| e.right).max();
+        let width = match last.is_sync {
+            true => ideal_space_after(score, measure, last.link).max(heads_width(score, last.link)),
+            false => own.unwrap_or(0),
+        };
+        return xd_of(score, last.link) + to_ddist(width);
     }
     let subs = score
         .get(measure)
@@ -471,6 +476,38 @@ pub(crate) fn meas_just_width(score: &InterpretedScore, measure: Link, staff_hei
     bar_type
         .map_or(0, |t| to_ddist(measure_width_right(t as u8)))
         .max(1)
+}
+
+/// `IdealSpace` for the longest note or rest of a sync, with its measure's spacing.
+fn ideal_space_after(score: &InterpretedScore, measure: Link, sync: Link) -> i16 {
+    let percent = match score.get(measure).map(|o| &o.data) {
+        Some(ObjData::Measure(m)) if m.space_percent > 0 => m.space_percent as f32,
+        _ => 100.0,
+    };
+    let key = score.get(sync).map_or(NILINK, |o| o.header.first_sub_obj);
+    let notes = score.notes.get(&key).into_iter().flatten();
+    let durations = notes.map(|n| calc_note_l_dur(score, n, sync));
+    let space = f_ideal_space_by_map(durations.max().unwrap_or(0), &space_map(score));
+    ((percent / 100.0 * space) as i32 / FINE) as i16
+}
+
+/// `SymWidthRight` of a sync without what is to the right of its noteheads.
+fn heads_width(score: &InterpretedScore, sync: Link) -> i16 {
+    let key = score.get(sync).map_or(NILINK, |o| o.header.first_sub_obj);
+    let notes = score.notes.get(&key).map_or(&[][..], |v| v);
+    let mut staves: BTreeMap<i8, Vec<NoteWidthInfo>> = BTreeMap::new();
+    for n in notes {
+        let stem_down = notes.iter().any(|m| m.voice == n.voice && m.ystem > m.yd);
+        staves
+            .entry(n.header.staffn)
+            .or_default()
+            .push(NoteWidthInfo {
+                note_to_right: n.other_stem_side && !stem_down,
+                ..width_info(n)
+            });
+    }
+    let widths = staves.values().map(|w| sync_width_right(w, true));
+    widths.max().unwrap_or(0)
 }
 
 /// Respace the measure that starts at `measure`, and fit its system around it.

@@ -378,3 +378,19 @@ fn beams_across_a_break_are_divided_and_joined_again() {
     }
     assert!(tried.iter().all(|t| *t > 1), "{tried:?}");
 }
+
+/// Most of the samples were last laid out by OG's own Reformat, so there is nothing to do to
+/// them. The rest have systems that were squeezed later, or other margins.
+#[test]
+fn what_og_laid_out_stays_as_it_is() {
+    let all = samples();
+    let count = all.len();
+    let mut changed = Vec::new();
+    for (name, mut score) in all {
+        let usual = Reformat::usual(&score);
+        if reformat_all(&mut score, &usual).unwrap().changed {
+            changed.push(name);
+        }
+    }
+    assert!(count - changed.len() >= 44, "{changed:?}");
+}
