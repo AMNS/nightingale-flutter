@@ -1067,7 +1067,7 @@ fn is_on(
 }
 
 /// `GetMeasNum`
-fn measure_number(score: &InterpretedScore, at: Link) -> i32 {
+pub(super) fn measure_number(score: &InterpretedScore, at: Link) -> i32 {
     let bar = reformat::find_left(score, at, is_measure)
         .or_else(|| reformat::find_right(score, at, is_measure));
     let bar = bar.and_then(|l| score.get(l));

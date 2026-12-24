@@ -95,17 +95,31 @@ pub(crate) fn set_transposed(score: &mut InterpretedScore, transposed: bool) {
 const BITS: usize = 268;
 
 /// Settings in the N103/N105 score header.
-struct Settings {
-    feedback: bool,
-    transposed: bool,
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Settings {
+    pub(crate) feedback: bool,
+    pub(crate) transposed: bool,
     /// Whether each part has its own velocity.
-    poly_timbral: bool,
-    velocity: i32,
+    pub(crate) poly_timbral: bool,
+    pub(crate) velocity: i32,
 }
 
-fn settings(score: &InterpretedScore) -> Settings {
-    /// Offset of `velocity`
-    const VELOCITY: usize = 280;
+/// Offset of `velocity`
+const VELOCITY: usize = 280;
+
+pub(crate) fn set_settings(score: &mut InterpretedScore, new: &Settings) {
+    let Some(raw) = score.score_header_raw.as_mut() else {
+        return;
+    };
+    if raw.len() < VELOCITY + 2 {
+        return;
+    }
+    let bits = (new.feedback as u8) << 7 | (new.transposed as u8) << 2 | new.poly_timbral as u8;
+    raw[BITS] = raw[BITS] & !0x85 | bits;
+    raw[VELOCITY..VELOCITY + 2].copy_from_slice(&(new.velocity as i16).to_be_bytes());
+}
+
+pub(crate) fn settings(score: &InterpretedScore) -> Settings {
     let raw = score.score_header_raw.as_deref().unwrap_or(&[]);
     let bits = raw.get(BITS).copied().unwrap_or(0x80);
     Settings {
@@ -179,6 +193,9 @@ impl Clock {
 }
 
 fn effects(score: &InterpretedScore, note: &ANote) -> (i32, i64) {
+    if !crate::prefs::with(|p| p.use_modifiers) {
+        return (0, 100);
+    }
     let mods = score
         .modnrs
         .get(&note.first_mod)

@@ -90,6 +90,7 @@ pub mod code {
     pub const SEARCH: i32 = 323;
     pub const FLOW_IN: i32 = 513;
     pub const SEARCH_AGAIN: i32 = 324;
+    pub const SEARCH_FILES: i32 = 226;
     /// The second dialog of QuickChange
     pub const QUICK_VALUE: i32 = 10319;
     pub const OCTAVE_SIGN: i32 = 1109;
@@ -177,6 +178,8 @@ impl Editor {
             (code::GET_INFO, self.has_info()),
             (code::MODIFIER_INFO, self.has_modifier()),
             (code::SEARCH, self.can_search()),
+            (code::SEARCH_FILES, self.can_search()),
+            (preferences::MIDI, true),
             (code::FLOW_IN, notes),
             (code::SEARCH_AGAIN, self.can_search_again()),
             (code::TRANSPOSED_SCORE, true),
@@ -209,6 +212,8 @@ impl Editor {
             code::GET_INFO => self.info_form(),
             code::MODIFIER_INFO => self.modifier_form(),
             code::SEARCH => self.search_form(),
+            code::SEARCH_FILES => self.files_form(),
+            preferences::MIDI => Some(self.midi_form()),
             code::FLOW_IN => Some(self.flow_form()),
             code::QUICK_VALUE => self.quick_value_form(),
             code::MULTIBAR_RESTS => Some(self.multibar_form()),
@@ -248,6 +253,8 @@ impl Editor {
             code::GET_INFO => self.set_info(asked),
             code::MODIFIER_INFO => self.set_modifier(asked),
             code::SEARCH => self.search(asked),
+            code::SEARCH_FILES => self.search_files(asked),
+            preferences::MIDI => self.set_midi(asked),
             code::FLOW_IN => self.flow_in(asked),
             code::QUICK_VALUE => self.quick_change(asked),
             code::MULTIBAR_RESTS => self.set_multibar_rests(asked),

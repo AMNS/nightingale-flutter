@@ -107,6 +107,8 @@ pub struct Preferences {
     pub line_widths: LineWidths,
     pub velocities: Velocities,
     pub modifiers: Modifiers,
+    /// `config.useModNREffects`
+    pub use_modifiers: bool,
 }
 
 impl Default for Preferences {
@@ -119,6 +121,7 @@ impl Default for Preferences {
             line_widths: LineWidths::default(),
             velocities: Velocities::default(),
             modifiers: Modifiers::default(),
+            use_modifiers: true,
         }
     }
 }

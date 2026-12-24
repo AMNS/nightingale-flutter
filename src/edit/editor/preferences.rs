@@ -10,6 +10,7 @@ use crate::edit::reformat::{self, Reformat};
 use crate::edit::settings::change_headers;
 use crate::edit::EditError;
 use crate::midi::export::dynamic_to_velocity;
+use crate::midi::performance;
 use crate::ngl::interpret::{InterpretedScore, ObjData};
 use crate::prefs::{self, LineWidths, Velocities};
 use std::collections::HashMap;
@@ -18,6 +19,7 @@ pub mod code {
     pub const SCREEN_LAYOUT: i32 = 218;
     pub const PAGE_SETUP: i32 = 219;
     pub const PREFERENCES: i32 = 225;
+    pub const MIDI: i32 = 814;
     pub const DYNAMICS: i32 = 817;
     pub const MODIFIERS: i32 = 818;
 }
@@ -133,6 +135,43 @@ impl Editor {
         };
         prefs::set(new).map_err(alert)?;
         Ok(Done::first_page())
+    }
+
+    /// MIDI Preferences, but for recording. All but the last are the score's.
+    pub(super) fn midi_form(&self) -> Form {
+        let now = performance::settings(self.score());
+        Form::new("MIDI Playback Preferences")
+            .number("Master velocity", now.velocity, -127, 127)
+            .check("Ignore Parts' settings: their balance", !now.poly_timbral)
+            .check("Feedback on note Insert and Drag", now.feedback)
+            .check(
+                "Use modifier effects while playing",
+                prefs::with(|p| p.use_modifiers),
+            )
+    }
+
+    pub(super) fn set_midi(&mut self, mut asked: Answers) -> Result<Done, PasteProblem> {
+        let velocity = asked.number().clamp(-127, 127);
+        let (ignore, feedback, use_modifiers) = (asked.is_on(), asked.is_on(), asked.is_on());
+        let new = prefs::Preferences {
+            use_modifiers,
+            ..prefs::get()
+        };
+        prefs::set(new).map_err(alert)?;
+        let old = performance::settings(self.score());
+        let new = performance::Settings {
+            feedback,
+            velocity,
+            poly_timbral: !ignore,
+            ..old
+        };
+        if new == old {
+            return Ok(Done::default());
+        }
+        self.change_selected(|score| {
+            performance::set_settings(score, &new);
+            Ok(String::new())
+        })
     }
 
     /// `MIDIDynamDialog`
