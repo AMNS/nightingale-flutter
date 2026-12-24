@@ -251,7 +251,7 @@ impl ContextState {
     /// - DFLT_NUMER (4)
     /// - DFLT_DENOM (4)
     /// - DFLT_DYNAMIC (6 = mf)
-    fn default_context() -> Context {
+    pub(crate) fn default_context() -> Context {
         Context {
             visible: true,
             staff_visible: true,

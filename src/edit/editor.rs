@@ -4,8 +4,10 @@
 //! an edit that cannot be done shows an alert and changes nothing.
 
 use super::clipboard::{self, Clip};
+use super::cross_system::Truncated;
 use super::marks::{MOD_FERMATA, MOD_TREMOLO1};
 use super::place::{self, NoteClick, PagePoint, PageRect};
+use super::reformat::{self, CantReformat, Reformat};
 use super::select::{self, Selected};
 use super::signs::SignPlace;
 use super::texts::{NewEnding, NewTempo, NewText, TextPlace};
@@ -16,6 +18,7 @@ use crate::ngl::interpret::{InterpretedScore, ObjData};
 use crate::ngl::writer::NglWriter;
 use crate::ngl::{interpret_heap, NglFile};
 use crate::obj_types::{BarlineType, DynamicType, PsMeasType};
+use crate::respace;
 use crate::time_stamps::{time_sig_dur, MAX_SAFE_MEASDUR};
 use crate::ui::tools::{Tool, ToolKind};
 use std::collections::HashSet;
@@ -55,6 +58,28 @@ pub struct MouseDrag {
 pub enum PasteProblem {
     Alert(String),
     Ask(String),
+}
+
+/// Something that was done, or not.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Done {
+    /// The first page that changed, if any.
+    pub page: Option<usize>,
+    /// What to tell the user about it, or empty.
+    pub note: String,
+}
+
+/// Measures, those of each system together.
+type BySystem = Vec<Vec<Link>>;
+
+/// What the Reformat dialog says.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ReformatRange {
+    pub title: String,
+    /// Whether the score's first system is among them, so the extra margin above it counts.
+    pub has_first: bool,
+    /// That margin now, in points.
+    pub title_margin: i16,
 }
 
 /// What to play: `PL_PlayEntire`, `PL_PlayFromSelection` or `PL_PlaySelection`.
@@ -736,6 +761,269 @@ impl Editor {
         }
     }
 
+    /// The first and last object selected, or the one before the insertion point twice.
+    fn selected_range(&self) -> Option<(Link, Link)> {
+        let score = self.score();
+        let selected: HashSet<Selected> = self.selected.iter().copied().collect();
+        let all = select::items(score, None);
+        let links: HashSet<Link> = all
+            .iter()
+            .filter(|i| selected.contains(&i.what))
+            .map(|i| i.link)
+            .collect();
+        let mut chosen = score.walk().map(|o| o.index).filter(|l| links.contains(l));
+        if let Some(first) = chosen.next() {
+            return Some((first, chosen.last().unwrap_or(first)));
+        }
+        let before = self.caret.and_then(|c| score.get(c.before));
+        let at = match before {
+            Some(o) => o.header.left,
+            None => score.walk().next()?.index,
+        };
+        Some((at, at))
+    }
+
+    /// `GetSysRange`: the numbers of the first and last system with anything selected, and
+    /// all systems from one to the other.
+    fn selected_systems(&self) -> Option<Vec<Link>> {
+        let score = self.score();
+        let (first, last) = self.selected_range()?;
+        let mut systems: Vec<Link> = Vec::new();
+        let mut before = None;
+        let mut started = false;
+        for obj in score.walk() {
+            if matches!(obj.data, ObjData::System(_)) {
+                before = Some(obj.index);
+                if started {
+                    systems.extend(before);
+                }
+            }
+            if obj.index == first {
+                started = true;
+                systems.extend(before.filter(|b| !systems.contains(b)));
+            }
+            if obj.index == last {
+                break;
+            }
+        }
+        if systems.is_empty() {
+            // Before the first system
+            let mut all = score.walk();
+            systems.extend(
+                all.find(|o| matches!(o.data, ObjData::System(_)))
+                    .map(|o| o.index),
+            );
+        }
+        (!systems.is_empty()).then_some(systems)
+    }
+
+    /// What `reformat` would do something to.
+    pub fn reformat_range(&self) -> Option<ReformatRange> {
+        let systems = self.selected_systems()?;
+        let score = self.score();
+        let all = score
+            .walk()
+            .filter(|o| matches!(o.data, ObjData::System(_)));
+        let all: Vec<Link> = all.map(|o| o.index).collect();
+        let number = |l: &Link| all.iter().position(|a| a == l).map_or(0, |i| i + 1);
+        let (first, last) = (number(systems.first()?), number(systems.last()?));
+        let title = if systems.len() == all.len() {
+            "Reformat all systems:".into()
+        } else if first == last {
+            format!("Reformat system {first}:")
+        } else {
+            format!("Reformat systems {first} through {last}:")
+        };
+        Some(ReformatRange {
+            title,
+            has_first: first == 1,
+            title_margin: Reformat::usual(score).title_margin,
+        })
+    }
+
+    /// `SMReformat`: rearrange the systems with anything selected. If some have hidden
+    /// staves, that is a question unless `anyway`.
+    pub fn reformat(&mut self, how: &Reformat, anyway: bool) -> Result<Done, PasteProblem> {
+        let Some(systems) = self.selected_systems() else {
+            return Ok(Done::default());
+        };
+        let hidden = |&s: &Link| reformat::has_hidden_staves(self.score(), s);
+        if !anyway && systems.iter().any(hidden) {
+            return Err(PasteProblem::Ask(
+                "The range to be reformatted contains one or more systems with hidden staves. \
+                 Reformatting cannot handle this situation well. You may get better results by \
+                 making all staves visible first. Reformat anyway?"
+                    .into(),
+            ));
+        }
+        let (first, last) = (systems[0], systems[systems.len() - 1]);
+        let page = place::page_of(self.score(), first);
+        let mut score = self.score().clone();
+        let result = reformat::reformat(&mut score, first, last, how)
+            .map_err(|e| PasteProblem::Alert(self.alert(EditError::CantReformat(e))))?;
+        if !result.changed {
+            return Ok(Done {
+                page: None,
+                note: "The selected systems are already formatted as you specified.".into(),
+            });
+        }
+        self.replace(score, page)?;
+        self.selected.clear();
+        // Reformat leaves the insertion point at the end.
+        let tail = self.score().walk().last().map(|o| o.index);
+        self.caret = tail.map(|before| Caret { before, staffn: 1 });
+        Ok(Done {
+            page: Some(page),
+            note: truncated_note(&result.truncated),
+        })
+    }
+
+    /// Take over a changed copy of the score, as one step for undo.
+    fn replace(&mut self, new: InterpretedScore, page: usize) -> Result<(), PasteProblem> {
+        let put = self.session.change(|score| {
+            *score = new;
+            Ok(())
+        });
+        put.map_err(|e| PasteProblem::Alert(self.alert(e)))?;
+        self.changed(page);
+        Ok(())
+    }
+
+    /// `JustifySystems`: stretch or squeeze the systems with anything selected to fill their
+    /// staves. If that takes a lot of stretching, it is a question unless `anyway`.
+    pub fn justify(&mut self, anyway: bool) -> Result<Done, PasteProblem> {
+        /// `config.justifyWarnThresh`, from the CNFG resource of Nightingale 5.6.
+        const WARN: f64 = 1.5;
+        let Some(systems) = self.selected_systems() else {
+            return Ok(Done::default());
+        };
+        let factors = systems
+            .iter()
+            .filter_map(|&s| respace::just_factor(self.score(), s));
+        let most = factors.map(|f| f.0).fold(0.0, f64::max);
+        if most >= WARN && !anyway {
+            return Err(PasteProblem::Ask(
+                "The Justify command may not produce good spacing, especially around \
+                 accidentals, when it needs to stretch systems this much. Continue?"
+                    .into(),
+            ));
+        }
+        let page = place::page_of(self.score(), systems[0]);
+        let mut score = self.score().clone();
+        let mut any = false;
+        let mut note = String::new();
+        clipboard::keep_slurs_flat(&mut score, |score| {
+            for &system in &systems {
+                match respace::justify_system(score, system) {
+                    Ok(done) => any |= done,
+                    Err(percent) => {
+                        note = self.alert(EditError::CantJustify(percent));
+                    }
+                }
+            }
+        });
+        if !any {
+            return Ok(Done { page: None, note });
+        }
+        self.replace(score, page)?;
+        Ok(Done {
+            page: Some(page),
+            note,
+        })
+    }
+
+    /// `GetMSpaceRange`: the measures with anything selected, by system, and the narrowest
+    /// and widest of their spacings, in percent of normal.
+    fn selected_measures(&self) -> Option<(BySystem, (i16, i16))> {
+        let score = self.score();
+        let (first, last) = self.selected_range()?;
+        let is_measure =
+            |l: Link| matches!(score.get(l).map(|o| &o.data), Some(ObjData::Measure(_)));
+        // A barline belongs to the measure it ends.
+        let mut from = first;
+        if is_measure(first) && !self.selected.is_empty() {
+            from = score.get(first)?.header.left;
+        }
+        let from = crate::time_stamps::measure_of(score, from).or_else(|| {
+            let mut all = score.walk();
+            all.find(|o| matches!(o.data, ObjData::Measure(_)))
+                .map(|o| o.index)
+        })?;
+        let mut found = BySystem::new();
+        let (mut started, mut new_system) = (false, true);
+        let (mut least, mut most) = (i16::MAX, 0);
+        for obj in score.walk() {
+            started |= obj.index == from;
+            match &obj.data {
+                ObjData::System(_) => new_system = true,
+                ObjData::Measure(m) if started && !(obj.index == last && from != last) => {
+                    if std::mem::take(&mut new_system) || found.is_empty() {
+                        found.push(Vec::new());
+                    }
+                    found.last_mut()?.push(obj.index);
+                    least = least.min(m.space_percent);
+                    most = most.max(m.space_percent);
+                }
+                _ => {}
+            }
+            if started && obj.index == last {
+                break;
+            }
+        }
+        (!found.is_empty()).then_some((found, (least, most)))
+    }
+
+    /// The spacing of the measures with anything selected; see `selected_measures`.
+    pub fn spacing(&self) -> Option<(i16, i16)> {
+        self.selected_measures().map(|(_, range)| range)
+    }
+
+    /// `SMRespace`: give the measures with anything selected `percent` of normal spacing. If
+    /// a system would be too long, it is a question whether to reformat, unless
+    /// `reformat_too`.
+    pub fn respace(&mut self, percent: i16, reformat_too: bool) -> Result<Done, PasteProblem> {
+        let Some((measures, _)) = self.selected_measures() else {
+            return Ok(Done::default());
+        };
+        let (first, last) = (
+            measures[0][0],
+            *measures.iter().flatten().last().expect("not empty"),
+        );
+        let page = place::page_of(self.score(), first);
+        let mut score = self.score().clone();
+        let mut too_long = false;
+        clipboard::keep_slurs_flat(&mut score, |score| {
+            for in_system in &measures {
+                too_long |= respace::respace_to(score, in_system, percent);
+            }
+        });
+        reformat::set_space_percent(&mut score, percent);
+        let mut note = String::new();
+        if too_long {
+            if !reformat_too {
+                return Err(PasteProblem::Ask(
+                    "At least one system will overflow, so proceeding will require breaking the \
+                     overflowing system(s) into pieces and perhaps reformatting."
+                        .into(),
+                ));
+            }
+            let how = Reformat::usual(&score);
+            let result = reformat::reformat(&mut score, first, last, &how);
+            let done =
+                result.map_err(|e| PasteProblem::Alert(self.alert(EditError::CantReformat(e))))?;
+            note = truncated_note(&done.truncated);
+        }
+        self.replace(score, page)?;
+        if too_long {
+            self.selected.clear();
+            self.caret = None;
+        }
+        Ok(Done {
+            page: Some(page),
+            note,
+        })
+    }
+
     /// Whether any of the selected notes satisfies `is_it`.
     fn any_note(&self, is_it: impl Fn(&crate::obj_types::ANote) -> bool) -> bool {
         let mut notes = self.selected.iter().filter_map(|s| match s {
@@ -953,6 +1241,27 @@ impl Editor {
             EditError::NoKeyToCancel(staffn) => {
                 format!("Staff {staffn} has no key signature to cancel.")
             }
+            EditError::CantReformat(CantReformat::MeasuresTooWide) => {
+                "Nightingale can't reformat this to the exact number of measures per system \
+                 because some of the measures are too wide now. Try a smaller number of measures \
+                 per system, or use Respace to shrink the measures first."
+                    .into()
+            }
+            EditError::CantReformat(CantReformat::SystemTooTall) => {
+                "Can't reformat: a single system is too tall for the height of a page.".into()
+            }
+            EditError::CantReformat(CantReformat::FirstSystemTooTall) => {
+                "Can't reformat: the first system is too tall for a page because of the first \
+                 page's extra top margin. Reduce the extra top margin."
+                    .into()
+            }
+            EditError::CantReformat(CantReformat::NoLayout) => {
+                "Can't reformat: this score has no page layout to go by.".into()
+            }
+            EditError::CantJustify(percent) => format!(
+                "Nightingale can't justify a system: {percent} percent of normal spacing is too \
+                 much."
+            ),
             EditError::NotInMeasure(_) => "That must be inside a measure.".into(),
             EditError::IsRest => "A rest has no pitch to change.".into(),
             EditError::NotASync(_) | EditError::NoSuchNote(_) => {
@@ -960,6 +1269,43 @@ impl Editor {
             }
         }
     }
+}
+
+/// The alerts for what could not go across a system break.
+fn truncated_note(cut: &Truncated) -> String {
+    let list = |kinds: &[(usize, &str)]| {
+        let some = kinds.iter().filter(|k| k.0 > 0);
+        let some = some.map(|(n, kind)| match n {
+            1 => format!("1 {kind}"),
+            n => format!("{n} {kind}s"),
+        });
+        some.collect::<Vec<_>>().join(", ")
+    };
+    let Some((first, last)) = cut.measures else {
+        return String::new();
+    };
+    let two_parts = list(&[(cut.slurs, "slur"), (cut.beams, "beam")]);
+    let one_part = list(&[
+        (cut.hairpins, "hairpin"),
+        (cut.octave_signs, "octave sign"),
+        (cut.endings, "ending"),
+        (cut.lines, "line"),
+    ]);
+    let mut notes = Vec::new();
+    if !two_parts.is_empty() {
+        notes.push(format!(
+            "Nightingale can't handle slurs and beams that cross more than one system break, so \
+             these symbols were truncated: {two_parts}."
+        ));
+    }
+    if !one_part.is_empty() {
+        notes.push(format!(
+            "Nightingale can't handle hairpins, octave signs, endings, or lines that cross a \
+             system break, so these symbols were truncated: {one_part}."
+        ));
+    }
+    notes.push(format!("In measure numbers {first} through {last}."));
+    notes.join("\n\n")
 }
 
 /// The first of these objects that is still in the score.

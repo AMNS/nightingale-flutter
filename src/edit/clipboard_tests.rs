@@ -15,7 +15,7 @@ use crate::ui::tools::ToolKind;
 use std::collections::HashSet;
 
 /// What is wrong with the links between objects, and with the flags that go with them.
-fn faults(score: &InterpretedScore) -> Vec<String> {
+pub(super) fn faults(score: &InterpretedScore) -> Vec<String> {
     let there: HashSet<Link> = score.walk().map(|o| o.index).collect();
     let mut wrong = Vec::new();
     let mut in_beams = HashSet::new();
