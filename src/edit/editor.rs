@@ -18,6 +18,7 @@ mod search;
 mod settings;
 mod step;
 mod systems;
+mod take;
 mod view;
 
 use super::clipboard::{self, Clip};
@@ -161,6 +162,11 @@ pub struct Editor {
     format: Option<format::Format>,
     /// Step Record, while it is going on
     step: Option<step::Step>,
+    /// Record Insert or Record Merge, while it is going on, and what the last one gave
+    take: Option<take::Take>,
+    recorded: Option<(take::Take, Vec<crate::midi::import::Note>)>,
+    /// `playTempoPercent`: how fast to play while recording
+    pub play_percent: i32,
 }
 
 /// The voice looked at.
@@ -210,6 +216,9 @@ impl Editor {
             master: None,
             format: None,
             step: None,
+            take: None,
+            recorded: None,
+            play_percent: 100,
         })
     }
 
@@ -888,7 +897,7 @@ impl Editor {
     /// Where the insertion point is, if there is one to show.
     pub fn caret(&self) -> Option<PageRect> {
         let caret = self.caret.filter(|_| self.selected.is_empty());
-        let caret = self.step_caret().or(caret)?;
+        let caret = self.step_caret().or(self.take_caret()).or(caret)?;
         place::caret_rect(self.score(), caret.before, caret.staffn)
     }
 

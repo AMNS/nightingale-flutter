@@ -3,6 +3,7 @@
 use super::format::code as format;
 use super::master::code as master;
 use super::preferences::code as preferences;
+use super::take::code as take;
 use super::{truncated_note, Caret, Done, EditError, Editor, PasteProblem};
 use crate::basic_types::Link;
 use crate::edit::beaming::{self, CantBeam};
@@ -117,6 +118,10 @@ impl Editor {
             (preferences::PREFERENCES, true),
             (preferences::DYNAMICS, true),
             (preferences::THRU, true),
+            (take::RECORD_INSERT, true),
+            (take::RECORD_MERGE, true),
+            (take::TRANSCRIBE, notes),
+            (take::METRONOME, true),
             (preferences::MODIFIERS, true),
             (code::PASTE_MERGE, self.can_merge()),
             (code::DOUBLE, !self.selected.is_empty()),
@@ -204,6 +209,10 @@ impl Editor {
             preferences::PREFERENCES => Some(self.preferences_form()),
             preferences::DYNAMICS => Some(self.dynamics_form()),
             preferences::THRU => Some(self.thru_form()),
+            take::RECORD_INSERT | take::RECORD_MERGE => self.record_form(code),
+            take::TRANSCRIBE => self.can_transcribe().then(|| self.transcribe_form()),
+            take::MERGE_TRANSCRIBE => Some(self.transcribe_form()),
+            take::METRONOME => Some(self.metronome_form()),
             preferences::MODIFIERS => Some(self.modifiers_form()),
             code::DOUBLE => self.double_form(),
             code::ADD_SYSTEM => self.add_system_form(),
@@ -243,6 +252,11 @@ impl Editor {
             preferences::PREFERENCES => self.set_preferences(asked),
             preferences::DYNAMICS => self.set_dynamics(asked),
             preferences::THRU => self.set_thru(asked),
+            take::RECORD_INSERT => self.prepare_take(false, asked, self.play_percent),
+            take::RECORD_MERGE => self.prepare_take(true, asked, self.play_percent),
+            take::TRANSCRIBE => self.transcribe(asked),
+            take::MERGE_TRANSCRIBE => self.merge_take(asked),
+            take::METRONOME => self.set_metronome(asked),
             preferences::MODIFIERS => self.set_modifiers(asked),
             code::ADD_SYSTEM => self.add_system(Some(match asked.choice() {
                 0 => Overflow::Page,
@@ -287,6 +301,9 @@ impl Editor {
             format::PAGE_FORMAT => self.toggle_format(),
             format::HIDE => self.hide_staves(anyway),
             format::SHOW => self.show_staves(anyway),
+            take::RECORD_INSERT => Err(self.why_not_record(false)),
+            take::RECORD_MERGE => Err(self.why_not_record(true)),
+            take::TRANSCRIBE => Err(self.why_not_transcribe()),
             code::PASTE_MERGE => self.paste_merge(anyway),
             code::CLEAR_SYSTEM => self.clear_system(),
             code::COPY_SYSTEM => {

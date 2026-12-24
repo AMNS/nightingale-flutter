@@ -42,7 +42,7 @@
 - [x] Paste Merge, Double Selection (`merge.rs`); Extend Selection; Fill Empty Measures (`fill.rs`)
 - [x] Add, Clear, Copy and Paste System and Pages (`systems.rs`)
 - [x] Dialogs as data (`form.rs`, `nightingale/lib/form_dialog.dart`): most new commands need no Dart
-- [x] Menu bar from the original's menus (`src/ui/menu_bar.rs`, `nightingale/lib/menus.dart`); what is left: recording in real time, and the Clipboard and Search Pattern windows
+- [x] Menu bar from the original's menus (`src/ui/menu_bar.rs`, `nightingale/lib/menus.dart`); what is left: the Clipboard and Search Pattern windows
 - [x] Opening and saving any file, MIDI export, asking before quitting with changes
 - [x] Sound: notes as they are entered and dragged; Play Entire, Continue Play and Play Selection
       (`src/midi/performance.rs`, `player.rs`, `synth.rs`, `nightingale/rust/src/audio.rs`)
@@ -50,7 +50,7 @@
 - [x] New; Notelists open as scores to edit (`src/notelist/editable.rs`)
 - [x] MIDI keyboards: Step Record Insert and Merge, MIDI Thru (`src/edit/record.rs`,
       `src/edit/editor/step.rs`, `nightingale/rust/src/keyboard.rs`)
-- [ ] Record Insert, Record Merge, Transcribe Recording and the metronome
+- [x] Record Insert, Record Merge, Transcribe Recording and the metronome (`src/edit/editor/take.rs`)
 - [ ] Patches, pedal, pan; other sounds than the built-in one; muted parts in MIDI files
 - [ ] N101 and N102 files: settings in the header are lost when they are saved, and those with
       dynamics can't be saved once edited

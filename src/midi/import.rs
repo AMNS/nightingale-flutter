@@ -33,12 +33,58 @@ const NATURAL: u8 = 3;
 const SHARP: u8 = 4;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
-struct Note {
+pub(crate) struct Note {
     /// In ticks of a score
-    start: f64,
-    end: f64,
-    key: u8,
-    velocity: u8,
+    pub(crate) start: f64,
+    pub(crate) end: f64,
+    pub(crate) key: u8,
+    pub(crate) velocity: u8,
+}
+
+/// What was recorded for one staff.
+#[derive(Debug, Clone, Default)]
+pub(crate) struct Recorded {
+    /// In order
+    pub(crate) notes: Vec<Note>,
+    /// Code of its clef
+    pub(crate) clef: u8,
+    /// Whether black keys are flats
+    pub(crate) flats: bool,
+}
+
+/// The choices of the Transcribe Recording dialog: which of the grids, and whether to look
+/// for triplets
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Quantum {
+    pub(crate) grid: usize,
+    pub(crate) triplets: bool,
+}
+
+/// What the grids are called
+pub(crate) fn grid_names() -> Vec<String> {
+    GRIDS.iter().map(|g| g.0.to_string()).collect()
+}
+
+/// Recorded notes as a Notelist (`QuantAllVoices`). `times` are the time signatures: when,
+/// numerator and denominator.
+pub(crate) fn transcribe(
+    staves: Vec<Recorded>,
+    times: Vec<(f64, i32, i32)>,
+    how: Quantum,
+    most_bars: usize,
+) -> String {
+    let track = |s: Recorded| Track {
+        notes: s.notes,
+        written: Some((s.clef, s.flats)),
+        ..Track::default()
+    };
+    let file = MidiFile {
+        tracks: staves.into_iter().map(track).collect(),
+        times,
+        ..MidiFile::default()
+    };
+    let grid = GRIDS[how.grid.min(GRIDS.len() - 1)].1;
+    file.transcribe(WHOLE / grid, how.triplets, most_bars)
 }
 
 #[derive(Debug, Clone, Default)]
@@ -47,6 +93,8 @@ struct Track {
     channel: u8,
     program: Option<u8>,
     notes: Vec<Note>,
+    /// Its clef, and whether black keys are flats, if that is known
+    written: Option<(u8, bool)>,
 }
 
 /// What is in a MIDI file
@@ -256,14 +304,13 @@ impl MidiFile {
 
     /// `TranscribeMIDI` dialog. `name` is the file's.
     pub fn form(&self, name: &str) -> Form {
-        let grids = GRIDS.iter().map(|g| g.0.to_string()).collect();
         Form::new("Import MIDI File")
             .note(format!(
                 "MIDI file \u{201c}{name}\u{201d} contains {} notes in {} tracks.",
                 self.count(),
                 self.tracks.len()
             ))
-            .menu("Quantize to", grids, USUAL_GRID)
+            .menu("Quantize to", grid_names(), USUAL_GRID)
             .check("Recognize triplets", true)
             .number("Transcribe only the first", 999, 1, 999)
             .after("bars.")
@@ -685,6 +732,17 @@ fn spell(key: u8, sharps: i32) -> (i32, u8) {
     }
 }
 
+/// `MIDI2HalfLn`: only black keys have accidentals
+fn spell_plainly(key: u8, flats: bool) -> (i32, u8) {
+    const LETTERS: [i32; 12] = [0, 0, 1, 1, 2, 3, 3, 4, 4, 5, 5, 6];
+    let class = key as usize % 12;
+    match (matches!(class, 1 | 3 | 6 | 8 | 10), flats) {
+        (true, true) => (LETTERS[class] + 1, FLAT),
+        (true, false) => (LETTERS[class], SHARP),
+        _ => (LETTERS[class], NATURAL),
+    }
+}
+
 /// What a key signature makes of a letter
 fn in_key(letter: i32, sharps: i32) -> u8 {
     // F C G D A E B
@@ -725,9 +783,17 @@ impl MidiFile {
 
     fn transcribe(&self, grid: i32, find_triplets: bool, most: usize) -> String {
         let tracks: Vec<&Track> = self.tracks.iter().take(MAX_TRACKS).collect();
-        // Until the last note has begun: how long it sounds matters less.
-        let all = tracks.iter().flat_map(|t| &t.notes);
-        let end = all.map(|n| nearest(n.start, 0, grid) as f64 + grid as f64);
+        // Until the last note has begun: in a file, how long it sounds matters less.
+        let all = tracks
+            .iter()
+            .flat_map(|t| t.notes.iter().map(|n| (t.written.is_some(), n)));
+        let end = all.map(|(recorded, n)| {
+            let begun = nearest(n.start, 0, grid) as f64 + grid as f64;
+            match recorded {
+                true => begun.max(nearest(n.end, 0, grid) as f64),
+                false => begun,
+            }
+        });
         let bars = self.bars(end.fold(0.0, f64::max), most);
         let end = bars.last().map_or(0, Bar::end);
 
@@ -770,6 +836,7 @@ impl MidiFile {
             let sum: u64 = track.notes.iter().map(|n| n.key as u64).sum();
             let average = sum / track.notes.len().max(1) as u64;
             let clef = if average < 56 { 10 } else { 3 };
+            let clef = track.written.map_or(clef, |w| w.0);
             let _ = writeln!(out, "C stf={staffn} type={clef}");
         }
         let mut before: Option<Bar> = None;
@@ -832,7 +899,8 @@ impl MidiFile {
                 }
                 for (staff, i) in here {
                     let w = &staves[staff][i];
-                    write_note(&mut out, staff + 1, w, bar, &mut shown[staff]);
+                    let flats = tracks[staff].written.map(|w| w.1);
+                    write_note(&mut out, staff + 1, w, bar, flats, &mut shown[staff]);
                 }
             }
             let last = bar.end() == end;
@@ -847,6 +915,7 @@ fn write_note(
     staffn: usize,
     w: &Written,
     bar: &Bar,
+    flats: Option<bool>,
     shown: &mut BTreeMap<(i32, i32), u8>,
 ) {
     let place = format!(
@@ -862,7 +931,10 @@ fn write_note(
     let chord = w.piece.keys.len() > 1;
     // The stem is with the note that is farthest from the middle line; either end will do.
     for (i, &(key, velocity)) in w.piece.keys.iter().rev().enumerate() {
-        let (letter, acc) = spell(key, bar.sharps);
+        let (letter, acc) = match flats {
+            None => spell(key, bar.sharps),
+            Some(flats) => spell_plainly(key, flats),
+        };
         let octave = (key as i32 - (acc as i32 - NATURAL as i32)).div_euclid(12);
         let now = shown.get(&(letter, octave)).copied();
         let now = now.unwrap_or_else(|| in_key(letter, bar.sharps));

@@ -259,8 +259,11 @@ class _ScoreEditorState extends State<ScoreEditor>
   EntryMark? _mark;
   _Playing? _playing;
 
-  /// While Step Record is going on: looks whether anything has been played.
+  /// While recording: looks whether anything has been played, or it has been too long.
   Timer? _listening;
+
+  /// Whether that is in real time, not Step Record
+  bool _inRealTime = false;
   bool get _isRecording => _listening != null;
   late final Ticker _clock;
   ui.Image? _cursors;
@@ -355,6 +358,7 @@ class _ScoreEditorState extends State<ScoreEditor>
             Command.deleteRedundantAccidentals => _deleteRedundant,
             Command.addRedundantAccidentals => _addRedundant,
             Command.addModifiers => _addModifiers,
+            Command.recordInsert || Command.recordMerge => () => _record(code),
             Command.octaveSign when !_state.hasOctaveSigns => _addOctaveSign,
             _ => () => _command(code),
           },
@@ -523,6 +527,56 @@ class _ScoreEditorState extends State<ScoreEditor>
     stopPlaying();
   }
 
+  // ── Recording ─────────────────────────────────────────────
+
+  /// Record Insert or Record Merge: in real time, after asking how.
+  Future<void> _record(int code) async {
+    _stop();
+    await _last;
+    if (!mounted || _isRecording) return;
+    // If it can't be done here, this says why.
+    if (editorForm(code: code) == null) return _command(code);
+    final problem = openKeyboard();
+    if (problem.isNotEmpty) {
+      await _alert(problem);
+      return;
+    }
+    await _command(code);
+    if (!mounted || _state.recording.isEmpty) return closeKeyboard();
+    setState(() {
+      _inRealTime = true;
+      _listening = Timer.periodic(const Duration(milliseconds: 200), (_) {
+        if (editorTakeIsFull()) _stopTake(full: true);
+      });
+    });
+    _tellCommands();
+    _focus.requestFocus();
+    final alert = await editorTakeStart();
+    if (alert.isNotEmpty && mounted) {
+      await _stopTake();
+      if (mounted) await _alert(alert);
+    }
+  }
+
+  Future<void> _stopTake({bool full = false}) async {
+    if (!_isRecording) return;
+    _listening?.cancel();
+    _listening = null;
+    var next = 0;
+    await _askThen((_) async {
+      final result = await editorTakeStop();
+      next = result.next;
+      return result;
+    });
+    closeKeyboard();
+    if (!mounted) return;
+    setState(() => _inRealTime = false);
+    _tellCommands();
+    if (full) await _alert("You've reached the time limit for one take.");
+    if (next != 0) await _command(next);
+    _focus.requestFocus();
+  }
+
   // ── Step Record ───────────────────────────────────────────
 
   /// Enter what is played on a MIDI keyboard, with durations from the computer's.
@@ -575,6 +629,7 @@ class _ScoreEditorState extends State<ScoreEditor>
   }
 
   Future<void> _stopRecording() async {
+    if (_inRealTime) return _stopTake();
     if (!_isRecording) return;
     _listening?.cancel();
     await _askThen((_) => editorStepStop());
@@ -744,7 +799,10 @@ class _ScoreEditorState extends State<ScoreEditor>
     _cursors?.dispose();
     _redraw?.cancel();
     if (_playing != null) stopPlaying();
-    if (_isRecording) _endListening();
+    if (_isRecording) {
+      _endListening();
+      stopPlaying();
+    }
     _clock.dispose();
     _scroll.dispose();
     _across.dispose();
@@ -1104,7 +1162,11 @@ class _ScoreEditorState extends State<ScoreEditor>
       if (keyboard.isMetaPressed || keyboard.isControlPressed) {
         return KeyEventResult.ignored;
       }
-      _stepKey(event);
+      if (_inRealTime) {
+        if (event is KeyDownEvent) _stopTake();
+      } else {
+        _stepKey(event);
+      }
       return KeyEventResult.handled;
     }
     final key = event.logicalKey;
@@ -1544,7 +1606,7 @@ class _ScoreEditorState extends State<ScoreEditor>
             selected: _drag?.tool ?? _tool,
             onSelected: (tool) {
               _pickTool(tool.code);
-              if (_isRecording) _stepTool('', tool.code);
+              if (_isRecording && !_inRealTime) _stepTool('', tool.code);
               _focus.requestFocus();
             },
           ),

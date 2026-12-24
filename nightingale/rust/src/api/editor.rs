@@ -503,7 +503,10 @@ fn form_dto(form: Form) -> FormDto {
 
 /// Do a menu command with the answers to its form: one for each field but text to read.
 pub fn editor_submit(code: i32, answers: Vec<String>) -> AskedDto {
-    act_or_ask(|e| e.submit(code, &answers))
+    act_or_ask(|e| {
+        e.play_percent = playback_speed();
+        e.submit(code, &answers)
+    })
 }
 
 /// Transpose the selected notes and chord symbols. Down is negative. If `diatonic`, by steps
@@ -1300,6 +1303,56 @@ pub fn editor_step_stop() -> AskedDto {
             false => Ok(played),
         }
     })
+}
+
+/// When what is heard while recording began to play, on the keyboards' clock
+static TAKE_BEGAN: Mutex<f64> = Mutex::new(0.0);
+
+/// Begin Record Insert or Record Merge, after `open_keyboard` and `editor_submit` with the
+/// answers to its form: play the metronome, and what to play along with. Returns the text of
+/// an alert if that can't be, or empty.
+pub fn editor_take_start() -> String {
+    let notes = editor().as_ref().map(|e| e.take_sequence());
+    let notes = notes.unwrap_or_default();
+    let mut began = keyboard::now();
+    if !notes.is_empty() {
+        if let Err(alert) = audio::play(Sequence::new(&notes)) {
+            if let Some(e) = editor().as_mut() {
+                e.cancel_take();
+            }
+            return alert;
+        }
+        // The speakers may take a moment.
+        for _ in 0..200 {
+            match audio::position() {
+                Some(ms) if ms > 0 => {
+                    began = keyboard::now() - ms as f64;
+                    break;
+                }
+                _ => std::thread::sleep(std::time::Duration::from_millis(5)),
+            }
+        }
+    }
+    // What was played before it doesn't count.
+    keyboard::take();
+    *TAKE_BEGAN.lock().unwrap_or_else(|e| e.into_inner()) = began;
+    String::new()
+}
+
+/// Whether one take has gone on for as long as it can.
+#[flutter_rust_bridge::frb(sync)]
+pub fn editor_take_is_full() -> bool {
+    let limit = editor().as_ref().and_then(|e| e.take_limit());
+    let began = *TAKE_BEGAN.lock().unwrap_or_else(|e| e.into_inner());
+    limit.is_some_and(|ms| keyboard::now() - began > ms)
+}
+
+/// End it, and enter what was played. There may be another dialog to go on with.
+pub fn editor_take_stop() -> AskedDto {
+    audio::request(Request::Stop);
+    let (now, messages) = keyboard::take();
+    let began = *TAKE_BEGAN.lock().unwrap_or_else(|e| e.into_inner());
+    act_or_ask(|e| e.stop_take(began, now, &messages))
 }
 
 /// Whether a tie or slur drawn from here would curve up. `None` if there is no note
