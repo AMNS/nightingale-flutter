@@ -412,14 +412,19 @@ class AskedDto {
   /// Nothing was done, and the state's alert says why.
   final bool refused;
 
+  /// Another command to go on with, for what takes two dialogs, or 0.
+  final int next;
+
   const AskedDto({
     required this.state,
     required this.question,
     required this.refused,
+    required this.next,
   });
 
   @override
-  int get hashCode => state.hashCode ^ question.hashCode ^ refused.hashCode;
+  int get hashCode =>
+      state.hashCode ^ question.hashCode ^ refused.hashCode ^ next.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -428,7 +433,8 @@ class AskedDto {
           runtimeType == other.runtimeType &&
           state == other.state &&
           question == other.question &&
-          refused == other.refused;
+          refused == other.refused &&
+          next == other.next;
 }
 
 /// What a menu command is called now.
