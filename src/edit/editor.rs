@@ -4,6 +4,7 @@
 //! an edit that cannot be done shows an alert and changes nothing.
 
 pub(crate) mod commands;
+mod settings;
 mod systems;
 mod view;
 
@@ -129,6 +130,10 @@ pub struct Editor {
     /// What the View menu has on, but for the voice looked at
     view: View,
     look: Option<LookAt>,
+    /// Which text style is being defined, by its place in the menu
+    style: usize,
+    /// The command that goes on after the last one, for what takes two dialogs
+    next: Option<i32>,
 }
 
 /// The voice looked at.
@@ -158,6 +163,8 @@ impl Editor {
             muted: None,
             view,
             look: None,
+            style: 0,
+            next: None,
         })
     }
 
@@ -207,6 +214,11 @@ impl Editor {
 
     pub fn score(&self) -> &InterpretedScore {
         self.session.score()
+    }
+
+    /// The command to go on with after the one just done, if any.
+    pub fn take_next(&mut self) -> Option<i32> {
+        self.next.take()
     }
 
     pub fn can_undo(&self) -> bool {
@@ -1321,6 +1333,9 @@ impl Editor {
             }
             EditError::NotMacRoman(c) => format!("Nightingale files can't hold the character \u{201c}{c}\u{201d}."),
             EditError::TooLong => "Text can't be longer than 255 characters.".into(),
+            EditError::OldHeader => "This score was saved by an old version of Nightingale, \
+                                    and its settings can't be changed yet."
+                .into(),
             EditError::NoSuchPlace => "That page is no longer there.".into(),
             EditError::HairpinStart => {
                 "Hairpin cannot start in a different measure from its first note.".into()

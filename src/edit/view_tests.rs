@@ -23,7 +23,7 @@ pub(super) fn editors() -> Vec<(String, Editor)> {
     files.into_iter().map(open).collect()
 }
 
-fn drawing(e: &Editor) -> Vec<RenderCommand> {
+pub(super) fn drawing(e: &Editor) -> Vec<RenderCommand> {
     let mut r = CommandRenderer::new();
     render_view(e.score(), &e.view(), &mut r);
     r.commands().to_vec()

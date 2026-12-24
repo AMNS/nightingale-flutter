@@ -65,6 +65,14 @@ pub mod code {
     pub const SYSTEM_BOXES: i32 = 713;
     pub const COLOR_VOICES: i32 = 714;
     pub const PIANOROLL: i32 = 715;
+    pub const SCORE_INFO: i32 = 224;
+    pub const LEFT_END: i32 = 505;
+    pub const TEXT_STYLES: i32 = 506;
+    pub const MEASURE_NUMBERS: i32 = 507;
+    pub const PAGE_NUMBERS: i32 = 508;
+    pub const PART_MIDI: i32 = 820;
+    /// The second dialog of Define Text Styles
+    pub const TEXT_STYLE: i32 = 10506;
     pub const OCTAVE_SIGN: i32 = 1109;
     pub const TRANSPOSED_SCORE: i32 = 821;
 }
@@ -120,6 +128,12 @@ impl Editor {
             (code::SYSTEM_BOXES, true),
             (code::COLOR_VOICES, true),
             (code::PIANOROLL, true),
+            (code::SCORE_INFO, true),
+            (code::LEFT_END, true),
+            (code::TEXT_STYLES, true),
+            (code::MEASURE_NUMBERS, true),
+            (code::PAGE_NUMBERS, true),
+            (code::PART_MIDI, true),
             (code::TRANSPOSED_SCORE, true),
             (code::BEAM_BY_BEAT, notes),
             (code::BREAK_BEAM, beamed),
@@ -139,6 +153,13 @@ impl Editor {
             code::ADD_SYSTEM => self.add_system_form(),
             code::FILL_EMPTY => self.fill_form(),
             code::LOOK_AT => self.look_form(),
+            code::SCORE_INFO => Some(self.score_info()),
+            code::LEFT_END => Some(self.left_end_form()),
+            code::TEXT_STYLES => Some(self.text_styles_form()),
+            code::TEXT_STYLE => self.text_style_form(),
+            code::MEASURE_NUMBERS => Some(self.measure_numbers_form()),
+            code::PAGE_NUMBERS => Some(self.page_numbers_form()),
+            code::PART_MIDI => self.part_midi_form(),
             _ => None,
         }
     }
@@ -154,6 +175,17 @@ impl Editor {
             code::DOUBLE => self.double(asked),
             code::FILL_EMPTY => self.fill_empty(asked),
             code::LOOK_AT => self.look_at(asked),
+            code::SCORE_INFO => self.set_comment(asked),
+            code::LEFT_END => self.set_left_end(asked),
+            code::TEXT_STYLES => {
+                self.style = asked.choice();
+                self.next = Some(code::TEXT_STYLE);
+                Ok(Done::default())
+            }
+            code::TEXT_STYLE => self.set_text_style(asked),
+            code::MEASURE_NUMBERS => self.set_measure_numbers(asked),
+            code::PAGE_NUMBERS => self.set_page_numbers(asked),
+            code::PART_MIDI => self.set_part_midi(asked),
             _ => Ok(Done::default()),
         }
     }
@@ -354,7 +386,7 @@ impl Editor {
     }
 
     /// Change a copy of the score and take it over, with the same notes selected.
-    fn change_selected(
+    pub(super) fn change_selected(
         &mut self,
         change: impl FnOnce(&mut InterpretedScore) -> Result<String, EditError>,
     ) -> Result<Done, PasteProblem> {

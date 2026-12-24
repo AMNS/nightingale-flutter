@@ -296,13 +296,17 @@ pub struct AskedDto {
     pub question: String,
     /// Nothing was done, and the state's alert says why.
     pub refused: bool,
+    /// Another command to go on with, for what takes two dialogs, or 0.
+    pub next: i32,
 }
 
 fn act_or_ask(action: impl FnOnce(&mut Editor) -> Result<Done, PasteProblem>) -> AskedDto {
     let (mut question, mut note, mut refused) = (String::new(), String::new(), false);
+    let mut next = 0;
     let mut state = act(|e| match action(e) {
         Ok(done) => {
             note = done.note;
+            next = e.take_next().unwrap_or(0);
             Ok(done.page)
         }
         Err(PasteProblem::Alert(alert)) => {
@@ -321,6 +325,7 @@ fn act_or_ask(action: impl FnOnce(&mut Editor) -> Result<Done, PasteProblem>) ->
         state,
         question,
         refused,
+        next,
     }
 }
 

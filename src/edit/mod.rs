@@ -27,6 +27,7 @@ pub mod pitches;
 pub mod place;
 pub mod reformat;
 pub mod select;
+pub mod settings;
 pub mod signs;
 pub mod slurs;
 pub mod spans;
@@ -296,6 +297,8 @@ pub enum EditError {
     MergeConflict(i8),
     /// The command for systems or pages can't do this.
     CantEditSystem(systems::CantEditSystem),
+    /// The score is from an old version of Nightingale, whose settings are not known.
+    OldHeader,
     /// There is no such page, or nothing on it.
     NoSuchPlace,
     /// There is nothing to copy but things attached to what would not be.
@@ -1040,6 +1043,8 @@ mod ottavas_tests;
 mod pitches_tests;
 #[cfg(test)]
 mod reformat_tests;
+#[cfg(test)]
+mod settings_tests;
 #[cfg(test)]
 mod sign_tests;
 #[cfg(test)]

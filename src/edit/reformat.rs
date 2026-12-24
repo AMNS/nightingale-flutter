@@ -160,6 +160,11 @@ impl Layout {
     }
 }
 
+/// `MARGWIDTH`, in points.
+pub fn width_between_margins(score: &InterpretedScore) -> Option<f64> {
+    Layout::of(score).map(|l| l.width as f64 / 16.0)
+}
+
 // ── The object list ─────────────────────────────────────────────
 
 pub(super) fn is_system(data: &ObjData) -> bool {

@@ -25,7 +25,7 @@ const HEADERFOOTER_DELIM_CHAR: char = '\x01';
 /// In OG Nightingale this is loaded from a string resource (HEADERFOOTER_STRS index 3).
 /// In practice it is always '#'.
 /// Reference: HeaderFooterDialog.cp line 84-86
-const PAGE_NUM_CHAR: char = '#';
+const PAGE_NUM_CHAR: char = '%';
 
 /// Parse a header/footer template string into (left, center, right) sections.
 ///
@@ -71,125 +71,78 @@ fn parse_header_footer_template(template: &str, page_num: i32) -> (String, Strin
 /// Reference: DrawObject.cp, DrawHeaderFooter(), lines 60-177
 fn draw_header_footer(score: &InterpretedScore, sheet_num: i16, renderer: &mut dyn MusicRenderer) {
     let page_num = sheet_num as i32 + score.first_page_number as i32;
-
-    // Skip pages before startPageNumber
-    // Reference: DrawObject.cp:73 — if (pageNum < doc->startPageNumber) return;
     if page_num < score.start_page_number as i32 {
         return;
     }
-
-    let font = TextFont::new(&score.pg_font_name, score.pg_font_size);
-    let font_size = score.pg_font_size;
-
-    // Parse header and footer template strings
-    // Reference: DrawObject.cp:82-90 — handles alternate page numbering
-    let (lh, ch, rh, lf, cf, rf) = if score.alternate_pgn && page_num % 2 == 0 {
-        // Even pages: swap left and right
-        let (r, c, l) = parse_header_footer_template(&score.header_str, page_num);
-        let (rf, cf2, lf) = parse_header_footer_template(&score.footer_str, page_num);
-        (l, c, r, lf, cf2, rf)
-    } else {
-        let (l, c, r) = parse_header_footer_template(&score.header_str, page_num);
-        let (lf, cf2, rf) = parse_header_footer_template(&score.footer_str, page_num);
-        (l, c, r, lf, cf2, rf)
-    };
-
-    // Vertical positions
-    // Reference: DrawObject.cp:92-98 — hypt/fypt from margins, adjusted by fontSize/2
-    let hy = score.hf_margin_top + font_size / 2.0;
-    let fy = score.page_height_pt - score.hf_margin_bottom + font_size / 2.0;
-
-    // Horizontal positions
-    let left_x = score.hf_margin_left;
-    let page_right = score.page_width_pt - score.hf_margin_right;
-
-    // Render header strings (left, center, right)
-    if !lh.is_empty() {
-        renderer.text_string(left_x, hy, &lh, &font);
-    }
-    if !ch.is_empty() {
-        // Center: we approximate centering. text_string places at baseline x;
-        // exact centering requires string width which we don't have. Use page center.
-        let cx = score.page_width_pt / 2.0;
-        renderer.text_string(cx, hy, &ch, &font);
-    }
-    if !rh.is_empty() {
-        // Right-aligned: place at right margin (renderer doesn't support right-align,
-        // so we approximate by placing near right margin — exact alignment requires
-        // string width measurement which the renderer doesn't expose yet)
-        renderer.text_string(page_right, hy, &rh, &font);
-    }
-
-    // Render footer strings (left, center, right)
-    if !lf.is_empty() {
-        renderer.text_string(left_x, fy, &lf, &font);
-    }
-    if !cf.is_empty() {
-        let cx = score.page_width_pt / 2.0;
-        renderer.text_string(cx, fy, &cf, &font);
-    }
-    if !rf.is_empty() {
-        renderer.text_string(page_right, fy, &rf, &font);
+    let font = page_font(score);
+    // This is the baseline of the text, for approximately the right margin.
+    let top = score.hf_margin_top + (font.size / 2.0).floor();
+    let bottom = score.page_height_pt - score.hf_margin_bottom + (font.size / 2.0).floor();
+    for (template, y) in [(&score.header_str, top), (&score.footer_str, bottom)] {
+        let (mut left, middle, mut right) = parse_header_footer_template(template, page_num);
+        if score.alternate_pgn && page_num % 2 == 0 {
+            std::mem::swap(&mut left, &mut right);
+        }
+        let width = |text: &str| crate::render::text_width::text_width(text, &font).floor();
+        let middle_x = score.page_width_pt / 2.0 - (width(&middle) / 2.0).floor();
+        let right_x = score.page_width_pt - score.hf_margin_right - width(&right);
+        for (text, x) in [
+            (&left, score.hf_margin_left),
+            (&middle, middle_x),
+            (&right, right_x),
+        ] {
+            if !text.is_empty() {
+                renderer.text_string(x, y, text, &font);
+            }
+        }
     }
 }
 
-/// Draw a simple page number (when useHeaderFooter is false).
-///
-/// Port of DrawObject.cp DrawPageNum() (lines 183-243).
-///
-/// Respects topPGN, hPosPGN, alternatePGN, and startPageNumber flags.
-/// Font uses the PG font from the score header.
-///
-/// Reference: DrawObject.cp, DrawPageNum(), lines 183-243
+/// The font of page numbers, headers and footers
+fn page_font(score: &InterpretedScore) -> TextFont {
+    let staff = score.walk().find_map(|o| match o.data {
+        crate::ngl::interpret::ObjData::Staff(_) => {
+            score.staffs.get(&o.header.first_sub_obj)?.first()
+        }
+        _ => None,
+    });
+    let space = staff.map_or(96, |s| s.staff_height / (s.staff_lines as i16 - 1).max(1));
+    match score.text_styles.get(crate::defs::FONT_PG as usize - 1) {
+        Some(style) if style.font_size > 0 && !style.font_name.is_empty() => {
+            style_font(style, space)
+        }
+        _ => TextFont::new(&score.pg_font_name, score.pg_font_size),
+    }
+}
+
+/// `DrawPageNum`: a page number alone, when there are no header and footer.
 fn draw_page_number_simple(
     score: &InterpretedScore,
     sheet_num: i16,
     renderer: &mut dyn MusicRenderer,
 ) {
-    // Calculate display page number: sheet_num is 0-indexed
-    // Reference: DrawObject.cp:195 — pageNum = p->sheetNum + doc->firstPageNumber
     let page_num = sheet_num as i32 + score.first_page_number as i32;
-
-    // Skip pages before startPageNumber
-    // Reference: DrawObject.cp:196 — if (pageNum < doc->startPageNumber) return;
     if page_num < score.start_page_number as i32 {
         return;
     }
-
-    let page_str = page_num.to_string();
-    let font_size = score.pg_font_size;
-    let font = TextFont::new(&score.pg_font_name, font_size);
-
-    // Vertical position: top or bottom
-    // Reference: DrawObject.cp:206-210
+    let font = page_font(score);
     let y = if score.top_pgn {
-        score.hf_margin_top + font_size / 2.0
+        score.hf_margin_top
     } else {
-        score.page_height_pt - score.hf_margin_bottom + font_size / 2.0
+        score.page_height_pt - score.hf_margin_bottom
     };
-
-    // Horizontal position: left, center, or right
-    // Reference: DrawObject.cp:212-226
-    let mut h_pos = score.h_pos_pgn;
-
-    // Handle alternating page numbers
-    // Reference: DrawObject.cp:201-203
-    if score.alternate_pgn && page_num % 2 == 0 {
-        // Even pages: swap left<->right
-        h_pos = match h_pos {
-            1 => 3, // LEFT -> RIGHT
-            3 => 1, // RIGHT -> LEFT
-            _ => h_pos,
-        };
-    }
-
-    let x = match h_pos {
-        1 => score.hf_margin_left,                        // LEFT
-        3 => score.page_width_pt - score.hf_margin_right, // RIGHT
-        _ => score.page_width_pt / 2.0,                   // CENTER (default)
+    // Every second page, whatever its number
+    let side = match score.h_pos_pgn {
+        side @ (1 | 3) if score.alternate_pgn && sheet_num % 2 != 0 => 4 - side,
+        side => side,
     };
-
-    renderer.text_string(x, y, &page_str, &font);
+    let x = match side {
+        1 => score.hf_margin_left,
+        3 => score.page_width_pt - score.hf_margin_right,
+        _ => score.page_width_pt / 2.0,
+    };
+    let y = y + (font.size / 2.0).floor();
+    renderer.text_string(x, y, &page_num.to_string(), &font);
 }
 
 /// Draw page number or header/footer for a PAGE object.
