@@ -95,11 +95,16 @@ doc/DetailedVersionHistory_2012ToPresent.txt and a comparison of its resources w
 - Left out: Combine Parts (by request); NoteScan and Finale ETF files, MIDI Map, the Test menu;
   Paste as Cue and artificial harmonics, which OG never finished
 
-### Priority 2: MusicXML Import Polish
-**Status**: IN PROGRESS (parsing complete, rendering issues remain)
-- [ ] Staff line continuity — empty staves not rendering continuation lines
-- [ ] Round-trip fidelity — NGL→XML→import→render should be visually stable
-- [ ] Validate against MuseScore / Dorico round-trip
+### Priority 2: MusicXML
+**Status**: Export done, import next
+- [x] Export MusicXML File (`src/musicxml/export.rs`): everything but lines, chord frames, and
+      changes of patch and pan. All the test scores are valid by the DTD, sound the same, and
+      open in MuseScore 3
+- [ ] Import: make a real score that can be edited, by way of what Notelists use
+      (`src/notelist/editable.rs`). The importer there is makes scores to look at, but its beams, slurs and
+      dynamics are not as in files, and it guesses how notes are spelled. Tests that wait for
+      this are ignored
+- [ ] Try both ways with Sibelius and Dorico
 
 ### Priority 3: Score Formatting Engine
 **Status**: NOT STARTED
@@ -166,21 +171,9 @@ doc/DetailedVersionHistory_2012ToPresent.txt and a comparison of its resources w
 - OG Comparison screen (modern vs OG reference PDFs)
 - Main score view uses BitmapRenderer
 
-### Phase 5: MusicXML — MOSTLY COMPLETE
+### Phase 5: MusicXML — IN PROGRESS
 
-#### Export (NGL → MusicXML) — DONE
-- Notes, rests, chords, multi-voice, multi-part, clefs, key sigs, time sigs
-- Beams, ties, slurs, dynamics, tuplets, grace notes, tempo marks
-- Volta endings, repeat barlines, ottava, articulations, ornaments
-- Part groups (brackets/braces), all 26 NGL fixtures pass DTD validation
-
-#### Import (MusicXML → InterpretedScore) — IN PROGRESS
-- Full parsing: notes, rests, chords, accidentals, ties, slurs, dynamics
-- Tuplets, grace notes, articulations, ornaments, tempo marks
-- Volta endings, repeat barlines, ottava, part groups
-- Title/composer credits, guitar clef transposition, lyrics
-- System/page layout integrated, beaming fixed
-- **Remaining**: staff line continuity, round-trip fidelity
+See Priority 2 above.
 
 ### NGL Binary Writer — COMPLETE
 - Full N105 format writer: `src/ngl/writer.rs` + `src/ngl/pack_*.rs`

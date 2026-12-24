@@ -2457,7 +2457,7 @@ pub fn style_font(style: &crate::ngl::interpret::TextStyle, line_space: i16) -> 
 /// line_space: staff line spacing in DDIST = staff_height / (staff_lines - 1).
 ///
 /// Reference: GetGraphicFontInfo (DrawUtils.cp:2481-2506), GetTextSize (Utility.cp:1162)
-fn resolve_graphic_font(
+pub(crate) fn resolve_graphic_font(
     gfx: &crate::obj_types::Graphic,
     score: &InterpretedScore,
     gtype: &crate::obj_types::GraphicType,
@@ -2538,7 +2538,7 @@ fn resolve_graphic_font(
 /// the score header's font table.
 ///
 /// Reference: DrawUtils.cp GetGraphicFontInfo() (line 2481-2506)
-fn is_sonata_font(gfx: &crate::obj_types::Graphic, score: &InterpretedScore) -> bool {
+pub(crate) fn is_sonata_font(gfx: &crate::obj_types::Graphic, score: &InterpretedScore) -> bool {
     use super::draw_utils::is_music_font_name;
     use crate::defs::FONT_THISITEMONLY;
 
@@ -2619,7 +2619,7 @@ fn default_font_for_type(gtype: &crate::obj_types::GraphicType) -> String {
 /// processing.
 ///
 /// Reference: ChordSym.cp ParseChordSym() lines 46-116, DrawChordSym() lines 171-658
-fn normalize_chord_symbol(raw: &str) -> String {
+pub(crate) fn normalize_chord_symbol(raw: &str) -> String {
     // Split on CS_DELIMITER (0x7F). If there are no delimiters, treat the
     // whole string as a simple chord symbol (old-style, pre-field format).
     let fields: Vec<&str> = raw.split('\x7f').collect();
@@ -3438,7 +3438,7 @@ pub const ENDING_LABELS: [&str; 18] = [
 /// Resolve the tempo mark font from the FONT_TM text style (index 8).
 ///
 /// Reference: DrawObject.cp:2314-2317 (fontSize, fontID, fontStyle from FONT_TM)
-fn resolve_tempo_font(score: &InterpretedScore, line_space: i16) -> TextFont {
+pub(crate) fn resolve_tempo_font(score: &InterpretedScore, line_space: i16) -> TextFont {
     use crate::defs::FONT_TM;
 
     // FONT_TM = 8, but text_styles is 0-indexed so we use index 7.

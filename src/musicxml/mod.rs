@@ -4,7 +4,9 @@
 //! Import: parses a MusicXML file and produces an InterpretedScore.
 
 pub mod export;
+mod harmony;
 pub mod import;
+mod xml;
 
 pub use export::export_musicxml;
 pub use import::import_musicxml;

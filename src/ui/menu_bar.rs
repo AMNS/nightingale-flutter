@@ -51,6 +51,9 @@ const OPTION: [(i16, usize); 22] = [
     (11, 1),
 ];
 
+/// Items for files of programs that are long gone, and what is in their places here.
+const INSTEAD: [((i16, usize), &str); 1] = [((2, 13), "Export MusicXML File…")];
+
 /// One line of a menu.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Item {
@@ -104,13 +107,14 @@ fn items<'a>(menu: &Menu, find: &dyn Fn(i16) -> Option<&'a Menu>) -> Vec<Item> {
         let place = (menu.id, i + 1);
         let opens = item.cmd_key == Some(SUBMENU);
         let submenu = if opens { find(item.mark as i16) } else { None };
+        let instead = INSTEAD.iter().find(|(p, _)| *p == place);
         // The sizes have the Option key too.
         let is_size = menu.id == 25;
         Item {
             code: menu.id as i32 * 100 + place.1 as i32,
             text: match item.is_separator() {
                 true => String::new(),
-                false => item.text.clone(),
+                false => instead.map_or(&*item.text, |(_, text)| text).to_owned(),
             },
             key: item.cmd_key.filter(|_| !opens),
             shift: SHIFT.contains(&place),
@@ -145,6 +149,8 @@ mod tests {
         };
         // Places from NResourceID.h
         assert_eq!(item(207).text, "Save");
+        assert_eq!(item(212).text, "Export MIDI File…");
+        assert_eq!(item(213).text, "Export MusicXML File…");
         assert_eq!(item(305).text, "Paste Insert");
         assert_eq!(item(1102).text, "Beam Notes");
         assert_eq!(item(1106).text, "Create Tuplet");

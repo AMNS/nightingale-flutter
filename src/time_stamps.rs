@@ -103,6 +103,17 @@ fn measure_times(score: &InterpretedScore, measure: Link) -> (Vec<(Link, i32)>, 
 /// the objects in a measure, and the time at which it ends. Objects attached to
 /// others, such as beams and slurs, are left out.
 pub fn object_times(score: &InterpretedScore, measure: Link) -> (Vec<(Link, i32)>, i32) {
+    let dur = |note: &ANote, sync| Some(calc_note_l_dur(score, note, sync));
+    object_times_with(score, measure, &dur)
+}
+
+/// `object_times`, with another way to tell how long notes last. `None` is for those that
+/// last as long as the others make the measure.
+pub(crate) fn object_times_with(
+    score: &InterpretedScore,
+    measure: Link,
+    dur_of: &dyn Fn(&ANote, Link) -> Option<i32>,
+) -> (Vec<(Link, i32)>, i32) {
     let mut staff_times: HashMap<i8, i32> = HashMap::new();
     // Voices not in the map are at `rest_time`, as OG's non-participating voices.
     let mut voice_times: HashMap<i8, i32> = HashMap::new();
@@ -149,13 +160,18 @@ pub fn object_times(score: &InterpretedScore, measure: Link) -> (Vec<(Link, i32)
             ObjData::Sync(_) => {
                 let notes = score.notes.get(key).map_or(&[][..], |v| &v[..]);
                 let here = start_time(notes, &voice_times, other_voices);
-                let mut min_dur = 99999;
+                let mut min_dur = None;
                 for n in notes {
-                    let dur = calc_note_l_dur(score, n, cur);
-                    min_dur = min_dur.min(dur);
-                    voice_times.insert(n.voice, here + dur);
                     voice_staves.insert(n.voice, n.header.staffn);
+                    let Some(dur) = dur_of(n, cur) else { continue };
+                    min_dur = Some(min_dur.map_or(dur, |min: i32| min.min(dur)));
+                    voice_times.insert(n.voice, here + dur);
                 }
+                times.push((cur, here));
+                let Some(min_dur) = min_dur else {
+                    cur = obj.header.right;
+                    continue;
+                };
                 // Voices that take no part catch up with the shortest that does.
                 for (v, t) in voice_times.iter_mut() {
                     if *t <= here && !notes.iter().any(|n| n.voice == *v) {
@@ -165,7 +181,6 @@ pub fn object_times(score: &InterpretedScore, measure: Link) -> (Vec<(Link, i32)
                 if other_voices <= here {
                     other_voices = here + min_dur;
                 }
-                times.push((cur, here));
             }
             ObjData::GrSync(_) => {
                 let notes = score.grnotes.get(key).map_or(&[][..], |v| &v[..]);

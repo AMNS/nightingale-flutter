@@ -253,8 +253,9 @@ that compares our renders against supplier-provided reference PDFs on 18 MusicXM
 Run `cargo test test_canonical_pdf_comparison_summary -- --ignored --nocapture` to generate
 quantitative metrics on rendering fidelity.
 
-**Export status**: Basic MusicXML export is implemented (round-trip tests passing). Full feature parity
-with the import pipeline is a future goal.
+**Export status**: File > Export MusicXML File writes MusicXML 4.0 with nearly everything that is in
+a score. It is checked against the DTD, and by eye in MuseScore 3. Importing into scores that
+can be edited is next.
 
 ---
 
