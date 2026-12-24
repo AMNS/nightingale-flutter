@@ -231,7 +231,7 @@ pub fn beam_again(
 
 /// `AddNewBeam`, and the part of `FillSlantBeam` that says where secondary and
 /// fractional beams start and end.
-fn create_beam(
+pub(super) fn create_beam(
     score: &mut InterpretedScore,
     syncs: &[Link],
     like: &RemovedBeam,
@@ -324,12 +324,12 @@ pub fn beam_notes(
     let like = RemovedBeam {
         syncs: Vec::new(),
         voice,
-        beam_rests: 0,
+        beam_rests: super::beaming::beam_rests(score) as u8,
         thin: 0,
     };
     let mut beams = Vec::new();
     for run in runs {
-        let run = beamable(score, &run, voice, false);
+        let run = beamable(score, &run, voice, like.beam_rests != 0);
         if !run.is_empty() {
             beams.push(create_beam(score, &run, &like)?);
         }

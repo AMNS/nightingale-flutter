@@ -77,6 +77,10 @@ pub enum CantReformat {
     /// A system is taller than a page, or would fit but for the first page's extra margin.
     SystemTooTall,
     FirstSystemTooTall,
+    /// A system would be left without measures.
+    AllMeasures,
+    /// A page would be left without a system.
+    OnlySystem,
     /// The score has no systems, or isn't laid out as Nightingale does.
     NoLayout,
 }
@@ -243,6 +247,11 @@ pub(super) fn move_before(score: &mut InterpretedScore, link: Link, before: Link
         return;
     }
     unlink(score, link);
+    link_before(score, link, before);
+}
+
+/// Put an object that is not in the list before `before`.
+pub(super) fn link_before(score: &mut InterpretedScore, link: Link, before: Link) {
     let l = left(score, before);
     if let Some(o) = score.get_mut(link) {
         (o.header.left, o.header.right) = (l, before);
@@ -635,6 +644,8 @@ struct Moving {
     second_piece: bool,
     new_system: i16,
     width: i32,
+    /// How far what goes on after it is from its barline
+    content_width: i32,
     /// If it is the last in its system
     last_width: i32,
     time: i32,
@@ -677,6 +688,7 @@ fn measures_to_move(score: &InterpretedScore, start: Link, end: Link) -> Vec<Mov
             second_piece: starts_system && !found.is_empty(),
             new_system: 0,
             width,
+            content_width: width,
             last_width,
             time: measure.l_time_stamp,
             bar_type: subs
@@ -826,7 +838,8 @@ fn move_barline_marks(score: &mut InterpretedScore, old: Link, new: Link) {
 }
 
 /// `RfmtSystems`: move the measures of the systems from `start` to the object `end` to new
-/// ones. Returns the first new System, or `None` if nothing has to change.
+/// ones, as many as go in each. Returns the first new System, or `None` if nothing has to
+/// change.
 fn reformat_systems(
     score: &mut InterpretedScore,
     layout: &Layout,
@@ -839,11 +852,25 @@ fn reformat_systems(
     if !number_systems(score, layout, how, &mut moving, start)? {
         return Ok(None);
     }
+    let made = rebuild_systems(score, layout, &moving, start, end, truncated)?;
+    Ok(made.first().copied())
+}
+
+/// Put measures in the systems they are numbered for, in place of those from `start` to the
+/// object `end`. Returns the new Systems.
+fn rebuild_systems(
+    score: &mut InterpretedScore,
+    layout: &Layout,
+    moving: &[Moving],
+    start: Link,
+    end: Link,
+    truncated: &mut Truncated,
+) -> Result<Vec<Link>, CantReformat> {
     let config = SpacingConfig::SHIPPED;
     let staff_height = contexts_height(score, start);
     let after_bar = stdist_to_ddist(config.sp_after_bar as f32, staff_height) as i32;
 
-    let mut first_new = None;
+    let mut systems = Vec::new();
     let mut number = None;
     let mut end_at = 0;
     // The Measure each one's contents are in now
@@ -862,7 +889,7 @@ fn reformat_systems(
             number = Some(m.new_system);
             let made = create_system(score, layout, start, layout.top, measure);
             let (system, bar) = made.ok_or(CantReformat::NoLayout)?;
-            first_new = first_new.or(Some(system));
+            systems.push(system);
             // The new system has a Measure already.
             from = right(score, measure);
             own = bar;
@@ -890,7 +917,7 @@ fn reformat_systems(
             move_range(score, from, to, start);
             if second {
                 // Its contents are the usual distance from the barline there was.
-                let shift = moving[i - 1].width - after_bar;
+                let shift = moving[i - 1].content_width - after_bar;
                 let later = moving[i].time - moving[i - 1].time;
                 for link in inside {
                     move_in_measure(score, link, shift, later);
@@ -925,7 +952,7 @@ fn reformat_systems(
 
     delete_range(score, start, end);
     fix_structure(score);
-    let first_new = first_new.ok_or(CantReformat::NoLayout)?;
+    let first_new = *systems.first().ok_or(CantReformat::NoLayout)?;
     cross_system::fix(score, first_new, end, truncated);
 
     // FixMeasVis: show barlines that used to be the first in their systems.
@@ -935,7 +962,7 @@ fn reformat_systems(
             show_barline(score, m.measure);
         }
     }
-    Ok(Some(first_new))
+    Ok(systems)
 }
 
 /// `MoveInMeasure` and `MoveTimeInMeasure`, for one object.
@@ -1123,6 +1150,177 @@ fn reformat_pages(
     fix_structure(score);
     cross_system::fix(score, page, end, truncated);
     Ok(true)
+}
+
+// ── Moving measures and systems up and down ─────────────────────
+
+/// Whether there is nothing between a measure's barline and what ends it.
+pub(super) fn is_empty(score: &InterpretedScore, measure: Link) -> bool {
+    end_meas_search(score, measure) == right(score, measure)
+}
+
+/// The system an object is in, or for a System, itself.
+pub(super) fn system_of(score: &InterpretedScore, link: Link) -> Option<Link> {
+    find_left(score, link, is_system)
+}
+
+/// Which way to move measures or a system.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Way {
+    Up,
+    Down,
+}
+
+/// `MoveBarsUp` and `MoveBarsDown`: move measures of a system, from its first one on, to the
+/// end of the system before, or from one of them to its last, to the start of the next. With
+/// no next system, that is a new one.
+///
+/// OG moves the measures themselves. Here both systems are made again, as for Reformat, which
+/// comes to the same, but always gives them the usual distance before the first barline.
+pub fn move_measures(
+    score: &mut InterpretedScore,
+    first: Link,
+    last: Link,
+    way: Way,
+) -> Result<Truncated, CantReformat> {
+    let layout = Layout::of(score).ok_or(CantReformat::NoLayout)?;
+    let no = CantReformat::NoLayout;
+    let here = find_left(score, first, is_system).ok_or(no)?;
+    let (a, b) = match way {
+        Way::Up => {
+            let before = find_left(score, left(score, here), is_system);
+            (before.ok_or(no)?, Some(here))
+        }
+        Way::Down => (here, find_right(score, system_end(score, here), is_system)),
+    };
+    let end = system_end(score, b.unwrap_or(a));
+    let mut moving = measures_to_move(score, a, end);
+    let mut selected = false;
+    for (i, m) in moving.iter_mut().enumerate() {
+        selected |= m.measure == first;
+        m.new_system = match way {
+            Way::Up => 1 + (m.system == here && !selected) as i16,
+            Way::Down => 1 + (m.system != here || selected) as i16,
+        };
+        if way == Way::Up && m.measure == last {
+            selected = false;
+        }
+        m.second_piece = i > 0 && m.second_piece;
+    }
+    // The barline that ends a system and the first of the next are one now. Reformat makes
+    // the measure wider then, but this doesn't.
+    for i in 1..moving.len() {
+        moving[i].second_piece &= moving[i].new_system == moving[i - 1].new_system;
+        let before = moving[i - 1].measure;
+        if moving[i].second_piece && is_empty(score, before) {
+            moving[i - 1].width = 0;
+        }
+    }
+
+    // What there is between the systems, if they are on different pages
+    let rects = [
+        Some(system_rect(score, a)),
+        b.map(|b| system_rect(score, b)),
+    ];
+    let page = b.map_or(Vec::new(), |b| range(score, system_end(score, a), b));
+    let room = rects[0].is_some_and(|r| {
+        // RoomForSystem
+        r.bottom as i32 + height_of(&r) < layout.bottom
+    });
+
+    let mut truncated = Truncated::default();
+    if moving.iter().all(|m| m.new_system == moving[0].new_system) {
+        return Err(CantReformat::AllMeasures);
+    }
+    let made = rebuild_systems(score, &layout, &moving, a, end, &mut truncated)?;
+    let [new_a, new_b] = made[..] else {
+        return Err(no);
+    };
+    for link in page {
+        link_before(score, link, new_b);
+    }
+    if b.is_none() && !room {
+        let model = find_left(score, new_a, is_page).ok_or(no)?;
+        let Some(ObjData::Page(old)) = score.get(model).map(|o| o.data.clone()) else {
+            return Err(no);
+        };
+        insert_object(score, new_b, PAGE_TYPE, NILINK, 0, |header| {
+            ObjData::Page(Page { header, ..old })
+        });
+    }
+    fix_structure(score);
+    for (system, old) in [(new_a, rects[0]), (new_b, rects[1])] {
+        let Some(ObjData::System(s)) = score.get_mut(system).map(|o| &mut o.data) else {
+            continue;
+        };
+        if let Some(old) = old {
+            (s.system_rect.top, s.system_rect.bottom) = (old.top, old.bottom);
+        }
+    }
+    finish_moving(score, &layout, &mut truncated, &made);
+    Ok(truncated)
+}
+
+/// What is left to do when systems are in their places.
+fn finish_moving(
+    score: &mut InterpretedScore,
+    layout: &Layout,
+    truncated: &mut Truncated,
+    systems: &[Link],
+) {
+    let pages = score.walk().filter(|o| is_page(&o.data));
+    for page in pages.map(|o| o.index).collect::<Vec<_>>() {
+        stack_systems(score, layout, page, false);
+    }
+    super::barlines::number_measures(score, None);
+    for &system in systems {
+        fix_measure_widths(score, system);
+    }
+    let there: HashSet<Link> = score.walk().map(|o| o.index).collect();
+    for slur in std::mem::take(&mut truncated.shaped) {
+        if there.contains(&slur) {
+            super::slurs::shape_slur(score, slur);
+        }
+    }
+}
+
+/// `MoveSystemUp` and `MoveSystemDown`: move the first system of a page to the end of the
+/// page before, or the last to the start of the next. The error is that a page would be left
+/// empty.
+pub fn move_system(
+    score: &mut InterpretedScore,
+    system: Link,
+    way: Way,
+) -> Result<(), CantReformat> {
+    let layout = Layout::of(score).ok_or(CantReformat::NoLayout)?;
+    let end = system_end(score, system);
+    let page = find_left(score, system, is_page).ok_or(CantReformat::NoLayout)?;
+    let is_next_to = |link: Link| score.get(link).is_some_and(|o| is_system(&o.data));
+    let alone = match way {
+        Way::Up => !is_next_to(end),
+        Way::Down => find_right(score, page, is_system) == Some(system),
+    };
+    if alone {
+        return Err(CantReformat::OnlySystem);
+    }
+    // The system that is first on its page until now, or was next to it
+    let (to, top_of, new_top) = match way {
+        Way::Up => (page, end, system),
+        Way::Down => {
+            let next = find_right(score, end, is_system).ok_or(CantReformat::NoLayout)?;
+            (next, system, next)
+        }
+    };
+    let top = system_rect(score, new_top).top;
+    let old = system_rect(score, top_of);
+    move_range(score, system, end, to);
+    if let Some(ObjData::System(s)) = score.get_mut(top_of).map(|o| &mut o.data) {
+        s.system_rect.top = top;
+        s.system_rect.bottom = (top as i32 + height_of(&old)) as Ddist;
+    }
+    fix_structure(score);
+    finish_moving(score, &layout, &mut Truncated::default(), &[]);
+    Ok(())
 }
 
 // ── Reformat ────────────────────────────────────────────────────

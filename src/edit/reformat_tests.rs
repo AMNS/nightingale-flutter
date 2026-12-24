@@ -2,7 +2,10 @@
 
 use super::clipboard_tests::faults;
 use super::editor::{Editor, PasteProblem};
-use super::reformat::{measures_in, reformat, CantReformat, Reformat, Reformatted};
+use super::reformat::{
+    is_empty, measures_in, move_measures, move_system, reformat, CantReformat, Reformat,
+    Reformatted, Way,
+};
 use super::sign_tests::{contradictions, pitches, read, samples};
 use super::{EditOp, EditSession, NoteRef};
 use crate::basic_types::{Link, NILINK};
@@ -393,4 +396,143 @@ fn what_og_laid_out_stays_as_it_is() {
         }
     }
     assert!(count - changed.len() >= 44, "{changed:?}");
+}
+
+/// `score` after a move: the same music, sound links, and the same drawing once saved.
+fn check_moved(name: &str, old: &InterpretedScore, new: &mut InterpretedScore) {
+    new.heaps_raw = None;
+    let (a, b) = (pitches(new), pitches(old));
+    let other = a.iter().zip(&b).find(|(a, b)| a != b);
+    assert_eq!((other, a.len()), (None, b.len()), "{name}");
+    assert!(times(new) == times(old), "{name}");
+    let wrong = contradictions(new);
+    assert!(
+        wrong.len() <= contradictions(old).len(),
+        "{name}: {wrong:#?}"
+    );
+    let wrong = faults(new);
+    assert!(wrong.len() <= faults(old).len(), "{name}: {wrong:#?}");
+    assert_eq!(bad_structure(new), Vec::<String>::new(), "{name}");
+    let saved = read(&NglWriter::new().write_to_bytes(new).unwrap());
+    let (a, b) = (drawing(new), drawing(&saved));
+    assert_eq!(a.len(), b.len(), "{name}");
+    let moved = a.iter().zip(&b).find(|(a, b)| a != b);
+    assert_eq!(moved, None, "{name}");
+}
+
+/// Whether a measure has no notes or rests. What is attached to its barline doesn't count.
+fn is_quiet(score: &InterpretedScore, measure: Link) -> bool {
+    let end = end_meas_search(score, measure);
+    let inside = super::reformat::range(score, measure, end);
+    let sync = |l: &Link| {
+        score
+            .get(*l)
+            .is_some_and(|o| matches!(o.data, ObjData::Sync(_)))
+    };
+    !inside.iter().any(sync)
+}
+
+/// How many measures of each system have notes or rests.
+fn used(score: &InterpretedScore) -> Vec<usize> {
+    let real = |s: Link| {
+        let all = measures_in(score, s).into_iter();
+        all.filter(|&m| !is_quiet(score, m)).count()
+    };
+    systems(score).into_iter().map(real).collect()
+}
+
+#[test]
+fn measures_move_to_the_systems_around() {
+    let mut tried = [0; 3];
+    for (name, score) in samples() {
+        let score = EditSession::new(score).score().clone();
+        let all = systems(&score);
+        let had = used(&score);
+        let some = [0, 1, all.len() / 2, all.len() - 1];
+        for i in std::collections::BTreeSet::from(some) {
+            let Some(&system) = all.get(i) else { continue };
+            let measures = measures_in(&score, system);
+            if had[i] < 2 {
+                continue;
+            }
+            if i > 0 && !is_quiet(&score, measures[0]) {
+                let name = format!("{name}, first of system {i} up");
+                let mut new = score.clone();
+                move_measures(&mut new, measures[0], measures[0], Way::Up).expect(&name);
+                check_moved(&name, &score, &mut new);
+                let now = used(&new);
+                // Without a barline at the end of the system before, it goes on there.
+                let before = *measures_in(&score, all[i - 1]).last().unwrap();
+                let more = is_empty(&score, before) as usize;
+                let wanted = (had[i - 1] + more, had[i] - 1);
+                assert_eq!((now[i - 1], now[i]), wanted, "{name}");
+                assert_eq!(pages(&new).len(), pages(&score).len(), "{name}");
+                tried[0] += 1;
+            }
+            let last = *measures.iter().rfind(|&&m| !is_quiet(&score, m)).unwrap();
+            let end = *measures.last().unwrap();
+            let name = format!("{name}, last of system {i} down");
+            let mut new = score.clone();
+            move_measures(&mut new, last, end, Way::Down).expect(&name);
+            check_moved(&name, &score, &mut new);
+            let now = used(&new);
+            if i + 1 < all.len() {
+                assert_eq!((now[i], now[i + 1]), (had[i] - 1, had[i + 1] + 1), "{name}");
+                assert_eq!(pages(&new).len(), pages(&score).len(), "{name}");
+                tried[1] += 1;
+            } else {
+                assert_eq!((now[i], now[i + 1]), (had[i] - 1, 1), "{name}");
+                tried[2] += 1;
+            }
+            // Where nothing was moved, nothing changed.
+            assert_eq!(
+                now[..i.saturating_sub(1)],
+                had[..i.saturating_sub(1)],
+                "{name}"
+            );
+        }
+    }
+    println!("{tried:?}");
+    assert!(tried.iter().all(|&n| n > 20), "{tried:?}");
+}
+
+#[test]
+fn systems_move_to_the_pages_around() {
+    let per_page = |score: &InterpretedScore| {
+        let mut n = vec![0; pages(score).len()];
+        for s in systems(score) {
+            n[super::place::page_of(score, s)] += 1;
+        }
+        n
+    };
+    let mut tried = [0; 3];
+    for (name, score) in samples() {
+        let score = EditSession::new(score).score().clone();
+        let all = systems(&score);
+        let had = per_page(&score);
+        let page = |s: Link| super::place::page_of(&score, s);
+        for pair in all.windows(2).filter(|w| page(w[0]) != page(w[1])) {
+            for (system, way) in [(pair[1], Way::Up), (pair[0], Way::Down)] {
+                let name = format!("{name}, {way:?} from page {}", page(system));
+                let mut new = score.clone();
+                let from = page(system);
+                if had[from] == 1 {
+                    let result = move_system(&mut new, system, way);
+                    assert_eq!(result, Err(CantReformat::OnlySystem), "{name}");
+                    tried[2] += 1;
+                    continue;
+                }
+                move_system(&mut new, system, way).expect(&name);
+                check_moved(&name, &score, &mut new);
+                let mut wanted = had.clone();
+                wanted[from] -= 1;
+                wanted[if way == Way::Up { from - 1 } else { from + 1 }] += 1;
+                assert_eq!(per_page(&new), wanted, "{name}");
+                assert_eq!(systems(&new), all, "{name}");
+                tried[(way == Way::Down) as usize] += 1;
+            }
+        }
+    }
+    println!("{tried:?}");
+    assert!(tried[0] > 10 && tried[1] > 10, "{tried:?}");
 }

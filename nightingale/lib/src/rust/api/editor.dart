@@ -92,6 +92,12 @@ Future<AskedDto> editorReformat(
         {required ReformatDto how, required bool anyway}) =>
     RustLib.instance.api.crateApiEditorEditorReformat(how: how, anyway: anyway);
 
+/// Do one of the menu commands in `EditorStateDto.commands`. `anyway` is the answer to the
+/// question.
+Future<AskedDto> editorCommand({required int code, required bool anyway}) =>
+    RustLib.instance.api
+        .crateApiEditorEditorCommand(code: code, anyway: anyway);
+
 /// Stretch or squeeze the systems with anything selected to fill their staves.
 Future<AskedDto> editorJustify({required bool anyway}) =>
     RustLib.instance.api.crateApiEditorEditorJustify(anyway: anyway);
@@ -435,6 +441,9 @@ class EditorStateDto {
   final bool hasNotes;
   final bool hasBeamed;
   final bool hasTupled;
+
+  /// The menu commands that `editor_command` can do now, by their codes.
+  final Int32List commands;
   final bool canUndo;
   final bool canRedo;
 
@@ -451,6 +460,7 @@ class EditorStateDto {
     required this.hasNotes,
     required this.hasBeamed,
     required this.hasTupled,
+    required this.commands,
     required this.canUndo,
     required this.canRedo,
     required this.unsaved,
@@ -467,6 +477,7 @@ class EditorStateDto {
       hasNotes.hashCode ^
       hasBeamed.hashCode ^
       hasTupled.hashCode ^
+      commands.hashCode ^
       canUndo.hashCode ^
       canRedo.hashCode ^
       unsaved.hashCode;
@@ -485,6 +496,7 @@ class EditorStateDto {
           hasNotes == other.hasNotes &&
           hasBeamed == other.hasBeamed &&
           hasTupled == other.hasTupled &&
+          commands == other.commands &&
           canUndo == other.canUndo &&
           canRedo == other.canRedo &&
           unsaved == other.unsaved;

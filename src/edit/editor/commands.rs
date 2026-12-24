@@ -1,0 +1,513 @@
+//! Menu commands that beam and flip notes, and that move measures and systems.
+
+use super::{truncated_note, Caret, Done, EditError, Editor, PasteProblem};
+use crate::basic_types::Link;
+use crate::edit::beaming::{self, CantBeam};
+use crate::edit::reformat::{self, CantReformat, Way};
+use crate::edit::select::Selected;
+use crate::edit::{place, spans};
+use crate::ngl::interpret::{InterpretedScore, ObjData};
+use crate::obj_types::PartInfo;
+use crate::time_stamps::measure_of;
+use crate::ui::move_meas_sys::{move_meas_sys_state, MoveFacts, MoveMeasSysState};
+use std::collections::BTreeMap;
+
+/// What `Editor::flip_direction` and Beam by Beat say of beams they can't do.
+const LEFT_ALONE: &str = "Beams across staves, or that go on in another system, aren't ready \
+                          for this yet. They were left as they were.";
+
+/// Codes of the menu commands here: 100 times the menu's number, plus the place in it, as in
+/// Nightingale 5.6.
+pub mod code {
+    pub const MOVE_MEASURES_UP: i32 = 521;
+    pub const MOVE_MEASURES_DOWN: i32 = 522;
+    pub const MOVE_SYSTEM_UP: i32 = 523;
+    pub const MOVE_SYSTEM_DOWN: i32 = 524;
+    pub const FLIP_DIRECTION: i32 = 621;
+    pub const BEAM_BY_BEAT: i32 = 1101;
+    pub const BREAK_BEAM: i32 = 1103;
+    pub const FLIP_FRACTIONAL_BEAM: i32 = 1104;
+}
+
+impl Editor {
+    /// `FixMenus`: which of the commands that `command` knows can be done now.
+    pub fn commands(&self) -> Vec<i32> {
+        let can = self.can_move();
+        let beamed = self.has_beamed();
+        let notes = self.has_notes();
+        let all = [
+            (code::MOVE_MEASURES_UP, can.move_meas_up),
+            (code::MOVE_MEASURES_DOWN, can.move_meas_down),
+            (code::MOVE_SYSTEM_UP, can.move_system_up),
+            (code::MOVE_SYSTEM_DOWN, can.move_system_down),
+            (code::FLIP_DIRECTION, notes),
+            (code::BEAM_BY_BEAT, notes),
+            (code::BREAK_BEAM, beamed),
+            (code::FLIP_FRACTIONAL_BEAM, beamed),
+        ];
+        all.into_iter().filter(|c| c.1).map(|c| c.0).collect()
+    }
+
+    /// Do a menu command. `anyway` is the answer to its question, if it has one.
+    pub fn command(&mut self, code: i32, anyway: bool) -> Result<Done, PasteProblem> {
+        match code {
+            code::MOVE_MEASURES_UP => self.move_measures(Way::Up),
+            code::MOVE_MEASURES_DOWN => self.move_measures(Way::Down),
+            code::MOVE_SYSTEM_UP => self.move_system(Way::Up),
+            code::MOVE_SYSTEM_DOWN => self.move_system(Way::Down),
+            code::FLIP_DIRECTION => self.flip_direction(),
+            code::BEAM_BY_BEAT => self.beam_by_beat(anyway),
+            code::BREAK_BEAM => self.break_beams(),
+            code::FLIP_FRACTIONAL_BEAM => self.flip_fractional_beams(),
+            _ => Ok(Done::default()),
+        }
+    }
+
+    /// The syncs, and grace syncs if wanted, with selected notes, by voice and in order.
+    fn selected_syncs(&self, graces: bool) -> BTreeMap<i8, Vec<Link>> {
+        let score = self.score();
+        let mut found = BTreeMap::<i8, Vec<Link>>::new();
+        let chosen: std::collections::HashSet<(Link, usize)> = self
+            .selected
+            .iter()
+            .filter_map(|s| match s {
+                Selected::Note(n) => Some((n.sync, n.index)),
+                _ => None,
+            })
+            .collect();
+        for obj in score.walk() {
+            let notes = match obj.data {
+                ObjData::Sync(_) => score.notes.get(&obj.header.first_sub_obj),
+                ObjData::GrSync(_) if graces => score.grnotes.get(&obj.header.first_sub_obj),
+                _ => None,
+            };
+            for (i, note) in notes.into_iter().flatten().enumerate() {
+                if chosen.contains(&(obj.index, i)) {
+                    let syncs = found.entry(note.voice).or_default();
+                    if syncs.last() != Some(&obj.index) {
+                        syncs.push(obj.index);
+                    }
+                }
+            }
+        }
+        found
+    }
+
+    /// Change a copy of the score and take it over, with the same notes selected.
+    fn change_selected(
+        &mut self,
+        change: impl FnOnce(&mut InterpretedScore) -> Result<String, EditError>,
+    ) -> Result<Done, PasteProblem> {
+        let page = self.selection().first().map_or(0, |r| r.page);
+        let mut score = self.score().clone();
+        let note = change(&mut score).map_err(|e| PasteProblem::Alert(self.alert(e)))?;
+        let selected = self.selected.clone();
+        self.replace(score, page)?;
+        self.selected = selected;
+        Ok(Done {
+            page: Some(page),
+            note,
+        })
+    }
+
+    /// `DoAutoBeam`: beam the selected notes by the meter. If any is beamed already, that is
+    /// a question unless `anyway`.
+    pub fn beam_by_beat(&mut self, anyway: bool) -> Result<Done, PasteProblem> {
+        let voices = self.selected_syncs(false);
+        if voices.is_empty() {
+            return Ok(Done::default());
+        }
+        if self.has_beamed() && !anyway {
+            return Err(PasteProblem::Ask(
+                "Some beamed notes are selected. Nightingale will have to unbeam the selection \
+                 before it can Beam by Beat."
+                    .into(),
+            ));
+        }
+        self.change_selected(|score| {
+            let mut left = 0;
+            for (voice, syncs) in voices {
+                left += beaming::beam_by_beat(score, &syncs, voice)?;
+            }
+            Ok(if left > 0 { LEFT_ALONE } else { "" }.into())
+        })
+    }
+
+    /// `FlipSelDirection`: turn the stems and beams of the selected notes the other way.
+    pub fn flip_direction(&mut self) -> Result<Done, PasteProblem> {
+        let voices = self.selected_syncs(true);
+        if voices.is_empty() {
+            return Ok(Done::default());
+        }
+        self.change_selected(|score| {
+            let mut left = 0;
+            for (voice, syncs) in voices {
+                left += beaming::flip_stems(score, &syncs, voice)?;
+            }
+            Ok(if left > 0 { LEFT_ALONE } else { "" }.into())
+        })
+    }
+
+    /// `DoBreakBeam`: break the secondary beams before each selected note.
+    pub fn break_beams(&mut self) -> Result<Done, PasteProblem> {
+        self.for_each_beamed(beaming::break_beam_before)
+    }
+
+    /// `DoFlipFractionalBeam`.
+    pub fn flip_fractional_beams(&mut self) -> Result<Done, PasteProblem> {
+        self.for_each_beamed(beaming::flip_fractional)
+    }
+
+    /// Do something to the beam of each selected note. Where OG asks whether to go on after
+    /// each that it can't do, this goes on, and says which at the end.
+    fn for_each_beamed(
+        &mut self,
+        act: impl Fn(&mut InterpretedScore, Link, i8) -> Result<bool, CantBeam>,
+    ) -> Result<Done, PasteProblem> {
+        let mut score = self.score().clone();
+        let mut any = false;
+        let mut notes: Vec<String> = Vec::new();
+        for (voice, syncs) in self.selected_syncs(false) {
+            for sync in syncs {
+                match act(&mut score, sync, voice) {
+                    Ok(done) => any |= done,
+                    Err(why) => {
+                        let note = self.cant_beam(sync, voice, why);
+                        if !notes.contains(&note) {
+                            notes.push(note);
+                        }
+                    }
+                }
+            }
+        }
+        let note = notes.join("\n\n");
+        if !any {
+            return Ok(Done { page: None, note });
+        }
+        self.change_selected(|old| {
+            *old = score;
+            Ok(note)
+        })
+    }
+
+    fn cant_beam(&self, sync: Link, voice: i8, why: CantBeam) -> String {
+        let score = self.score();
+        let staffn = spans::main_note(score, sync, voice).map_or(1, |n| n.header.staffn);
+        let mut parts = score.part_infos.iter();
+        let part = parts.find(|p| (p.first_staff..=p.last_staff).contains(&staffn));
+        let part = part.map_or_else(String::new, |p| {
+            let name = PartInfo::name_str(p);
+            let name = if name.len() > 14 {
+                PartInfo::short_name_str(p)
+            } else {
+                name
+            };
+            format!(" of {name}")
+        });
+        let voice = crate::edit::notes::user_voice(score, voice);
+        match why {
+            CantBeam::Break => format!(
+                "Can't break beam before note/chord in voice {voice}{part}: that would either \
+                 break the primary beam or create a fractional beam."
+            ),
+            CantBeam::Flip => format!(
+                "Can't flip fractional beam on note/chord in voice {voice}{part}: it would point \
+                 outside of its group."
+            ),
+            CantBeam::NotReady => "Breaking a beam across staves isn't ready yet.".into(),
+        }
+    }
+
+    /// The measures and system that `move_measures` and `move_system` are about, and which of
+    /// them can be done: `FixMoveMeasSys`.
+    fn to_move(&self) -> Option<((Link, Link, Link), MoveMeasSysState)> {
+        let score = self.score();
+        let (first, last) = self.selected_range()?;
+        // A barline belongs to the measure it ends.
+        let start = if self.selected.is_empty() {
+            first
+        } else {
+            score.get(first)?.header.left
+        };
+        let system = reformat::system_of(score, first)?;
+        let (from, to) = (measure_of(score, start), measure_of(score, last));
+        let ObjData::System(s) = &score.get(system)?.data else {
+            return None;
+        };
+        let ObjData::Page(page) = &score.get(s.page_l)?.data else {
+            return None;
+        };
+        let page_of = |system: Link| match score.get(system).map(|o| &o.data) {
+            Some(ObjData::System(s)) => Some(s.page_l),
+            _ => None,
+        };
+        let in_system = reformat::measures_in(score, system);
+        let to = to.filter(|m| in_system.contains(m));
+        let facts = MoveFacts {
+            master_view: false,
+            same_system: reformat::system_of(score, last) == Some(system),
+            sys_found: true,
+            start_bar_linked: from.is_some() && s.l_system != 0,
+            before_first: from.is_none(),
+            first_meas_in_sys: from.is_some() && in_system.first() == from.as_ref(),
+            sys_after_start: true,
+            meas_after_sel_start: in_system.len() > 1,
+            end_bar_found: to.is_some(),
+            meas_sys_end: to.is_some_and(|to| {
+                let after = in_system.iter().skip_while(|&&m| m != to).skip(1);
+                let after: Vec<Link> = after.copied().collect();
+                after.is_empty() || (after.len() == 1 && reformat::is_empty(score, after[0]))
+            }),
+            first_sys_in_page: page_of(s.l_system) != Some(s.page_l),
+            page_has_prev: page.l_page != 0,
+            last_sys_in_page: page_of(s.r_system) != Some(s.page_l),
+            page_has_next: page.r_page != 0,
+        };
+        let from = from.filter(|m| in_system.contains(m));
+        let first_in = in_system.first().copied()?;
+        let links = (from.unwrap_or(first_in), to.unwrap_or(first_in), system);
+        Some((links, move_meas_sys_state(&facts)))
+    }
+
+    /// Which of the commands to move measures and systems can be done.
+    pub fn can_move(&self) -> MoveMeasSysState {
+        self.to_move().map_or(
+            MoveMeasSysState {
+                move_meas_up: false,
+                move_meas_down: false,
+                move_system_up: false,
+                move_system_down: false,
+            },
+            |m| m.1,
+        )
+    }
+
+    /// `MoveBarsUp` and `MoveBarsDown`.
+    pub fn move_measures(&mut self, way: Way) -> Result<Done, PasteProblem> {
+        let Some(((first, mut last, system), can)) = self.to_move() else {
+            return Ok(Done::default());
+        };
+        if !(if way == Way::Up {
+            can.move_meas_up
+        } else {
+            can.move_meas_down
+        }) {
+            return Ok(Done::default());
+        }
+        let all = reformat::measures_in(self.score(), system);
+        if way == Way::Up && all.last() == Some(&last) {
+            // What is after the last barline stays.
+            last = all[all.len() - 2];
+        }
+        let mut page = place::page_of(self.score(), system);
+        if let (Way::Up, Some(ObjData::System(s))) =
+            (way, self.score().get(system).map(|o| &o.data))
+        {
+            page = place::page_of(self.score(), s.l_system);
+        }
+        let mut score = self.score().clone();
+        let cut = reformat::move_measures(&mut score, first, last, way);
+        let cut = cut.map_err(|e| PasteProblem::Alert(self.alert(EditError::CantReformat(e))))?;
+        self.replace(score, page)?;
+        // CleanupMoveBars leaves the insertion point at the end.
+        self.selected.clear();
+        let tail = self.score().walk().last().map(|o| o.index);
+        self.caret = tail.map(|before| Caret { before, staffn: 1 });
+        Ok(Done {
+            page: Some(page),
+            note: truncated_note(&cut),
+        })
+    }
+
+    /// `MoveSystemUp` and `MoveSystemDown`.
+    pub fn move_system(&mut self, way: Way) -> Result<Done, PasteProblem> {
+        let Some(((_, _, system), can)) = self.to_move() else {
+            return Ok(Done::default());
+        };
+        if !(if way == Way::Up {
+            can.move_system_up
+        } else {
+            can.move_system_down
+        }) {
+            return Ok(Done::default());
+        }
+        let page = place::page_of(self.score(), system);
+        let (selected, caret) = (self.selected.clone(), self.caret);
+        let mut score = self.score().clone();
+        let moved = reformat::move_system(&mut score, system, way);
+        moved.map_err(|e: CantReformat| {
+            PasteProblem::Alert(self.alert(EditError::CantReformat(e)))
+        })?;
+        let page = page.saturating_sub((way == Way::Up) as usize);
+        self.replace(score, page)?;
+        (self.selected, self.caret) = (selected, caret);
+        Ok(Done {
+            page: Some(page),
+            note: String::new(),
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::edit::NoteRef;
+
+    fn open(name: &str) -> Editor {
+        let path = format!("{}/tests/fixtures/{name}.ngl", env!("CARGO_MANIFEST_DIR"));
+        Editor::open(&std::fs::read(path).unwrap()).unwrap()
+    }
+
+    fn systems(score: &InterpretedScore) -> Vec<Link> {
+        let all = score.walk();
+        all.filter(|o| matches!(o.data, ObjData::System(_)))
+            .map(|o| o.index)
+            .collect()
+    }
+
+    /// Select the first note of each sync in a measure.
+    fn select_measure(editor: &mut Editor, measure: Link) {
+        let end = crate::time_stamps::end_meas_search(editor.score(), measure);
+        let inside = reformat::range(editor.score(), measure, end).into_iter();
+        let is_sync = |l: &Link| {
+            matches!(
+                editor.score().get(*l).map(|o| &o.data),
+                Some(ObjData::Sync(_))
+            )
+        };
+        let syncs: Vec<Link> = inside.filter(is_sync).collect();
+        let notes = syncs.into_iter().map(|sync| NoteRef { sync, index: 0 });
+        editor.selected = notes.map(Selected::Note).collect();
+        assert!(!editor.selected.is_empty());
+    }
+
+    #[test]
+    fn codes_are_those_of_the_menus() {
+        let bar = crate::ui::menu_bar::bar();
+        let text = |code: i32| {
+            let mut all = bar.iter().flat_map(|m| &m.items);
+            all.find(|i| i.code == code).map(|i| i.text.as_str())
+        };
+        for (code, name) in [
+            (code::MOVE_MEASURES_UP, "Move Measures Up"),
+            (code::MOVE_MEASURES_DOWN, "Move Measures Down"),
+            (code::MOVE_SYSTEM_UP, "Move System Up"),
+            (code::MOVE_SYSTEM_DOWN, "Move System Down"),
+            (code::FLIP_DIRECTION, "Flip Direction"),
+            (code::BEAM_BY_BEAT, "Beam by Beat"),
+            (code::BREAK_BEAM, "Break Beam Before"),
+            (code::FLIP_FRACTIONAL_BEAM, "Flip Fractional Beam"),
+        ] {
+            assert_eq!(text(code), Some(name));
+        }
+    }
+
+    #[test]
+    fn measures_move_as_the_selection_says() {
+        let mut editor = open("wedding_12_swiss_ann");
+        let all = systems(editor.score());
+        let count =
+            |e: &Editor, i: usize| reformat::measures_in(e.score(), systems(e.score())[i]).len();
+        let measures = reformat::measures_in(editor.score(), all[1]);
+        let (first, second) = (count(&editor, 0), count(&editor, 1));
+
+        // In the middle of a system, neither
+        select_measure(&mut editor, measures[1]);
+        let can = editor.can_move();
+        assert!(!can.move_meas_up && !can.move_meas_down, "{can:?}");
+        assert_eq!(editor.move_measures(Way::Up).unwrap().page, None);
+
+        select_measure(&mut editor, measures[0]);
+        assert!(editor.can_move().move_meas_up);
+        editor.move_measures(Way::Up).unwrap();
+        assert_eq!(
+            (count(&editor, 0), count(&editor, 1)),
+            (first + 1, second - 1)
+        );
+        assert!(editor.selected.is_empty() && editor.caret.is_some());
+
+        let now = reformat::measures_in(editor.score(), systems(editor.score())[0]);
+        let last = *now
+            .iter()
+            .rfind(|&&m| !reformat::is_empty(editor.score(), m))
+            .unwrap();
+        select_measure(&mut editor, last);
+        let can = editor.can_move();
+        assert!(
+            can.move_meas_down && !can.move_meas_up && !can.move_system_up,
+            "{can:?}"
+        );
+        editor.move_measures(Way::Down).unwrap();
+        assert_eq!((count(&editor, 0), count(&editor, 1)), (first, second));
+        editor.undo();
+        editor.undo();
+        assert_eq!(systems(editor.score()), all);
+    }
+
+    #[test]
+    fn a_whole_system_cannot_go_down_measure_by_measure() {
+        let mut editor = open("wedding_12_swiss_ann");
+        let system = systems(editor.score())[1];
+        let measures = reformat::measures_in(editor.score(), system);
+        select_measure(&mut editor, measures[0]);
+        let first = editor.selected.clone();
+        let last = *measures
+            .iter()
+            .rfind(|&&m| !reformat::is_empty(editor.score(), m))
+            .unwrap();
+        select_measure(&mut editor, last);
+        editor.selected.extend(first);
+        let Err(PasteProblem::Alert(alert)) = editor.move_measures(Way::Down) else {
+            panic!("moved");
+        };
+        assert!(alert.contains("all of the measures"), "{alert}");
+        // Up, what comes after the last barline stays.
+        editor.move_measures(Way::Up).unwrap();
+    }
+
+    #[test]
+    fn commands_are_offered_when_they_do_something() {
+        let mut editor = open("wedding_12_swiss_ann");
+        assert!(editor.commands().iter().all(|&c| c < 600));
+        for system in systems(editor.score()) {
+            let measures = reformat::measures_in(editor.score(), system);
+            for i in [0, 1, measures.len() - 2] {
+                select_measure(&mut editor, measures[i]);
+                for code in editor.commands() {
+                    if code == code::BREAK_BEAM || code == code::FLIP_FRACTIONAL_BEAM {
+                        continue;
+                    }
+                    let before = editor.selected.clone();
+                    let result = editor.command(code, true);
+                    let done = matches!(&result, Ok(d) if d.page.is_some());
+                    let cant =
+                        matches!(&result, Err(PasteProblem::Alert(a)) if a.contains("can't"));
+                    assert!(done || cant, "{code}: {result:?}");
+                    if done {
+                        editor.undo();
+                    }
+                    editor.selected = before;
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn beaming_by_beat_asks_before_it_unbeams() {
+        let mut editor = open("04_eating_humble_pie");
+        editor.select_all();
+        assert!(matches!(
+            editor.beam_by_beat(false),
+            Err(PasteProblem::Ask(_))
+        ));
+        assert!(!editor.can_undo());
+        let selected = editor.selected.len();
+        assert_eq!(editor.beam_by_beat(true).unwrap().page, Some(0));
+        assert_eq!(editor.selected.len(), selected);
+        assert_eq!(editor.flip_direction().unwrap().page, Some(0));
+        let done = editor.break_beams().unwrap();
+        assert!(done
+            .note
+            .contains("Can't break beam before note/chord in voice 1"));
+    }
+}

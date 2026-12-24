@@ -6,7 +6,9 @@
 
 use super::attached::{other_half, remove_slur};
 use super::notes::{fix_sync_voice, ottava_offset};
-use super::reformat::{find_left, find_right, is_system, range, staff_length, system_end};
+use super::reformat::{
+    find_left, find_right, is_system, link_before, range, staff_length, system_end,
+};
 use super::{insert_object, spans, unlink};
 use crate::basic_types::{Ddist, Link, NILINK};
 use crate::context::get_context_at;
@@ -77,13 +79,22 @@ pub(super) fn fix(score: &mut InterpretedScore, start: Link, end: Link, truncate
     // Beams last: they change which notes have flags, but not where anything is.
     for &link in &links {
         match score.get(link).map(|o| &o.data) {
-            Some(ObjData::Slur(_)) => fix_slur(score, link, truncated),
+            Some(ObjData::Slur(_)) => fix_slur(score, link, &links, truncated),
             Some(ObjData::Dynamic(_)) => fix_hairpin(score, link, truncated),
             Some(ObjData::Graphic(_)) => fix_line(score, link, truncated),
             Some(ObjData::Ottava(_)) => fix_ottava(score, link, truncated),
             Some(ObjData::Ending(_)) => fix_ending(score, link, truncated),
             _ => {}
         }
+    }
+    let there: HashSet<Link> = score.walk().map(|o| o.index).collect();
+    // Some old files have slurs that go to something far away, which may be gone now.
+    let astray = score.walk().filter(|o| match &o.data {
+        ObjData::Slur(s) => !there.contains(&s.first_sync_l) || !there.contains(&s.last_sync_l),
+        _ => false,
+    });
+    for link in astray.map(|o| o.index).collect::<Vec<_>>() {
+        unlink(score, link);
     }
     let there: HashSet<Link> = score.walk().map(|o| o.index).collect();
     let mut done = HashSet::new();
@@ -104,7 +115,7 @@ fn slur_mut(score: &mut InterpretedScore, link: Link) -> Option<&mut Slur> {
 }
 
 /// `FixCrossSysSlurs`.
-fn fix_slur(score: &mut InterpretedScore, link: Link, truncated: &mut Truncated) {
+fn fix_slur(score: &mut InterpretedScore, link: Link, links: &[Link], truncated: &mut Truncated) {
     let Some(ObjData::Slur(s)) = score.get(link).map(|o| o.data.clone()) else {
         return;
     };
@@ -147,7 +158,35 @@ fn fix_slur(score: &mut InterpretedScore, link: Link, truncated: &mut Truncated)
             unlink(score, link);
             return;
         }
-        let system = system_of(score, s.last_sync_l);
+        let mut system = system_of(score, s.last_sync_l);
+        // The first part may be in a system that stays, and this now two systems after it.
+        // In old files, a second part can be without a first.
+        let is_its = |l: &Link| !links.contains(l) && other_half(score, *l) == Some(link);
+        let first = other_half(score, link).filter(is_its);
+        let first = first.and_then(|l| system_of(score, l));
+        let second = first.and_then(|l| next_system(score, l));
+        if second.is_some() && second != system {
+            let nearest = second.and_then(|l| last_sync(score, l, |n| n.voice == s.voice));
+            let Some(nearest) = nearest else {
+                remove_slur(score, link);
+                return;
+            };
+            move_slur_end(score, &s, s.last_sync_l, nearest);
+            truncated.slurs += 1;
+            truncated.note(score, nearest);
+            system = second;
+            // It has to be in the system that it is drawn in.
+            unlink(score, link);
+            let bar = system.and_then(|l| find_right(score, l, is_measure));
+            let before = bar
+                .and_then(|b| score.get(b))
+                .map_or(NILINK, |o| o.header.right);
+            link_before(score, link, before);
+            if let Some(s) = slur_mut(score, link) {
+                s.last_sync_l = nearest;
+            }
+            truncated.shaped.push(link);
+        }
         let measure = system.and_then(|l| find_right(score, l, is_measure));
         if let (Some(s), Some(measure)) = (slur_mut(score, link), measure) {
             s.first_sync_l = measure;

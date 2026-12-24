@@ -63,6 +63,8 @@ pub struct EditorStateDto {
     pub has_notes: bool,
     pub has_beamed: bool,
     pub has_tupled: bool,
+    /// The menu commands that `editor_command` can do now, by their codes.
+    pub commands: Vec<i32>,
     pub can_undo: bool,
     pub can_redo: bool,
     /// There are changes that have not been saved.
@@ -132,6 +134,7 @@ fn act(action: impl FnOnce(&mut Editor) -> Result<Option<usize>, String>) -> Edi
         has_notes: open.is_some_and(|e| e.has_notes()),
         has_beamed: open.is_some_and(|e| e.has_beamed()),
         has_tupled: open.is_some_and(|e| e.has_tupled()),
+        commands: open.map_or(Vec::new(), |e| e.commands()),
         can_undo: open.is_some_and(|e| e.can_undo()),
         can_redo: open.is_some_and(|e| e.can_redo()),
         unsaved: open.is_some_and(|e| e.is_changed()),
@@ -338,6 +341,12 @@ pub fn editor_reformat(how: ReformatDto, anyway: bool) -> AskedDto {
         title_margin: how.title_margin.clamp(0, 127) as i16,
     };
     act_or_ask(|e| e.reformat(&how, anyway))
+}
+
+/// Do one of the menu commands in `EditorStateDto.commands`. `anyway` is the answer to the
+/// question.
+pub fn editor_command(code: i32, anyway: bool) -> AskedDto {
+    act_or_ask(|e| e.command(code, anyway))
 }
 
 /// Stretch or squeeze the systems with anything selected to fill their staves.

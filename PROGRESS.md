@@ -28,7 +28,8 @@
 - [x] Insertion point; cut, copy and paste (`clipboard.rs`)
 - [x] Symbol-by-symbol comparison with OG's PostScript (`tests/og_postscript.rs`)
 - [x] Reformat, Justify and Respace (`reformat.rs`, `cross_system.rs`, `src/respace.rs`)
-- [ ] Paste Merge; moving measures and systems up and down; adding systems and pages
+- [x] Move Measures and Move System Up/Down (`reformat.rs`); Beam by Beat, Break Beam Before, Flip Fractional Beam, Flip Direction (`beaming.rs`)
+- [ ] Paste Merge; adding systems and pages
 - [x] Menu bar from the original's menus (`src/ui/menu_bar.rs`, `nightingale/lib/menus.dart`); most commands still to do
 - [x] Opening and saving any file, MIDI export, asking before quitting with changes
 - [x] Sound: notes as they are entered and dragged; Play Entire, Continue Play and Play Selection

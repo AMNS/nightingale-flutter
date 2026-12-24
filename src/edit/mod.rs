@@ -11,6 +11,7 @@
 
 pub mod attached;
 pub mod barlines;
+pub mod beaming;
 pub mod clipboard;
 pub mod cross_system;
 pub mod editor;
@@ -977,6 +978,8 @@ fn repeat_at(score: &InterpretedScore, link: Link) -> Option<Link> {
 #[cfg(test)]
 mod tests;
 
+#[cfg(test)]
+mod beaming_tests;
 #[cfg(test)]
 mod clipboard_tests;
 #[cfg(test)]
