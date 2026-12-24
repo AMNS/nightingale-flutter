@@ -1,3 +1,4 @@
+import 'package:flutter/services.dart' show HardwareKeyboard;
 import 'package:material_ui/material_ui.dart';
 
 import 'src/rust/api/editor.dart';
@@ -37,18 +38,33 @@ const List<int> modifierTools = [
   0x56, 0x44, 0x6F, 0x2B, // up bow to plus
 ];
 
-/// The tool palette, drawn with the original's bitmap.
-class ToolPalette extends StatelessWidget {
+/// The tool palette, drawn with the original's bitmap. As in the original, its corner can be
+/// dragged to show less of it, and dragging with the Option key has two tools change places.
+class ToolPalette extends StatefulWidget {
+  /// The cells, row by row
   final List<ToolDto> tools;
   final int selected;
   final ValueChanged<ToolDto> onSelected;
+
+  /// How many columns and rows are shown
+  final (int, int) size;
+  final void Function(int across, int down)? onResized;
+
+  /// Told which cells, counted row by row
+  final void Function(int one, int other)? onSwapped;
 
   const ToolPalette({
     super.key,
     required this.tools,
     required this.selected,
     required this.onSelected,
+    this.size = (maxAcross, maxDown),
+    this.onResized,
+    this.onSwapped,
   });
+
+  static const int maxAcross = 8;
+  static const int maxDown = 12;
 
   // Cells in tool_palette.png, including the line on their right and below.
   static const double _cellWidth = 17;
@@ -58,51 +74,207 @@ class ToolPalette extends StatelessWidget {
   static const double _scale = 1.5;
 
   @override
+  State<ToolPalette> createState() => _ToolPaletteState();
+}
+
+class _ToolPaletteState extends State<ToolPalette> {
+  /// The cells where the button went down, and where the mouse is now
+  ToolDto? _first;
+  ToolDto? _over;
+  bool _swapping = false;
+
+  /// The size while the corner is dragged
+  Size? _pulled;
+
+  static const _width = ToolPalette._cellWidth * ToolPalette._scale;
+  static const _height = ToolPalette._cellHeight * ToolPalette._scale;
+
+  (int, int) get _shown {
+    final pulled = _pulled;
+    if (pulled == null) return widget.size;
+    return (
+      (pulled.width / _width).round().clamp(1, ToolPalette.maxAcross),
+      (pulled.height / _height).round().clamp(1, ToolPalette.maxDown),
+    );
+  }
+
+  ToolDto? _at(Offset at) {
+    final (across, down) = _shown;
+    final (column, row) = ((at.dx / _width).floor(), (at.dy / _height).floor());
+    if (column < 0 || row < 0 || column >= across || row >= down) return null;
+    return widget.tools
+        .where((t) => t.row == row && t.column == column)
+        .firstOrNull;
+  }
+
+  void _onDown(PointerDownEvent event) => setState(() {
+    _first = _over = _at(event.localPosition);
+    _swapping =
+        HardwareKeyboard.instance.isAltPressed && widget.onSwapped != null;
+  });
+
+  void _onMove(PointerMoveEvent event) {
+    final over = _at(event.localPosition);
+    if (_first != null && over != _over) setState(() => _over = over);
+  }
+
+  void _onUp(PointerUpEvent event) {
+    final (first, over, swapping) = (_first, _over, _swapping);
+    _forget();
+    if (first == null || over == null) return;
+    int place(ToolDto t) => t.row * ToolPalette.maxAcross + t.column;
+    if (swapping) {
+      if (first != over) widget.onSwapped?.call(place(first), place(over));
+      return;
+    }
+    if (over.ready) {
+      widget.onSelected(over);
+    } else if (over.code < 0) {
+      // An empty cell: back to the arrow.
+      final arrow = widget.tools.where((t) => t.code == arrowTool).firstOrNull;
+      if (arrow != null) widget.onSelected(arrow);
+    }
+  }
+
+  void _forget() => setState(() {
+    _first = _over = null;
+    _swapping = false;
+  });
+
+  @override
   Widget build(BuildContext context) {
-    return SizedBox(
-      width: _imageWidth * _scale,
-      height: _imageHeight * _scale,
-      child: Stack(
-        children: [
-          Image.asset(
-            'assets/tool_palette.png',
-            width: _imageWidth * _scale,
-            height: _imageHeight * _scale,
-            fit: BoxFit.fill,
-            filterQuality: FilterQuality.none,
+    final (across, down) = _shown;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.end,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Listener(
+          behavior: HitTestBehavior.opaque,
+          onPointerDown: _onDown,
+          onPointerMove: _onMove,
+          onPointerUp: _onUp,
+          onPointerCancel: (_) => _forget(),
+          child: ClipRect(
+            child: SizedBox(
+              width: across * _width - ToolPalette._scale,
+              height: down * _height - ToolPalette._scale,
+              child: OverflowBox(
+                alignment: Alignment.topLeft,
+                minWidth: ToolPalette._imageWidth * ToolPalette._scale,
+                maxWidth: ToolPalette._imageWidth * ToolPalette._scale,
+                minHeight: ToolPalette._imageHeight * ToolPalette._scale,
+                maxHeight: ToolPalette._imageHeight * ToolPalette._scale,
+                child: Stack(
+                  children: [
+                    Image.asset(
+                      'assets/tool_palette.png',
+                      width: ToolPalette._imageWidth * ToolPalette._scale,
+                      height: ToolPalette._imageHeight * ToolPalette._scale,
+                      fit: BoxFit.fill,
+                      filterQuality: FilterQuality.none,
+                    ),
+                    for (final tool in widget.tools)
+                      if (tool.row < down && tool.column < across) _cell(tool),
+                  ],
+                ),
+              ),
+            ),
           ),
-          for (final tool in tools) _cell(tool),
-        ],
+        ),
+        if (widget.onResized != null) _corner(across, down),
+      ],
+    );
+  }
+
+  /// "A poor person's grow box"
+  Widget _corner(int across, int down) {
+    return GestureDetector(
+      key: const ValueKey('palette-corner'),
+      onPanStart: (_) => setState(
+        () => _pulled = Size(across * _width, down * _height),
+      ),
+      onPanUpdate: (details) => setState(() {
+        final pulled = _pulled;
+        if (pulled != null) _pulled = pulled + details.delta;
+      }),
+      onPanEnd: (_) {
+        final (across, down) = _shown;
+        setState(() => _pulled = null);
+        widget.onResized?.call(across, down);
+      },
+      onPanCancel: () => setState(() => _pulled = null),
+      child: const MouseRegion(
+        cursor: SystemMouseCursors.resizeUpLeftDownRight,
+        child: Icon(Icons.south_east, size: 14),
       ),
     );
   }
 
   Widget _cell(ToolDto tool) {
+    final marked = _over;
+    final isMarked = marked == null
+        ? tool.code == widget.selected
+        : tool == marked || _swapping && tool == _first;
     BoxDecoration? decoration;
-    if (tool.code == selected) {
+    if (isMarked) {
       // Invert it, as the original does.
       decoration = const BoxDecoration(
         color: Colors.white,
         backgroundBlendMode: BlendMode.difference,
       );
-    } else if (!tool.ready) {
+    } else if (tool.code >= 0 && !tool.ready) {
       decoration = BoxDecoration(color: Colors.white.withValues(alpha: 0.7));
     }
+    final hasMoved =
+        tool.row != tool.pictureRow || tool.column != tool.pictureColumn;
+    final cell = Stack(
+      fit: StackFit.expand,
+      children: [
+        if (hasMoved) _Picture(tool, scale: ToolPalette._scale),
+        DecoratedBox(decoration: decoration ?? const BoxDecoration()),
+      ],
+    );
     return Positioned(
-      left: tool.column * _cellWidth * _scale,
-      top: tool.row * _cellHeight * _scale,
-      width: (_cellWidth - 1) * _scale,
-      height: (_cellHeight - 1) * _scale,
-      child: Tooltip(
-        message: tool.ready ? tool.name : '${tool.name} (not ready yet)',
-        waitDuration: const Duration(milliseconds: 500),
-        child: GestureDetector(
-          key: ValueKey('tool-${tool.code}'),
-          behavior: HitTestBehavior.opaque,
-          onTap: tool.ready ? () => onSelected(tool) : null,
-          child: DecoratedBox(decoration: decoration ?? const BoxDecoration()),
+      left: tool.column * _width,
+      top: tool.row * _height,
+      width: _width - ToolPalette._scale,
+      height: _height - ToolPalette._scale,
+      child: tool.code < 0
+          ? cell
+          : Tooltip(
+              key: ValueKey('tool-${tool.code}'),
+              message: tool.ready ? tool.name : '${tool.name} (not ready yet)',
+              waitDuration: const Duration(milliseconds: 500),
+              child: cell,
+            ),
+    );
+  }
+}
+
+/// One cell of the picture of the palette
+class _Picture extends StatelessWidget {
+  final ToolDto tool;
+  final double scale;
+
+  const _Picture(this.tool, {required this.scale});
+
+  @override
+  Widget build(BuildContext context) {
+    return Stack(
+      clipBehavior: Clip.hardEdge,
+      children: [
+        Positioned(
+          left: -tool.pictureColumn * ToolPalette._cellWidth * scale,
+          top: -tool.pictureRow * ToolPalette._cellHeight * scale,
+          width: ToolPalette._imageWidth * scale,
+          height: ToolPalette._imageHeight * scale,
+          child: Image.asset(
+            'assets/tool_palette.png',
+            fit: BoxFit.fill,
+            filterQuality: FilterQuality.none,
+          ),
         ),
-      ),
+      ],
     );
   }
 }
@@ -142,22 +314,7 @@ class ToolPicture extends StatelessWidget {
                   backgroundBlendMode: BlendMode.difference,
                 )
               : null,
-          child: Stack(
-            clipBehavior: Clip.hardEdge,
-            children: [
-              Positioned(
-                left: -tool.column * ToolPalette._cellWidth * _scale,
-                top: -tool.row * ToolPalette._cellHeight * _scale,
-                width: ToolPalette._imageWidth * _scale,
-                height: ToolPalette._imageHeight * _scale,
-                child: Image.asset(
-                  'assets/tool_palette.png',
-                  fit: BoxFit.fill,
-                  filterQuality: FilterQuality.none,
-                ),
-              ),
-            ],
-          ),
+          child: _Picture(tool, scale: _scale),
         ),
       ),
     );

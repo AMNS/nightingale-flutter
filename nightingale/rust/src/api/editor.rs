@@ -1,12 +1,12 @@
 // Bridge API: editing the open score.
 //
-// One score is open at a time. The logic is in nightingale_core::edit::editor;
+// Several scores can be open. All of this is about the one in front. The logic is in nightingale_core::edit::editor;
 // this converts types. Positions are in points from a page's top left corner.
 
 use nightingale_core::draw::draw_object::ENDING_LABELS;
 use nightingale_core::edit::durations::{NewDuration, SetDuration};
 use nightingale_core::edit::editor::{
-    save_file, write_file, Done, Editor, MouseDrag, PasteProblem, Picture, PlayWhat, Pulled,
+    save_file, write_file, Done, Editor, MouseDrag, PasteProblem, Picture, PlayWhat, Pulled, Shared,
 };
 use nightingale_core::edit::form::{Field, Form, Kind};
 use nightingale_core::edit::pitches::Change;
@@ -34,7 +34,13 @@ use crate::{audio, keyboard};
 const DIM: i8 = 22;
 const CRESC: i8 = 23;
 
+/// The score in front, and its number
 static EDITOR: Mutex<Option<Editor>> = Mutex::new(None);
+static FRONT: AtomicI32 = AtomicI32::new(0);
+/// The others that are open. Only used while `EDITOR` is locked.
+static OTHERS: Mutex<Vec<(i32, Editor)>> = Mutex::new(Vec::new());
+/// What is the same for all scores, while none is open
+static SHARED: Mutex<Option<Shared>> = Mutex::new(None);
 
 fn editor() -> MutexGuard<'static, Option<Editor>> {
     // An edit works on a copy of the score, so a panic leaves the score as it was.
@@ -94,6 +100,10 @@ pub struct EditorStateDto {
     pub recording: String,
     /// There are changes that have not been saved.
     pub unsaved: bool,
+    /// What the message box says before and after the size at which the score is shown
+    pub message: Vec<String>,
+    /// What to scroll to, if anything
+    pub bring_into_view: Option<PageRectDto>,
 }
 
 /// A place on a page, in points from its top left corner
@@ -118,6 +128,9 @@ pub struct ToolDto {
     pub name: String,
     pub row: i32,
     pub column: i32,
+    /// Where it is in the picture of the palette, tool_palette.png
+    pub picture_row: i32,
+    pub picture_column: i32,
     /// Whether using it does anything yet.
     pub ready: bool,
     /// Cell of its mouse cursor in tool_cursors.png, or -1 for the system's arrow.
@@ -165,9 +178,9 @@ fn handles_of(e: &Editor) -> Vec<PointDto> {
 /// Do something to the open score, and report the result.
 fn act(action: impl FnOnce(&mut Editor) -> Result<Option<usize>, String>) -> EditorStateDto {
     let mut guard = editor();
-    let (result, open) = match guard.as_mut() {
-        Some(e) => (action(e), Some(&*e)),
-        None => (Err("No score is open.".to_string()), None),
+    let (result, show, open) = match guard.as_mut() {
+        Some(e) => (action(e), e.take_shown(), Some(&*e)),
+        None => (Err("No score is open.".to_string()), None, None),
     };
     EditorStateDto {
         changed_page: match &result {
@@ -203,11 +216,14 @@ fn act(action: impl FnOnce(&mut Editor) -> Result<Option<usize>, String>) -> Edi
         handles: open.map_or(Vec::new(), handles_of),
         recording: open.map_or(String::new(), |e| e.step_message().to_string()),
         unsaved: open.is_some_and(|e| e.is_changed()),
+        message: open.map_or(Vec::new(), |e| e.message().to_vec()),
+        bring_into_view: show.map(rect_dto),
     }
 }
 
-/// Open the contents of an .ngl or Notelist file, or a new score if there are none, in place of
-/// any score open before. For a MIDI file, `answers` are those to `midi_form`.
+/// Open the contents of an .ngl or Notelist file, or a new score if there are none, in front of
+/// any others. If that can't be done, the score in front stays there. For a MIDI file, `answers`
+/// are those to `midi_form`.
 pub fn editor_open(data: Vec<u8>, answers: Vec<String>) -> EditorStateDto {
     // Notelists are text that starts with a percent sign.
     let opened = match data.first() {
@@ -216,23 +232,69 @@ pub fn editor_open(data: Vec<u8>, answers: Vec<String>) -> EditorStateDto {
         _ if is_midi(&data) => Editor::open_midi(&data, &answers),
         _ => Editor::open(&data),
     };
-    let alert = opened.as_ref().err().cloned();
-    {
-        let mut open = editor();
-        let before = open.take();
-        *open = opened.ok();
-        if let (Some(new), Some(before)) = (open.as_mut(), before) {
-            new.keep_clipboard(before);
+    match opened {
+        Ok(new) => {
+            static LAST: AtomicI32 = AtomicI32::new(0);
+            let id = LAST.fetch_add(1, Ordering::Relaxed) + 1;
+            bring_to_front(&mut editor(), Some((id, new)));
+            act(|_| Ok(None))
         }
-    }
-    match alert {
-        Some(e) => {
+        Err(e) => {
             let mut state = act(|_| Ok(None));
             state.alert = format!("This score can't be opened: {e}");
             state
         }
-        None => act(|_| Ok(None)),
     }
+}
+
+/// Put a score in front, or none. The one that was there stays open behind it.
+fn bring_to_front(front: &mut Option<Editor>, new: Option<(i32, Editor)>) {
+    let mut kept = SHARED.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(mut before) = front.take() {
+        *kept = Some(before.take_shared());
+        let id = FRONT.load(Ordering::Relaxed);
+        let mut others = OTHERS.lock().unwrap_or_else(|e| e.into_inner());
+        others.push((id, before));
+    }
+    FRONT.store(new.as_ref().map_or(0, |n| n.0), Ordering::Relaxed);
+    *front = new.map(|(_, mut editor)| {
+        if let Some(shared) = kept.take() {
+            editor.give_shared(shared);
+        }
+        editor
+    });
+}
+
+fn take_other(id: i32) -> Option<(i32, Editor)> {
+    let mut others = OTHERS.lock().unwrap_or_else(|e| e.into_inner());
+    let at = others.iter().position(|o| o.0 == id)?;
+    Some(others.swap_remove(at))
+}
+
+/// The number of the score in front, or 0
+#[flutter_rust_bridge::frb(sync)]
+pub fn editor_front() -> i32 {
+    FRONT.load(Ordering::Relaxed)
+}
+
+/// `DoSelectWindow`: put another of the open scores in front.
+pub fn editor_bring_to_front(id: i32) -> EditorStateDto {
+    {
+        let mut front = editor();
+        if let Some(other) = take_other(id) {
+            bring_to_front(&mut front, Some(other));
+        }
+    }
+    act(|_| Ok(None))
+}
+
+/// Close one of the open scores, whatever has not been saved. If it is in front, none is then.
+pub fn editor_close(id: i32) {
+    let mut front = editor();
+    if FRONT.load(Ordering::Relaxed) == id {
+        bring_to_front(&mut front, None);
+    }
+    drop(take_other(id));
 }
 
 /// The pages of the open score.
@@ -1483,27 +1545,53 @@ pub fn drag_accidental(tool: i32, dy: f64) -> Option<i32> {
     has_pitch.then(|| place::drag_accidental(dy as f32) as i32)
 }
 
-/// The tools on the palette.
+/// The cells of the palette, row by row. Empty ones have the code -1.
 #[flutter_rust_bridge::frb(sync)]
 pub fn palette_tools() -> Vec<ToolDto> {
-    let mut found = Vec::new();
-    for (row, cells) in tools::palette().into_iter().enumerate() {
-        for (column, tool) in cells.into_iter().enumerate() {
-            let Some(t) = tool else { continue };
-            let cursor = tools::cursor(t);
-            found.push(ToolDto {
-                code: t.code as i32,
-                name: t.name.to_string(),
-                row: row as i32,
-                column: column as i32,
-                ready: t.kind != ToolKind::NotYet,
+    let place = |at: usize| ((at / tools::ACROSS) as i32, (at % tools::ACROSS) as i32);
+    let cells = tools::palette().into_iter().enumerate();
+    cells
+        .map(|(at, (tool, picture))| {
+            let cursor = tool.and_then(tools::cursor);
+            let (row, column) = place(at);
+            let (picture_row, picture_column) = place(picture);
+            ToolDto {
+                code: tool.map_or(-1, |t| t.code as i32),
+                name: tool.map_or(String::new(), |t| t.name.to_string()),
+                row,
+                column,
+                picture_row,
+                picture_column,
+                ready: tool.is_some_and(|t| t.kind != ToolKind::NotYet),
                 cursor_cell: cursor.map_or(-1, |c| c.cell as i32),
                 hot_x: cursor.map_or(0, |c| c.hot_x as i32),
                 hot_y: cursor.map_or(0, |c| c.hot_y as i32),
-            });
-        }
-    }
-    found
+            }
+        })
+        .collect()
+}
+
+/// How many columns and rows of the palette are shown
+#[flutter_rust_bridge::frb(sync)]
+pub fn palette_size() -> Vec<i32> {
+    let (across, down) = tools::palette_size();
+    vec![across as i32, down as i32]
+}
+
+/// Show fewer or more of them. Returns what went wrong, if anything.
+#[flutter_rust_bridge::frb(sync)]
+pub fn set_palette_size(across: i32, down: i32) -> String {
+    let size = |n: i32| n.max(1) as usize;
+    let done = tools::set_palette_size(size(across), size(down));
+    done.err().unwrap_or_default()
+}
+
+/// Have two cells of the palette change places. They are counted row by row, from 0. Returns
+/// what went wrong, if anything.
+#[flutter_rust_bridge::frb(sync)]
+pub fn swap_tools(one: i32, other: i32) -> String {
+    let done = tools::swap_tools(one.max(0) as usize, other.max(0) as usize);
+    done.err().unwrap_or_default()
 }
 
 /// Code of the tool that typing `character` picks, or -1.

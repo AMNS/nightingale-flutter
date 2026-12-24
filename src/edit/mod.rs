@@ -1136,6 +1136,8 @@ mod sign_tests;
 #[cfg(test)]
 mod span_tests;
 #[cfg(test)]
+mod status_tests;
+#[cfg(test)]
 mod systems_tests;
 #[cfg(test)]
 mod text_tests;

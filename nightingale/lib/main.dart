@@ -1,29 +1,35 @@
+import 'dart:async' show unawaited;
 import 'dart:io' show Directory, File, Platform;
 import 'dart:typed_data' show Uint8List;
-import 'dart:ui' show AppExitResponse;
+import 'dart:ui' show AppExitResponse, AppExitType;
 
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart'
-    show HardwareKeyboard, KeyEvent, KeyUpEvent, rootBundle;
+    show HardwareKeyboard, KeyEvent, KeyUpEvent, ServicesBinding, rootBundle;
 import 'src/rust/api/editor.dart';
 import 'src/rust/api/score.dart';
 import 'src/rust/frb_generated.dart';
 import 'file_dialogs.dart';
 import 'form_dialog.dart';
 import 'menus.dart';
+import 'open_scores.dart';
 import 'score_editor.dart';
 import 'compare_screen.dart';
 import 'qa_compare_screen.dart';
 
-Future<void> main() async {
+/// `arguments` are files to open.
+Future<void> main([List<String> arguments = const []]) async {
   await RustLib.init();
   final problem = loadPreferences();
   if (problem.isNotEmpty) debugPrint('[Nightingale] $problem');
-  runApp(const NightingaleApp());
+  runApp(NightingaleApp(files: arguments));
 }
 
 class NightingaleApp extends StatelessWidget {
-  const NightingaleApp({super.key});
+  /// To open first, instead of a sample
+  final List<String> files;
+
+  const NightingaleApp({super.key, this.files = const []});
 
   @override
   Widget build(BuildContext context) {
@@ -39,7 +45,7 @@ class NightingaleApp extends StatelessWidget {
         useMaterial3: true,
         brightness: Brightness.dark,
       ),
-      home: const ScoreBrowser(),
+      home: ScoreBrowser(files: files),
     );
   }
 }
@@ -132,33 +138,21 @@ const List<_BundledScore> _bundledScores = [
 // ── Score browser: sidebar + viewer ──────────────────────────────
 
 class ScoreBrowser extends StatefulWidget {
-  const ScoreBrowser({super.key});
+  final List<String> files;
+
+  const ScoreBrowser({super.key, this.files = const []});
 
   @override
   State<ScoreBrowser> createState() => _ScoreBrowserState();
 }
 
 class _ScoreBrowserState extends State<ScoreBrowser> {
-  /// Pages of the score that is open.
-  EditorPagesDto? _open;
-  String _status = 'Select a score';
+  /// The scores that are open, in the order they were opened, and the one in front
+  final List<OpenScore> _scores = [];
+  OpenScore? _front;
+  String _status = '';
   bool _loading = false;
-  double _scale = 1.5;
-  /// Which of the bundled scores is shown, or -1.
-  int _selectedIndex = -1;
-  String _title = '';
-
-  /// The file the score is from, or null for a bundled one.
-  String? _path;
-
-  /// Whether it was opened so that it can only be saved as another file.
-  bool _readOnly = false;
-
-  /// The Notelist file it was made from. Saving asks for a new file, as in OG.
-  String? _notelist;
   String _fontDir = '';
-
-  bool _unsaved = false;
 
   final List<MenuDto> _menus = menuBar();
 
@@ -170,13 +164,11 @@ class _ScoreBrowserState extends State<ScoreBrowser> {
   void initState() {
     super.initState();
     _lifecycle = AppLifecycleListener(
-      onExitRequested: () async => await _discardChanges()
-          ? AppExitResponse.exit
-          : AppExitResponse.cancel,
+      onExitRequested: () async =>
+          await _closeAll() ? AppExitResponse.exit : AppExitResponse.cancel,
     );
     _resolveFontDir();
-    // Auto-load the first score
-    _loadScore(0);
+    unawaited(_openFirst());
   }
 
   @override
@@ -184,6 +176,13 @@ class _ScoreBrowserState extends State<ScoreBrowser> {
     _lifecycle.dispose();
     _commands.dispose();
     super.dispose();
+  }
+
+  Future<void> _openFirst() async {
+    for (final file in widget.files) {
+      await _openPath(file);
+    }
+    if (_scores.isEmpty) await _loadScore(0);
   }
 
   /// All that the menus can do now.
@@ -202,38 +201,53 @@ class _ScoreBrowserState extends State<ScoreBrowser> {
       );
     }
 
-    final shown = _open != null;
+    final front = _front;
+    final shown = front != null;
+    final scale = front?.zoom ?? 1;
     final (smaller, larger) = (
-      nextSize(_scale, larger: false),
-      nextSize(_scale, larger: true),
+      nextSize(scale, larger: false),
+      nextSize(scale, larger: true),
     );
-    void zoom(double scale) => setState(() => _scale = scale);
     final all = {
       Command.newScore: MenuCommand(_newScore),
       Command.open: MenuCommand(_openFile),
       Command.openReadOnly: MenuCommand(() => _openFile(readOnly: true)),
       Command.openNotelist: MenuCommand(_openFile),
       Command.importMidi: MenuCommand(_openFile),
-      Command.close: MenuCommand(shown ? _close : null),
-      Command.closeAll: MenuCommand(shown ? _close : null),
+      Command.close: MenuCommand(shown ? () => _close(front) : null),
+      Command.closeAll: MenuCommand(shown ? _closeAll : null),
       Command.revert: MenuCommand(
-        shown && _unsaved && !_readOnly ? _revert : null,
+        shown && front.unsaved && !front.readOnly ? _revert : null,
       ),
       Command.reduce: MenuCommand(
-        shown && smaller != null ? () => zoom(smaller) : null,
+        shown && smaller != null ? () => _zoom(smaller) : null,
       ),
       Command.enlarge: MenuCommand(
-        shown && larger != null ? () => zoom(larger) : null,
+        shown && larger != null ? () => _zoom(larger) : null,
       ),
       for (final (i, size) in Command.sizes.indexed)
         Command.firstSize + i: MenuCommand(
-          shown ? () => zoom(size) : null,
-          checked: (_scale - size).abs() < 0.001,
+          shown ? () => _zoom(size) : null,
+          checked: (scale - size).abs() < 0.001,
         ),
-      if (_open != null) ...editor,
+      Command.quit: MenuCommand(
+        () => ServicesBinding.instance.exitApplication(AppExitType.cancelable),
+      ),
+      for (final (i, score) in _scores.indexed)
+        Command.firstScore + i: MenuCommand(
+          () => _bringToFront(score),
+          checked: score == front,
+        ),
+      if (shown) ...editor,
     };
     return all.map((code, c) => MapEntry(code, guarded(c)));
   }
+
+  void _zoom(double scale) => setState(() => _front?.zoom = scale);
+
+  /// The menus as they are now, with the open scores at the end of View: `AddWindowList`
+  List<MenuDto> _menusNow(Map<int, MenuCommand> editor) =>
+      withScores(menusFor(_menus, editor), [for (final s in _scores) s.title]);
 
   /// Keys for menu commands. On a Mac, its menus only get those that nothing here takes.
   KeyEventResult _onKey(FocusNode node, KeyEvent event) {
@@ -244,7 +258,7 @@ class _ScoreBrowserState extends State<ScoreBrowser> {
     }
     final commands = _allCommands(_commands.value);
     final code = commandForKey(
-      menusFor(_menus, _commands.value),
+      _menusNow(_commands.value),
       commands,
       key: event.logicalKey,
       shift: keyboard.isShiftPressed,
@@ -289,44 +303,73 @@ class _ScoreBrowserState extends State<ScoreBrowser> {
     debugPrint('[Nightingale] WARNING: could not find font directory');
   }
 
-  /// Ask whether to go on and lose unsaved changes.
-  Future<bool> _discardChanges() async {
-    if (!_unsaved) return true;
-    final discard = await showDialog<bool>(
+  /// `DocumentSaved`: ask whether to save changes, and do so. False if not to go on.
+  Future<bool> _saveChanges(OpenScore score) async {
+    if (!score.unsaved) return true;
+    await _bringToFront(score);
+    if (!mounted) return false;
+    final save = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
-        content: Text('Discard the changes to "$_title"?'),
+        content: Text('Save changes to “${score.title}”?'),
         actions: [
           TextButton(
             onPressed: () => Navigator.of(context).pop(false),
+            child: const Text('Discard'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(),
             child: const Text('Cancel'),
           ),
           TextButton(
+            autofocus: true,
             onPressed: () => Navigator.of(context).pop(true),
-            child: const Text('Discard'),
+            child: const Text('Save'),
           ),
         ],
       ),
     );
-    return discard ?? false;
+    if (save == null) return false;
+    if (!save) return true;
+    return await score.editor.currentState?.save() ?? false;
+  }
+
+  /// `DoSelectWindow`
+  Future<void> _bringToFront(OpenScore score) async {
+    if (score == _front || _loading) return;
+    await _front?.editor.currentState?.settle();
+    await editorBringToFront(id: score.id);
+    if (!mounted) return;
+    setState(() => _front = score);
+    // So that its editor is there
+    await WidgetsBinding.instance.endOfFrame;
   }
 
   Future<void> _loadScore(int index) async {
     final score = _bundledScores[index];
+    final open = _scores.where((s) => s.sample == index).firstOrNull;
+    if (open != null) return _bringToFront(open);
+    // Another sample takes the place of one that was only looked at.
+    final front = _front;
     await _load(
+      instead: front != null && front.sample >= 0 && !front.unsaved
+          ? front
+          : null,
       title: score.title,
-      index: index,
-      read: () async {
-        final data = await rootBundle.load(score.assetPath);
-        return data.buffer.asUint8List();
-      },
+      sample: index,
+      read: () => _sampleBytes(index),
     );
   }
 
-  Future<void> _newScore() => _load(
-    title: 'Untitled',
-    read: () async => Uint8List(0),
-  );
+  Future<void> _newScore() {
+    final untitled = _scores.where(
+      (s) => s.path == null && s.title.startsWith('Untitled-'),
+    );
+    return _load(
+      title: 'Untitled-${untitled.length + 1}',
+      read: () async => Uint8List(0),
+    );
+  }
 
   /// Ask for a file, and open it.
   Future<void> _openFile({bool readOnly = false}) async {
@@ -344,16 +387,12 @@ class _ScoreBrowserState extends State<ScoreBrowser> {
     try {
       bytes = await File(path).readAsBytes();
     } catch (e) {
-      setState(() => _status = 'Error loading $path: $e');
-      return;
+      return _alert('This file can’t be read: $e');
     }
     if (!mounted) return;
     final asked = midiForm(data: bytes, name: path.split('/').last);
     final form = asked.form;
-    if (form == null) {
-      setState(() => _status = asked.alert);
-      return;
-    }
+    if (form == null) return _alert(asked.alert);
     final answers = await askForm(context, form);
     if (answers == null || !mounted) return;
     await _load(
@@ -363,24 +402,60 @@ class _ScoreBrowserState extends State<ScoreBrowser> {
     );
   }
 
-  Future<void> _close() async {
-    if (_loading || !await _discardChanges() || !mounted) return;
-    setState(() {
-      _open = null;
-      _unsaved = false;
-      _selectedIndex = -1;
-      _path = null;
-      _notelist = null;
-      _status = 'Select a score';
-    });
+  /// `DoCloseDocument`. False if the user thinks better of it.
+  Future<bool> _close(OpenScore score) async {
+    if (_loading || !await _saveChanges(score) || !mounted) return false;
+    await _forget(score);
+    return true;
   }
 
-  Future<void> _openPath(String path, {bool readOnly = false}) => _load(
-    title: _titleOf(path),
-    path: path,
-    readOnly: readOnly,
-    read: () => File(path).readAsBytes(),
+  Future<bool> _closeAll() async {
+    for (final score in _scores.toList()) {
+      if (!await _close(score)) return false;
+    }
+    return true;
+  }
+
+  /// Close it, whatever has not been saved.
+  Future<void> _forget(OpenScore score) async {
+    final wasInFront = score == _front;
+    if (wasInFront) await score.editor.currentState?.settle();
+    if (!mounted) return;
+    setState(() {
+      _scores.remove(score);
+      if (wasInFront) _front = null;
+    });
+    if (wasInFront) _commands.value = const {};
+    await editorClose(id: score.id);
+    final next = _scores.lastOrNull;
+    if (wasInFront && next != null) await _bringToFront(next);
+  }
+
+  Future<void> _alert(String text) => showDialog<void>(
+    context: context,
+    builder: (context) => AlertDialog(
+      content: Text(text),
+      actions: [
+        TextButton(
+          autofocus: true,
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('OK'),
+        ),
+      ],
+    ),
   );
+
+  Future<void> _openPath(String path, {bool readOnly = false}) async {
+    // `AlreadyInUse`
+    final open = _scores.where((s) => s.path == path).firstOrNull;
+    if (open != null) return _bringToFront(open);
+    await _load(
+      title: _titleOf(path),
+      path: path,
+      readOnly: readOnly,
+      read: () => File(path).readAsBytes(),
+    );
+  }
 
   static String _titleOf(String path) {
     final name = path.split('/').last;
@@ -389,73 +464,100 @@ class _ScoreBrowserState extends State<ScoreBrowser> {
   }
 
   Future<void> _revert() async {
-    final path = _path ?? _notelist;
-    if (path != null) {
-      await _openPath(path);
-    } else if (_selectedIndex >= 0) {
-      await _loadScore(_selectedIndex);
-    }
+    final score = _front;
+    if (score == null) return;
+    final path = score.path ?? score.notelist;
+    if (path == null && score.sample < 0) return;
+    final yes = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        content: Text('Discard changes to “${score.title}”?'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(false),
+            child: const Text('Cancel'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(true),
+            child: const Text('Discard'),
+          ),
+        ],
+      ),
+    );
+    if (!(yes ?? false)) return;
+    await _load(
+      title: path == null ? score.title : _titleOf(path),
+      path: path,
+      sample: score.sample,
+      instead: score,
+      read: () async => path == null
+          ? _sampleBytes(score.sample)
+          : File(path).readAsBytes(),
+    );
   }
 
-  /// Show a score, in place of the one shown now.
+  Future<Uint8List> _sampleBytes(int index) async {
+    final data = await rootBundle.load(_bundledScores[index].assetPath);
+    return data.buffer.asUint8List();
+  }
+
+  /// Open a score in front of the others. If that goes well, `instead` is closed.
   Future<void> _load({
     required String title,
     required Future<Uint8List> Function() read,
-    int index = -1,
+    int sample = -1,
     String? path,
     bool readOnly = false,
     List<String> answers = const [],
+    OpenScore? instead,
   }) async {
-    if (_loading || !await _discardChanges() || !mounted) return;
+    if (_loading) return;
     setState(() {
-      _selectedIndex = index;
-      _title = title;
-      _path = path;
-      _readOnly = readOnly;
-      _notelist = null;
       _loading = true;
-      _status = 'Rendering $title...';
+      _status = 'Opening $title...';
     });
-
+    String? problem;
     try {
       final bytes = await read();
       // Notelist files are text, and start with a percent sign.
       final isNotelist = bytes.isNotEmpty && bytes.first == 0x25;
-      debugPrint('[Nightingale] Loading $title (${bytes.length} bytes)');
-
+      await _front?.editor.currentState?.settle();
       final opened = await editorOpen(data: bytes, answers: answers);
-      if (opened.alert.isNotEmpty) throw opened.alert;
-      final open = editorPages();
-      final count = open.count;
-      debugPrint('[Nightingale] Got $count pages for $title');
-
-      setState(() {
-        _open = open;
-        if (isNotelist) {
-          _path = null;
-          _notelist = path;
-        }
-        _unsaved = false;
-        _loading = false;
-        if (count == 0) {
-          _status = 'Error: no pages rendered for $title';
-        } else {
-          final format = isNotelist ? 'NL' : 'NGL';
-          _status = '$title  [$format]  |  '
-              '$count page${count > 1 ? 's' : ''}';
-        }
-      });
+      if (opened.alert.isNotEmpty) {
+        problem = opened.alert;
+      } else {
+        final score = OpenScore(
+          id: editorFront(),
+          pages: editorPages(),
+          title: title,
+          path: isNotelist ? null : path,
+          notelist: isNotelist ? path : null,
+          readOnly: readOnly,
+          sample: sample,
+          zoom: _front?.zoom ?? 1.5,
+        );
+        if (!mounted) return;
+        setState(() {
+          final at = instead == null ? -1 : _scores.indexOf(instead);
+          if (at < 0) {
+            _scores.add(score);
+          } else {
+            _scores[at] = score;
+          }
+          _front = score;
+        });
+        if (instead != null) await editorClose(id: instead.id);
+      }
     } catch (e, stackTrace) {
-      debugPrint('[Nightingale] Error loading $title: $e');
-      debugPrint('[Nightingale] Stack trace: $stackTrace');
-      setState(() {
-        _loading = false;
-        // What was open may be closed by now.
-        _open = null;
-        _unsaved = false;
-        _status = 'Error loading $title: $e';
-      });
+      debugPrint('[Nightingale] Error loading $title: $e\n$stackTrace');
+      problem = '“$title” can’t be opened: $e';
     }
+    if (!mounted) return;
+    setState(() {
+      _loading = false;
+      _status = '';
+    });
+    if (problem != null) await _alert(problem);
   }
 
   @override
@@ -464,10 +566,20 @@ class _ScoreBrowserState extends State<ScoreBrowser> {
       valueListenable: _commands,
       builder: (context, editor, child) => Platform.isMacOS
           ? PlatformMenuBar(
-              menus: platformMenus(menusFor(_menus, editor), _allCommands(editor)),
+              menus: platformMenus(_menusNow(editor), _allCommands(editor)),
               child: child,
             )
-          : child!,
+          : Material(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  MenuBar(
+                    children: windowMenus(_menusNow(editor), _allCommands(editor)),
+                  ),
+                  Expanded(child: child!),
+                ],
+              ),
+            ),
       child: Focus(
         autofocus: true,
         onKeyEvent: _onKey,
@@ -515,7 +627,7 @@ class _ScoreBrowserState extends State<ScoreBrowser> {
                     itemCount: _bundledScores.length,
                     itemBuilder: (context, index) {
                       final score = _bundledScores[index];
-                      final selected = index == _selectedIndex;
+                      final selected = index == _front?.sample;
 
                       // Section headers, before the first score of each kind
                       Widget? header;
@@ -633,14 +745,14 @@ class _ScoreBrowserState extends State<ScoreBrowser> {
                       const Text('Zoom', style: TextStyle(fontSize: 12)),
                       Expanded(
                         child: Slider(
-                          value: _scale,
+                          value: _front?.zoom ?? 1,
                           min: Command.sizes.first,
                           max: Command.sizes.last,
-                          label: '${(_scale * 100).round()}%',
-                          onChanged: (v) => setState(() => _scale = v),
+                          label: '${((_front?.zoom ?? 1) * 100).round()}%',
+                          onChanged: _front == null ? null : _zoom,
                         ),
                       ),
-                      Text('${(_scale * 100).round()}%',
+                      Text('${((_front?.zoom ?? 1) * 100).round()}%',
                           style: const TextStyle(fontSize: 11)),
                     ],
                   ),
@@ -656,40 +768,18 @@ class _ScoreBrowserState extends State<ScoreBrowser> {
           Expanded(
             child: Column(
               children: [
-                // Status bar
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-                  decoration: BoxDecoration(
-                    color: colorScheme.surfaceContainerLow,
-                    border: Border(
-                      bottom: BorderSide(color: colorScheme.outlineVariant),
-                    ),
-                  ),
-                  child: Row(
-                    children: [
-                      if (_loading)
-                        const SizedBox(
-                          width: 14, height: 14,
-                          child: CircularProgressIndicator(strokeWidth: 2),
-                        ),
-                      if (_loading) const SizedBox(width: 8),
-                      Expanded(
-                        child: Text(
-                          _status,
-                          style: TextStyle(
-                            fontSize: 12,
-                            color: colorScheme.onSurfaceVariant,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
+                ScoreTabs(
+                  scores: _scores,
+                  front: _front,
+                  onChosen: _bringToFront,
+                  onClosed: _close,
                 ),
+                if (_loading) const LinearProgressIndicator(minHeight: 2),
 
                 // Score canvas
                 Expanded(
-                  child: _open != null
-                      ? _editor(_open!)
+                  child: _front != null
+                      ? _editor(_front!)
                       : Center(
                           child: Column(
                             mainAxisSize: MainAxisSize.min,
@@ -697,7 +787,9 @@ class _ScoreBrowserState extends State<ScoreBrowser> {
                               Icon(Icons.music_note, size: 48, color: colorScheme.outlineVariant),
                               const SizedBox(height: 16),
                               Text(
-                                'Select a score from the sidebar',
+                                _status.isEmpty
+                                    ? 'Open a score, or choose a sample'
+                                    : _status,
                                 style: TextStyle(color: colorScheme.outline),
                               ),
                             ],
@@ -712,26 +804,33 @@ class _ScoreBrowserState extends State<ScoreBrowser> {
     );
   }
 
-  Widget _editor(EditorPagesDto open) {
+  Widget _editor(OpenScore score) {
     return AbsorbPointer(
       // Not while another score is loading.
       absorbing: _loading,
       child: ScoreEditor(
-        key: ObjectKey(open),
-        pages: open,
-        title: _title,
-        path: _path,
-        readOnly: _readOnly,
+        key: score.editor,
+        pages: score.pages,
+        place: score.place,
+        title: score.title,
+        path: score.path,
+        readOnly: score.readOnly,
         fontDir: _fontDir,
-        zoom: _scale,
-        onUnsavedChanged: (unsaved) => _unsaved = unsaved,
-        onCommandsChanged: (commands) => _commands.value = commands,
+        zoom: score.zoom,
+        onUnsavedChanged: (unsaved) {
+          if (unsaved != score.unsaved) {
+            setState(() => score.unsaved = unsaved);
+          }
+        },
+        onCommandsChanged: (commands) {
+          if (score == _front) _commands.value = commands;
+        },
         onSavedAs: (path) => setState(() {
-          _path = path;
-          _readOnly = false;
-          _title = _titleOf(path);
-          _selectedIndex = -1;
-          _status = _title;
+          score
+            ..path = path
+            ..readOnly = false
+            ..title = _titleOf(path)
+            ..sample = -1;
         }),
       ),
     );

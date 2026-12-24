@@ -211,10 +211,7 @@ fn commands_for_systems_say_what_they_do() {
     let count = |e: &Editor| systems(e.score()).len();
     let n = count(&e);
     let pages = e.page_count();
-    assert!(
-        !e.commands().contains(&code::COPY_SYSTEM),
-        "there is no insertion point"
-    );
+    assert!(e.commands().contains(&code::COPY_SYSTEM));
     e.select_all();
     assert!(name(&e, code::COPY_PAGES).ends_with(" Pages"));
     // The first clef is selected too.

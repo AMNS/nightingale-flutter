@@ -462,6 +462,7 @@ impl Editor {
         let Some(take) = self.take.take() else {
             return Ok(Done::default());
         };
+        self.doing(if take.merge { "Record Merge" } else { "Record" });
         let tempi = Tempi::of(self.score());
         let mut notes = heard(messages, now);
         notes.sort_by(|a, b| a.start.total_cmp(&b.start));

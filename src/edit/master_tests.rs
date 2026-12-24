@@ -236,7 +236,7 @@ fn mouse(down: PagePoint, up: PagePoint) -> MouseDrag {
 }
 
 fn arrow() -> &'static crate::ui::tools::Tool {
-    let tools = crate::ui::tools::palette().into_iter().flatten().flatten();
+    let tools = crate::ui::tools::palette().into_iter().filter_map(|c| c.0);
     tools
         .into_iter()
         .find(|t| t.kind == ToolKind::Arrow)

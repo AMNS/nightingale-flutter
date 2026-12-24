@@ -1,4 +1,5 @@
 import 'dart:io' show Platform;
+import 'dart:typed_data' show Int32List;
 
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
@@ -44,7 +45,7 @@ abstract final class Command {
   static const beam = 1102;
   static const tuplet = 1106;
   static const octaveSign = 1109;
-  static const goTo = 701;
+  static const redo = 302;
   static const goToSelection = 702;
   static const reduce = 704;
   static const enlarge = 705;
@@ -63,6 +64,9 @@ abstract final class Command {
 
   /// The first of the sizes, and what they are.
   static const firstSize = 2501;
+  /// Of the scores that are open, after those of the View menu
+  static const firstScore = 10700;
+
   static const sizes = [0.25, 0.38, 0.5, 0.75, 1.0, 1.5, 2.0, 3.0, 4.0, 6.0];
 }
 
@@ -122,6 +126,71 @@ List<MenuDto> menusFor(List<MenuDto> all, Map<int, MenuCommand> commands) {
   return [
     for (final menu in all)
       if (!hidden.contains(id(menu))) menu,
+  ];
+}
+
+/// The menus with the scores that are open at the end of the View menu.
+List<MenuDto> withScores(List<MenuDto> menus, List<String> titles) {
+  MenuItemDto item(int code, String text) => MenuItemDto(
+    code: code,
+    text: text,
+    key: '',
+    shift: false,
+    option: false,
+    submenu: Int32List(0),
+  );
+  return [
+    for (final menu in menus)
+      if (menu.items.first.code ~/ 100 == 7 && titles.isNotEmpty)
+        MenuDto(
+          title: menu.title,
+          items: [
+            ...menu.items,
+            item(Command.firstScore - 1, ''),
+            for (final (i, title) in titles.indexed)
+              item(Command.firstScore + i, title),
+          ],
+          submenuItems: menu.submenuItems,
+        )
+      else
+        menu,
+  ];
+}
+
+/// The original's menus, for a window that has a menu bar of its own, as on Linux and Windows.
+List<Widget> windowMenus(List<MenuDto> menus, Map<int, MenuCommand> commands) {
+  Widget item(MenuDto menu, MenuItemDto i) {
+    if (i.text.isEmpty) return const Divider(height: 8);
+    if (i.submenu.isNotEmpty) {
+      return SubmenuButton(
+        menuChildren: [
+          for (final s in menu.submenuItems)
+            if (i.submenu.contains(s.code)) item(menu, s),
+        ],
+        child: Text(i.text),
+      );
+    }
+    final command = commands[i.code];
+    return MenuItemButton(
+      key: ValueKey('menu-${i.code}'),
+      shortcut: shortcutFor(i),
+      onPressed: command?.run,
+      leadingIcon: Icon(
+        Icons.check,
+        size: 16,
+        color: command?.checked ?? false ? null : Colors.transparent,
+      ),
+      child: Text(command?.text ?? i.text),
+    );
+  }
+
+  return [
+    for (final menu in menus)
+      SubmenuButton(
+        key: ValueKey('menu-bar-${menu.items.first.code ~/ 100}'),
+        menuChildren: [for (final i in menu.items) item(menu, i)],
+        child: Text(menu.title),
+      ),
   ];
 }
 

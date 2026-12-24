@@ -22,6 +22,7 @@ mod preferences;
 mod quick;
 mod search;
 mod settings;
+mod status;
 mod step;
 mod systems;
 mod take;
@@ -144,6 +145,12 @@ pub struct Editor {
     /// Page of each change that can be undone or redone, to redraw it.
     undo_pages: Vec<usize>,
     redo_pages: Vec<usize>,
+    /// What each of them was, and what is being done now, for the Undo command
+    undo_names: Vec<String>,
+    redo_names: Vec<String>,
+    doing: String,
+    /// What is to be brought into view
+    bring: Option<PageRect>,
     /// Length of `undo_pages` when last saved; `None` if that state is gone.
     saved_at: Option<usize>,
     pub by_position: bool,
@@ -194,6 +201,24 @@ pub struct Editor {
     last_search: search::Asked,
 }
 
+/// `SetDefaultSelection`: the insertion point of a score that was just opened, at the start of
+/// its first measure.
+fn first_place(score: &InterpretedScore) -> Option<Caret> {
+    let mut objects = score.walk();
+    objects.find(|o| matches!(o.data, ObjData::Measure(_)))?;
+    let before = objects.next()?.index;
+    Some(Caret { before, staffn: 1 })
+}
+
+/// What was cut or copied, and what was searched for: the same for all scores.
+#[derive(Default)]
+pub struct Shared {
+    clip: Option<Clipboard>,
+    pattern_score: Option<Box<Editor>>,
+    pattern: Option<search::Pattern>,
+    last_search: search::Asked,
+}
+
 /// The voice looked at.
 #[derive(Debug, Clone, Copy, PartialEq)]
 struct LookAt {
@@ -225,12 +250,16 @@ impl Editor {
         let view = view::saved(&score);
         let auto_respace = respace::is_automatic(&score);
         Self {
+            caret: first_place(&score),
             session: EditSession::new(score),
             selected: Vec::new(),
-            caret: None,
             clip: None,
             undo_pages: Vec::new(),
             redo_pages: Vec::new(),
+            undo_names: Vec::new(),
+            redo_names: Vec::new(),
+            doing: String::new(),
+            bring: None,
             saved_at: Some(0),
             by_position: false,
             muted: None,
@@ -339,6 +368,7 @@ impl Editor {
         }
         self.session = EditSession::new(score);
         self.undo_pages.clear();
+        self.undo_names.clear();
         self.saved_at = Some(0);
     }
 
@@ -479,6 +509,11 @@ impl Editor {
     /// `DoTuple` and `DoUntuple`. As in OG's menu, this takes tuplets apart if any of the
     /// notes is in one.
     pub fn tuple_selection(&mut self) -> Result<Option<usize>, String> {
+        self.doing(if self.has_tupled() {
+            "Untuple"
+        } else {
+            "Tuple"
+        });
         let notes = self.selected_notes();
         if notes.is_empty() {
             return Ok(None);
@@ -495,6 +530,11 @@ impl Editor {
     /// `DoBeam` and `DoUnbeam`. As in OG's menu, this unbeams if any of the notes is
     /// beamed already.
     pub fn beam_selection(&mut self) -> Result<Option<usize>, String> {
+        self.doing(if self.would_unbeam() {
+            "Unbeam"
+        } else {
+            "Beam"
+        });
         let notes = self.selected_notes();
         if notes.is_empty() {
             return Ok(None);
@@ -513,6 +553,11 @@ impl Editor {
 
     /// Use a tool. Returns the page that changed, if any, or the text of an alert.
     pub fn click(&mut self, tool: &Tool, mouse: MouseDrag) -> Result<Option<usize>, String> {
+        self.doing(match tool.kind {
+            ToolKind::AugmentationDot => "Add Dot",
+            ToolKind::Drag => "Drag",
+            _ => "Insert",
+        });
         match self.mode() {
             1 => return Ok(self.master_click(mouse).then_some(0)),
             2 => return self.format_click(mouse),
@@ -919,6 +964,7 @@ impl Editor {
 
     /// Enter text, a rehearsal mark or a chord symbol.
     pub fn add_text(&mut self, mouse: MouseDrag, text: NewText) -> Result<Option<usize>, String> {
+        self.doing("Insert");
         let place = place::text_place(self.score(), mouse.down, mouse.pitch_y);
         self.apply(EditOp::InsertText { place, text }, mouse.down.page)
             .map(Some)
@@ -929,6 +975,7 @@ impl Editor {
         mouse: MouseDrag,
         tempo: NewTempo,
     ) -> Result<Option<usize>, String> {
+        self.doing("Insert");
         let op = match place::text_place(self.score(), mouse.down, mouse.pitch_y) {
             TextPlace::Object {
                 link,
@@ -954,6 +1001,7 @@ impl Editor {
         closed_left: bool,
         closed_right: bool,
     ) -> Result<Option<usize>, String> {
+        self.doing("Insert");
         let place = place::ending_place(self.score(), mouse.down, mouse.up);
         let op = place.map(|p| {
             EditOp::InsertEnding(NewEnding {
@@ -968,6 +1016,7 @@ impl Editor {
 
     /// Put 1 to 6 slashes on the stem of the note at a point.
     pub fn add_tremolo(&mut self, at: PagePoint, slashes: u8) -> Result<Option<usize>, String> {
+        self.doing("Insert");
         let mouse = MouseDrag {
             down: at,
             pitch_y: at.y,
@@ -1000,6 +1049,7 @@ impl Editor {
         sharps: i8,
         all_staves: bool,
     ) -> Result<Option<usize>, String> {
+        self.doing("Insert");
         let op = self.sign_at(at, all_staves).map(|(place, staffn)| {
             let sharps = sharps.clamp(-7, 7);
             EditOp::InsertKeySig {
@@ -1020,6 +1070,7 @@ impl Editor {
         denominator: i8,
         all_staves: bool,
     ) -> Result<Option<usize>, String> {
+        self.doing("Insert");
         if numerator < 1 || !matches!(denominator, 1 | 2 | 4 | 8 | 16 | 32 | 64) {
             return Err("Nightingale can't handle that time signature.".into());
         }
@@ -1056,6 +1107,7 @@ impl Editor {
         kind: i8,
         barline: bool,
     ) -> Result<Option<usize>, String> {
+        self.doing("Insert");
         const DOUBLE: i8 = BarlineType::BarDouble as i8;
         let before = place::barline_place(self.score(), at);
         let op = before.map(|before| match kind {
@@ -1127,6 +1179,11 @@ impl Editor {
 
     /// `Clear`: delete what is selected. Returns the page that changed.
     pub fn delete_selection(&mut self) -> Result<Option<usize>, String> {
+        self.doing("Clear");
+        self.remove_selection()
+    }
+
+    fn remove_selection(&mut self) -> Result<Option<usize>, String> {
         if self.selected.is_empty() {
             return Ok(None);
         }
@@ -1331,6 +1388,7 @@ impl Editor {
     /// `SMReformat`: rearrange the systems with anything selected. If some have hidden
     /// staves, that is a question unless `anyway`.
     pub fn reformat(&mut self, how: &Reformat, anyway: bool) -> Result<Done, PasteProblem> {
+        self.doing("Reformat");
         let Some(systems) = self.selected_systems() else {
             return Ok(Done::default());
         };
@@ -1379,6 +1437,7 @@ impl Editor {
     /// `JustifySystems`: stretch or squeeze the systems with anything selected to fill their
     /// staves. If that takes a lot of stretching, it is a question unless `anyway`.
     pub fn justify(&mut self, anyway: bool) -> Result<Done, PasteProblem> {
+        self.doing("Justify Systems");
         /// `config.justifyWarnThresh`, from the CNFG resource of Nightingale 5.6.
         const WARN: f64 = 1.5;
         let Some(systems) = self.selected_systems() else {
@@ -1469,6 +1528,7 @@ impl Editor {
     /// a system would be too long, it is a question whether to reformat, unless
     /// `reformat_too`.
     pub fn respace(&mut self, percent: i16, reformat_too: bool) -> Result<Done, PasteProblem> {
+        self.doing("Respace Bars");
         let Some((measures, _)) = self.selected_measures() else {
             return Ok(Done::default());
         };
@@ -1557,14 +1617,23 @@ impl Editor {
         self.clip.is_some()
     }
 
-    /// Take over what was cut or copied from the score that was open before.
-    /// `clipboard` and `searchPatDoc` are the same for all scores.
-    pub fn keep_clipboard(&mut self, mut before: Editor) {
-        before.show_score();
-        self.clip = before.clip;
-        self.pattern_score = before.pattern_score;
-        self.pattern = before.pattern;
-        self.last_search = before.last_search;
+    /// Give up what is the same for all scores that are open, so that another can have it:
+    /// `clipboard` and `searchPatDoc`.
+    pub fn take_shared(&mut self) -> Shared {
+        self.show_score();
+        Shared {
+            clip: self.clip.take(),
+            pattern_score: self.pattern_score.take(),
+            pattern: self.pattern.take(),
+            last_search: std::mem::take(&mut self.last_search),
+        }
+    }
+
+    pub fn give_shared(&mut self, shared: Shared) {
+        self.clip = shared.clip;
+        self.pattern_score = shared.pattern_score;
+        self.pattern = shared.pattern;
+        self.last_search = shared.last_search;
     }
 
     /// `DoCopy`.
@@ -1588,13 +1657,19 @@ impl Editor {
     /// `DoCut`.
     pub fn cut(&mut self) -> Result<Option<usize>, String> {
         self.copy_to_clip("Cut")?;
-        self.delete_selection()
+        self.doing("Cut");
+        self.remove_selection()
     }
 
     /// `DoPaste`: paste in place of what is selected, or at the insertion point. If there
     /// are too few staves below that, the problem is a question; if the answer is yes, call
     /// this again with `pin`.
     pub fn paste(&mut self, pin: bool) -> Result<Option<usize>, PasteProblem> {
+        self.doing(match &self.clip {
+            Some(Clipboard::Systems(b)) if b.pages => "Paste Pages",
+            Some(Clipboard::Systems(_)) => "Paste System",
+            _ => "Paste",
+        });
         let Some(clip) = self.clip.take() else {
             return Ok(None);
         };
@@ -1655,6 +1730,8 @@ impl Editor {
         }
         self.undo_pages.push(page);
         self.redo_pages.clear();
+        self.undo_names.push(std::mem::take(&mut self.doing));
+        self.redo_names.clear();
         self.shaping = None;
     }
 
@@ -1662,6 +1739,7 @@ impl Editor {
     pub fn undo(&mut self) -> Option<usize> {
         let page = self.undo_pages.pop().filter(|_| self.session.undo())?;
         self.redo_pages.push(page);
+        self.redo_names.extend(self.undo_names.pop());
         self.shaping = None;
         self.selected.clear();
         self.keep_settings();
@@ -1672,6 +1750,7 @@ impl Editor {
     pub fn redo(&mut self) -> Option<usize> {
         let page = self.redo_pages.pop().filter(|_| self.session.redo())?;
         self.undo_pages.push(page);
+        self.undo_names.extend(self.redo_names.pop());
         self.shaping = None;
         self.selected.clear();
         self.keep_settings();

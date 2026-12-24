@@ -3,6 +3,7 @@
 //! Ports `symtable` (OG Headers/vars.h:177), and the parts of
 //! CFilesBoth/ToolPalette.cp that map cells and keys to tools.
 
+use crate::prefs;
 use serde::Deserialize;
 use std::sync::OnceLock;
 
@@ -202,10 +203,59 @@ fn data() -> &'static PaletteData {
     })
 }
 
-/// The palette's rows of cells. Empty cells are `None`.
-pub fn palette() -> Vec<Vec<Option<&'static Tool>>> {
-    let row = |codes: &Vec<u8>| codes.iter().map(|&c| tool_for_code(c)).collect();
-    data().grid.iter().map(row).collect()
+/// Columns and rows of the palette: `maxAcross` and `maxDown`
+pub const ACROSS: usize = 8;
+pub const DOWN: usize = 12;
+
+/// The usual cell that is in each place of the palette, row by row, now
+fn order() -> Vec<usize> {
+    let mut order = prefs::with(|p| p.palette.order.clone());
+    let mut all = order.clone();
+    all.sort_unstable();
+    if !all.into_iter().eq(0..ACROSS * DOWN) {
+        order = (0..ACROSS * DOWN).collect();
+    }
+    order
+}
+
+/// The palette's cells, row by row: the tool in each, or `None`, and the cell of the picture
+/// that shows it.
+pub fn palette() -> Vec<(Option<&'static Tool>, usize)> {
+    let usual: Vec<u8> = data().grid.iter().flatten().copied().collect();
+    let cell = |at: usize| (tool_for_code(usual[at]).filter(|t| t.code != NO_TOOL), at);
+    order().into_iter().map(cell).collect()
+}
+
+/// How many columns and rows of the palette are shown
+pub fn palette_size() -> (usize, usize) {
+    prefs::with(|p| {
+        let (across, down) = (p.palette.across, p.palette.down);
+        (across.clamp(1, ACROSS), down.clamp(1, DOWN))
+    })
+}
+
+/// `ChangeToolSize`
+pub fn set_palette_size(across: usize, down: usize) -> Result<(), String> {
+    let mut new = prefs::get();
+    new.palette.across = across.clamp(1, ACROSS);
+    new.palette.down = down.clamp(1, DOWN);
+    prefs::set(new)
+}
+
+/// `SwapTools`: have what is in two places of the palette change places. OG asks when it quits
+/// whether to keep this; here it is kept.
+pub fn swap_tools(one: usize, other: usize) -> Result<(), String> {
+    let mut order = order();
+    if one.max(other) >= order.len() {
+        return Ok(());
+    }
+    order.swap(one, other);
+    if order.iter().copied().eq(0..order.len()) {
+        order.clear();
+    }
+    let mut new = prefs::get();
+    new.palette.order = order;
+    prefs::set(new)
 }
 
 /// `TranslatePalChar`: the tool a key picks, given the Mac Roman code typed. OG
@@ -258,7 +308,7 @@ mod tests {
     #[test]
     fn every_cell_is_a_known_tool_or_empty() {
         let grid = &data().grid;
-        assert_eq!((grid.len(), grid[0].len()), (12, 8));
+        assert_eq!((grid.len(), grid[0].len()), (DOWN, ACROSS));
         for (row, cells) in grid.iter().enumerate() {
             for &code in cells {
                 let known = tool_for_code(code).is_some();

@@ -84,7 +84,7 @@ fn sharps_of(score: &InterpretedScore, link: Link) -> Vec<(i8, i32)> {
 
 /// Codes of the modifiers and what they are called
 fn modifiers() -> Vec<(u8, String)> {
-    let tools = palette().into_iter().flatten().flatten();
+    let tools = palette().into_iter().filter_map(|c| c.0);
     let all = tools.filter_map(|t| match t.kind {
         ToolKind::Modifier(code) => Some((code, t.name.to_string())),
         _ => None,
@@ -109,6 +109,7 @@ impl Editor {
     /// The arrow keys with the Command key: move the one thing that is selected by a pixel,
     /// or a tuplet or octave sign that is being shaped. The error is for a beep.
     pub fn nudge(&mut self, right: i32, down: i32, zoom: f64) -> Result<Done, PasteProblem> {
+        self.doing("Nudge");
         let things: Vec<Thing> = match self.shaping {
             Some(thing) => vec![thing],
             None => {
@@ -202,6 +203,7 @@ impl Editor {
 
     /// The mouse button came up: what was dragged stays there, as one change for Undo.
     pub fn let_go(&mut self) -> Result<Done, PasteProblem> {
+        self.doing("Drag");
         let Some(d) = self.dragging.take() else {
             return Ok(Done::default());
         };

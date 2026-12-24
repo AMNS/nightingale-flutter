@@ -2,7 +2,7 @@ import 'dart:async' show Timer;
 import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart' show ValueListenable, listEquals;
-import 'package:flutter/gestures.dart' show PointerHoverEvent, kPrimaryButton;
+import 'package:flutter/gestures.dart' show PointerEvent, PointerHoverEvent, kPrimaryButton;
 import 'package:material_ui/material_ui.dart';
 
 /// A mouse cursor that is drawn, since Flutter has no way to give the system one.
@@ -190,7 +190,16 @@ class _ScorePageState extends State<ScorePage> {
     super.dispose();
   }
 
-  void _hover(PointerHoverEvent event) => _mouse.value = event.localPosition;
+  void _hover(PointerHoverEvent event) => _mouse.value = _local(event);
+
+  /// Where on the page an event is. While the button is down, `event.localPosition` doesn't
+  /// know that the page has been scrolled.
+  Offset _local(PointerEvent event) {
+    final box = mounted ? context.findRenderObject() : null;
+    return box is RenderBox && box.attached
+        ? box.globalToLocal(event.position)
+        : event.localPosition;
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -205,16 +214,16 @@ class _ScorePageState extends State<ScorePage> {
       onExit: (_) => _mouse.value = null,
       child: Listener(
         onPointerDown: (event) {
-          _mouse.value = event.localPosition;
+          _mouse.value = _local(event);
           if (event.buttons == kPrimaryButton) {
-            widget.onDown?.call(toPage(event.localPosition));
+            widget.onDown?.call(toPage(_local(event)));
           }
         },
         onPointerMove: (event) {
-          _mouse.value = event.localPosition;
-          widget.onMove?.call(toPage(event.localPosition));
+          _mouse.value = _local(event);
+          widget.onMove?.call(toPage(_local(event)));
         },
-        onPointerUp: (event) => widget.onUp?.call(toPage(event.localPosition)),
+        onPointerUp: (event) => widget.onUp?.call(toPage(_local(event))),
         onPointerCancel: (_) => widget.onCancel?.call(),
         child: Container(
           width: width,

@@ -100,4 +100,31 @@ void main() {
     expect(nextSize(6, larger: true), isNull);
     expect(nextSize(0.25, larger: false), isNull);
   });
+
+  test('the open scores are at the end of the View menu', () {
+    final view = withScores(_menus, ['One', 'Two']).last.items;
+    expect(view.map((i) => i.text).skip(2), ['', 'One', 'Two']);
+    expect(view.last.code, Command.firstScore + 1);
+    expect(withScores(_menus, const []).last.items, hasLength(2));
+  });
+
+  testWidgets('the menu bar of a window has the same commands', (tester) async {
+    final done = <String>[];
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: MenuBar(
+            children: windowMenus(_menus, {
+              207: MenuCommand(() => done.add('saved'), text: 'Save it'),
+            }),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('File'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Save it'));
+    await tester.pumpAndSettle();
+    expect(done, ['saved']);
+  });
 }
