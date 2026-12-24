@@ -193,7 +193,7 @@ pub fn draw_beamset(
     } else {
         8.0
     };
-    let beam_thickness = lnspace * 0.5;
+    let beam_thickness = lnspace * if beamset.thin != 0 { 0.25 } else { 0.5 };
     let beam_gap = lnspace * 0.25; // Gap between primary and secondary beams
 
     // Determine stem direction from first note's ystem vs yd.

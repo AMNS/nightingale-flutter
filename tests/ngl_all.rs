@@ -723,7 +723,7 @@ fn test_all_ngl_command_stream_hashes() {
         ("tc_old_berlioz_valse_trem", 2272509869577465315),
         ("tc_old_berlioz_valse_proteus_tweaked", 11351040521857028349),
         ("tc_old_debussy_images_play_converted", 17115873484775846690),
-        ("tc_old_icebreaker_6", 7829284858812727860),
+        ("tc_old_icebreaker_6", 11176727738598521130),
         ("tc_old_killingme_play", 8463750867330462826),
         ("tc_old_km_play_scellpoporch", 15695591090146346874),
         ("tc_old_komm_heiliger_geist", 12042251403452352653),
