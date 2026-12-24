@@ -9,9 +9,10 @@ use super::parts::{drop_staves, staff_of, MAX_VOICES, VOICE_TAB};
 use super::reformat::{self, fix_measure_widths, is_measure, is_page, is_system, Layout};
 use super::settings::change_headers;
 use super::{set_n_entries, EditError};
-use crate::basic_types::{Ddist, KsInfo, Link, Rect};
+use crate::basic_types::{Ddist, KsInfo, Link, Rect, NILINK};
+use crate::defs::HEADER_TYPE;
 use crate::doc_types::{DocumentHeader, ScoreHeader};
-use crate::ngl::interpret::{InterpretedScore, ObjData};
+use crate::ngl::interpret::{InterpretedObject, InterpretedScore, ObjData};
 use crate::obj_types::{AConnect, ConnLevel, ConnectType, PartInfo};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
@@ -87,13 +88,16 @@ impl Master {
             vertical: false,
             horizontal: false,
         };
-        let list = score.master_page_list();
+        if new.score.master_page_list().is_empty() {
+            add_master_page(&mut new.score);
+        }
+        let list = new.score.master_page_list();
         let system = list.iter().find_map(|o| match &o.data {
             ObjData::System(s) => Some(s.system_rect),
             _ => None,
         });
         let staves = list.iter().find_map(|o| match &o.data {
-            ObjData::Staff(_) => score.staffs.get(&o.header.first_sub_obj),
+            ObjData::Staff(_) => new.score.staffs.get(&o.header.first_sub_obj),
             _ => None,
         });
         let (Some(system), Some(staves)) = (system, staves) else {
@@ -663,8 +667,8 @@ impl Master {
             return;
         }
         let (top, bottom) = (self.tops[a], self.tops[b]);
-        for i in a..=b {
-            self.tops[i] = top + (bottom - top) * (i - a) as i32 / (b - a) as i32;
+        for (i, t) in (0..).zip(&mut self.tops[a..=b]) {
+            *t = top + (bottom - top) * i / (b - a) as i32;
         }
         self.moved();
     }
@@ -908,6 +912,68 @@ impl Master {
             Dangling::Nothing
         }
     }
+}
+
+/// `NewMasterPage`, like the score's first system
+pub fn add_master_page(score: &mut InterpretedScore) {
+    let head = score
+        .objects
+        .iter()
+        .find(|o| o.header.obj_type == HEADER_TYPE as i8);
+    let mut list: Vec<InterpretedObject> = head.cloned().into_iter().collect();
+    for kind in [is_page, is_system, is_staff, is_connect, is_tail] {
+        list.extend(score.walk().find(|o| kind(&o.data)).cloned());
+    }
+    let next = score.objects.iter().map(|o| o.index).max().unwrap_or(0) + 1;
+    let n = list.len() as Link;
+    if n != 6 {
+        return;
+    }
+    let left = score.d_indent_other - score.d_indent_first;
+    for (i, mut o) in (0..n).zip(list) {
+        o.index = next + i;
+        o.header.left = if i == 0 { NILINK } else { next + i - 1 };
+        o.header.right = if i == n - 1 { NILINK } else { next + i + 1 };
+        let key = o.header.first_sub_obj;
+        match &mut o.data {
+            ObjData::Page(p) => (p.l_page, p.r_page) = (NILINK, NILINK),
+            ObjData::System(s) => {
+                (s.l_system, s.r_system, s.page_l) = (NILINK, NILINK, next + 1);
+                s.system_rect.left += left;
+            }
+            ObjData::Staff(s) => {
+                (s.l_staff, s.r_staff, s.system_l) = (NILINK, NILINK, next + 2);
+                let new = score.staffs.keys().max().map_or(1, |k| k + 1);
+                let mut subs = score.staffs.get(&key).cloned().unwrap_or_default();
+                subs.iter_mut().for_each(|s| s.staff_right -= left);
+                score.staffs.insert(new, subs);
+                o.header.first_sub_obj = new;
+            }
+            ObjData::Connect(_) => {
+                let new = score.connects.keys().max().map_or(1, |k| k + 1);
+                let subs = score.connects.get(&key).cloned().unwrap_or_default();
+                score.connects.insert(new, subs);
+                o.header.first_sub_obj = new;
+            }
+            _ => {}
+        }
+        score.objects.push(o);
+    }
+    if score.master_part_infos.is_empty() {
+        score.master_part_infos = score.part_infos.clone();
+    }
+}
+
+fn is_staff(data: &ObjData) -> bool {
+    matches!(data, ObjData::Staff(_))
+}
+
+fn is_connect(data: &ObjData) -> bool {
+    matches!(data, ObjData::Connect(_))
+}
+
+fn is_tail(data: &ObjData) -> bool {
+    matches!(data, ObjData::Tail(_))
 }
 
 fn inside(n: i8, first: i8, last: i8) -> bool {

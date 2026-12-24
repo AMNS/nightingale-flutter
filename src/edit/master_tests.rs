@@ -184,6 +184,19 @@ fn groups_and_sizes() {
     assert!(grouped > 30 && split > 4, "{grouped} {split}");
 }
 
+/// A new score has a Master Page too, and so does one from a Notelist.
+#[test]
+fn new_scores_get_parts() {
+    let e = Editor::new_score().unwrap();
+    assert_eq!(e.score().master_page_list().len(), 6);
+    let mut m = Master::of(e.score()).unwrap();
+    assert_eq!(m.staves(), 2);
+    m.add_parts(3, 1).unwrap();
+    let new = m.apply();
+    assert_eq!(new.part_infos.len(), 5);
+    check("new", e.score(), &new);
+}
+
 fn at(x: f32, y: f32) -> PagePoint {
     PagePoint { page: 0, x, y }
 }
