@@ -7,7 +7,7 @@ use nightingale_core::draw::draw_high_level::render_view;
 use nightingale_core::draw::draw_object::ENDING_LABELS;
 use nightingale_core::draw::view::View;
 use nightingale_core::edit::durations::{NewDuration, SetDuration};
-use nightingale_core::edit::editor::{Done, Editor, MouseDrag, PasteProblem, PlayWhat};
+use nightingale_core::edit::editor::{write_file, Done, Editor, MouseDrag, PasteProblem, PlayWhat};
 use nightingale_core::edit::form::{Field, Kind};
 use nightingale_core::edit::pitches::Change;
 use nightingale_core::edit::place::{self, PagePoint, PageRect};
@@ -23,6 +23,7 @@ use nightingale_core::ui::menu_bar;
 use nightingale_core::ui::tools::{self, Tool, ToolKind};
 use std::collections::hash_map::DefaultHasher;
 use std::hash::{Hash, Hasher};
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicI32, Ordering};
 use std::sync::{Mutex, MutexGuard};
 
@@ -600,26 +601,37 @@ pub fn editor_set_insert_by_position(by_position: bool) -> EditorStateDto {
 pub fn editor_save(path: String) -> EditorStateDto {
     act(|e| {
         let bytes = e.to_bytes()?;
+        let path = PathBuf::from(path);
         write_file(&path, &bytes)?;
+        e.set_path(Some(path));
         e.mark_saved();
         Ok(None)
     })
 }
 
-/// Write a file. It is written beside its place first, so a failure can't leave half of it.
-fn write_file(path: &str, bytes: &[u8]) -> Result<(), String> {
-    let partial = format!("{path}.partial");
-    std::fs::write(&partial, bytes)
-        .and_then(|_| std::fs::rename(&partial, path))
-        .map_err(|err| {
-            let _ = std::fs::remove_file(&partial);
-            format!("The file couldn't be saved: {err}")
-        })
+/// Tell where the open score's file is. Extract Parts saves the parts beside it.
+#[flutter_rust_bridge::frb(sync)]
+pub fn editor_set_path(path: Option<String>) {
+    if let Some(e) = editor().as_mut() {
+        e.set_path(path.map(PathBuf::from));
+    }
 }
 
-/// Save the open score as a MIDI file.
-pub fn editor_export_midi(path: String) -> EditorStateDto {
-    act(|e| write_file(&path, &export_to_midi(e.score())).map(|_| None))
+/// Save the open score as a MIDI file or PDF, or what is selected as a Notelist. `code` is
+/// the menu command. `title` is the name that goes into a Notelist.
+pub fn editor_export(code: i32, path: String, title: String, font_dir: String) -> EditorStateDto {
+    let made = match code {
+        212 => editor().as_ref().map(|e| Ok(export_to_midi(e.score()))),
+        222 => editor().as_ref().map(|e| e.to_notelist(&title)),
+        _ => editor().as_ref().map(|e| {
+            let font = std::fs::read(Path::new(&font_dir).join("Bravura.otf"));
+            Ok(e.to_pdf(font.ok()))
+        }),
+    };
+    act(|_| match made {
+        Some(bytes) => write_file(Path::new(&path), &bytes?).map(|_| None),
+        None => Ok(None),
+    })
 }
 
 /// One line of a menu. See `menu_bar::Item`.

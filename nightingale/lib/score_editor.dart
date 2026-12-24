@@ -1,5 +1,5 @@
 import 'dart:async' show Timer, unawaited;
-import 'dart:io' show File;
+import 'dart:io' show Directory, File;
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 
@@ -37,6 +37,9 @@ class ScoreEditor extends StatefulWidget {
   /// The file it is from, or null if it is not from one that can be saved.
   final String? path;
 
+  /// Opened so that it can only be saved as another file.
+  final bool readOnly;
+
   /// Told whether there are unsaved changes, after every action.
   final ValueChanged<bool> onUnsavedChanged;
 
@@ -53,6 +56,7 @@ class ScoreEditor extends StatefulWidget {
     required this.fontDir,
     required this.zoom,
     required this.path,
+    this.readOnly = false,
     required this.onUnsavedChanged,
     required this.onCommandsChanged,
     required this.onSavedAs,
@@ -248,6 +252,7 @@ class _ScoreEditorState extends State<ScoreEditor>
     super.initState();
     _clock = createTicker((_) => _followPlaying());
     _loadCursors();
+    editorSetPath(path: widget.path);
     // Not while the menus may be being built. This also tells what was copied from the
     // score that was open before.
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -266,9 +271,18 @@ class _ScoreEditorState extends State<ScoreEditor>
     VoidCallback? when(bool can, Future<EditorStateDto> Function() action) =>
         can ? () => _act(action) : null;
     widget.onCommandsChanged({
-      Command.save: MenuCommand(_save),
+      Command.save: MenuCommand(widget.readOnly ? null : _save),
       Command.saveAs: MenuCommand(_saveAs),
-      Command.exportMidi: MenuCommand(_exportMidi),
+      Command.exportMidi: MenuCommand(() => _export(Command.exportMidi, 'mid')),
+      Command.print: MenuCommand(_print),
+      // There are PDFs now for what PostScript files were for.
+      Command.savePostScript: MenuCommand(
+        () => _export(Command.savePostScript, 'pdf'),
+        text: 'Save PDF...',
+      ),
+      Command.saveSelectionNotelist: MenuCommand(
+        selected ? () => _export(Command.saveSelectionNotelist, 'nl') : null,
+      ),
       Command.undo: MenuCommand(when(_state.canUndo, editorUndo)),
       Command.cut: MenuCommand(when(selected, editorCut)),
       Command.copy: MenuCommand(when(selected, editorCopy)),
@@ -554,6 +568,9 @@ class _ScoreEditorState extends State<ScoreEditor>
   @override
   void didUpdateWidget(ScoreEditor old) {
     super.didUpdateWidget(old);
+    if (old.readOnly != widget.readOnly) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _tellCommands());
+    }
     if (old.zoom != widget.zoom) {
       _redrawSoon();
       // Stay at the same place in the score.
@@ -899,15 +916,36 @@ class _ScoreEditorState extends State<ScoreEditor>
     _focus.requestFocus();
   }
 
-  Future<void> _exportMidi() async {
+  Future<EditorStateDto> _exportTo(int code, String path) => editorExport(
+    code: code,
+    path: path,
+    title: widget.title,
+    fontDir: widget.fontDir,
+  );
+
+  /// Ask for a file, and save the score or what is selected there in another format.
+  Future<void> _export(int code, String extension) async {
     final path = widget.path;
     final to = await askSavePath(
       context,
-      name: '${widget.title}.mid',
+      name: '${widget.title}.$extension',
       directory: path == null ? null : File(path).parent.path,
     );
     if (to == null) return;
-    await _act(() => editorExportMidi(path: to));
+    await _act(() => _exportTo(code, to));
+    _focus.requestFocus();
+  }
+
+  /// Print from the system's PDF viewer, which has the dialogs for it.
+  Future<void> _print() async {
+    await _act(() async {
+      final folder = await Directory.systemTemp.createTemp('nightingale');
+      final name = widget.title.replaceAll(RegExp(r'[/\\:]'), '_');
+      final file = '${folder.path}/$name.pdf';
+      final state = await _exportTo(Command.print, file);
+      if (state.alert.isEmpty) await openInViewer(file);
+      return state;
+    });
     _focus.requestFocus();
   }
 

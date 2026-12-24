@@ -10,11 +10,17 @@ import 'src/rust/api/editor.dart';
 abstract final class Command {
   static const newScore = 201;
   static const open = 202;
+  static const openReadOnly = 203;
+  static const close = 204;
+  static const closeAll = 205;
   static const save = 207;
   static const saveAs = 208;
   static const revert = 209;
   static const exportMidi = 212;
   static const openNotelist = 215;
+  static const print = 220;
+  static const savePostScript = 221;
+  static const saveSelectionNotelist = 222;
   static const quit = 227;
   static const undo = 301;
   static const cut = 303;

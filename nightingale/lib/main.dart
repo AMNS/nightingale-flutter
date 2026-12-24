@@ -148,6 +148,9 @@ class _ScoreBrowserState extends State<ScoreBrowser> {
   /// The file the score is from, or null for a bundled one.
   String? _path;
 
+  /// Whether it was opened so that it can only be saved as another file.
+  bool _readOnly = false;
+
   /// The Notelist file it was made from. Saving asks for a new file, as in OG.
   String? _notelist;
   String _fontDir = '';
@@ -205,8 +208,13 @@ class _ScoreBrowserState extends State<ScoreBrowser> {
     final all = {
       Command.newScore: MenuCommand(_newScore),
       Command.open: MenuCommand(_openFile),
+      Command.openReadOnly: MenuCommand(() => _openFile(readOnly: true)),
       Command.openNotelist: MenuCommand(_openFile),
-      Command.revert: MenuCommand(_open != null && _unsaved ? _revert : null),
+      Command.close: MenuCommand(shown ? _close : null),
+      Command.closeAll: MenuCommand(shown ? _close : null),
+      Command.revert: MenuCommand(
+        shown && _unsaved && !_readOnly ? _revert : null,
+      ),
       Command.reduce: MenuCommand(
         shown && smaller != null ? () => zoom(smaller) : null,
       ),
@@ -317,14 +325,27 @@ class _ScoreBrowserState extends State<ScoreBrowser> {
   );
 
   /// Ask for a file, and open it.
-  Future<void> _openFile() async {
+  Future<void> _openFile({bool readOnly = false}) async {
     final path = await askOpenPath(context);
-    if (path != null && mounted) await _openPath(path);
+    if (path != null && mounted) await _openPath(path, readOnly: readOnly);
   }
 
-  Future<void> _openPath(String path) => _load(
+  Future<void> _close() async {
+    if (_loading || !await _discardChanges() || !mounted) return;
+    setState(() {
+      _open = null;
+      _unsaved = false;
+      _selectedIndex = -1;
+      _path = null;
+      _notelist = null;
+      _status = 'Select a score';
+    });
+  }
+
+  Future<void> _openPath(String path, {bool readOnly = false}) => _load(
     title: _titleOf(path),
     path: path,
+    readOnly: readOnly,
     read: () => File(path).readAsBytes(),
   );
 
@@ -349,12 +370,14 @@ class _ScoreBrowserState extends State<ScoreBrowser> {
     required Future<Uint8List> Function() read,
     int index = -1,
     String? path,
+    bool readOnly = false,
   }) async {
     if (_loading || !await _discardChanges() || !mounted) return;
     setState(() {
       _selectedIndex = index;
       _title = title;
       _path = path;
+      _readOnly = readOnly;
       _notelist = null;
       _loading = true;
       _status = 'Rendering $title...';
@@ -664,12 +687,14 @@ class _ScoreBrowserState extends State<ScoreBrowser> {
         pages: open,
         title: _title,
         path: _path,
+        readOnly: _readOnly,
         fontDir: _fontDir,
         zoom: _scale,
         onUnsavedChanged: (unsaved) => _unsaved = unsaved,
         onCommandsChanged: (commands) => _commands.value = commands,
         onSavedAs: (path) => setState(() {
           _path = path;
+          _readOnly = false;
           _title = _titleOf(path);
           _selectedIndex = -1;
           _status = _title;

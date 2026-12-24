@@ -49,6 +49,16 @@ Future<String?> askSavePath(
   );
 }
 
+/// Open a file in the application that the system has for it.
+Future<void> openInViewer(String path) async {
+  final (program, arguments) = Platform.isMacOS
+      ? ('/usr/bin/open', [path])
+      : Platform.isWindows
+      ? ('explorer', [path])
+      : ('xdg-open', [path]);
+  await Process.start(program, arguments);
+}
+
 /// Show one of the Mac's own dialogs with AppleScript. File names are arguments, never
 /// part of the script.
 Future<({bool worked, String? path})> _askMac(
