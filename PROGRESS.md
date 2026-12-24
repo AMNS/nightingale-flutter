@@ -62,13 +62,12 @@
 The version to match is the last of `develop` (15 June 2024, "to be build 52" of 6.0), from
 doc/DetailedVersionHistory_2012ToPresent.txt and a comparison of its resources with 5.6's.
 
-- [ ] MIDI: patches, pedal and pan when playing and in MIDI files; muted parts left out of MIDI
-      files; notes of the same number on a channel held until the last ends
-- [ ] The pedal's own symbols (GRSusPedalDown and Up); chord frame, MIDI pan and Space tools
+- [x] Pedal and pan when playing and in MIDI files, patches in MIDI files; muted parts left out of
+      them; the pedal's own symbols and the MIDI pan tool
+- [ ] The Space tool. (Chord frames are drawn with a font, Seville, that can't be included.)
 - [ ] Beams across staves or systems; new durations inside tuplets; beams for grace notes
 - [ ] Selecting and deleting tuplets, octave signs and beams
 - [ ] The Clipboard and Search Pattern windows
-- [ ] Extracted parts: the mean of 100 and the score's spacing; no names on later systems
 - [ ] Engraver settings: stem lengths, beam slope, spacing tables
 - [ ] N106, the file format of 6.0, which has room for the colours of notehead graphs
 - Left out: Combine Parts (by request); NoteScan and Finale ETF files, MIDI Map, the Test menu;
@@ -87,7 +86,7 @@ doc/DetailedVersionHistory_2012ToPresent.txt and a comparison of its resources w
 
 ### Deferred
 - **MIDI Export** — Works (`src/midi/export.rs`), with the pitches, velocities and tempi that
-  are played. Channels are staff numbers, not the parts' channels as in OG.
+  are played, and a track for each staff.
 - **Cross-Platform** — Linux/Windows builds (Phase C)
 
 ---

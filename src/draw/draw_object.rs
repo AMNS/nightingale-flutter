@@ -2124,6 +2124,9 @@ pub fn draw_graphic(
         x if x == GraphicType::GrRehearsal as u8 => GraphicType::GrRehearsal,
         x if x == GraphicType::GrChordSym as u8 => GraphicType::GrChordSym,
         x if x == GraphicType::GrMidiPatch as u8 => GraphicType::GrMidiPatch,
+        x if x == GraphicType::GrMidiPan as u8 => GraphicType::GrMidiPan,
+        x if x == GraphicType::GrSusPedalDown as u8 => GraphicType::GrSusPedalDown,
+        x if x == GraphicType::GrSusPedalUp as u8 => GraphicType::GrSusPedalUp,
         _ => return, // Skip remaining unimplemented types
     };
 
@@ -2141,6 +2144,10 @@ pub fn draw_graphic(
     let text = if gtype == GraphicType::GrChordSym {
         normalized_cs = normalize_chord_symbol(raw_text);
         normalized_cs.as_str()
+    } else if gtype == GraphicType::GrSusPedalDown {
+        "\u{b0}" // 0xA1 in Mac Roman
+    } else if gtype == GraphicType::GrSusPedalUp {
+        "*"
     } else {
         raw_text.trim_end_matches(['\x7f', '\0'])
     };
@@ -2220,8 +2227,13 @@ pub fn draw_graphic(
 
     // Determine font from text style or GRAPHIC's own fields
     // Mac fontStyle bits: 0=normal, bit0=bold, bit1=italic, bit2=underline, etc.
-    let is_sonata = is_sonata_font(gfx, score);
-    let font = resolve_graphic_font(gfx, score, &gtype, line_space);
+    let is_pedal = matches!(
+        gtype,
+        GraphicType::GrSusPedalDown | GraphicType::GrSusPedalUp
+    );
+    let is_sonata = is_pedal || is_sonata_font(gfx, score);
+    let mut font = resolve_graphic_font(gfx, score, &gtype, line_space);
+    font.italic |= gtype == GraphicType::GrMidiPan;
 
     // If the original font is a Sonata-compatible music font, render each character
     // as a SMuFL music glyph rather than as text. Sonata/Briard/etc. music fonts use
@@ -2454,8 +2466,11 @@ fn resolve_graphic_font(
     use crate::defs::FONT_THISITEMONLY;
 
     let style_idx = match gtype {
-        // This is the patch.
-        crate::obj_types::GraphicType::GrMidiPatch => FONT_THISITEMONLY as usize,
+        // This is the patch or the setting.
+        crate::obj_types::GraphicType::GrMidiPatch
+        | crate::obj_types::GraphicType::GrMidiPan
+        | crate::obj_types::GraphicType::GrSusPedalDown
+        | crate::obj_types::GraphicType::GrSusPedalUp => FONT_THISITEMONLY as usize,
         _ => gfx.info as usize,
     };
 
@@ -2527,7 +2542,8 @@ fn is_sonata_font(gfx: &crate::obj_types::Graphic, score: &InterpretedScore) -> 
     use super::draw_utils::is_music_font_name;
     use crate::defs::FONT_THISITEMONLY;
 
-    if gfx.graphic_type == crate::obj_types::GraphicType::GrMidiPatch as i8 {
+    use crate::obj_types::GraphicType::{GrMidiPan, GrMidiPatch};
+    if [GrMidiPatch as i8, GrMidiPan as i8].contains(&gfx.graphic_type) {
         return false;
     }
     let style_idx = gfx.info as usize;

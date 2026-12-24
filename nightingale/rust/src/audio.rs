@@ -191,8 +191,8 @@ fn build<T: SizedSample + FromSample<f32>>(
     let channels = config.channels.max(1) as usize;
     let mut player = Player::new(config.sample_rate.0);
     let mut number = 0;
-    // The same for all channels
-    let mut samples = vec![0.0f32; 8192];
+    // Left and right
+    let mut samples = vec![[0.0f32; 2]; 8192];
     let for_errors = shared.clone();
     device.build_output_stream(
         config,
@@ -206,8 +206,16 @@ fn build<T: SizedSample + FromSample<f32>>(
             for out in out.chunks_mut(samples.len() * channels) {
                 let samples = &mut samples[..out.len() / channels];
                 player.render(samples);
-                for (frame, sample) in out.chunks_mut(channels).zip(samples) {
-                    frame.fill(T::from_sample(*sample));
+                for (frame, [left, right]) in out.chunks_mut(channels).zip(samples) {
+                    match frame {
+                        [one] => *one = T::from_sample((*left + *right) / 2.0),
+                        [l, r, others @ ..] => {
+                            *l = T::from_sample(*left);
+                            *r = T::from_sample(*right);
+                            others.fill(T::from_sample(0.0));
+                        }
+                        [] => {}
+                    }
                 }
             }
             match player.position() {

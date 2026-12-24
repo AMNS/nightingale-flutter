@@ -9,7 +9,7 @@ use crate::basic_types::Link;
 use crate::duration::code_to_l_dur;
 use crate::edit::NoteRef;
 use crate::ngl::interpret::{InterpretedScore, ObjData};
-use crate::obj_types::{ANote, PartInfo, Tempo};
+use crate::obj_types::{ANote, Graphic, GraphicType, PartInfo, Tempo};
 use std::collections::HashSet;
 
 /// `config.defaultTempoMM`, in quarter notes per minute.
@@ -45,6 +45,45 @@ pub struct PlayedNote {
     /// MIDI note number.
     pub key: u8,
     pub velocity: u8,
+    /// MIDI channel, from 0
+    pub channel: u8,
+}
+
+/// A MIDI controller or program, from a Graphic
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Control {
+    /// The sustain pedal goes down, or up again.
+    Pedal(bool),
+    /// From 0 for the left to 127
+    Pan(u8),
+    /// From 0, one less than what OG shows
+    Patch(u8),
+}
+
+impl Control {
+    /// `IsPedalDown`, `IsMIDIPan` and so on
+    pub(crate) fn of(g: &Graphic) -> Option<Self> {
+        let is = |kind: GraphicType| g.graphic_type == kind as i8;
+        if is(GraphicType::GrSusPedalDown) {
+            Some(Self::Pedal(true))
+        } else if is(GraphicType::GrSusPedalUp) {
+            Some(Self::Pedal(false))
+        } else if is(GraphicType::GrMidiPan) {
+            Some(Self::Pan(g.info.clamp(0, 127) as u8))
+        } else if is(GraphicType::GrMidiPatch) {
+            Some(Self::Patch(g.info.clamp(1, 128) as u8 - 1))
+        } else {
+            None
+        }
+    }
+}
+
+/// When a controller changes, on what channel
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct PlayedControl {
+    pub start: f64,
+    pub channel: u8,
+    pub control: Control,
 }
 
 /// A sync that is played, and when.
@@ -57,6 +96,8 @@ pub struct PlayedSync {
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Performance {
     pub notes: Vec<PlayedNote>,
+    /// In the order they happen
+    pub controls: Vec<PlayedControl>,
     pub syncs: Vec<PlayedSync>,
 }
 
@@ -70,6 +111,9 @@ impl Performance {
         }
         for sync in &mut self.syncs {
             sync.start *= scale;
+        }
+        for control in &mut self.controls {
+            control.start *= scale;
         }
         self
     }
@@ -102,9 +146,12 @@ pub(crate) struct Settings {
     /// Whether each part has its own velocity.
     pub(crate) poly_timbral: bool,
     pub(crate) velocity: i32,
+    /// For all, unless each part has its own
+    pub(crate) channel: i16,
 }
 
-/// Offset of `velocity`
+/// Offsets of `channel` and `velocity`
+const CHANNEL: usize = 278;
 const VELOCITY: usize = 280;
 
 pub(crate) fn set_settings(score: &mut InterpretedScore, new: &Settings) {
@@ -129,10 +176,21 @@ pub(crate) fn settings(score: &InterpretedScore) -> Settings {
         velocity: raw
             .get(VELOCITY..VELOCITY + 2)
             .map_or(0, |b| i16::from_be_bytes([b[0], b[1]]) as i32),
+        channel: raw
+            .get(CHANNEL..CHANNEL + 2)
+            .map_or(1, |b| i16::from_be_bytes([b[0], b[1]])),
     }
 }
 
-fn part_of(score: &InterpretedScore, staffn: i8) -> Option<&PartInfo> {
+/// `UseMIDIChannel`, but from 0
+pub(super) fn channel(score: &InterpretedScore, staffn: i8) -> u8 {
+    let settings = settings(score);
+    let part = part_of(score, staffn).filter(|_| settings.poly_timbral);
+    let channel = part.map_or(settings.channel, |p| p.channel as i16);
+    channel.clamp(1, 16) as u8 - 1
+}
+
+pub(super) fn part_of(score: &InterpretedScore, staffn: i8) -> Option<&PartInfo> {
     // The first is not a part.
     let mut parts = score.part_infos.iter();
     parts.find(|p| p.first_staff > 0 && (p.first_staff..=p.last_staff).contains(&staffn))
@@ -155,10 +213,11 @@ pub(super) fn key(score: &InterpretedScore, note: &ANote) -> u8 {
     sounding(score, note.header.staffn, note.note_num as i16)
 }
 
-/// The velocity to play a note with, not counting its modifiers.
-pub(super) fn velocity(score: &InterpretedScore, note: &ANote) -> u8 {
+/// The velocity to play a note with, not counting its modifiers. `balance` is whether to count
+/// its part's.
+pub(super) fn velocity(score: &InterpretedScore, note: &ANote, balance: bool) -> u8 {
     let settings = settings(score);
-    let part = part_of(score, note.header.staffn).filter(|_| settings.poly_timbral);
+    let part = part_of(score, note.header.staffn).filter(|_| balance && settings.poly_timbral);
     let velocity =
         settings.velocity + note.on_velocity as i32 + part.map_or(0, |p| p.part_velocity as i32);
     velocity.clamp(1, 127) as u8
@@ -286,12 +345,20 @@ pub fn perform(
     let mut next_tempo = None;
     // When the first note is
     let mut offset = None;
+    // Controllers wait for the next sync that is played.
+    let mut waiting: Vec<(u8, Control)> = Vec::new();
 
     for obj in score.walk() {
         started |= obj.index == from;
         match &obj.data {
             ObjData::Measure(m) => measure = m.l_time_stamp.max(0) as i64,
             ObjData::Tempo(t) => next_tempo = time_scale(t).or(next_tempo),
+            ObjData::Graphic(g) if g.ext_header.staffn > 0 => {
+                // Patches are in effect before where it starts too.
+                let control = Control::of(g);
+                let control = control.filter(|c| started || matches!(c, Control::Patch(_)));
+                waiting.extend(control.map(|c| (channel(score, g.ext_header.staffn), c)));
+            }
             ObjData::Sync(s) => {
                 let start = measure + s.time_stamp as i64;
                 if let Some(scale) = next_tempo.take() {
@@ -319,6 +386,17 @@ pub fn perform(
                     start: start_ms - offset,
                     sync,
                 });
+                // OG has a pedal go down before another goes up, so that on one note, that is
+                // the end of it.
+                waiting.sort_by_key(|c| c.1 == Control::Pedal(true));
+                let controls = waiting.drain(..);
+                result
+                    .controls
+                    .extend(controls.map(|(channel, control)| PlayedControl {
+                        start: start_ms - offset,
+                        channel,
+                        control,
+                    }));
                 for (_, note) in notes {
                     // UseMIDINoteNum
                     if note.tied_l || note.on_velocity == 0 {
@@ -333,7 +411,8 @@ pub fn perform(
                         // later are not known yet.
                         end: end as f64,
                         key: key(score, note),
-                        velocity: (velocity(score, note) as i32 + louder).clamp(1, 127) as u8,
+                        channel: channel(score, note.header.staffn),
+                        velocity: (velocity(score, note, true) as i32 + louder).clamp(1, 127) as u8,
                     });
                 }
             }

@@ -66,7 +66,7 @@ fn test_export_all_fixtures_to_midi() {
         };
 
         // Export to MIDI
-        let midi_bytes = export::export_to_midi(&score);
+        let midi_bytes = export::export_to_midi(&score, None);
 
         // Write .mid file
         let midi_path = output_dir.join(format!("{}.mid", fixture_name));

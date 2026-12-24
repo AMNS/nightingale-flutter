@@ -57,8 +57,7 @@ fn every_note_is_played_once_and_in_order() {
         assert!(in_order, "{name}");
         assert!(played.notes.iter().all(|n| n.end >= n.start), "{name}");
         // A MIDI file has the same notes.
-        let mut exporter = MidiExporter::new();
-        exporter.export(score);
+        let exporter = MidiExporter::of(score, None);
         let mut keys: Vec<u8> = played.notes.iter().map(|n| n.key).collect();
         keys.sort();
         let mut exported = exporter.keys();
@@ -221,12 +220,12 @@ fn pitches(score: &InterpretedScore) -> HashMap<Link, Vec<u8>> {
 fn render(notes: &[PlayedNote], seconds: f64) -> Vec<f32> {
     let mut player = Player::new(RATE);
     player.handle(Request::Play(Sequence::new(notes)));
-    let mut all = vec![0.0; (seconds * RATE as f64) as usize];
+    let mut all = vec![[0.0; 2]; (seconds * RATE as f64) as usize];
     // The speakers ask for a few hundred samples at a time.
     for part in all.chunks_mut(441) {
         player.render(part);
     }
-    all
+    all.iter().map(|s| s[0]).collect()
 }
 
 fn strength(samples: &[f32], frequency: f64) -> f64 {
@@ -272,33 +271,34 @@ fn the_player_says_where_it_is_and_stops() {
         end,
         key: 69,
         velocity: 80,
+        channel: 0,
     };
     let mut player = Player::new(1000);
     assert!(player.is_silent() && player.position().is_none());
     let notes = [note(0.0, 100.0), note(100.0, 200.0), note(200.0, 200.0)];
     player.handle(Request::Play(Sequence::new(&notes)));
     assert_eq!(player.position(), Some(0.0));
-    player.render(&mut [0.0; 150]);
+    player.render(&mut [[0.0; 2]; 150]);
     assert_eq!(player.position(), Some(150.0));
-    player.render(&mut [0.0; 60]);
+    player.render(&mut [[0.0; 2]; 60]);
     assert_eq!(player.position(), None);
-    player.render(&mut [0.0; 1000]);
+    player.render(&mut [[0.0; 2]; 1000]);
     assert!(player.is_silent());
 
     player.handle(Request::Play(Sequence::new(&[note(0.0, 1e9)])));
-    player.render(&mut [0.0; 100]);
+    player.render(&mut [[0.0; 2]; 100]);
     player.handle(Request::Stop);
     assert_eq!(player.position(), None);
-    player.render(&mut [0.0; 1000]);
+    player.render(&mut [[0.0; 2]; 1000]);
     assert!(player.is_silent());
 
     // A key that is heard while entering goes when another takes its place.
     player.handle(Request::Feedback(Some(60)));
     player.handle(Request::Feedback(Some(62)));
-    player.render(&mut [0.0; 100]);
+    player.render(&mut [[0.0; 2]; 100]);
     assert!(!player.is_silent());
     player.handle(Request::Feedback(None));
-    player.render(&mut [0.0; 1000]);
+    player.render(&mut [[0.0; 2]; 1000]);
     assert!(player.is_silent());
 }
 
