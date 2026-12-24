@@ -21,6 +21,9 @@ abstract final class Command {
   static const paste = 305;
   static const clear = 307;
   static const selectAll = 316;
+  static const respace = 515;
+  static const reformat = 516;
+  static const justify = 517;
   static const insertByPosition = 603;
   static const beam = 1102;
   static const tuplet = 1106;

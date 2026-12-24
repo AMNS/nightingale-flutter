@@ -5,8 +5,9 @@
 
 use nightingale_core::draw::draw_high_level::render_score;
 use nightingale_core::draw::draw_object::ENDING_LABELS;
-use nightingale_core::edit::editor::{Editor, MouseDrag, PasteProblem, PlayWhat};
+use nightingale_core::edit::editor::{Done, Editor, MouseDrag, PasteProblem, PlayWhat};
 use nightingale_core::edit::place::{self, PagePoint, PageRect};
+use nightingale_core::edit::reformat::Reformat;
 use nightingale_core::edit::select;
 use nightingale_core::edit::texts::{self, NewTempo, NewText, TextPlace};
 use nightingale_core::midi::export::export_to_midi;
@@ -49,6 +50,7 @@ pub struct PageRectDto {
 pub struct EditorStateDto {
     /// The page to redraw, counting from 0, or -1 for none.
     pub changed_page: i32,
+    pub page_count: i32,
     /// Text of an alert to show, or empty.
     pub alert: String,
     /// Where each thing that is selected is.
@@ -120,6 +122,7 @@ fn act(action: impl FnOnce(&mut Editor) -> Result<Option<usize>, String>) -> Edi
             Ok(Some(page)) => *page as i32,
             _ => -1,
         },
+        page_count: open.map_or(0, |e| e.page_count() as i32),
         alert: result.err().unwrap_or_default(),
         selection: open.map_or(Vec::new(), |e| {
             e.selection().into_iter().map(rect_dto).collect()
@@ -250,29 +253,119 @@ pub fn editor_cut() -> EditorStateDto {
     act(|e| e.cut())
 }
 
-/// What came of pasting.
+/// What came of something that may have to ask first.
 #[derive(Debug, Clone)]
-pub struct PasteResultDto {
+pub struct AskedDto {
     pub state: EditorStateDto,
-    /// Nothing was pasted yet: ask this, and if the answer is yes, paste with `pin`. Or
-    /// empty.
+    /// Nothing was done yet: ask this, and if the answer is yes, call the function again and
+    /// tell it so. Or empty.
     pub question: String,
+}
+
+fn act_or_ask(action: impl FnOnce(&mut Editor) -> Result<Done, PasteProblem>) -> AskedDto {
+    let (mut question, mut note) = (String::new(), String::new());
+    let mut state = act(|e| match action(e) {
+        Ok(done) => {
+            note = done.note;
+            Ok(done.page)
+        }
+        Err(PasteProblem::Alert(alert)) => Err(alert),
+        Err(PasteProblem::Ask(ask)) => {
+            question = ask;
+            Ok(None)
+        }
+    });
+    if state.alert.is_empty() {
+        state.alert = note;
+    }
+    AskedDto { state, question }
 }
 
 /// Paste what was last cut or copied in place of what is selected, or at the insertion
 /// point. With `pin`, if there are not staves enough below that, as low as it fits.
-pub fn editor_paste(pin: bool) -> PasteResultDto {
-    let mut question = String::new();
-    let state = act(|e| {
-        e.paste(pin).or_else(|problem| match problem {
-            PasteProblem::Alert(alert) => Err(alert),
-            PasteProblem::Ask(ask) => {
-                question = ask;
-                Ok(None)
-            }
+pub fn editor_paste(pin: bool) -> AskedDto {
+    act_or_ask(|e| {
+        let page = e.paste(pin)?;
+        Ok(Done {
+            page,
+            note: String::new(),
         })
-    });
-    PasteResultDto { state, question }
+    })
+}
+
+/// What `editor_reformat` would do something to.
+#[derive(Debug, Clone)]
+pub struct ReformatRangeDto {
+    pub title: String,
+    /// Whether the score's first system is among them, so the margin above it counts.
+    pub has_first: bool,
+    /// The extra margin at the top of the first page now, in points.
+    pub title_margin: i32,
+}
+
+#[flutter_rust_bridge::frb(sync)]
+pub fn editor_reformat_range() -> Option<ReformatRangeDto> {
+    let range = editor().as_ref()?.reformat_range()?;
+    Some(ReformatRangeDto {
+        title: range.title,
+        has_first: range.has_first,
+        title_margin: range.title_margin as i32,
+    })
+}
+
+/// What the Reformat dialog asks. See `reformat::Reformat`.
+#[derive(Debug, Clone)]
+pub struct ReformatDto {
+    pub systems: bool,
+    /// 0 for as many as fit.
+    pub measures: i32,
+    pub exactly: bool,
+    pub justify: bool,
+    /// 0 for as many as fit.
+    pub systems_per_page: i32,
+    pub title_margin: i32,
+}
+
+/// Rearrange the systems with anything selected. `anyway` is the answer to the question.
+pub fn editor_reformat(how: ReformatDto, anyway: bool) -> AskedDto {
+    let limit = |n: i32| (n > 0).then_some(n.min(999) as i16);
+    let how = Reformat {
+        systems: how.systems,
+        measures: limit(how.measures),
+        exactly: how.exactly,
+        justify: how.justify,
+        systems_per_page: limit(how.systems_per_page),
+        title_margin: how.title_margin.clamp(0, 127) as i16,
+    };
+    act_or_ask(|e| e.reformat(&how, anyway))
+}
+
+/// Stretch or squeeze the systems with anything selected to fill their staves.
+pub fn editor_justify(anyway: bool) -> AskedDto {
+    act_or_ask(|e| e.justify(anyway))
+}
+
+/// The narrowest and widest spacing of the measures with anything selected, in percent of
+/// normal.
+#[derive(Debug, Clone)]
+pub struct SpacingDto {
+    pub least: i32,
+    pub most: i32,
+}
+
+#[flutter_rust_bridge::frb(sync)]
+pub fn editor_spacing() -> Option<SpacingDto> {
+    let (least, most) = editor().as_ref()?.spacing()?;
+    Some(SpacingDto {
+        least: least as i32,
+        most: most as i32,
+    })
+}
+
+/// Give the measures with anything selected `percent` of normal spacing, from 10 to 500.
+/// `reformat` is the answer to the question.
+pub fn editor_respace(percent: i32, reformat: bool) -> AskedDto {
+    act_or_ask(|e| e.respace(percent.clamp(10, 500) as i16, reformat))
 }
 
 pub fn editor_undo() -> EditorStateDto {

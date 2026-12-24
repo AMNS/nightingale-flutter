@@ -10,6 +10,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'compare_screen.dart' show rgbaToImage;
 import 'file_dialogs.dart';
+import 'layout_dialogs.dart';
 import 'menus.dart';
 import 'score_page.dart';
 import 'sign_dialogs.dart';
@@ -173,6 +174,7 @@ class _ScoreEditorState extends State<ScoreEditor>
   final Map<int, _PageImage> _images = {};
   EditorStateDto _state = const EditorStateDto(
     changedPage: -1,
+    pageCount: 0,
     alert: '',
     selection: [],
     canPaste: false,
@@ -214,6 +216,7 @@ class _ScoreEditorState extends State<ScoreEditor>
   TextStyleDto? _textStyle;
   static bool _barline = true;
   static bool _alwaysBarline = false;
+  static ReformatChoice _reformat = const ReformatChoice();
   bool _byPosition = false;
 
   /// The last action asked for. The next one starts when it is done.
@@ -255,6 +258,11 @@ class _ScoreEditorState extends State<ScoreEditor>
       Command.paste: MenuCommand(_state.canPaste ? _paste : null),
       Command.clear: MenuCommand(when(selected, editorDelete)),
       Command.selectAll: MenuCommand(when(true, editorSelectAll)),
+      Command.respace: MenuCommand(_respace),
+      Command.reformat: MenuCommand(_askAndReformat),
+      Command.justify: MenuCommand(
+        () => _askThen((yes) => editorJustify(anyway: yes)),
+      ),
       Command.insertByPosition: MenuCommand(
         () => _setByPosition(!_byPosition),
         checked: _byPosition,
@@ -427,6 +435,10 @@ class _ScoreEditorState extends State<ScoreEditor>
     );
   }
 
+  /// Reformatting changes how many there are.
+  int get _pageCount =>
+      _state.pageCount > 0 ? _state.pageCount : widget.pages.count;
+
   void _goToSelection() {
     final at = _state.selection.firstOrNull ?? _state.caret;
     if (at != null) _scrollTo(at.page, at.top);
@@ -435,7 +447,7 @@ class _ScoreEditorState extends State<ScoreEditor>
   Future<void> _goToPage() async {
     final page = await showDialog<int>(
       context: context,
-      builder: (_) => _GoToDialog(count: widget.pages.count),
+      builder: (_) => _GoToDialog(count: _pageCount),
     );
     if (page != null) _scrollTo(page - 1, 0);
     _focus.requestFocus();
@@ -601,15 +613,18 @@ class _ScoreEditorState extends State<ScoreEditor>
   }
 
   /// Paste, after asking if there are too few staves below the insertion point.
-  Future<void> _paste() async {
+  Future<void> _paste() => _askThen((yes) => editorPaste(pin: yes));
+
+  /// Do something that may have to ask first: then it is asked again, with the answer yes.
+  Future<void> _askThen(Future<AskedDto> Function(bool yes) action) async {
     var question = '';
-    Future<EditorStateDto> paste({required bool pin}) async {
-      final result = await editorPaste(pin: pin);
+    Future<EditorStateDto> run({required bool yes}) async {
+      final result = await action(yes);
       question = result.question;
       return result.state;
     }
 
-    await _act(() => paste(pin: false));
+    await _act(() => run(yes: false));
     if (question.isEmpty || !mounted) return;
     final yes = await showDialog<bool>(
       context: context,
@@ -628,7 +643,45 @@ class _ScoreEditorState extends State<ScoreEditor>
         ],
       ),
     );
-    if (yes ?? false) await _act(() => paste(pin: true));
+    if (yes ?? false) await _act(() => run(yes: true));
+    _focus.requestFocus();
+  }
+
+  Future<void> _respace() async {
+    // Not until what was done before is there.
+    await _last;
+    final now = mounted ? editorSpacing() : null;
+    if (now == null) return;
+    final percent = await askSpacing(context, least: now.least, most: now.most);
+    if (percent != null && mounted) {
+      await _askThen((yes) => editorRespace(percent: percent, reformat: yes));
+    }
+    _focus.requestFocus();
+  }
+
+  Future<void> _askAndReformat() async {
+    await _last;
+    final range = mounted ? editorReformatRange() : null;
+    if (range == null) return;
+    final choice = await askReformat(
+      context,
+      title: range.title,
+      titleMargin: range.hasFirst ? range.titleMargin : null,
+      last: _reformat,
+    );
+    if (choice != null && mounted) {
+      _reformat = choice;
+      final how = ReformatDto(
+        systems: choice.systems,
+        measures: choice.limitMeasures ? choice.measures : 0,
+        exactly: choice.exactly,
+        justify: choice.justify,
+        systemsPerPage: choice.limitSystems ? choice.systemsPerPage : 0,
+        titleMargin: choice.titleMargin,
+      );
+      await _askThen((yes) => editorReformat(how: how, anyway: yes));
+    }
+    _focus.requestFocus();
   }
 
   /// Save in the file the score is from, or ask where.
@@ -1116,7 +1169,7 @@ class _ScoreEditorState extends State<ScoreEditor>
             child: ListView.builder(
               controller: _scroll,
               padding: const EdgeInsets.symmetric(vertical: _pageMargin),
-              itemCount: widget.pages.count,
+              itemCount: _pageCount,
               itemExtent: size.height + _pageGap,
               itemBuilder: (context, index) => _WhileShown(
                 key: ValueKey(index),
