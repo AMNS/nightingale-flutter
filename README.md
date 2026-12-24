@@ -104,7 +104,7 @@ make run
 This installs `flutter_rust_bridge_codegen` if it is missing, gets the Dart packages,
 generates the Dart side of the Rust API when it is out of date, and starts the app
 (`nightingale/`). `make help` lists the other commands. On Linux, building needs
-`libasound2-dev` for sound, besides what Flutter needs.
+`libasound2-dev` for sound and MIDI keyboards, besides what Flutter needs.
 
 What is in `nightingale/lib/src/rust/` is made from `nightingale/rust/src/api/` by
 `make bindings`, and is not in git.

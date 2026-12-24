@@ -12,7 +12,6 @@ use nightingale_core::edit::form::{Field, Form, Kind};
 use nightingale_core::edit::pitches::Change;
 use nightingale_core::edit::place::{self, PagePoint, PageRect};
 use nightingale_core::edit::reformat::Reformat;
-use nightingale_core::edit::select;
 use nightingale_core::edit::texts::{self, NewTempo, NewText, TextPlace};
 use nightingale_core::midi::export::export_to_midi;
 use nightingale_core::midi::import::{is_midi, MidiFile};
@@ -30,7 +29,7 @@ use std::sync::atomic::{AtomicI32, Ordering};
 use std::sync::{Mutex, MutexGuard};
 
 use super::score::load_fonts_for_bitmap;
-use crate::audio;
+use crate::{audio, keyboard};
 
 /// The hairpins, from `DynamicType`.
 const DIM: i8 = 22;
@@ -89,6 +88,8 @@ pub struct EditorStateDto {
     pub names: Vec<CommandNameDto>,
     pub can_undo: bool,
     pub can_redo: bool,
+    /// What to show while Step Record is going on, or empty.
+    pub recording: String,
     /// There are changes that have not been saved.
     pub unsaved: bool,
 }
@@ -178,6 +179,7 @@ fn act(action: impl FnOnce(&mut Editor) -> Result<Option<usize>, String>) -> Edi
         }),
         can_undo: open.is_some_and(|e| e.can_undo()),
         can_redo: open.is_some_and(|e| e.can_redo()),
+        recording: open.map_or(String::new(), |e| e.step_message().to_string()),
         unsaved: open.is_some_and(|e| e.is_changed()),
     }
 }
@@ -1226,6 +1228,77 @@ pub fn editor_select_played(link: i32, selected_only: bool) -> EditorStateDto {
     act(|e| {
         e.select_played(link as _, selected_only);
         Ok(None)
+    })
+}
+
+/// Listen to the MIDI keyboards. Returns the text of an alert if there are none, or empty.
+#[flutter_rust_bridge::frb(sync)]
+pub fn open_keyboard() -> String {
+    keyboard::open().err().unwrap_or_default()
+}
+
+#[flutter_rust_bridge::frb(sync)]
+pub fn close_keyboard() {
+    keyboard::close();
+}
+
+/// Begin Step Record, after `open_keyboard`, with the duration of this tool. With `merge`, it
+/// goes with the notes that are there already, and otherwise before them.
+pub fn editor_step_start(merge: bool, tool: i32) -> AskedDto {
+    act_or_ask(|e| e.start_step(merge, tool_for(tool).map(|t| t.kind)))
+}
+
+/// Whether there is something for `editor_step_play` to do.
+#[flutter_rust_bridge::frb(sync)]
+pub fn editor_step_waiting() -> bool {
+    keyboard::has_messages() || editor().as_ref().is_some_and(|e| e.step_is_waiting())
+}
+
+/// Enter what was played since the last time.
+pub fn editor_step_play() -> AskedDto {
+    let (now, messages) = keyboard::take();
+    act_or_ask(|e| e.step_midi(now, &messages))
+}
+
+/// A key of the computer's keyboard: space, period or Escape. Notes and rests are given as
+/// `tool`.
+pub fn editor_step_key(character: String, tool: i32) -> AskedDto {
+    // What was played before it comes first.
+    let (now, messages) = keyboard::take();
+    act_or_ask(|e| {
+        let played = e.step_midi(now, &messages)?;
+        let done = match character.as_str() {
+            " " => e.step_lengthen()?,
+            "." => e.step_dot()?,
+            "\u{1b}" => {
+                e.step_pause();
+                Done::default()
+            }
+            _ => {
+                if let Some(tool) = tool_for(tool) {
+                    e.step_tool(tool.kind);
+                }
+                Done::default()
+            }
+        };
+        Ok(if done == Done::default() {
+            played
+        } else {
+            done
+        })
+    })
+}
+
+/// End Step Record, and select what was recorded.
+pub fn editor_step_stop() -> AskedDto {
+    let (now, messages) = keyboard::take();
+    act_or_ask(|e| {
+        let played = e.step_midi(now, &messages)?;
+        // It may have reached the limit.
+        match e.is_stepping() {
+            true => e.stop_step(),
+            false => Ok(played),
+        }
     })
 }
 

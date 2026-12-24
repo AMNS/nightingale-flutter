@@ -18,19 +18,21 @@ use crate::render::text_width::text_width;
 /// Between the left, middle and right part of a header or footer: `HEADERFOOTER_DELIM_CHAR`.
 pub const DELIMITER: char = '\u{1}';
 
+/// The headers, unless they are of a version whose settings are not known.
+pub fn read_headers(score: &InterpretedScore) -> Option<(DocumentHeader, ScoreHeader)> {
+    let raw = score.score_header_raw.as_deref();
+    let raw = raw.filter(|h| h.len() == SCORE_HDR_SIZE_N105)?;
+    let doc = score.doc_header_raw.as_deref()?;
+    let header = ScoreHeader::from_n105_bytes(raw).ok()?;
+    Some((DocumentHeader::from_n105_bytes(doc).ok()?, header))
+}
+
 /// Change the headers, and take over what they say then.
 pub fn change_headers(
     score: &mut InterpretedScore,
     change: impl FnOnce(&mut DocumentHeader, &mut ScoreHeader),
 ) -> Result<(), EditError> {
-    let raw = score.score_header_raw.as_deref();
-    let raw = raw.filter(|h| h.len() == SCORE_HDR_SIZE_N105);
-    let doc = score.doc_header_raw.as_deref();
-    let read = raw.zip(doc).and_then(|(raw, doc)| {
-        let header = ScoreHeader::from_n105_bytes(raw).ok()?;
-        Some((DocumentHeader::from_n105_bytes(doc).ok()?, header))
-    });
-    let (mut doc, mut header) = read.ok_or(EditError::OldHeader)?;
+    let (mut doc, mut header) = read_headers(score).ok_or(EditError::OldHeader)?;
     change(&mut doc, &mut header);
     score.doc_header_raw = Some(pack_document_header_n105(&doc));
     score.score_header_raw = Some(pack_score_header_n105(&header));

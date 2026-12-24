@@ -16,6 +16,7 @@ mod preferences;
 mod quick;
 mod search;
 mod settings;
+mod step;
 mod systems;
 mod view;
 
@@ -158,6 +159,8 @@ pub struct Editor {
     master: Option<Master>,
     /// What is selected in Work on Page Format, while that is on
     format: Option<format::Format>,
+    /// Step Record, while it is going on
+    step: Option<step::Step>,
 }
 
 /// The voice looked at.
@@ -206,6 +209,7 @@ impl Editor {
             path: None,
             master: None,
             format: None,
+            step: None,
         })
     }
 
@@ -275,7 +279,7 @@ impl Editor {
     }
 
     pub fn score(&self) -> &InterpretedScore {
-        self.session.score()
+        self.stepped_score().unwrap_or(self.session.score())
     }
 
     /// The command to go on with after the one just done, if any.
@@ -295,6 +299,7 @@ impl Editor {
     pub fn is_changed(&self) -> bool {
         self.saved_at != Some(self.undo_pages.len())
             || self.master.as_ref().is_some_and(|m| m.is_changed())
+            || self.step.as_ref().is_some_and(|s| s.any())
     }
 
     /// How many pages the score has.
@@ -882,7 +887,8 @@ impl Editor {
 
     /// Where the insertion point is, if there is one to show.
     pub fn caret(&self) -> Option<PageRect> {
-        let caret = self.caret.filter(|_| self.selected.is_empty())?;
+        let caret = self.caret.filter(|_| self.selected.is_empty());
+        let caret = self.step_caret().or(caret)?;
         place::caret_rect(self.score(), caret.before, caret.staffn)
     }
 

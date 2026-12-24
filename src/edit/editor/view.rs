@@ -11,7 +11,7 @@ use crate::edit::{note_at, MarkRef};
 use crate::ngl::interpret::{InterpretedScore, ObjData};
 
 /// Where the score header has `colorVoices`, `showInvis` and `showDurProb`
-const FLAGS: usize = 1595;
+const FLAGS: usize = 1594;
 /// VOICEINFO's `relVoice` has 5 bits.
 const MOST_VOICES: i8 = 31;
 
