@@ -1,0 +1,329 @@
+//! The Master Page and Work on Page Format, on the sample scores.
+
+use super::clipboard_tests::faults;
+use super::editor::commands::code;
+use super::editor::{Editor, MouseDrag, Picture};
+use super::master::Master;
+use super::place::{PagePoint, PageRect};
+use super::reformat_tests::bad_structure;
+use super::sign_tests::contradictions;
+use super::view_tests::editors;
+use crate::draw::render_score;
+use crate::ngl::interpret::{InterpretedScore, ObjData};
+use crate::ngl::writer::NglWriter;
+use crate::render::{CommandRenderer, RenderCommand};
+use crate::ui::tools::ToolKind;
+
+const MASTER: i32 = 501;
+const FORMAT: i32 = 502;
+
+fn drawn(score: &InterpretedScore) -> Vec<RenderCommand> {
+    let mut r = CommandRenderer::new();
+    render_score(score, &mut r);
+    r.commands().to_vec()
+}
+
+/// Pitch, duration, voice and staff of all notes and rests
+fn notes(score: &InterpretedScore) -> Vec<(u8, i8, i8, i8)> {
+    let syncs = score.walk().filter(|o| matches!(o.data, ObjData::Sync(_)));
+    let notes = syncs.flat_map(|o| {
+        let mut here: Vec<_> = score.get_notes(o.header.first_sub_obj).to_vec();
+        here.sort_by_key(|n| (n.header.staffn, n.voice, n.yd));
+        here
+    });
+    notes
+        .map(|n| (n.note_num, n.header.sub_type, n.voice, n.header.staffn))
+        .collect()
+}
+
+/// The score is as sound as it was, and the same once it has been saved.
+fn check(what: &str, old: &InterpretedScore, new: &InterpretedScore) {
+    let worse = faults(new).len() > faults(old).len();
+    assert!(!worse, "{what}: {:?}", faults(new));
+    let bad = bad_structure(new);
+    assert!(bad.len() <= bad_structure(old).len(), "{what}: {bad:?}");
+    let odd = contradictions(new);
+    assert!(odd.len() <= contradictions(old).len(), "{what}: {odd:?}");
+    let staves = new.part_infos.last().unwrap().last_staff as usize;
+    for o in new.objects.iter() {
+        let key = &o.header.first_sub_obj;
+        let n = match &o.data {
+            ObjData::Staff(_) => new.staffs[key].len(),
+            ObjData::Measure(_) => new.measures[key].len(),
+            _ => continue,
+        };
+        assert_eq!((n, o.header.n_entries as usize), (staves, staves), "{what}");
+    }
+    let bytes = NglWriter::new().write_to_bytes(new).unwrap();
+    let again = Editor::open(&bytes).unwrap();
+    assert_eq!(drawn(again.score()), drawn(new), "{what}: saved");
+}
+
+/// After anything vertical has changed, systems go where the Master Page has them.
+fn laid_out(score: &InterpretedScore) -> InterpretedScore {
+    let mut m = Master::of(score).unwrap();
+    m.drag_staff(m.staves(), 32);
+    m.drag_staff(m.staves(), -32);
+    m.apply()
+}
+
+#[test]
+fn parts_come_and_go() {
+    let mut like_ours = 0;
+    for (name, e) in editors() {
+        let score = e.score();
+        let untouched = Master::of(score).unwrap();
+        assert!(!untouched.is_changed());
+        assert_eq!(drawn(&untouched.apply()), drawn(score), "{name}");
+        let same = laid_out(score);
+        like_ours += (drawn(&same) == drawn(score)) as i32;
+        let parts = score.part_infos.len() - 1;
+        for before in [None, Some(1), Some(parts)] {
+            for staves in [1, 2] {
+                let what = format!("{name} {before:?} {staves}");
+                let mut m = Master::of(score).unwrap();
+                if let Some(p) = before {
+                    let p = &score.part_infos[p];
+                    m.selected = (p.first_staff..=p.last_staff).collect();
+                }
+                if m.add_parts(2, staves).is_err() {
+                    continue;
+                }
+                let new = m.apply();
+                check(&what, score, &new);
+                assert_eq!(new.part_infos.len(), parts + 3, "{what}");
+                assert_eq!(notes(&new).len(), notes(score).len(), "{what}");
+                // The new parts are the last or just above the selected one.
+                let at = before.unwrap_or(parts + 1);
+                for _ in 0..2 {
+                    let p = m.score.part_infos[at].clone();
+                    m.selected = (p.first_staff..=p.last_staff).collect();
+                    assert_eq!(m.delete_question(), Ok(None), "{what}");
+                    m.delete_part();
+                }
+                let back = m.apply();
+                assert_eq!(notes(&back), notes(score), "{what}");
+                assert_eq!(drawn(&back), drawn(&same), "{what}");
+            }
+        }
+    }
+    assert!(like_ours > 25, "{like_ours}");
+}
+
+#[test]
+fn deleted_parts_take_only_their_notes() {
+    let mut deleted = 0;
+    for (name, e) in editors() {
+        let score = e.score();
+        for part in 1..score.part_infos.len() {
+            let what = format!("{name} {part}");
+            let mut m = Master::of(score).unwrap();
+            let p = &score.part_infos[part];
+            let staves = p.first_staff..=p.last_staff;
+            m.selected = staves.clone().collect();
+            let Ok(question) = m.delete_question() else {
+                assert_eq!(score.part_infos.len(), 2);
+                continue;
+            };
+            let pitches = |s: &InterpretedScore, but: std::ops::RangeInclusive<i8>| {
+                let all = notes(s).into_iter().filter(|n| !but.contains(&n.3));
+                all.map(|n| (n.0, n.1)).collect::<Vec<_>>()
+            };
+            let left = pitches(score, staves.clone());
+            assert!(question.is_some() || left.len() == notes(score).len());
+            m.delete_part();
+            let new = m.apply();
+            #[allow(clippy::reversed_empty_ranges)]
+            let none = 1..=0;
+            assert_eq!(pitches(&new, none), left, "{what}");
+            check(&what, score, &new);
+            deleted += 1;
+        }
+    }
+    assert!(deleted > 20, "{deleted}");
+}
+
+#[test]
+fn groups_and_sizes() {
+    let (mut grouped, mut split) = (0, 0);
+    for (name, e) in editors() {
+        let score = e.score();
+        let staves = score.part_infos.last().unwrap().last_staff;
+        let mut m = Master::of(score).unwrap();
+        m.selected = (1..=staves).collect();
+        if score.part_infos.len() > 2 && !m.has_group() {
+            m.group(2, true);
+            assert!(m.has_group());
+            check(&format!("{name} grouped"), score, &m.apply());
+            assert_ne!(drawn(&m.apply()), drawn(score));
+            m.ungroup();
+            assert!(!m.has_group());
+            check(&format!("{name} ungrouped"), score, &m.apply());
+            grouped += 1;
+        }
+        for p in score.part_infos.iter().skip(1) {
+            let mut m = Master::of(score).unwrap();
+            m.selected = (p.first_staff..=p.last_staff).collect();
+            if m.split_part().is_ok() {
+                check(&format!("{name} split"), score, &m.apply());
+                assert_eq!(notes(&m.apply()), notes(score));
+                split += 1;
+            }
+        }
+        let mut m = Master::of(score).unwrap();
+        let size = m.staff_size();
+        assert!(m.set_staff_size(8, true), "{name}");
+        check(&format!("{name} small"), score, &m.apply());
+        assert_eq!(m.staff_size(), 8);
+        // Smaller notes in the same places
+        assert!(size == 8 || drawn(&m.apply()) != drawn(score));
+        let mut m = Master::of(score).unwrap();
+        m.set_staff_lines(1, false, false);
+        check(&format!("{name} lines"), score, &m.apply());
+    }
+    assert!(grouped > 30 && split > 4, "{grouped} {split}");
+}
+
+fn at(x: f32, y: f32) -> PagePoint {
+    PagePoint { page: 0, x, y }
+}
+
+fn mouse(down: PagePoint, up: PagePoint) -> MouseDrag {
+    MouseDrag {
+        down,
+        up,
+        pitch_y: up.y,
+        accident: 0,
+        extend: false,
+        add: false,
+    }
+}
+
+fn arrow() -> &'static crate::ui::tools::Tool {
+    let tools = crate::ui::tools::palette().into_iter().flatten().flatten();
+    tools
+        .into_iter()
+        .find(|t| t.kind == ToolKind::Arrow)
+        .unwrap()
+}
+
+fn middle(r: &PageRect) -> PagePoint {
+    at((r.left + r.right) / 2.0, (r.top + r.bottom) / 2.0)
+}
+
+/// As the user does it: open it, select a part, add one, drag a staff and a margin, and
+/// leave.
+#[test]
+fn working_on_the_master_page() {
+    for (name, mut e) in editors() {
+        let before = drawn(e.score());
+        e.command(MASTER, false).unwrap();
+        assert_eq!((e.mode(), e.page_count()), (1, 1));
+        assert!(e.form(MASTER).is_none(), "nothing to ask yet");
+        let Picture::Master { systems, .. } = e.picture() else {
+            panic!()
+        };
+        assert!(systems >= 1);
+        let mut r = CommandRenderer::new();
+        e.picture().draw(&mut r);
+        assert!(r.commands().len() > 8);
+
+        // Nothing is selected, so it goes at the bottom.
+        let answers = ["1".to_string(), "1".to_string()];
+        if e.submit(901, &answers).is_err() {
+            continue;
+        }
+        let m = Master::of(e.score()).unwrap();
+        let (top, bottom) = m.staff(1).unwrap();
+        let [left, _, right, _] = m.system();
+        let on = at((left + right) as f32 / 32.0, (top + bottom) as f32 / 32.0);
+        e.click(arrow(), mouse(on, on)).unwrap();
+        let there = e.selection();
+        if there.is_empty() {
+            // The staff is so near the margin that this is a click on that.
+            assert!((on.y - m.margins.top as f32).abs() < 5.0, "{name}");
+            continue;
+        }
+        assert!(e.commands().contains(&902) && !e.commands().contains(&code::DOUBLE));
+        let down = at(on.x, on.y + 3.0);
+        let shown = e.drag_rect(on, down).unwrap();
+        assert!((shown.top - there[0].top - 3.0).abs() < 0.2, "{name}");
+        e.click(arrow(), mouse(on, down)).unwrap();
+        assert!((e.selection()[0].top - shown.top).abs() < 0.2, "{name}");
+        // The right margin, 10 points to the left
+        let edge = at(m.margins.right as f32 + 1.0, 400.0);
+        e.click(arrow(), mouse(edge, at(edge.x - 10.0, 400.0)))
+            .unwrap();
+
+        let form = e.form(MASTER).unwrap();
+        assert!(e.is_changed() && !e.can_undo());
+        assert_eq!(drawn(e.score()), before, "not until it is left");
+        let mut discard = Editor::open(&e.to_bytes().unwrap()).unwrap();
+        discard.command(MASTER, false).unwrap();
+        let old = e.score().clone();
+        e.submit(MASTER, &form.answers()).unwrap();
+        assert_eq!(e.mode(), 0);
+        assert_eq!(e.score().part_infos.len(), old.part_infos.len() + 1);
+        check(&name, &old, e.score());
+        e.undo();
+        assert_eq!(drawn(e.score()), before, "{name}");
+    }
+}
+
+/// Dragging and hiding staves, and showing them again
+#[test]
+fn working_on_page_format() {
+    let (mut moved, mut hidden) = (0, 0);
+    for (name, mut e) in editors() {
+        let old = e.score().clone();
+        e.command(FORMAT, false).unwrap();
+        assert_eq!(e.mode(), 2);
+        let system = old.walk().find_map(|o| match &o.data {
+            ObjData::System(s) => Some(s.system_rect),
+            _ => None,
+        });
+        let system = system.unwrap();
+        let y =
+            system.top as f32 / 16.0 + old.staffs[&first_staff(&old)][0].staff_top as f32 / 16.0;
+        let on = at((system.left + system.right) as f32 / 32.0, y + 3.0);
+        e.click(arrow(), mouse(on, on)).unwrap();
+        let there = e.selection();
+        assert_eq!(there.len(), 1, "{name}");
+        let shown = e.drag_rect(on, at(on.x, on.y + 4.0)).unwrap();
+        e.click(arrow(), mouse(on, at(on.x, on.y + 4.0))).unwrap();
+        check(&name, &old, e.score());
+        let p = middle(&shown);
+        e.click(arrow(), mouse(p, p)).unwrap();
+        assert_eq!(e.selection().len(), 1, "{name}");
+        moved += (e.selection()[0].top > there[0].top + 3.0) as i32;
+
+        if !e.commands().contains(&1301) {
+            continue;
+        }
+        let before = drawn(e.score());
+        if e.command(1301, true).is_err() {
+            continue;
+        }
+        check(&format!("{name} hidden"), &old, e.score());
+        assert_ne!(drawn(e.score()), before, "{name}");
+        let staff = first_staff(e.score());
+        let next = e.score().staffs[&staff]
+            .iter()
+            .find(|s| s.visible)
+            .unwrap()
+            .clone();
+        let top = system.top as f32 / 16.0 + next.staff_top as f32 / 16.0;
+        let on = at(on.x, top + 3.0);
+        e.click(arrow(), mouse(on, on)).unwrap();
+        assert!(e.commands().contains(&1302), "{name}");
+        e.command(1302, true).unwrap();
+        check(&format!("{name} shown"), &old, e.score());
+        hidden += 1;
+    }
+    assert!(moved > 20 && hidden > 10, "{moved} {hidden}");
+}
+
+fn first_staff(score: &InterpretedScore) -> crate::basic_types::Link {
+    let staff = score.walk().find(|o| matches!(o.data, ObjData::Staff(_)));
+    staff.unwrap().header.first_sub_obj
+}

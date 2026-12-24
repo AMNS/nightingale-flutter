@@ -1,5 +1,7 @@
 //! Menu commands that beam and flip notes, and that move measures and systems.
 
+use super::format::code as format;
+use super::master::code as master;
 use super::{truncated_note, Caret, Done, EditError, Editor, PasteProblem};
 use crate::basic_types::Link;
 use crate::edit::beaming::{self, CantBeam};
@@ -96,11 +98,18 @@ pub mod code {
 impl Editor {
     /// `FixMenus`: which of the commands that `command` knows can be done now.
     pub fn commands(&self) -> Vec<i32> {
+        match self.mode() {
+            1 => return self.master_commands(),
+            2 => return self.format_commands(),
+            _ => {}
+        }
         let can = self.can_move();
         let beamed = self.has_beamed();
         let notes = self.has_notes();
         let chord_symbols = !self.selected_chord_symbols().is_empty();
         let all = [
+            (master::MASTER_PAGE, true),
+            (format::PAGE_FORMAT, true),
             (code::PASTE_MERGE, self.can_merge()),
             (code::DOUBLE, !self.selected.is_empty()),
             (
@@ -179,6 +188,7 @@ impl Editor {
     /// What a menu command asks for before it does anything, if it does.
     pub fn form(&self, code: i32) -> Option<Form> {
         match code {
+            master::MASTER_PAGE | 901..=999 => self.master_form(code),
             code::DOUBLE => self.double_form(),
             code::ADD_SYSTEM => self.add_system_form(),
             code::FILL_EMPTY => self.fill_form(),
@@ -209,6 +219,7 @@ impl Editor {
     pub fn submit(&mut self, code: i32, answers: &[String]) -> Result<Done, PasteProblem> {
         let mut asked = Answers::new(answers);
         match code {
+            master::MASTER_PAGE | 901..=999 => self.master_submit(code, asked),
             code::ADD_SYSTEM => self.add_system(Some(match asked.choice() {
                 0 => Overflow::Page,
                 _ => Overflow::Score,
@@ -245,6 +256,10 @@ impl Editor {
     /// Do a menu command. `anyway` is the answer to its question, if it has one.
     pub fn command(&mut self, code: i32, anyway: bool) -> Result<Done, PasteProblem> {
         match code {
+            master::MASTER_PAGE | 901..=999 => self.master_command(code, anyway),
+            format::PAGE_FORMAT => self.toggle_format(),
+            format::HIDE => self.hide_staves(anyway),
+            format::SHOW => self.show_staves(anyway),
             code::PASTE_MERGE => self.paste_merge(anyway),
             code::CLEAR_SYSTEM => self.clear_system(),
             code::COPY_SYSTEM => {
@@ -308,6 +323,11 @@ impl Editor {
     pub fn checked(&self) -> Vec<i32> {
         let transposed = performance::is_transposed(self.score());
         let mut on = self.shown_specially();
+        match self.mode() {
+            1 => on.push(master::MASTER_PAGE),
+            2 => on.push(format::PAGE_FORMAT),
+            _ => {}
+        }
         on.extend(self.auto_respace.then_some(code::AUTO_RESPACE));
         on.extend(transposed.then_some(code::TRANSPOSED_SCORE));
         on

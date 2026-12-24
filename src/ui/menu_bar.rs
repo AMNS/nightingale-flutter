@@ -60,13 +60,23 @@ pub struct BarMenu {
     pub items: Vec<Item>,
 }
 
+/// The Master Page menu and that of Work on Page Format, which take the place of Play/Record
+/// while they are on.
+pub fn other_menus() -> Vec<BarMenu> {
+    menus(&[9, 13])
+}
+
 /// The menu bar.
 pub fn bar() -> Vec<BarMenu> {
+    menus(&BAR)
+}
+
+fn menus(ids: &[i16]) -> Vec<BarMenu> {
     let Ok(ui) = og_ui::load() else {
         return Vec::new();
     };
     let find = |id: i16| ui.menu.iter().find(|m| m.id == id);
-    let menus = BAR.iter().filter_map(|&id| find(id));
+    let menus = ids.iter().filter_map(|&id| find(id));
     menus
         .map(|m| BarMenu {
             title: m.title.clone(),

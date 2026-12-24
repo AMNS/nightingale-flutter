@@ -18,8 +18,8 @@ const SINGLE_BAR: i8 = 1;
 const TITLE_MARGIN: i16 = 36;
 /// Where the score header has `nstaves` and `voiceTab`, and how many voices there can be
 const N_STAVES: usize = 8;
-const VOICE_TAB: usize = 1636;
-const MAX_VOICES: usize = 100;
+pub(super) const VOICE_TAB: usize = 1636;
+pub(super) const MAX_VOICES: usize = 100;
 
 /// `CreatePartDoc`, for a part by its place in `part_infos`. With `percent`, it is respaced so
 /// and reformatted, as `ReformatPart` does.
@@ -37,7 +37,8 @@ pub fn extract(
     let staves = last - first + 1;
     score.heaps_raw = None;
 
-    drop_others(score, first, last);
+    let down = first - 1;
+    drop_staves(score, |s| (first..=last).contains(&s), |s| s - down, true);
     let mut only = info;
     (only.first_staff, only.last_staff) = (1, staves);
     for parts in [&mut score.part_infos, &mut score.master_part_infos] {
@@ -87,11 +88,14 @@ fn all_measures(score: &InterpretedScore) -> Vec<Link> {
     all.map(|o| o.index).collect()
 }
 
-/// `SelectPart` and `ExtMapStaves`: leave out what is on other staves, and count from 1.
-fn drop_others(score: &mut InterpretedScore, first: i8, last: i8) {
-    let on = |staffn: i8| (first..=last).contains(&staffn);
-    let down = first - 1;
-
+/// `SelectPart` and `ExtMapStaves`, or `DeletePart`: leave out what is on staves that `on`
+/// doesn't want, and give the others their new numbers. This is also for the Master Page.
+pub(super) fn drop_staves(
+    score: &mut InterpretedScore,
+    on: impl Fn(i8) -> bool,
+    new: impl Fn(i8) -> i8,
+    extracting: bool,
+) {
     // Rehearsal marks and tempo marks go into every part, if what they are attached to does.
     let order: HashMap<Link, usize> = score
         .walk()
@@ -118,14 +122,15 @@ fn drop_others(score: &mut InterpretedScore, first: i8, last: i8) {
             ObjData::Spacer(x) => on(x.ext_header.staffn),
             ObjData::Slur(x) => on(x.ext_header.staffn),
             ObjData::Graphic(x) => {
-                let everywhere = x.graphic_type == GraphicType::GrRehearsal as i8;
+                let everywhere = extracting && x.graphic_type == GraphicType::GrRehearsal as i8;
                 on(x.ext_header.staffn)
                     || is_page(x.first_obj)
                     || everywhere && is_anchor(x.first_obj)
             }
             ObjData::Tempo(x) => {
                 // Several in a row are the same mark, over several staves.
-                let keep = !in_tempos && (on(x.ext_header.staffn) || is_anchor(x.first_obj_l));
+                let keep = !(extracting && in_tempos)
+                    && (on(x.ext_header.staffn) || extracting && is_anchor(x.first_obj_l));
                 in_tempos |= keep;
                 keep
             }
@@ -143,7 +148,7 @@ fn drop_others(score: &mut InterpretedScore, first: i8, last: i8) {
         ($($map:ident),*) => {
             $(for subs in score.$map.values_mut() {
                 subs.retain(|s| on(s.header.staffn));
-                subs.iter_mut().for_each(|s| s.header.staffn -= down);
+                subs.iter_mut().for_each(|s| s.header.staffn = new(s.header.staffn));
             })*
         };
     }
@@ -160,17 +165,22 @@ fn drop_others(score: &mut InterpretedScore, first: i8, last: i8) {
     );
     for subs in score.staffs.values_mut() {
         subs.retain(|s| on(s.staffn));
-        subs.iter_mut().for_each(|s| s.staffn -= down);
+        subs.iter_mut().for_each(|s| s.staffn = new(s.staffn));
     }
     for subs in score.connects.values_mut() {
-        let ours = |c: &crate::obj_types::AConnect| {
-            c.conn_level == 0 || c.staff_above >= first && c.staff_below <= last
-        };
-        subs.retain(ours);
-        for c in subs.iter_mut().filter(|c| c.conn_level != 0) {
-            c.staff_above -= down;
-            c.staff_below -= down;
-        }
+        // The connections of a part, not of groups it is in
+        let whole = |c: &crate::obj_types::AConnect| (c.staff_above..=c.staff_below).all(&on);
+        subs.retain(|c| c.conn_level == 0 || !extracting || whole(c));
+        subs.retain_mut(|c| {
+            let mut left = (c.staff_above..=c.staff_below).filter(|&s| on(s)).map(&new);
+            if c.conn_level == 0 {
+                return true;
+            }
+            let Some(top) = left.next() else { return false };
+            let bottom = left.last().unwrap_or(top);
+            (c.staff_above, c.staff_below) = (top, bottom);
+            true
+        });
     }
 
     let links: Vec<Link> = score.objects.iter().map(|o| o.index).collect();
@@ -205,7 +215,7 @@ fn drop_others(score: &mut InterpretedScore, first: i8, last: i8) {
         }
         if let Some(staffn) = score.get_mut(link).and_then(|o| staff_of(&mut o.data)) {
             if *staffn >= 1 {
-                *staffn = if on(*staffn) { *staffn - down } else { 1 };
+                *staffn = if on(*staffn) { new(*staffn) } else { 1 };
             }
         }
     }
@@ -227,7 +237,7 @@ fn drop_others(score: &mut InterpretedScore, first: i8, last: i8) {
     }
 }
 
-fn staff_of(data: &mut ObjData) -> Option<&mut i8> {
+pub(super) fn staff_of(data: &mut ObjData) -> Option<&mut i8> {
     match data {
         ObjData::BeamSet(x) => Some(&mut x.ext_header.staffn),
         ObjData::Tuplet(x) => Some(&mut x.ext_header.staffn),

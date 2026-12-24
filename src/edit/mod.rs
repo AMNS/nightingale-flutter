@@ -19,8 +19,10 @@ pub mod durations;
 pub mod editor;
 pub mod fill;
 pub mod form;
+pub mod format;
 pub mod grace;
 pub mod marks;
+pub mod master;
 pub mod merge;
 pub mod multivoice;
 pub mod notes;
@@ -1041,6 +1043,8 @@ mod clipboard_tests;
 mod durations_tests;
 #[cfg(test)]
 mod mark_tests;
+#[cfg(test)]
+mod master_tests;
 #[cfg(test)]
 mod merge_tests;
 #[cfg(test)]

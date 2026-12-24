@@ -27,7 +27,7 @@ const SIZES: [&str; 8] = [
 const BOLD: i16 = 1;
 const ITALIC: i16 = 2;
 
-fn alert(text: impl Into<String>) -> PasteProblem {
+pub(super) fn alert(text: impl Into<String>) -> PasteProblem {
     PasteProblem::Alert(text.into())
 }
 
