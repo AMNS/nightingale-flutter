@@ -10,7 +10,7 @@ use crate::ngl::interpret::{InterpretedScore, ObjData};
 use crate::ngl::writer::NglWriter;
 use std::collections::HashSet;
 
-fn all_notes(score: &InterpretedScore) -> Vec<NoteRef> {
+pub(super) fn all_notes(score: &InterpretedScore) -> Vec<NoteRef> {
     let mut all = Vec::new();
     for o in score.walk() {
         let notes = match o.data {

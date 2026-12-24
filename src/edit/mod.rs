@@ -14,6 +14,7 @@ pub mod barlines;
 pub mod beaming;
 pub mod clipboard;
 pub mod cross_system;
+pub mod durations;
 pub mod editor;
 pub mod grace;
 pub mod marks;
@@ -242,6 +243,14 @@ pub enum EditError {
     CantSharpen,
     /// A MIDI note number would be out of range.
     PitchRange,
+    /// Notes of tuplets can't be set to a duration.
+    DurationInTuplet,
+    /// Only all of a tuplet can be halved or doubled.
+    PartOfTuplet,
+    /// A duration can't be halved.
+    ShortestAlready,
+    /// A duration can't be doubled.
+    LongestAlready,
     /// Too many notes for one octave sign.
     OttavaTooLong,
     /// The voice has a note or rest in this sync already, so a rest cannot go there.
@@ -1004,6 +1013,8 @@ mod tests;
 mod beaming_tests;
 #[cfg(test)]
 mod clipboard_tests;
+#[cfg(test)]
+mod durations_tests;
 #[cfg(test)]
 mod mark_tests;
 #[cfg(test)]

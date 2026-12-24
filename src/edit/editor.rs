@@ -1281,6 +1281,20 @@ impl Editor {
             EditError::PitchRange => {
                 "Transposing would lead to MIDI note number(s) below 1 or above 127.".into()
             }
+            EditError::DurationInTuplet => {
+                "You can't Set notated Duration of notes in tuplets.".into()
+            }
+            EditError::PartOfTuplet => {
+                "To halve or double durations in a tuplet, you must first select all the notes of \
+                 the tuplet."
+                    .into()
+            }
+            EditError::ShortestAlready => {
+                "Can't halve note duration: it's already the minimum.".into()
+            }
+            EditError::LongestAlready => {
+                "Can't double note duration: it's already the maximum.".into()
+            }
             EditError::OttavaTooLong => {
                 "The maximum number of notes/chords in an octave sign is 127.".into()
             }

@@ -3,6 +3,7 @@
 use super::{truncated_note, Caret, Done, EditError, Editor, PasteProblem};
 use crate::basic_types::Link;
 use crate::edit::beaming::{self, CantBeam};
+use crate::edit::durations::{self, SetDuration};
 use crate::edit::pitches::{self, Change};
 use crate::edit::reformat::{self, CantReformat, Way};
 use crate::edit::select::Selected;
@@ -27,6 +28,8 @@ pub mod code {
     pub const MOVE_MEASURES_DOWN: i32 = 522;
     pub const MOVE_SYSTEM_UP: i32 = 523;
     pub const MOVE_SYSTEM_DOWN: i32 = 524;
+    pub const SET_DURATION: i32 = 601;
+    pub const REMOVE_GAPS: i32 = 602;
     pub const TRANSPOSE: i32 = 609;
     pub const TRANSPOSE_DIATONIC: i32 = 610;
     pub const RESPELL: i32 = 612;
@@ -54,6 +57,8 @@ impl Editor {
             (code::MOVE_MEASURES_DOWN, can.move_meas_down),
             (code::MOVE_SYSTEM_UP, can.move_system_up),
             (code::MOVE_SYSTEM_DOWN, can.move_system_down),
+            (code::SET_DURATION, notes),
+            (code::REMOVE_GAPS, notes),
             (code::TRANSPOSE, notes || chord_symbols),
             (code::TRANSPOSE_DIATONIC, notes || chord_symbols),
             (code::RESPELL, notes || chord_symbols),
@@ -85,6 +90,7 @@ impl Editor {
             code::MOVE_MEASURES_DOWN => self.move_measures(Way::Down),
             code::MOVE_SYSTEM_UP => self.move_system(Way::Up),
             code::MOVE_SYSTEM_DOWN => self.move_system(Way::Down),
+            code::REMOVE_GAPS => self.remove_gaps(),
             code::RESPELL => self.change_pitches(Change::Respell, false),
             code::CHECK_RANGE => {
                 self.check_range();
@@ -301,6 +307,53 @@ impl Editor {
             }
             Ok(String::new())
         })
+    }
+
+    /// `NMSetDuration`: set or change the durations of the selected notes and rests, and all of
+    /// chords with any selected. If any is beamed, that is a question unless `anyway`.
+    pub fn set_duration(&mut self, how: &SetDuration, anyway: bool) -> Result<Done, PasteProblem> {
+        let voices = durations::by_voice(self.score(), &self.selected_notes());
+        if voices.is_empty() || how.written.is_none() && how.played.is_none() {
+            return Ok(Done::default());
+        }
+        if how.written.is_some() && self.has_beamed() && !anyway {
+            return Err(PasteProblem::Ask(
+                "Some beamed notes are selected. Nightingale will have to unbeam the selection \
+                 before it can Set notated durations."
+                    .into(),
+            ));
+        }
+        let mut notes = Vec::new();
+        let done = self.change_selected(|score| {
+            let after = durations::set(score, voices, how)?;
+            notes = durations::notes_of(score, &after);
+            Ok(String::new())
+        })?;
+        self.selected = notes.into_iter().map(Selected::Note).collect();
+        Ok(done)
+    }
+
+    /// `DoCompactVoices`: remove the gaps from the voices with anything selected, in all
+    /// measures from the first to the last with any.
+    pub fn remove_gaps(&mut self) -> Result<Done, PasteProblem> {
+        let voices = durations::by_voice(self.score(), &self.selected_notes());
+        let last = self.selected_range().map(|r| r.1);
+        let mut score = self.score().clone();
+        if !durations::remove_gaps(&mut score, &voices) {
+            return Ok(Done::default());
+        }
+        let done = self.change_selected(|old| {
+            *old = score;
+            Ok(String::new())
+        })?;
+        // The insertion point goes to the end of the last measure.
+        self.selected.clear();
+        let score = self.score();
+        let measure = last.and_then(|l| measure_of(score, l));
+        let measure = measure.filter(|&m| score.walk().any(|o| o.index == m));
+        let end = measure.map(|m| crate::time_stamps::end_meas_search(score, m));
+        self.caret = end.map(|before| Caret { before, staffn: 1 });
+        Ok(done)
     }
 
     fn selected_slurs(&self) -> Vec<(Link, usize)> {
@@ -665,6 +718,8 @@ mod tests {
             (code::MOVE_MEASURES_DOWN, "Move Measures Down"),
             (code::MOVE_SYSTEM_UP, "Move System Up"),
             (code::MOVE_SYSTEM_DOWN, "Move System Down"),
+            (code::SET_DURATION, "Set Duration…"),
+            (code::REMOVE_GAPS, "Remove Rhythmic Gaps/Resynchronize"),
             (code::TRANSPOSE, "Transpose Chromatic…"),
             (code::TRANSPOSE_DIATONIC, "Transpose Diatonic…"),
             (code::RESPELL, "Enharmonic Respell"),
@@ -844,6 +899,34 @@ mod tests {
         editor.command(code::REMOVE_MODIFIERS, false).unwrap();
         assert_eq!(mods(&editor), before);
         assert_eq!(editor.remove_modifiers().unwrap().page, None);
+    }
+
+    #[test]
+    fn durations_are_set_and_stay_selected() {
+        use crate::edit::durations::NewDuration;
+        let mut editor = open("04_eating_humble_pie");
+        let system = systems(editor.score())[0];
+        let measure = reformat::measures_in(editor.score(), system)[1];
+        select_measure(&mut editor, measure);
+        let how = SetDuration {
+            written: Some(NewDuration::To(4, 1)),
+            compact: true,
+            played: Some(95),
+        };
+        assert!(matches!(
+            editor.set_duration(&how, false),
+            Err(PasteProblem::Ask(_))
+        ));
+        editor.set_duration(&how, true).unwrap();
+        let notes = editor.selected_notes();
+        assert!(!notes.is_empty());
+        for at in notes {
+            let n = crate::edit::note_at(editor.score(), at).unwrap();
+            assert_eq!((n.header.sub_type, n.ndots, n.beamed), (4, 1, false));
+            assert_eq!(n.play_dur, 684);
+        }
+        editor.command(code::REMOVE_GAPS, false).unwrap();
+        assert!(editor.can_undo());
     }
 
     #[test]

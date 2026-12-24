@@ -1,4 +1,4 @@
-// The questions asked before adding octave signs and modifiers. No Rust bridge calls.
+// The questions asked before setting durations and adding octave signs and modifiers. No Rust bridge calls.
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -75,5 +75,45 @@ void main() {
       },
     );
     expect(tool, 0x27);
+  });
+
+  testWidgets('choosing a duration is choosing to set it', (tester) async {
+    final tools = [
+      for (final (i, code) in noteTools.indexed)
+        ToolDto(
+          code: code,
+          name: 'note $i',
+          row: 0,
+          column: i % 8,
+          ready: true,
+          cursorCell: -1,
+          hotX: 0,
+          hotY: 0,
+        ),
+    ];
+    final choice = await answer(
+      tester,
+      (c) => askDuration(
+        c,
+        tools: tools,
+        last: const DurationChoice(written: 1),
+      ),
+      () async {
+        await tester.tap(find.byKey(const ValueKey('duration-5')));
+        await tester.pump();
+        await tester.tap(find.text('1 dot'));
+        await tester.enterText(find.byKey(const ValueKey('played')), '501');
+        await tester.pump();
+        expect(find.textContaining('between 1 and 500'), findsOneWidget);
+        await tester.enterText(find.byKey(const ValueKey('played')), '80');
+        await tester.pump();
+        await tester.tap(find.text('OK'));
+      },
+    );
+    expect(choice!.written, 3);
+    expect(choice.duration, 5);
+    expect(choice.dots, 1);
+    expect(choice.played, 80);
+    expect(choice.compact, isTrue);
   });
 }
