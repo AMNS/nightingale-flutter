@@ -1,14 +1,13 @@
 //! Plays a [`Performance`], or single notes, as samples for the speakers.
 
-use super::performance::{Control, Performance, PlayedNote, FEEDBACK_VELOCITY};
-use super::synth::Synth;
+use super::performance::{
+    Control, FeedbackNote, Performance, PlayedNote, Sound, FEEDBACK_VELOCITY,
+};
+use super::synth::{Sounds, Synth};
 
-/// What the note that is being entered is called in the synthesizer.
-const FEEDBACK: u32 = u32::MAX;
-/// And the notes of a MIDI keyboard: this, plus the key.
-const THRU: u32 = u32::MAX - 128;
-/// The synthesizer's channel for both, which no part has
-const OWN: u8 = 16;
+/// The synthesizer's channel for what is entered with the mouse or a keyboard, which no part
+/// has
+const OWN: u8 = 0;
 
 #[derive(Debug, Clone, Copy)]
 struct Event {
@@ -20,19 +19,9 @@ struct Event {
 /// start.
 #[derive(Debug, Clone, Copy)]
 enum What {
-    End {
-        note: u32,
-    },
-    Control {
-        channel: u8,
-        control: Control,
-    },
-    Start {
-        note: u32,
-        channel: u8,
-        key: u8,
-        velocity: u8,
-    },
+    End { channel: u8, key: u8 },
+    Control { channel: u8, control: Control },
+    Start { channel: u8, key: u8, velocity: u8 },
 }
 
 impl What {
@@ -50,7 +39,7 @@ impl What {
 pub enum Request {
     Play(Sequence),
     /// Play this key until told otherwise, in place of the last one asked for.
-    Feedback(Option<u8>),
+    Feedback(Option<FeedbackNote>),
     /// A key of a MIDI keyboard was pressed this hard, or let go: `MIDI Thru`.
     Thru(u8, Option<u8>),
     /// `AllNotesOff`, and stop playing.
@@ -66,13 +55,11 @@ pub struct Sequence {
 impl Sequence {
     pub fn new(notes: &[PlayedNote]) -> Self {
         let mut events = Vec::with_capacity(2 * notes.len());
-        for (i, n) in notes.iter().enumerate() {
-            let note = i as u32;
+        for n in notes {
             events.push(Event {
                 ms: n.start,
                 what: What::Start {
-                    note,
-                    channel: n.channel,
+                    channel: n.part,
                     key: n.key,
                     velocity: n.velocity,
                 },
@@ -80,21 +67,23 @@ impl Sequence {
             events.push(Event {
                 // Not before it starts
                 ms: n.end.max(n.start + 1.0),
-                what: What::End { note },
+                what: What::End {
+                    channel: n.part,
+                    key: n.key,
+                },
             });
         }
         Self { events }.sorted()
     }
 
-    /// A performance with its pedals and pans. There is only one sound, so it takes no notice
-    /// of patches.
+    /// A performance with its instruments, pedals and pans.
     pub fn of(performance: &Performance) -> Self {
         let mut all = Self::new(&performance.notes);
         let controls = performance.controls.iter();
         all.events.extend(controls.map(|c| Event {
             ms: c.start,
             what: What::Control {
-                channel: c.channel,
+                channel: c.part,
                 control: c.control,
             },
         }));
@@ -116,7 +105,6 @@ impl Sequence {
     }
 }
 
-#[derive(Debug)]
 pub struct Player {
     synth: Synth,
     rate: f64,
@@ -125,46 +113,57 @@ pub struct Player {
     next: usize,
     played: u64,
     playing: bool,
+    /// The key that is played for what is being entered
+    feedback: Option<u8>,
 }
 
 impl Player {
-    pub fn new(sample_rate: u32) -> Self {
-        Self {
-            synth: Synth::new(sample_rate),
+    pub fn new(sounds: &Sounds, sample_rate: u32) -> Result<Self, String> {
+        Ok(Self {
+            synth: Synth::new(sounds, sample_rate)?,
             rate: sample_rate as f64,
             sequence: Sequence::default(),
             next: 0,
             played: 0,
             playing: false,
-        }
+            feedback: None,
+        })
     }
 
     pub fn handle(&mut self, request: Request) {
         match request {
             Request::Play(sequence) => {
-                self.synth.all_off();
                 self.synth.reset();
                 self.sequence = sequence;
                 (self.next, self.played, self.playing) = (0, 0, true);
             }
-            Request::Feedback(key) => {
-                self.synth.note_off(FEEDBACK);
-                if let Some(key) = key {
-                    self.synth.note_on(FEEDBACK, OWN, key, FEEDBACK_VELOCITY);
+            Request::Feedback(note) => {
+                if let Some(key) = self.feedback.take() {
+                    self.synth.note_off(OWN, key);
+                }
+                if let Some(FeedbackNote { key, sound }) = note {
+                    self.set_sound(OWN, sound);
+                    self.synth.note_on(OWN, key, FEEDBACK_VELOCITY);
+                    self.feedback = Some(key);
                 }
             }
             Request::Thru(key, velocity) => {
-                let note = THRU + (key & 127) as u32;
-                self.synth.note_off(note);
+                self.synth.note_off(OWN, key);
                 if let Some(velocity) = velocity {
-                    self.synth.note_on(note, OWN, key, velocity);
+                    self.synth.note_on(OWN, key, velocity);
                 }
             }
             Request::Stop => {
-                self.synth.all_off();
                 self.synth.reset();
-                self.playing = false;
+                (self.playing, self.feedback) = (false, None);
             }
+        }
+    }
+
+    fn set_sound(&mut self, channel: u8, sound: Sound) {
+        match sound {
+            Sound::Patch(patch) => self.synth.patch(channel, patch),
+            Sound::Drums => self.synth.drums(channel),
         }
     }
 
@@ -197,16 +196,16 @@ impl Player {
             }
             match event.what {
                 What::Start {
-                    note,
                     channel,
                     key,
                     velocity,
-                } => self.synth.note_on(note, channel, key, velocity),
-                What::End { note } => self.synth.note_off(note),
+                } => self.synth.note_on(channel, key, velocity),
+                What::End { channel, key } => self.synth.note_off(channel, key),
                 What::Control { channel, control } => match control {
                     Control::Pedal(down) => self.synth.pedal(channel, down),
                     Control::Pan(to) => self.synth.pan(channel, to),
-                    Control::Patch(_) => {}
+                    Control::Patch(patch) => self.set_sound(channel, Sound::Patch(patch)),
+                    Control::Drums => self.set_sound(channel, Sound::Drums),
                 },
             }
             self.next += 1;

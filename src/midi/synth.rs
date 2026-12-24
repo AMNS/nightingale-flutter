@@ -1,267 +1,348 @@
-//! A small synthesizer with one sound, something like a piano: OG's default is the
-//! system's piano. It needs no files.
+//! The sounds: General MIDI instruments from a SoundFont, played by `rustysynth`. OG has those
+//! of the system's synthesizer, `DLSSynth`.
 
-use std::f64::consts::TAU;
+use rustysynth_ext::{SoundFont, Synthesizer, SynthesizerSettings};
+use std::collections::HashMap;
+use std::path::Path;
+use std::sync::Arc;
 
-const PARTIALS: usize = 10;
-const MAX_VOICES: usize = 64;
-/// How long a note takes to die away once it is let go, in seconds.
-const RELEASE: f64 = 0.07;
-/// Below this a note can't be heard.
-const SILENCE: f64 = 1e-4;
-const LOUDNESS: f64 = 0.22;
-/// Those of MIDI, and one more
-const CHANNELS: usize = 17;
+/// The name of the file with the sounds
+pub const FILE: &str = "FluidR3Mono_GM.sf3";
 
-/// A sine wave that dies away: each sample is `a` times the last less `b` times the one
-/// before that.
-#[derive(Debug, Clone, Copy, Default)]
-struct Partial {
-    a: f64,
-    b: f64,
-    last: f64,
-    before: f64,
+/// That of MIDI for drums, from 0
+const DRUMS: usize = 9;
+/// How many channels a synthesizer has for others
+const OTHERS: usize = 15;
+const VOICES: usize = 128;
+const LOUDNESS: f32 = 1.1;
+/// Below this nothing can be heard.
+const SILENCE: f32 = 1e-4;
+
+/// What the instruments sound like. Reading this takes a second, and copies are free.
+#[derive(Clone)]
+pub struct Sounds(Arc<SoundFont>);
+
+impl std::fmt::Debug for Sounds {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "Sounds({} instruments)", self.0.get_presets().len())
+    }
 }
 
-#[derive(Debug, Clone)]
-struct Voice {
-    id: u32,
-    partials: [Partial; PARTIALS],
-    /// How loud the slowest partial still is, and what that is multiplied by for each
-    /// sample.
-    level: f64,
-    decay: f64,
-    /// Whether the key is down
-    held: bool,
-    channel: u8,
-    /// 1 until let go.
-    release: f64,
+impl Sounds {
+    pub fn load(path: &Path) -> Result<Self, String> {
+        let file = std::fs::File::open(path).map_err(|e| e.to_string())?;
+        let font = SoundFont::new(&mut std::io::BufReader::new(file));
+        font.map(|f| Self(Arc::new(f))).map_err(|e| e.to_string())
+    }
 }
 
-#[derive(Debug)]
+/// Any number of channels, each with an instrument
 pub struct Synth {
-    rate: f64,
-    voices: Vec<Voice>,
-    release: f64,
-    /// Those whose pedal is down
-    pedals: [bool; CHANNELS],
-    /// How loud each is at the left and right
-    sides: [[f64; 2]; CHANNELS],
-}
-
-/// Cycles per second of a MIDI note.
-pub fn frequency(key: u8) -> f64 {
-    440.0 * 2f64.powf((key as f64 - 69.0) / 12.0)
-}
-
-/// What to multiply by for each sample to fall by 60 dB in `seconds`.
-fn decay(seconds: f64, rate: f64) -> f64 {
-    0.001f64.powf(1.0 / (seconds * rate))
+    sounds: Sounds,
+    settings: SynthesizerSettings,
+    /// Each has the channels of MIDI.
+    players: Vec<Synthesizer>,
+    /// Channels that have drums
+    drums: Vec<u8>,
+    /// How many notes there are on a key. It ends with the last.
+    held: HashMap<(u8, u8), u32>,
+    sides: [Vec<f32>; 2],
+    /// Whether nothing was to be heard lately
+    quiet: bool,
 }
 
 impl Synth {
-    pub fn new(sample_rate: u32) -> Self {
-        let rate = sample_rate.max(1) as f64;
-        Self {
-            rate,
-            // There is no time to ask for memory while playing.
-            voices: Vec::with_capacity(MAX_VOICES),
-            release: decay(RELEASE, rate),
-            pedals: [false; CHANNELS],
-            sides: [[1.0; 2]; CHANNELS],
+    pub fn new(sounds: &Sounds, sample_rate: u32) -> Result<Self, String> {
+        let mut settings = SynthesizerSettings::new(sample_rate as i32);
+        settings.maximum_polyphony = VOICES;
+        let mut new = Self {
+            sounds: sounds.clone(),
+            settings,
+            players: Vec::new(),
+            drums: Vec::new(),
+            held: HashMap::new(),
+            sides: [Vec::new(), Vec::new()],
+            quiet: true,
+        };
+        new.need(0)?;
+        Ok(new)
+    }
+
+    /// Have at least as many synthesizers as this channel needs.
+    fn need(&mut self, channel: u8) -> Result<(), String> {
+        while self.players.len() <= channel as usize / OTHERS {
+            let mut player =
+                Synthesizer::new(&self.sounds.0, &self.settings).map_err(|e| e.to_string())?;
+            player.set_master_volume(LOUDNESS);
+            self.players.push(player);
+        }
+        Ok(())
+    }
+
+    /// The synthesizer of a channel, and the channel there
+    fn place(&mut self, channel: u8) -> Option<(&mut Synthesizer, i32)> {
+        self.need(channel).ok()?;
+        let of_it = channel as usize % OTHERS;
+        let there = match self.drums.contains(&channel) {
+            true => DRUMS,
+            false => of_it + (of_it >= DRUMS) as usize,
+        };
+        Some((&mut self.players[channel as usize / OTHERS], there as i32))
+    }
+
+    fn send(&mut self, channel: u8, command: i32, data: [i32; 2]) {
+        if let Some((player, there)) = self.place(channel) {
+            player.process_midi_message(there, command, data[0], data[1]);
         }
     }
 
-    /// Start a note. `id` is to stop it by.
-    pub fn note_on(&mut self, id: u32, channel: u8, key: u8, velocity: u8) {
-        if self.voices.len() == MAX_VOICES {
-            let level = |v: &Voice| v.level * v.release;
-            let quietest = (0..MAX_VOICES)
-                .min_by(|&a, &b| level(&self.voices[a]).total_cmp(&level(&self.voices[b])));
-            self.voices.swap_remove(quietest.unwrap_or(0));
+    /// Give a channel an instrument, from 0.
+    pub fn patch(&mut self, channel: u8, patch: u8) {
+        self.drums.retain(|c| *c != channel);
+        self.send(channel, 0xc0, [patch as i32, 0]);
+    }
+
+    /// Give a channel drums, which are one to a key.
+    pub fn drums(&mut self, channel: u8) {
+        if !self.drums.contains(&channel) {
+            self.drums.push(channel);
         }
-        let base = frequency(key);
-        let hard = velocity.min(127) as f64 / 127.0;
-        // Low notes last longer than high ones, and high partials are the first to go.
-        let lasts = 12.0 * 2f64.powf(-(key as f64 - 48.0) / 20.0);
-        let lasts = lasts.clamp(0.6, 20.0);
-        let mut partials = [Partial::default(); PARTIALS];
-        for (i, p) in partials.iter_mut().enumerate() {
-            let k = i as f64 + 1.0;
-            let f = k * base;
-            if f > 0.45 * self.rate {
-                break;
+    }
+
+    pub fn note_on(&mut self, channel: u8, key: u8, velocity: u8) {
+        *self.held.entry((channel, key)).or_default() += 1;
+        self.quiet = false;
+        if let Some((player, there)) = self.place(channel) {
+            player.note_on(there, key as i32, velocity as i32);
+        }
+    }
+
+    pub fn note_off(&mut self, channel: u8, key: u8) {
+        if let Some(count) = self.held.get_mut(&(channel, key)) {
+            *count -= 1;
+            if *count == 0 {
+                self.held.remove(&(channel, key));
+                if let Some((player, there)) = self.place(channel) {
+                    player.note_off(there, key as i32);
+                }
             }
-            // A harder stroke is brighter.
-            let size = LOUDNESS * hard.powf(1.5) * k.powf(-2.2 + 0.9 * hard);
-            let r = decay(lasts / (1.0 + 0.35 * (k - 1.0)), self.rate);
-            let w = TAU * f / self.rate;
-            *p = Partial {
-                a: 2.0 * r * w.cos(),
-                b: r * r,
-                last: 0.0,
-                // So that it starts at 0, going up.
-                before: -size * w.sin() / r,
-            };
         }
-        self.voices.push(Voice {
-            id,
-            partials,
-            level: LOUDNESS * hard.powf(1.5),
-            decay: decay(lasts, self.rate),
-            held: true,
-            channel: channel.min(CHANNELS as u8 - 1),
-            release: 1.0,
-        });
-    }
-
-    pub fn note_off(&mut self, id: u32) {
-        let voices = self.voices.iter_mut();
-        voices.filter(|v| v.id == id).for_each(|v| v.held = false);
     }
 
     /// The sustain pedal of a channel: until it is up again, notes that end sound on.
     pub fn pedal(&mut self, channel: u8, down: bool) {
-        if let Some(pedal) = self.pedals.get_mut(channel as usize) {
-            *pedal = down;
-        }
+        self.send(channel, 0xb0, [0x40, if down { 127 } else { 0 }]);
     }
 
     /// Where a channel is heard, from 0 for the left over 64 to 127
     pub fn pan(&mut self, channel: u8, to: u8) {
-        let angle = (to as f64 / 64.0).min(2.0) * TAU / 8.0;
-        if let Some(sides) = self.sides.get_mut(channel as usize) {
-            // The same loudness everywhere, and 1 in the middle
-            *sides = [angle.cos(), angle.sin()].map(|s| s.max(0.0) * 2f64.sqrt());
-        }
+        self.send(channel, 0xb0, [0x0a, to as i32]);
     }
 
-    /// `ResetMIDISustain` and `ResetMIDIPan`
+    /// `ResetMIDISustain` and `ResetMIDIPan`, and end all notes.
     pub fn reset(&mut self) {
-        self.pedals = [false; CHANNELS];
-        self.sides = [[1.0; 2]; CHANNELS];
-    }
-
-    pub fn all_off(&mut self) {
-        self.voices.iter_mut().for_each(|v| v.held = false);
+        self.held.clear();
+        for player in &mut self.players {
+            player.note_off_all(false);
+            player.reset_all_controllers();
+            for channel in 0..16 {
+                player.process_midi_message(channel, 0xb0, 0x0a, 64);
+            }
+        }
     }
 
     pub fn is_silent(&self) -> bool {
-        self.voices.is_empty()
+        self.quiet && self.held.is_empty()
     }
 
-    /// Add up the next samples of all notes, left and right, from -1 to 1.
+    /// The next samples, left and right, from -1 to 1. `out` is overwritten.
     pub fn render(&mut self, out: &mut [[f32; 2]]) {
-        for sample in out.iter_mut() {
-            let mut sum = [0.0; 2];
-            for v in &mut self.voices {
-                let mut voice = 0.0;
-                for p in &mut v.partials {
-                    let next = p.a * p.last - p.b * p.before;
-                    (p.before, p.last) = (p.last, next);
-                    voice += next;
-                }
-                if !v.held && !self.pedals[v.channel as usize] {
-                    v.release *= self.release;
-                }
-                v.level *= v.decay;
-                let sides = self.sides[v.channel as usize];
-                sum[0] += voice * v.release * sides[0];
-                sum[1] += voice * v.release * sides[1];
-            }
-            // Many loud notes at once are squeezed, not cut off.
-            *sample = sum.map(|s| s.tanh() as f32);
+        out.fill([0.0; 2]);
+        if self.is_silent() {
+            return;
         }
-        self.voices.retain(|v| v.level * v.release > SILENCE);
+        for side in &mut self.sides {
+            side.resize(side.len().max(out.len()), 0.0);
+        }
+        let [left, right] = &mut self.sides;
+        let (left, right) = (&mut left[..out.len()], &mut right[..out.len()]);
+        for player in &mut self.players {
+            player.render(left, right);
+            for ((out, l), r) in out.iter_mut().zip(&*left).zip(&*right) {
+                out[0] += l;
+                out[1] += r;
+            }
+        }
+        let mut loudest = 0f32;
+        for sample in out.iter_mut() {
+            loudest = loudest.max(sample[0].abs()).max(sample[1].abs());
+            // Many loud notes at once are squeezed, not cut off.
+            *sample = sample.map(squeeze);
+        }
+        // A few samples can be near 0 in the middle of a note.
+        self.quiet = loudest < SILENCE && out.len() >= 32;
+    }
+}
+
+/// As it is up to 0.7, and from there on closer and closer to 1
+fn squeeze(s: f32) -> f32 {
+    const FROM: f32 = 0.7;
+    let over = s.abs() - FROM;
+    match over > 0.0 {
+        true => s.signum() * (FROM + (1.0 - FROM) * (over / (1.0 - FROM)).tanh()),
+        false => s,
     }
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
+    use std::f64::consts::TAU;
+    use std::sync::OnceLock;
 
     const RATE: u32 = 48_000;
 
-    /// How much of this frequency there is.
-    fn strength(samples: &[f32], frequency: f64) -> f64 {
+    /// Those that come with the application
+    pub(crate) fn sounds() -> &'static Sounds {
+        static SOUNDS: OnceLock<Sounds> = OnceLock::new();
+        SOUNDS.get_or_init(|| {
+            let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/nightingale/assets/sounds");
+            Sounds::load(&Path::new(dir).join(FILE)).unwrap()
+        })
+    }
+
+    /// Cycles per second of a MIDI note
+    pub(crate) fn frequency(key: u8) -> f64 {
+        440.0 * 2f64.powf((key as f64 - 69.0) / 12.0)
+    }
+
+    /// How much of this frequency there is
+    pub(crate) fn strength(samples: &[f32], rate: u32, frequency: f64) -> f64 {
         let (mut re, mut im) = (0.0, 0.0);
         for (i, s) in samples.iter().enumerate() {
             let n = i as f64 / samples.len() as f64;
             // Hann window
             let s = *s as f64 * (0.5 - 0.5 * (TAU * n).cos());
-            let (sin, cos) = (TAU * frequency * i as f64 / RATE as f64).sin_cos();
+            let (sin, cos) = (TAU * frequency * i as f64 / rate as f64).sin_cos();
             re += s * cos;
             im += s * sin;
         }
         re.hypot(im)
     }
 
-    /// The next samples of the left side
-    fn left(synth: &mut Synth, count: usize) -> Vec<f32> {
-        let mut both = vec![[0.0; 2]; count];
-        synth.render(&mut both);
-        both.iter().map(|s| s[0]).collect()
+    fn synth() -> Synth {
+        Synth::new(sounds(), RATE).unwrap()
     }
 
-    /// With the pedal down a note sounds on, on its channel, and it is on the side it is
-    /// panned to.
+    fn next(synth: &mut Synth, seconds: f64) -> Vec<[f32; 2]> {
+        let mut out = vec![[0.0; 2]; (seconds * RATE as f64) as usize];
+        synth.render(&mut out);
+        out
+    }
+
+    fn left(samples: &[[f32; 2]]) -> Vec<f32> {
+        samples.iter().map(|s| s[0]).collect()
+    }
+
+    fn loudness(samples: &[[f32; 2]], side: usize) -> f64 {
+        let sum: f64 = samples.iter().map(|s| (s[side] as f64).powi(2)).sum();
+        (sum / samples.len() as f64).sqrt()
+    }
+
+    /// A violin doesn't die away while it is held, and a piano does.
     #[test]
-    fn pedal_and_pan() {
-        let mut synth = Synth::new(RATE);
-        synth.pedal(3, true);
-        synth.pan(3, 127);
-        synth.note_on(1, 3, 60, 80);
-        synth.note_on(2, 4, 60, 80);
-        synth.note_off(1);
-        synth.note_off(2);
-        let mut both = vec![[0.0; 2]; RATE as usize / 2];
-        synth.render(&mut both);
-        assert_eq!(synth.voices.len(), 1);
-        synth.render(&mut both);
-        let loudest = |side: usize| both.iter().map(|s| s[side].abs()).fold(0.0, f32::max);
-        assert!(loudest(1) > 0.01 && loudest(0) < 0.05 * loudest(1));
-        synth.pedal(3, false);
-        synth.render(&mut both);
-        assert!(synth.is_silent());
+    fn instruments_sustain_as_they_should() {
+        let later = |patch| {
+            let mut synth = synth();
+            synth.patch(1, patch);
+            synth.note_on(1, 72, 80);
+            let first = loudness(&next(&mut synth, 1.0), 0);
+            next(&mut synth, 3.0);
+            loudness(&next(&mut synth, 1.0), 0) / first
+        };
+        let (piano, violin, flute) = (later(0), later(40), later(73));
+        assert!(piano < 0.3, "{piano}");
+        assert!(violin > 0.6 && flute > 0.6, "{violin} {flute}");
     }
 
     #[test]
-    fn every_key_sounds_at_its_pitch() {
-        for key in 21..=108 {
-            let mut synth = Synth::new(RATE);
-            synth.note_on(0, 0, key, 80);
-            let samples = left(&mut synth, RATE as usize / 2);
-            // Within 5 cents on the piano's lowest keys, where half a second has only a
-            // few cycles, and everywhere else.
-            let cents = |c: i32| strength(&samples, frequency(key) * 2f64.powf(c as f64 / 1200.0));
-            let best = (-60..=60)
-                .step_by(5)
-                .max_by(|a, b| cents(*a).total_cmp(&cents(*b)));
-            assert!(best.unwrap().abs() <= 5, "key {key}: {best:?} cents off");
+    fn keys_sound_at_their_pitch() {
+        for (patch, keys) in [(0, 33..=96), (40, 55..=90), (56, 55..=82), (73, 60..=90)] {
+            for key in keys.step_by(5) {
+                let mut synth = synth();
+                synth.patch(1, patch);
+                synth.note_on(1, key, 80);
+                next(&mut synth, 0.1);
+                let samples = left(&next(&mut synth, 0.5));
+                let at = |by: i32| strength(&samples, RATE, frequency((key as i32 + by) as u8));
+                assert!(at(0) > 2.0 * at(1).max(at(-1)), "{patch} {key}");
+            }
         }
     }
 
     #[test]
-    fn a_note_starts_without_a_click_and_ends_when_let_go() {
-        let mut synth = Synth::new(RATE);
-        synth.note_on(7, 0, 60, 127);
-        let samples = left(&mut synth, 4800);
-        assert!(samples[0].abs() < 0.05);
-        let jump = samples.windows(2).map(|w| (w[1] - w[0]).abs());
-        assert!(jump.fold(0.0, f32::max) < 0.1);
-        synth.note_off(7);
-        left(&mut synth, RATE as usize / 5);
+    fn a_note_ends_when_the_last_on_its_key_does() {
+        let mut synth = synth();
         assert!(synth.is_silent());
+        synth.note_on(1, 60, 80);
+        synth.note_on(1, 60, 80);
+        synth.note_off(1, 60);
+        next(&mut synth, 0.5);
+        assert!(!synth.is_silent());
+        synth.note_off(1, 60);
+        // The room rings on for a while.
+        for _ in 0..10 {
+            next(&mut synth, 1.0);
+        }
+        assert!(synth.is_silent());
+    }
+
+    /// With the pedal down a note sounds on, on its channel, and it is on the side that it is
+    /// panned to.
+    #[test]
+    fn pedal_and_pan() {
+        let mut synth = synth();
+        synth.pan(3, 127);
+        synth.pedal(3, true);
+        synth.note_on(3, 60, 80);
+        synth.note_off(3, 60);
+        next(&mut synth, 1.0);
+        let samples = next(&mut synth, 0.5);
+        assert!(loudness(&samples, 1) > 5.0 * loudness(&samples, 0));
+        let before = loudness(&samples, 1);
+        synth.pedal(3, false);
+        next(&mut synth, 1.0);
+        assert!(loudness(&next(&mut synth, 0.5), 1) < before / 5.0);
+    }
+
+    /// More than MIDI has channels for
+    #[test]
+    fn many_parts_have_their_own_instruments() {
+        let mut synth = synth();
+        for channel in 0..40 {
+            synth.patch(channel, 73);
+        }
+        synth.patch(39, 0);
+        synth.drums(20);
+        assert_eq!(synth.players.len(), 3);
+        // The flute is still there after four seconds, and the piano and the drum are not.
+        for (channel, lasts) in [(38, true), (39, false), (20, false)] {
+            synth.note_on(channel, 76, 80);
+            next(&mut synth, 4.0);
+            let loud = loudness(&next(&mut synth, 0.5), 0);
+            assert_eq!(loud > 0.01, lasts, "{channel}: {loud}");
+            synth.reset();
+            next(&mut synth, 4.0);
+        }
     }
 
     #[test]
     fn too_many_notes_are_not_too_loud() {
-        let mut synth = Synth::new(RATE);
-        for id in 0..200 {
-            synth.note_on(id, 0, 30 + (id % 70) as u8, 127);
+        let mut synth = synth();
+        for i in 0..200 {
+            synth.note_on(i % 8, 30 + i % 70, 127);
         }
-        let samples = left(&mut synth, 9600);
-        assert!(samples.iter().all(|s| s.abs() <= 1.0 && s.is_finite()));
-        assert_eq!(synth.voices.len(), MAX_VOICES);
+        let samples = next(&mut synth, 0.5);
+        assert!(samples.iter().flatten().all(|s| s.abs() <= 1.0));
     }
 }
