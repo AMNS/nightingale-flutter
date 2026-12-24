@@ -22,12 +22,19 @@ import 'src/rust/api/editor.dart';
 import 'text_dialogs.dart';
 import 'tool_palette.dart';
 
-/// The open score, with the tool palette beside it.
+/// Where a score is scrolled to, while another is in front.
+class ScorePlace {
+  double down = 0;
+  double across = 0;
+}
+
+/// The score in front, with the tool palette beside it.
 ///
 /// The score itself is in Rust. This passes on mouse and key events, and redraws
 /// the page that changed.
 class ScoreEditor extends StatefulWidget {
   final EditorPagesDto pages;
+  final ScorePlace place;
   final String title;
   final String fontDir;
 
@@ -52,6 +59,7 @@ class ScoreEditor extends StatefulWidget {
   const ScoreEditor({
     super.key,
     required this.pages,
+    required this.place,
     required this.title,
     required this.fontDir,
     required this.zoom,
@@ -63,7 +71,7 @@ class ScoreEditor extends StatefulWidget {
   });
 
   @override
-  State<ScoreEditor> createState() => _ScoreEditorState();
+  State<ScoreEditor> createState() => ScoreEditorState();
 }
 
 /// The mouse button is down on a page. Positions are in points on the page.
@@ -152,10 +160,14 @@ class _WhileShown extends StatefulWidget {
   /// Returns what is made for it, which [onHidden] gets back.
   final _PageImage Function() onShown;
   final ValueChanged<_PageImage> onHidden;
+
+  /// Whether it stays when it is scrolled away
+  final bool keep;
   final Widget child;
 
   const _WhileShown({
     super.key,
+    required this.keep,
     required this.onShown,
     required this.onHidden,
     required this.child,
@@ -165,7 +177,8 @@ class _WhileShown extends StatefulWidget {
   State<_WhileShown> createState() => _WhileShownState();
 }
 
-class _WhileShownState extends State<_WhileShown> {
+class _WhileShownState extends State<_WhileShown>
+    with AutomaticKeepAliveClientMixin {
   late final _PageImage _image;
 
   @override
@@ -181,17 +194,29 @@ class _WhileShownState extends State<_WhileShown> {
   }
 
   @override
-  Widget build(BuildContext context) => widget.child;
+  bool get wantKeepAlive => widget.keep;
+
+  @override
+  void didUpdateWidget(_WhileShown old) {
+    super.didUpdateWidget(old);
+    if (old.keep != widget.keep) updateKeepAlive();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    super.build(context);
+    return widget.child;
+  }
 }
 
-class _ScoreEditorState extends State<ScoreEditor>
+class ScoreEditorState extends State<ScoreEditor>
     with SingleTickerProviderStateMixin {
   double _pixelRatio = 1;
   Timer? _redraw;
-  final ScrollController _scroll = ScrollController();
-  final ScrollController _across = ScrollController();
+  late final ScrollController _scroll;
+  late final ScrollController _across;
   final FocusNode _focus = FocusNode(debugLabel: 'score');
-  final List<ToolDto> _tools = paletteTools();
+  List<ToolDto> _tools = paletteTools();
 
   /// Pages that are on the screen or near it. Others are not kept, since a page
   /// can take tens of megabytes.
@@ -219,6 +244,7 @@ class _ScoreEditorState extends State<ScoreEditor>
     handles: const [],
     recording: '',
     unsaved: false,
+    message: const [],
   );
 
   /// Done when the user has seen the last alert.
@@ -230,6 +256,18 @@ class _ScoreEditorState extends State<ScoreEditor>
   /// The one that the mouse uses. The Master Page and Work on Page Format have no others.
   int get _tool => _state.mode == 0 ? _chosen : arrowTool;
 
+
+  /// Columns and rows of the palette that are shown
+  (int, int) _paletteSize = _savedPaletteSize();
+
+  static (int, int) _savedPaletteSize() {
+    final size = paletteSize();
+    return (size[0], size[1]);
+  }
+
+  void _tellIfWrong(String problem) {
+    if (problem.isNotEmpty) unawaited(_alert(problem));
+  }
 
   /// What Enter switches back to from the arrow.
   int _oldTool = 0x71; // quarter note
@@ -266,11 +304,17 @@ class _ScoreEditorState extends State<ScoreEditor>
   static bool _barline = true;
   static bool _alwaysBarline = false;
   static ReformatChoice _reformat = const ReformatChoice();
-  bool _byPosition = false;
+  static bool _byPosition = false;
 
   /// The last action asked for. The next one starts when it is done.
   Future<void> _last = Future.value();
   _Drag? _drag;
+
+  /// The part of the window that shows pages, where the mouse is on the screen, and what
+  /// scrolls while it is dragged outside
+  final GlobalKey _view = GlobalKey();
+  Offset? _mouse;
+  Timer? _scrolling;
   EntryMark? _mark;
 
   /// The handles while one is being dragged
@@ -294,16 +338,30 @@ class _ScoreEditorState extends State<ScoreEditor>
   void initState() {
     super.initState();
     _clock = createTicker((_) => _followPlaying());
+    final place = widget.place;
+    _scroll = ScrollController(initialScrollOffset: place.down);
+    _across = ScrollController(initialScrollOffset: place.across);
+    _scroll.addListener(() => place.down = _scroll.offset);
+    _across.addListener(() => place.across = _across.offset);
     _loadCursors();
     editorSetPath(path: widget.path);
     // Not while the menus may be being built. This also tells what was copied from the
     // score that was open before.
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
-      _act(() => editorSetInsertByPosition(byPosition: false));
+      _act(() => editorSetInsertByPosition(byPosition: _byPosition));
       // So the keys that choose tools work before the first click.
       _focus.requestFocus();
     });
+  }
+
+  /// Finish what is being done, before another score comes to the front.
+  Future<void> settle() async {
+    if (_isRecording) await _stopRecording();
+    _stop();
+    await _pulling;
+    if (mounted && _drag != null) _cancelDrag();
+    await _last;
   }
 
   /// `FixMenus`: what can be done now.
@@ -327,13 +385,16 @@ class _ScoreEditorState extends State<ScoreEditor>
             text: names[code],
             checked: _state.checked.contains(code),
           ),
-        Command.undo: MenuCommand(when(_state.canUndo, editorUndo)),
+        Command.undo: MenuCommand(
+          when(_state.canUndo, editorUndo),
+          text: names[Command.undo],
+        ),
         Command.redraw: MenuCommand(_redrawAll),
       });
       return;
     }
     widget.onCommandsChanged({
-      Command.save: MenuCommand(widget.readOnly ? null : _save),
+      Command.save: MenuCommand(widget.readOnly ? null : save),
       Command.saveAs: MenuCommand(_saveAs),
       Command.exportMidi: MenuCommand(() => _export(Command.exportMidi, 'mid')),
       Command.print: MenuCommand(_print),
@@ -345,7 +406,10 @@ class _ScoreEditorState extends State<ScoreEditor>
       Command.saveSelectionNotelist: MenuCommand(
         selected ? () => _export(Command.saveSelectionNotelist, 'nl') : null,
       ),
-      Command.undo: MenuCommand(when(_state.canUndo, editorUndo)),
+      Command.undo: MenuCommand(
+        when(_state.canUndo, editorUndo),
+        text: names[Command.undo],
+      ),
       Command.cut: MenuCommand(when(selected, editorCut)),
       Command.copy: MenuCommand(when(selected, editorCopy)),
       Command.paste: MenuCommand(
@@ -389,7 +453,6 @@ class _ScoreEditorState extends State<ScoreEditor>
               : names[code],
           checked: _state.checked.contains(code),
         ),
-      Command.goTo: MenuCommand(_goToPage),
       Command.goToSelection: MenuCommand(
         selected || _state.caret != null ? _goToSelection : null,
       ),
@@ -663,7 +726,7 @@ class _ScoreEditorState extends State<ScoreEditor>
   void _stepKey(KeyEvent event) {
     if (event is! KeyDownEvent) return;
     final escape = event.logicalKey == LogicalKeyboardKey.escape;
-    final character = escape ? '\u001b' : event.character;
+    final character = escape ? '\u001b' : _typed(event);
     if (character == null || character.isEmpty) return;
     final own = escape || character == ' ' || character == '.';
     final code = own ? -1 : toolCodeForKey(character: character);
@@ -705,7 +768,7 @@ class _ScoreEditorState extends State<ScoreEditor>
     if (!_scroll.hasClients) return;
     final height = _pageSize.height * widget.zoom + _pageGap;
     final position = _scroll.position;
-    final room = y == 0 ? 0.0 : position.viewportDimension / 3;
+    final room = y == 0 ? 0.0 : position.viewportDimension / 4;
     final to = _pageMargin + page ~/ _columns * height + y * widget.zoom - room;
     _scroll.jumpTo(
       to.clamp(position.minScrollExtent, position.maxScrollExtent),
@@ -762,31 +825,29 @@ class _ScoreEditorState extends State<ScoreEditor>
   int get _pageCount =>
       _state.pageCount > 0 ? _state.pageCount : widget.pages.count;
 
+  /// `ScrollToPage` and `ScrollToLink`
+  void _show(PageRectDto at) {
+    if (!mounted) return;
+    _scrollTo(at.page, at.top);
+    if (at.right > at.left) _bringAcross(at, evenIfFar: true);
+  }
+
   void _goToSelection() {
     final at = _state.selection.firstOrNull ?? _state.caret;
     if (at != null) _scrollTo(at.page, at.top);
   }
 
-  Future<void> _goToPage() async {
-    final page = await showDialog<int>(
-      context: context,
-      builder: (_) => _GoToDialog(count: _pageCount),
-    );
-    if (page != null) _scrollTo(page - 1, 0);
-    _focus.requestFocus();
-  }
-
   @override
-  void didUpdateWidget(ScoreEditor old) {
-    super.didUpdateWidget(old);
-    if (old.readOnly != widget.readOnly) {
+  void didUpdateWidget(ScoreEditor oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.readOnly != widget.readOnly) {
       WidgetsBinding.instance.addPostFrameCallback((_) => _tellCommands());
     }
-    if (old.zoom != widget.zoom) {
+    if (oldWidget.zoom != widget.zoom) {
       _redrawSoon();
       // Stay at the same place in the score.
       if (_scroll.hasClients) {
-        final to = _scroll.offset * widget.zoom / old.zoom;
+        final to = _scroll.offset * widget.zoom / oldWidget.zoom;
         WidgetsBinding.instance.addPostFrameCallback((_) {
           if (mounted && _scroll.hasClients) _scroll.jumpTo(to);
         });
@@ -820,6 +881,7 @@ class _ScoreEditorState extends State<ScoreEditor>
   void dispose() {
     _cursors?.dispose();
     _redraw?.cancel();
+    _scrolling?.cancel();
     if (_playing != null) stopPlaying();
     if (_isRecording) {
       _endListening();
@@ -919,6 +981,11 @@ class _ScoreEditorState extends State<ScoreEditor>
       }
       if (!mounted) return;
       setState(() => _state = state);
+      final show = state.bringIntoView;
+      if (show != null) {
+        // There may be more pages now.
+        WidgetsBinding.instance.addPostFrameCallback((_) => _show(show));
+      }
       widget.onUnsavedChanged(state.unsaved);
       _tellCommands();
       if (state.alert.isNotEmpty) _alerted = _alert(state.alert);
@@ -1113,21 +1180,22 @@ class _ScoreEditorState extends State<ScoreEditor>
     _focus.requestFocus();
   }
 
-  /// Save in the file the score is from, or ask where.
-  Future<void> _save() async {
+  /// Save in the file the score is from, or ask where. False if it isn't saved.
+  Future<bool> save() async {
     final path = widget.path;
-    if (path == null) return _saveAs();
+    if (path == null || widget.readOnly) return _saveAs();
     await _act(() => editorSave(path: path));
+    return !_state.unsaved;
   }
 
-  Future<void> _saveAs() async {
+  Future<bool> _saveAs() async {
     final path = widget.path;
     var to = await askSavePath(
       context,
       name: '${widget.title}.ngl',
       directory: path == null ? null : File(path).parent.path,
     );
-    if (to == null || !mounted) return;
+    if (to == null || !mounted) return false;
     if (!to.toLowerCase().endsWith('.ngl')) to = '$to.ngl';
     final file = to;
     await _act(() async {
@@ -1136,6 +1204,7 @@ class _ScoreEditorState extends State<ScoreEditor>
       return state;
     });
     _focus.requestFocus();
+    return !_state.unsaved;
   }
 
   Future<EditorStateDto> _exportTo(int code, String path) => editorExport(
@@ -1178,6 +1247,23 @@ class _ScoreEditorState extends State<ScoreEditor>
       _chosen = code;
     });
   }
+
+  /// The character of a key. With the Shift key, the digits of the number pad are for those
+  /// above the letters, which give rests: `TranslatePalChar`.
+  static String? _typed(KeyEvent event) {
+    final character = event.character;
+    final digit = _numberPad.indexOf(event.physicalKey);
+    final shifted = HardwareKeyboard.instance.isShiftPressed;
+    return digit >= 0 && shifted ? ')!@#\$%^&*('[digit] : character;
+  }
+
+  static const _numberPad = [
+    PhysicalKeyboardKey.numpad0, PhysicalKeyboardKey.numpad1,
+    PhysicalKeyboardKey.numpad2, PhysicalKeyboardKey.numpad3,
+    PhysicalKeyboardKey.numpad4, PhysicalKeyboardKey.numpad5,
+    PhysicalKeyboardKey.numpad6, PhysicalKeyboardKey.numpad7,
+    PhysicalKeyboardKey.numpad8, PhysicalKeyboardKey.numpad9, //
+  ];
 
   // ── Keyboard ──────────────────────────────────────────────
 
@@ -1239,7 +1325,7 @@ class _ScoreEditorState extends State<ScoreEditor>
       _pickTool(_tool == arrowTool ? _oldTool : arrowTool);
       return KeyEventResult.handled;
     }
-    final character = event.character;
+    final character = _typed(event);
     if (character == null || character.isEmpty) return KeyEventResult.ignored;
     final code = toolCodeForKey(character: character);
     final ready = _tools.any((t) => t.code == code && t.ready);
@@ -1249,6 +1335,42 @@ class _ScoreEditorState extends State<ScoreEditor>
   }
 
   // ── Mouse ─────────────────────────────────────────────────
+
+  /// `AutoScroll`: while something is dragged outside of what is shown of the score, scroll
+  /// that way. Not when entering notes, which is given up there.
+  void _scrollAlong() {
+    final drag = _drag;
+    final mouse = _mouse;
+    final view = _view.currentContext?.findRenderObject();
+    if (drag == null || mouse == null || view is! RenderBox) return;
+    if (!drag.symbol && _feedback(drag) != null) return;
+    final at = view.globalToLocal(mouse);
+    const unit = 24.0;
+    double along(ScrollController controller, double at, double room) {
+      if (!controller.hasClients || at >= 0 && at < room) return 0;
+      final position = controller.position;
+      final before = position.pixels;
+      controller.jumpTo(
+        (before + (at < 0 ? -unit : unit))
+            .clamp(position.minScrollExtent, position.maxScrollExtent),
+      );
+      return position.pixels - before;
+    }
+
+    final moved = Offset(
+      along(_across, at.dx, view.size.width),
+      along(_scroll, at.dy, view.size.height),
+    );
+    if (moved != Offset.zero) _onMove(drag.at + moved / widget.zoom);
+  }
+
+  void _startScrolling() {
+    _scrolling?.cancel();
+    _scrolling = Timer.periodic(
+      const Duration(milliseconds: 50),
+      (_) => _scrollAlong(),
+    );
+  }
 
   void _onDown(int page, Offset at) {
     _focus.requestFocus();
@@ -1276,6 +1398,7 @@ class _ScoreEditorState extends State<ScoreEditor>
       }
       if (editorGrab(page: page, x: at.dx, y: at.dy, option: option)) {
         setState(() => _drag = _Drag(page, at, arrowTool)..symbol = true);
+        _startScrolling();
         return;
       }
     }
@@ -1287,6 +1410,7 @@ class _ScoreEditorState extends State<ScoreEditor>
       _drag = drag;
       _mark = _feedback(drag)?.mark;
     });
+    _startScrolling();
     _sound(drag);
   }
 
@@ -1340,6 +1464,7 @@ class _ScoreEditorState extends State<ScoreEditor>
   }
 
   Future<void> _letGo(_Drag drag) async {
+    _scrolling?.cancel();
     setState(() => _drag = null);
     await _pulling;
     await _act(() async {
@@ -1628,6 +1753,7 @@ class _ScoreEditorState extends State<ScoreEditor>
   }
 
   void _cancelDrag() {
+    _scrolling?.cancel();
     if (_drag?.heard != null) editorSilence();
     if (_drag?.symbol ?? false) {
       editorDrop();
@@ -1686,11 +1812,43 @@ class _ScoreEditorState extends State<ScoreEditor>
               children: [
                 if (_isRecording) _recordingBar(),
                 Expanded(child: _pages()),
+                _messageBox(),
               ],
             ),
           ),
           _sidePanel(),
         ],
+      ),
+    );
+  }
+
+  /// `DrawMessageBox`: where the selection is, and how large the score is shown
+  Widget _messageBox() {
+    final colors = Theme.of(context).colorScheme;
+    final style = TextStyle(fontSize: 11, color: colors.onSurfaceVariant);
+    final [before, after] = _state.message.length == 2
+        ? _state.message
+        : ['', ''];
+    final percent = (widget.zoom * 100).round();
+    return Container(
+      height: 20,
+      width: double.infinity,
+      color: colors.surfaceContainerLow,
+      padding: const EdgeInsets.symmetric(horizontal: 8),
+      alignment: Alignment.centerLeft,
+      child: Text.rich(
+        key: const ValueKey('message'),
+        TextSpan(
+          text: percent == 100 ? before : '$before   $percent%',
+          children: [
+            if (after.isNotEmpty)
+              TextSpan(
+                text: '   $after',
+                style: const TextStyle(fontWeight: FontWeight.bold),
+              ),
+          ],
+        ),
+        style: style,
       ),
     );
   }
@@ -1708,6 +1866,10 @@ class _ScoreEditorState extends State<ScoreEditor>
     );
   }
 
+  /// What a command is called now, if that isn't what the menu says
+  String? _nameOf(int code) =>
+      _state.names.where((n) => n.code == code).firstOrNull?.text;
+
   Widget _sidePanel() {
     return SingleChildScrollView(
       padding: const EdgeInsets.all(8),
@@ -1717,14 +1879,14 @@ class _ScoreEditorState extends State<ScoreEditor>
           Row(
             children: [
               IconButton(
-                tooltip: 'Undo',
+                tooltip: _nameOf(Command.undo) ?? 'Undo',
                 icon: const Icon(Icons.undo),
                 onPressed: _state.canUndo && !_isRecording
                     ? () => _act(editorUndo)
                     : null,
               ),
               IconButton(
-                tooltip: 'Redo',
+                tooltip: _nameOf(Command.redo) ?? 'Redo',
                 icon: const Icon(Icons.redo),
                 onPressed: _state.canRedo && !_isRecording
                     ? () => _act(editorRedo)
@@ -1770,7 +1932,7 @@ class _ScoreEditorState extends State<ScoreEditor>
               IconButton(
                 tooltip: 'Save (⌘S)',
                 icon: const Icon(Icons.save_outlined),
-                onPressed: _isRecording ? null : _save,
+                onPressed: _isRecording ? null : save,
               ),
               IconButton(
                 tooltip: _playing == null ? 'Play from here (⌘2)' : 'Stop (⌘.)',
@@ -1792,6 +1954,15 @@ class _ScoreEditorState extends State<ScoreEditor>
               if (_isRecording && !_inRealTime) _stepTool('', tool.code);
               _focus.requestFocus();
             },
+            size: _paletteSize,
+            onResized: (across, down) => setState(() {
+              _paletteSize = (across, down);
+              _tellIfWrong(setPaletteSize(across: across, down: down));
+            }),
+            onSwapped: (one, other) => setState(() {
+              _tellIfWrong(swapTools(one: one, other: other));
+              _tools = paletteTools();
+            }),
           ),
           const SizedBox(height: 8),
           Row(
@@ -1813,7 +1984,11 @@ class _ScoreEditorState extends State<ScoreEditor>
   Widget _pages() {
     final size = _pageSize * widget.zoom;
     final columns = _columns;
-    return Container(
+    return Listener(
+      onPointerDown: (event) => _mouse = event.position,
+      onPointerMove: (event) => _mouse = event.position,
+      child: Container(
+      key: _view,
       color: Colors.grey.shade200,
       child: LayoutBuilder(
         builder: (context, room) => SingleChildScrollView(
@@ -1839,6 +2014,7 @@ class _ScoreEditorState extends State<ScoreEditor>
                     if (i < _pageCount)
                       _WhileShown(
                         key: ValueKey(i),
+                        keep: _drag?.page == i,
                         onShown: () => _pageShown(i),
                         onHidden: (shown) => _pageHidden(i, shown),
                         child: _page(i),
@@ -1850,6 +2026,7 @@ class _ScoreEditorState extends State<ScoreEditor>
             ),
           ),
         ),
+      ),
       ),
     );
   }
@@ -1958,54 +2135,6 @@ class _ScoreEditorState extends State<ScoreEditor>
       cells: cells,
       cell: tool.cursorCell,
       hotSpot: Offset(tool.hotX.toDouble(), tool.hotY.toDouble()),
-    );
-  }
-}
-
-/// Asks for the number of a page.
-class _GoToDialog extends StatefulWidget {
-  final int count;
-
-  const _GoToDialog({required this.count});
-
-  @override
-  State<_GoToDialog> createState() => _GoToDialogState();
-}
-
-class _GoToDialogState extends State<_GoToDialog> {
-  final TextEditingController _page = TextEditingController();
-
-  @override
-  void dispose() {
-    _page.dispose();
-    super.dispose();
-  }
-
-  void _done() {
-    final page = int.tryParse(_page.text.trim());
-    if (page != null && page >= 1 && page <= widget.count) {
-      Navigator.of(context).pop(page);
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return AlertDialog(
-      title: const Text('Go to'),
-      content: TextField(
-        controller: _page,
-        autofocus: true,
-        keyboardType: TextInputType.number,
-        decoration: InputDecoration(labelText: 'Page (1 to ${widget.count})'),
-        onSubmitted: (_) => _done(),
-      ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.of(context).pop(),
-          child: const Text('Cancel'),
-        ),
-        TextButton(onPressed: _done, child: const Text('Go To')),
-      ],
     );
   }
 }

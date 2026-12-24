@@ -30,6 +30,7 @@ const MOD_FERMATA: u8 = 10;
 /// Codes of the menu commands here: 100 times the menu's number, plus the place in it, as in
 /// Nightingale 6.0.
 pub mod code {
+    pub const GO_TO: i32 = 701;
     pub const PASTE: i32 = 305;
     pub const PASTE_MERGE: i32 = 306;
     pub const DOUBLE: i32 = 309;
@@ -110,7 +111,11 @@ impl Editor {
     pub fn commands(&self) -> Vec<i32> {
         match self.mode() {
             1 => return self.master_commands(),
-            2 => return self.format_commands(),
+            2 => {
+                let mut all = self.format_commands();
+                all.push(code::GO_TO);
+                return all;
+            }
             3 => return vec![code::CLIPBOARD, code::SEARCH_PATTERN],
             _ => {}
         }
@@ -166,6 +171,7 @@ impl Editor {
                 code::FLIP_DIRECTION,
                 notes || !self.selected_slurs().is_empty(),
             ),
+            (code::GO_TO, true),
             (code::LOOK_AT, !self.score().part_infos.is_empty()),
             (code::ALL_VOICES, self.look.is_some()),
             (code::DURATION_PROBLEMS, true),
@@ -243,6 +249,7 @@ impl Editor {
             code::RESPACE => self.before_first_form(),
             code::ADD_SYSTEM => self.add_system_form(),
             code::FILL_EMPTY => self.fill_form(),
+            code::GO_TO => Some(self.go_to_form()),
             code::LOOK_AT => self.look_form(),
             code::EXTRACT => Some(self.extract_form()),
             code::QUICK_CHANGE => self.quick_form(),
@@ -271,6 +278,7 @@ impl Editor {
 
     /// Do a menu command with the answers to its form.
     pub fn submit(&mut self, code: i32, answers: &[String]) -> Result<Done, PasteProblem> {
+        self.doing_command(code);
         let mut asked = Answers::new(answers);
         match code {
             master::MASTER_PAGE | 901..=999 => self.master_submit(code, asked),
@@ -296,6 +304,7 @@ impl Editor {
             code::PLAY_DURATION => self.set_play_duration(asked.number()),
             code::RESPACE => self.set_before_first(asked.number()),
             code::FILL_EMPTY => self.fill_empty(asked),
+            code::GO_TO => self.go_to(asked),
             code::LOOK_AT => self.look_at(asked),
             code::EXTRACT => self.extract_parts(asked),
             code::QUICK_CHANGE => self.choose_quick(asked),
@@ -328,6 +337,7 @@ impl Editor {
 
     /// Do a menu command. `anyway` is the answer to its question, if it has one.
     pub fn command(&mut self, code: i32, anyway: bool) -> Result<Done, PasteProblem> {
+        self.doing_command(code);
         match code {
             master::MASTER_PAGE | 901..=999 => self.master_command(code, anyway),
             preferences::PAGE_SETUP => Err(PasteProblem::Alert(self.alert(EditError::OldHeader))),
@@ -460,6 +470,11 @@ impl Editor {
     /// `Transpose`, `DTranspose` or `Respell` for what is selected. With `slashes`, also for
     /// chord slashes.
     pub fn change_pitches(&mut self, change: Change, slashes: bool) -> Result<Done, PasteProblem> {
+        self.doing(match change {
+            Change::Respell => "Respell",
+            Change::Diatonic { .. } => "Transpose Diatonic",
+            _ => "Transpose",
+        });
         let notes = self.selected_notes();
         let chords = self.selected_chord_symbols();
         let nothing = match change {
@@ -495,11 +510,13 @@ impl Editor {
 
     /// `DelRedundantAccs`, for the selected notes.
     pub fn delete_redundant(&mut self, only_soft: bool) -> Result<Done, PasteProblem> {
+        self.doing("Delete Redundant Accidentals");
         self.change_accidentals(|score, notes| pitches::delete_redundant(score, notes, only_soft))
     }
 
     /// `AddRedundantAccs`, for the selected notes.
     pub fn add_redundant(&mut self, naturals: bool) -> Result<Done, PasteProblem> {
+        self.doing("Add Redundant Accidentals");
         self.change_accidentals(|score, notes| pitches::add_redundant(score, notes, naturals))
     }
 
@@ -601,6 +618,7 @@ impl Editor {
     /// `NMAddModifiers`: attach a modifier to each selected note; to the one with the stem, if
     /// that is selected, for a chord. Rests can only have fermatas.
     pub fn add_modifiers(&mut self, code: u8) -> Result<Done, PasteProblem> {
+        self.doing("Add Modifiers");
         let score = self.score();
         let selected: std::collections::HashSet<(Link, usize)> = self
             .selected_notes()
@@ -650,6 +668,7 @@ impl Editor {
     /// `NMSetDuration`: set or change the durations of the selected notes and rests, and all of
     /// chords with any selected. If any is beamed, that is a question unless `anyway`.
     pub fn set_duration(&mut self, how: &SetDuration, anyway: bool) -> Result<Done, PasteProblem> {
+        self.doing("Set Duration");
         let voices = durations::by_voice(self.score(), &self.selected_notes());
         if voices.is_empty() || how.written.is_none() && how.played.is_none() {
             return Ok(Done::default());
@@ -768,6 +787,7 @@ impl Editor {
     /// `DoOttava`: put an octave sign of one of the six kinds, from 1, over the selected notes
     /// of each staff.
     pub fn add_octave_sign(&mut self, kind: u8) -> Result<Done, PasteProblem> {
+        self.doing("Create Octave Sign");
         let places = self.places_for_octave_sign();
         if places.is_empty() || self.has_octave_signs() {
             return Ok(Done::default());

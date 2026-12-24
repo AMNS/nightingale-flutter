@@ -175,6 +175,28 @@ impl Default for Recording {
     }
 }
 
+/// The tool palette: how many columns and rows of it are shown, and tools that have changed
+/// places
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Palette {
+    pub across: usize,
+    pub down: usize,
+    /// Which cell of the usual palette is in each place, or empty if none has moved
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub order: Vec<usize>,
+}
+
+impl Default for Palette {
+    fn default() -> Self {
+        Self {
+            across: 8,
+            down: 12,
+            order: Vec::new(),
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Preferences {
@@ -193,6 +215,7 @@ pub struct Preferences {
     /// `config.useModNREffects`
     pub use_modifiers: bool,
     pub recording: Recording,
+    pub palette: Palette,
 }
 
 impl Default for Preferences {
@@ -208,6 +231,7 @@ impl Default for Preferences {
             modifiers: Modifiers::default(),
             use_modifiers: true,
             recording: Recording::default(),
+            palette: Palette::default(),
         }
     }
 }

@@ -481,6 +481,7 @@ impl Editor {
     /// `SelectSubobjA`
     fn show_found(&mut self, notes: Vec<NoteRef>) -> Done {
         self.selected = notes.into_iter().map(Selected::Note).collect();
+        self.bring = self.selection().first().copied();
         self.redraw()
     }
 

@@ -333,6 +333,7 @@ impl Editor {
 
     /// End Step Record. What was recorded is selected.
     pub fn stop_step(&mut self) -> Result<Done, PasteProblem> {
+        self.doing("Step Record");
         let waiting = self.step.as_mut().map(|s| s.take_chords(f64::INFINITY));
         let Some(step) = self.step.take() else {
             return Ok(Done::default());

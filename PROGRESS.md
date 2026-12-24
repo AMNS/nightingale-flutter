@@ -79,6 +79,10 @@ doc/DetailedVersionHistory_2012ToPresent.txt and a comparison of its resources w
 - [x] N106, the file format of 6.0, which has room for the colours of notehead graphs
       (`src/ngl/n106.rs`). Worked out from OG's declarations: not yet tried with a file that
       6.0 made, nor with 6.0 opening one of ours
+- [x] Several scores open at once, in tabs and in the View menu; Save, Discard or Cancel when one
+      is closed; the message box; "Undo Insert" and so on; Go To a measure or rehearsal mark;
+      scrolling along with a drag; a tool palette that can be resized and rearranged; a menu
+      bar on Linux and Windows (`editor/status.rs`, `nightingale/lib/open_scores.dart`)
 - Left out: Combine Parts (by request); NoteScan and Finale ETF files, MIDI Map, the Test menu;
   Paste as Cue and artificial harmonics, which OG never finished
 

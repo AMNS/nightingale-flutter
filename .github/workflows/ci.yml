@@ -80,7 +80,7 @@ jobs:
       - name: Install Linux build dependencies
         run: |
           sudo apt-get update -q
-          sudo apt-get install -y clang cmake ninja-build pkg-config libgtk-3-dev libasound2-dev
+          sudo apt-get install -y clang cmake ninja-build pkg-config libgtk-3-dev libasound2-dev xvfb
 
       - name: Install Rust stable
         uses: dtolnay/rust-toolchain@stable
@@ -132,6 +132,20 @@ jobs:
       - name: flutter test
         run: flutter test
         # No Rust bridge calls — tests use mock RenderCommandDto data only.
+
+      - name: Try the app itself, on a virtual screen
+        run: xvfb-run -a -s "-screen 0 1400x1000x24" flutter test integration_test -d linux
+        env:
+          PRINT_PICTURES: 1
+
+      - name: Upload pictures of the app
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: app-pictures
+          path: nightingale/build/pictures/
+          retention-days: 30
+          if-no-files-found: warn
 
       - name: flutter build linux
         run: flutter build linux --release

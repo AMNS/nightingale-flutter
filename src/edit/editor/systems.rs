@@ -247,6 +247,7 @@ impl Editor {
             false => "After",
         };
         let mut all = self.master_names();
+        all.extend(self.undo_names());
         all.extend([
             (code::PASTE, paste),
             (code::CLEAR_PAGES, pages("Clear", count)),

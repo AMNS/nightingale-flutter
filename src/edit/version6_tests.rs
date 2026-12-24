@@ -318,7 +318,7 @@ fn clipboard_and_search_pattern() {
 
     // It is kept for the next score.
     let mut next = Editor::new_score().unwrap();
-    next.keep_clipboard(e);
+    next.give_shared(e.take_shared());
     next.command(code::SEARCH_PATTERN, false).unwrap();
     assert_eq!(notes(&next).len(), pattern);
 }

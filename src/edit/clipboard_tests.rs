@@ -294,7 +294,7 @@ fn open(name: &str) -> Editor {
 fn arrow(editor: &mut Editor, from: (f32, f32), to: (f32, f32)) {
     let point = |(x, y)| PagePoint { page: 0, x, y };
     let tools = crate::ui::tools::palette();
-    let mut tools = tools.into_iter().flatten().flatten();
+    let mut tools = tools.into_iter().filter_map(|c| c.0);
     let arrow = tools.find(|t| t.kind == ToolKind::Arrow).unwrap();
     let mouse = MouseDrag {
         down: point(from),
@@ -362,7 +362,7 @@ fn cut_and_paste_with_the_editor() {
 #[test]
 fn the_caret_goes_where_you_click() {
     let mut editor = open("01_me_and_lucy");
-    assert!(editor.caret().is_none());
+    assert!(editor.caret().is_some(), "at the start");
     let all = select::items(editor.score(), Some(0));
     let notes: Vec<_> = all
         .iter()
