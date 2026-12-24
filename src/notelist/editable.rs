@@ -347,6 +347,7 @@ fn make_parts(score: &mut InterpretedScore, staves: &[i8]) {
     }
     score.master_part_infos = parts.clone();
     score.part_infos = parts;
+    crate::edit::master::add_master_page(score);
 }
 
 /// Document and score headers.
