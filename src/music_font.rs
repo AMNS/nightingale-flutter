@@ -262,7 +262,7 @@ pub fn marks(
 
 /// The characters that make a SMuFL symbol in Sonata's kind of font, and how far to the right and
 /// down they go from where SMuFL has it, in spaces. Empty if there are none.
-fn as_sonata(code: u32) -> Vec<(u8, f32, f32)> {
+pub(crate) fn as_sonata(code: u32) -> Vec<(u8, f32, f32)> {
     let one = |ch, right, down| vec![(ch, right, down)];
     let at = |ch| one(ch, 0.0, 0.0);
     /// Flags have their characters where the notehead is: from a stem up its width to the left, and

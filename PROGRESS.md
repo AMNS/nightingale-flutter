@@ -208,7 +208,9 @@ New:
 - [x] Ties and slurs of Notelists are objects, as in OG (`CreateAllTies`, `IICreateAllSlurs`)
 - [x] From an import of an old Finale file: tuplets go where the file has them, close to the beams;
       one distance for all staves; `relative-x`; no second page number
-- [ ] Try both ways with Sibelius and Dorico
+- [x] Files from Sibelius 24 and Dorico 6 (their own example scores, which can't be in here) open
+      with all notes. Sibelius has titles above the first staff, and Dorico's are on another scale
+- [ ] Our files in Sibelius and Dorico
 
 ### Later: Optical Music Recognition
 - [ ] Open a scan, by way of a program that writes MusicXML (Audiveris, for one, run as a program of

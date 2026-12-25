@@ -1615,7 +1615,7 @@ mod dyn_glyphs {
 ///
 /// OG mapping: DrawUtils.cp GetDynamicDrawInfo() lines 495-520, defs.h MCH_* constants.
 /// Nightingale uses Sonata font chars; we map to SMuFL combined dynamic glyphs.
-fn dynamic_type_to_smufl(dynamic_type: i8) -> Option<u32> {
+pub(crate) fn dynamic_type_to_smufl(dynamic_type: i8) -> Option<u32> {
     match dynamic_type {
         1 => Some(dyn_glyphs::DYNAMIC_PPPP),  // PPPP_DYNAM
         2 => Some(dyn_glyphs::DYNAMIC_PPP),   // PPP_DYNAM
