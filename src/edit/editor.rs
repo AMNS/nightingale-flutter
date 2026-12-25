@@ -178,6 +178,9 @@ pub struct Editor {
     format: Option<format::Format>,
     /// Step Record, while it is going on
     step: Option<step::Step>,
+    /// Flow In Text, while it goes on
+    flow: Option<lyrics::Flow>,
+    words: lyrics::Words,
     /// Record Insert or Record Merge, while it is going on, and what the last one gave
     take: Option<take::Take>,
     recorded: Option<(take::Take, Vec<crate::midi::import::Note>)>,
@@ -221,6 +224,7 @@ pub struct Shared {
     pattern_score: Option<Box<Editor>>,
     pattern: Option<search::Pattern>,
     last_search: search::Asked,
+    words: lyrics::Words,
 }
 
 /// The voice looked at.
@@ -279,6 +283,8 @@ impl Editor {
             master: None,
             format: None,
             step: None,
+            flow: None,
+            words: Default::default(),
             take: None,
             recorded: None,
             dragging: None,
@@ -390,7 +396,8 @@ impl Editor {
     }
 
     pub fn score(&self) -> &InterpretedScore {
-        let live = self.stepped_score().or(self.dragged_score());
+        let live = self.stepped_score().or(self.flowed_score());
+        let live = live.or(self.dragged_score());
         live.unwrap_or(self.session.score())
     }
 
@@ -415,6 +422,7 @@ impl Editor {
         self.saved_at != Some(self.undo_pages.len())
             || self.master.as_ref().is_some_and(|m| m.is_changed())
             || self.step.as_ref().is_some_and(|s| s.any())
+            || self.has_flowed()
     }
 
     /// How many pages the score has.
@@ -1665,6 +1673,7 @@ impl Editor {
             pattern_score: self.pattern_score.take(),
             pattern: self.pattern.take(),
             last_search: std::mem::take(&mut self.last_search),
+            words: std::mem::take(&mut self.words),
         }
     }
 
@@ -1673,6 +1682,7 @@ impl Editor {
         self.pattern_score = shared.pattern_score;
         self.pattern = shared.pattern;
         self.last_search = shared.last_search;
+        self.words = shared.words;
     }
 
     /// `DoCopy`.
@@ -1827,7 +1837,6 @@ impl Editor {
     pub(super) fn alert(&self, error: EditError) -> String {
         let voice_name = |v: i8| super::notes::user_voice(self.score(), v);
         match error {
-            EditError::Unison(_) => "Nightingale can't handle chords containing unisons.".into(),
             EditError::VoiceOnStaff { voice, staffn } => format!(
                 "Can't insert in voice {} here; that voice already has something on staff {staffn}.",
                 voice_name(voice)

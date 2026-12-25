@@ -53,7 +53,6 @@ pub(super) struct Step {
     last: Option<Last>,
     entered: Vec<NoteRef>,
     count: usize,
-    left_out: usize,
 }
 
 impl Step {
@@ -90,11 +89,9 @@ impl Step {
             written.ndots -= 1;
         }
         let mut score = last.before.clone();
-        let (notes, left_out) =
-            record::enter(&mut score, last.at, self.target, &last.keys, written)?;
+        let notes = record::enter(&mut score, last.at, self.target, &last.keys, written)?;
         record::set_velocities(&mut score, &notes, &last.keys);
         self.score = score;
-        self.left_out += left_out;
         let Written { l_dur, ndots } = written;
         self.time = last.time + code_to_l_dur(l_dur, ndots);
         self.entered.truncate(last.entered);
@@ -218,7 +215,6 @@ impl Editor {
             last: None,
             entered: Vec::new(),
             count: 0,
-            left_out: 0,
         };
         step.score.heaps_raw = None;
         self.step = Some(step);
@@ -338,13 +334,7 @@ impl Editor {
         let Some(step) = self.step.take() else {
             return Ok(Done::default());
         };
-        let mut note = match step.left_out {
-            0 => String::new(),
-            n => format!(
-                "Nightingale can't handle chords containing unisons, so {n} of the notes \
-                 couldn't be entered."
-            ),
-        };
+        let mut note = record::unisons_left(&step.score, &step.entered);
         if let Some(Err(e)) = waiting {
             note = self.alert(e);
         }

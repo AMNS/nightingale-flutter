@@ -184,7 +184,16 @@ fn a_chord_has_one_stem_on_its_main_note() {
         sync: old.sync,
         note: quarter(4),
     });
-    assert!(matches!(same, Err(EditError::Unison(_))));
+    // Unisons are all right: `unisonsOK`. As in `ArrangeChordNotes`, only the one next to the
+    // second below it goes to the other side.
+    let same = same.unwrap().unwrap();
+    let mut chord = session
+        .score()
+        .get_notes(sync_key(session.score(), same.sync).unwrap());
+    let yd = chord[same.index].yd;
+    chord.retain(|n| n.voice == 3 && n.yd == yd);
+    let sides: Vec<bool> = chord.iter().map(|n| n.other_stem_side).collect();
+    assert_eq!(sides, [false, true]);
 }
 
 #[test]
@@ -813,10 +822,11 @@ mod mouse {
         };
         assert!(note_rect(score, new).unwrap().right < note_rect(score, main).unwrap().left);
 
-        // A click on it makes a chord, and one on the same line is refused.
+        // A click on it makes a chord, even on the same line.
         let on = center(score, new);
         assert_eq!(note_at_point(score, on), Some(new));
-        assert!(editor.click(grace, click(on)).is_err());
+        assert_eq!(editor.click(grace, click(on)), Ok(Some(0)));
+        editor.undo();
         let third = PagePoint {
             y: on.y - 4.5,
             ..on

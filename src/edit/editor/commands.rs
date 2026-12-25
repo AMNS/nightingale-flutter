@@ -206,7 +206,7 @@ impl Editor {
             (code::CLIPBOARD, true),
             (code::SEARCH_PATTERN, true),
             (preferences::MIDI, true),
-            (code::FLOW_IN, notes),
+            (code::FLOW_IN, true),
             (code::SEARCH_AGAIN, self.can_search_again()),
             (code::TRANSPOSED_SCORE, true),
             (code::BEAM_BY_BEAT, notes),

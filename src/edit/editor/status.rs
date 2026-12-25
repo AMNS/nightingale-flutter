@@ -103,6 +103,9 @@ impl Editor {
                 name => name,
             })
         };
+        if let Some(flow) = self.flow_message() {
+            return flow;
+        }
         match self.mode() {
             1 => return ["Master Page".into(), "CMD-; TO EXIT".into()],
             2 => {

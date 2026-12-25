@@ -5,10 +5,12 @@ use super::clipboard_tests::faults;
 use super::editor::commands::code;
 use super::editor::Editor;
 use super::form::Kind;
-use super::select::Selected;
+use super::place::{self, PagePoint};
+use super::select::{self, Selected};
+use super::slurs;
 use super::view_tests::{drawing, editors, some_editors};
 use super::{note_at, NoteRef};
-use crate::ngl::interpret::ObjData;
+use crate::ngl::interpret::{InterpretedScore, ObjData};
 
 fn reopened(e: &Editor) -> Editor {
     Editor::open(&e.to_bytes().unwrap()).unwrap()
@@ -25,6 +27,15 @@ fn notes(e: &Editor) -> Vec<NoteRef> {
         }));
     }
     all
+}
+
+fn middle(e: &Editor, at: NoteRef) -> PagePoint {
+    let r = select::rects_of(e.score(), Selected::Note(at))[0];
+    PagePoint {
+        page: r.page,
+        x: (r.left + r.right) / 2.0,
+        y: (r.top + r.bottom) / 2.0,
+    }
 }
 
 /// All that QuickChange offers with everything selected can be done, and is there again after
@@ -124,43 +135,125 @@ fn info() {
     }
 }
 
+fn contents(score: &InterpretedScore) -> Vec<String> {
+    score.walk().map(|o| format!("{o:?}")).collect()
+}
+
+/// Flow In Text: a click on a note for a syllable, and then Tab
 #[test]
 fn words_under_notes() {
-    for (name, mut e) in editors() {
-        let first = notes(&e)[0];
-        let voice = note_at(e.score(), first).unwrap().voice;
-        let mut chosen = notes(&e);
-        chosen.retain(|&n| note_at(e.score(), n).is_ok_and(|n| n.voice == voice));
-        let free = |at: &&NoteRef| {
-            let at = **at;
-            let n = note_at(e.score(), at).unwrap();
-            let key = e.score().get(at.sync).unwrap().header.first_sub_obj;
-            let chord = e.score().get_notes(key);
-            !n.rest && !chord.iter().any(|n| n.voice == voice && n.tied_l)
+    let mut used = 0;
+    for (name, mut e) in some_editors() {
+        let is_note = |at: &NoteRef| {
+            let note = note_at(e.score(), *at).unwrap();
+            !note.rest && place::note_at_point(e.score(), middle(&e, *at)) == Some(*at)
         };
-        let mut syncs: Vec<_> = chosen.iter().filter(free).map(|n| n.sync).collect();
-        syncs.dedup();
+        let Some(first) = notes(&e).into_iter().find(is_note) else {
+            continue;
+        };
+        let voice = note_at(e.score(), first).unwrap().voice;
+        let next = |e: &Editor, sync| slurs::next_in_voice(e.score(), sync, voice);
+        let mut syncs = vec![first.sync];
+        while let Some(sync) = next(&e, syncs[syncs.len() - 1]).filter(|_| syncs.len() < 6) {
+            syncs.push(sync);
+        }
         if syncs.len() < 6 {
             continue;
         }
-        let end = chosen.iter().position(|n| n.sync == syncs[5]).unwrap();
-        e.set_selected(chosen[..=end].iter().map(|n| Selected::Note(*n)).collect());
+        used += 1;
+        let (before, faulty) = (e.score().clone(), faults(e.score()).len());
+        let selected = e.selection_for_test();
         let mut answers = e.form(code::FLOW_IN).unwrap().answers();
-        answers[2] = "hal-le-lu-jah we all sing".into();
-        let faulty = faults(e.score()).len();
-        let done = e.submit(code::FLOW_IN, &answers).unwrap();
-        assert!(done.note.contains("sing"), "{name}: {}", done.note);
-        let texts: Vec<&String> = e.score().graphic_strings.values().collect();
-        for word in ["hal", "le", "lu", "jah", "we", "all"] {
-            let hyphenated = format!("{word}-");
-            assert!(
-                texts.iter().any(|t| **t == word || **t == hyphenated),
-                "{name} {word}"
-            );
+        answers[1] = "hal-le-lu-jah\nwe all sing".into();
+        e.submit(code::FLOW_IN, &answers).unwrap();
+        assert!(e.is_flowing());
+        assert_eq!(e.message(), ["hal-", "CMD-. TO EXIT"]);
+
+        // Beside the notes, nothing happens.
+        let corner = PagePoint {
+            page: 0,
+            x: 1.0,
+            y: 1.0,
+        };
+        assert_eq!(e.flow_click(corner, None, false, true).unwrap().page, None);
+        let on = middle(&e, first);
+        assert!(e.flow_click(on, None, false, true).unwrap().page.is_some());
+        for _ in 0..4 {
+            assert!(e.flow_next(false, true).unwrap().page.is_some(), "{name}");
+        }
+        assert_eq!(e.message()[0], "all");
+        // The last one goes away, and is there again after that.
+        assert!(e.flow_back().page.is_some());
+        assert_eq!(e.message()[0], "we");
+        e.flow_next(false, true).unwrap();
+        e.flow_next(false, true).unwrap();
+        assert!(e.is_changed());
+        e.stop_flow().unwrap();
+        assert!(!e.is_flowing());
+        assert_eq!(e.selection_for_test(), selected);
+
+        let words = |e: &Editor| {
+            let texts = e.score().walk().filter_map(|o| match &o.data {
+                ObjData::Graphic(g) if g.voice == voice => {
+                    let text = e.score().graphic_strings.get(&o.header.first_sub_obj)?;
+                    let place = syncs.iter().position(|&s| s == g.first_obj)?;
+                    (text != "-").then(|| (place, text.clone()))
+                }
+                _ => None,
+            });
+            texts.collect::<Vec<_>>()
+        };
+        let expected = ["hal", "le", "lu", "jah", "we", "all"];
+        for (i, word) in expected.into_iter().enumerate() {
+            let found = words(&e).into_iter().filter(|w| *w == (i, word.into()));
+            assert_eq!(found.count(), 1, "{name} {word}");
         }
         assert!(faults(e.score()).len() <= faulty, "{name}");
         assert!(drawing(&reopened(&e)) == drawing(&e), "{name}");
+        // It is all one change.
+        e.undo();
+        assert!(contents(e.score()) == contents(&before), "{name}");
+        // It can go on where it stopped.
+        let form = e.form(code::FLOW_IN).unwrap();
+        assert!(form.fields.iter().any(|f| f.label.contains("sing")));
+        e.submit(code::FLOW_IN, &form.answers()).unwrap();
+        assert_eq!(e.message()[0], "sing");
+        e.stop_flow().unwrap();
+        assert_eq!(e.score().walk().count(), before.walk().count());
     }
+    assert!(used > 3, "{used}");
+}
+
+/// With the Option key the last word comes again, for another voice; with Shift it starts at
+/// the note. Where the mouse is let go is how high it goes.
+#[test]
+fn words_with_keys_held_down() {
+    let (_, mut e) = editors().into_iter().next().unwrap();
+    let at = notes(&e).into_iter().find(|&at| {
+        !note_at(e.score(), at).unwrap().rest
+            && place::note_at_point(e.score(), middle(&e, at)) == Some(at)
+    });
+    let on = middle(&e, at.unwrap());
+    let mut answers = e.form(code::FLOW_IN).unwrap().answers();
+    answers[1] = "one two".into();
+    e.submit(code::FLOW_IN, &answers).unwrap();
+    let last = |e: &Editor| {
+        let new = e.score().objects.last().unwrap();
+        let text = &e.score().graphic_strings[&new.header.first_sub_obj];
+        (text.clone(), new.header.xd, new.header.yd)
+    };
+    e.flow_click(on, None, false, true).unwrap();
+    let (text, xd, yd) = last(&e);
+    assert_eq!((text.as_str(), xd < 0), ("one", true));
+    e.flow_click(on, None, true, true).unwrap();
+    assert_eq!(last(&e), (text, xd, yd));
+    assert_eq!(e.message()[0], "two");
+    e.flow_click(on, Some(on.y + 60.0), false, false).unwrap();
+    let (text, xd, lower) = last(&e);
+    assert_eq!((text.as_str(), xd), ("two", 0));
+    assert!(lower > yd);
+    assert_eq!(e.message()[0], "[end of text]");
+    assert_eq!(e.flow_click(on, None, false, true).unwrap().page, None);
 }
 
 #[test]

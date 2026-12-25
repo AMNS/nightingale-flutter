@@ -14,6 +14,7 @@ use crate::ngl::interpret::{InterpretedScore, ObjData};
 use crate::pitch_utils::clef_middle_c_half_ln;
 use crate::prefs;
 use crate::time_stamps::measure_of;
+use std::collections::BTreeMap;
 
 const DOUBLE_FLAT: i16 = 1;
 const NATURAL: i16 = 3;
@@ -136,15 +137,14 @@ fn spell(keys: &[i16], flats: bool) -> Vec<(i16, i16)> {
 }
 
 /// `StepMIDI2Night`: enter the keys as a note or a chord, or a rest if there are none.
-/// Returns the new notes, and how many keys were left out: a chord can't have two notes on
-/// one line or space.
+/// Returns the new notes.
 pub fn enter(
     score: &mut InterpretedScore,
     at: At,
     to: Target,
     keys: &[Key],
     written: Written,
-) -> Result<(Vec<NoteRef>, usize), EditError> {
+) -> Result<Vec<NoteRef>, EditError> {
     let Written { l_dur, ndots } = written;
     let mut note = NewNote {
         staffn: to.staffn,
@@ -160,7 +160,7 @@ pub fn enter(
         At::Before(before) => insert_sync(score, before, &note),
     };
     if keys.is_empty() {
-        return Ok((vec![put(score, at, note)?], 0));
+        return Ok(vec![put(score, at, note)?]);
     }
 
     let (context_at, is_there) = match at {
@@ -173,7 +173,7 @@ pub fn enter(
     let mid_c = clef_middle_c_half_ln(get_context_at(score, context_at, to.staffn).clef_type as u8);
     let leave_out = prefs::with(|p| p.recording.delete_redundant);
     let mut place = (at, context_at, is_there);
-    let (mut entered, mut left_out) = (Vec::new(), 0);
+    let mut entered = Vec::new();
     for (step, key) in spell(&numbers, flats) {
         note.half_ln = mid_c - step;
         note.accident = accidental_on(step, key).unwrap_or(NATURAL) as u8;
@@ -185,16 +185,37 @@ pub fn enter(
         if !leave_out || pitch_at(score, place.1, place.2, &note) != key {
             note.accident = accident;
         }
-        match put(score, place.0, note) {
-            Ok(new) => {
-                entered.push(new);
-                place = (At::Sync(new.sync), new.sync, true);
-            }
-            Err(EditError::Unison(_)) if !entered.is_empty() => left_out += 1,
-            Err(e) => return Err(e),
+        let new = put(score, place.0, note)?;
+        entered.push(new);
+        place = (At::Sync(new.sync), new.sync, true);
+    }
+    Ok(entered)
+}
+
+/// What `AvoidUnisonsInRange` says about chords that still have two notes on a line or space,
+/// if any do
+pub fn unisons_left(score: &InterpretedScore, new: &[NoteRef]) -> String {
+    let mut chords: BTreeMap<(i8, Link), Vec<i16>> = BTreeMap::new();
+    for at in new {
+        if let Some(n) = place::notes_of(score, at.sync).get(at.index) {
+            let chord = chords.entry((n.header.staffn, at.sync)).or_default();
+            chord.push(n.yqpit.into());
         }
     }
-    Ok((entered, left_out))
+    let mut problems: BTreeMap<i8, usize> = BTreeMap::new();
+    for ((staffn, _), mut places) in chords {
+        let all = places.len();
+        places.sort_unstable();
+        places.dedup();
+        if places.len() < all {
+            *problems.entry(staffn).or_default() += 1;
+        }
+    }
+    let on_staff = |(staffn, n)| {
+        format!("Nightingale couldn't avoid unisons in {n} chord(s) on staff {staffn}.")
+    };
+    let all: Vec<String> = problems.into_iter().map(on_staff).collect();
+    all.join(" ")
 }
 
 /// Give notes the velocities they were played with. `enter` gives them those of the dynamic

@@ -267,6 +267,42 @@ void main() {
     await t.until(() => !t.scores.contains(empty), 'it is closed');
   });
 
+  testWidgets('words are flowed in, note by note', (t) async {
+    await t.start();
+    await t.choose(Command.newScore);
+    await t.until(() => t.front.title.startsWith('Untitled'), 'a new score');
+    await t.until(() => t.page.caret != null, 'an insertion point');
+    final caret = t.page.caret!;
+    await t.type(LogicalKeyboardKey.keyQ, 'q');
+    for (var i = 1; i <= 3; i++) {
+      await t.click(caret.centerRight + Offset(40.0 * i, 0));
+    }
+    await t.until(() => t.front.unsaved, 'notes');
+
+    await t.choose(513);
+    await t.until(() => find.byType(TextField).evaluate().isNotEmpty, 'a dialog');
+    await t.enterText(find.byType(TextField).last, 'glo-ri-a\nin');
+    await t.pump();
+    await t.tap(find.widgetWithText(TextButton, 'Flow'));
+    await t.until(() => t.message.contains('CMD-. TO EXIT'), 'the words');
+    expect(t.message, startsWith('glo-'));
+    // The spacing has put the first note where the insertion point was.
+    await t.click(caret.center);
+    await t.until(() => t.message.startsWith('ri-'), 'the second syllable');
+    await t.sendKeyEvent(LogicalKeyboardKey.tab);
+    await t.until(() => t.message.startsWith('a'), 'the third');
+    await t.sendKeyEvent(LogicalKeyboardKey.backspace);
+    await t.until(() => t.message.startsWith('ri-'), 'the second again');
+    await t.sendKeyEvent(LogicalKeyboardKey.tab);
+    await t.until(() => t.message.startsWith('a'), 'the third again');
+    await t.sendKeyEvent(LogicalKeyboardKey.tab);
+    await t.until(() => t.message.startsWith('in'), 'the last');
+    await t.sendKeyEvent(LogicalKeyboardKey.escape);
+    await t.until(() => !t.message.contains('CMD-.'), 'the end of it');
+    expect(await t.read(Command.undo), startsWith('Undo Flow'));
+    await t.picture('words');
+  });
+
   testWidgets('MusicXML is exported and opened', (t) async {
     await t.start();
     final first = t.front;

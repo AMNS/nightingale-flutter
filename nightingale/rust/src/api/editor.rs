@@ -99,6 +99,8 @@ pub struct EditorStateDto {
     pub handles: Vec<PointDto>,
     /// What to show while Step Record is going on, or empty.
     pub recording: String,
+    /// Flow In Text is going on: clicks give notes words.
+    pub flowing: bool,
     /// There are changes that have not been saved.
     pub unsaved: bool,
     /// What the message box says before and after the size at which the score is shown
@@ -252,6 +254,7 @@ fn act(action: impl FnOnce(&mut Editor) -> Result<Option<usize>, String>) -> Edi
         can_redo: open.is_some_and(|e| e.can_redo()),
         handles: open.map_or(Vec::new(), handles_of),
         recording: open.map_or(String::new(), |e| e.step_message().to_string()),
+        flowing: open.is_some_and(|e| e.is_flowing()),
         unsaved: open.is_some_and(|e| e.is_changed()),
         message: open.map_or(Vec::new(), |e| e.message().to_vec()),
         opened,
@@ -672,6 +675,7 @@ fn form_dto(form: Form) -> FormDto {
                 2
             }
             Kind::Text => 3,
+            Kind::Lines => 7,
             Kind::Check => 4,
             Kind::Radio(all) => {
                 options = all;
@@ -1467,6 +1471,34 @@ pub fn open_keyboard() -> String {
 #[flutter_rust_bridge::frb(sync)]
 pub fn close_keyboard() {
     keyboard::close();
+}
+
+/// Flow In Text: give a note the next syllable, or the last one `again`. If the mouse was
+/// dragged, `pitch_y` is where to.
+pub fn editor_flow_click(
+    page: i32,
+    x: f64,
+    y: f64,
+    pitch_y: Option<f64>,
+    again: bool,
+    centered: bool,
+) -> AskedDto {
+    let to = pitch_y.map(|y| y as f32);
+    act_or_ask(|e| e.flow_click(point(page, x, y), to, again, centered))
+}
+
+/// The same for the next note of that voice
+pub fn editor_flow_next(again: bool, centered: bool) -> AskedDto {
+    act_or_ask(|e| e.flow_next(again, centered))
+}
+
+/// Take the last syllable back.
+pub fn editor_flow_back() -> AskedDto {
+    act_or_ask(|e| Ok(e.flow_back()))
+}
+
+pub fn editor_flow_stop() -> AskedDto {
+    act_or_ask(|e| e.stop_flow())
 }
 
 /// Begin Step Record, after `open_keyboard`, with the duration of this tool. With `merge`, it

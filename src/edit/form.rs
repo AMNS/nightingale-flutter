@@ -34,6 +34,8 @@ pub enum Kind {
         max: f64,
     },
     Text,
+    /// Text that can have several lines
+    Lines,
     Check,
     /// One of a few, all shown. After a tab is the key that chooses it, with the Command key.
     Radio(Vec<String>),
@@ -79,6 +81,10 @@ impl Form {
 
     pub fn text(self, label: &str, value: &str) -> Self {
         self.with(label, Kind::Text, value.into())
+    }
+
+    pub fn lines(self, label: &str, value: &str) -> Self {
+        self.with(label, Kind::Lines, value.into())
     }
 
     pub fn check(self, label: &str, on: bool) -> Self {
