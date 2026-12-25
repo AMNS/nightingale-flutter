@@ -7,6 +7,8 @@
 //! Reference: Nightingale/src/CFilesBoth/MusicFont.cp
 
 use crate::basic_types::Ddist;
+use crate::defs::EIGHTH_L_DUR;
+use crate::draw::draw_utils::REST_Y_OFFSET;
 
 /// MusFontStemSpaceWidthDDIST — stem-space width (distance from left edge of
 /// notehead to where the stem attaches on the right side for stems-up).
@@ -27,9 +29,125 @@ pub fn stem_space_width_ddist(ln_space: Ddist) -> Ddist {
 /// Stem space width for Bravura font, as a percentage of interline space.
 pub const STEM_SPACE_WIDTH_PCT: i32 = 118;
 
+/// What makes a character of Bravura as big as the one that OG draws, and puts it in the same
+/// place. OG's positions are for Sonata, and so for Briard, whose characters have the same
+/// measurements. `MCOf` in OG's resources says this for the other fonts that OG knows.
+///
+/// Nothing here is by eye: `corrections_follow_from_the_fonts` works each number out again
+/// from the measurements of both fonts. A font like Sonata needs none of them.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Fit {
+    /// How much larger to draw it
+    pub size: f32,
+    /// How far to move it down, in spaces
+    pub down: f32,
+}
+
+/// See [`Fit`]. `code` is SMuFL's.
+pub fn fit(code: u32) -> Fit {
+    let (size, down) = match code {
+        // The numerals of time signatures and of tuplets: as high as Sonata's, on average
+        0xE080..=0xE089 => (TIME_NUMERALS, 0.0),
+        0xE880..=0xE889 => (SMALL_NUMERALS, 0.0),
+        // Rests, from an eighth to a 128th. OG's restYOffset, a "coarse correction to font",
+        // is for Sonata. SMuFL's rests belong on the middle line, so it is taken back.
+        0xE4E6..=0xE4EA => {
+            let half_spaces = REST_Y_OFFSET[(code - 0xE4E6) as usize + EIGHTH_L_DUR as usize];
+            (1.0, -half_spaces as f32 / 2.0)
+        }
+        // OG's outermost flag is at the end of the stem, and the others are inside of it
+        // (DrawNote). SMuFL's flags of 32nds and shorter go past the end by this much.
+        0xE244 => (1.0, 0.6),
+        0xE245 => (1.0, -0.69),
+        0xE246 => (1.0, 1.39),
+        0xE247 => (1.0, -1.5),
+        0xE248 => (1.0, 2.13),
+        0xE249 => (1.0, -2.32),
+        _ => (1.0, 0.0),
+    };
+    Fit { size, down }
+}
+
+/// How high Sonata's numerals are, compared with Bravura's
+const TIME_NUMERALS: f32 = 0.85;
+const SMALL_NUMERALS: f32 = 0.81;
+
+/// Sonata's widths of the numerals of time signatures, from 0 on, in spaces
+const DIGITS: [f32; 10] = [1.44, 1.0, 1.36, 1.3, 1.32, 1.2, 1.34, 1.36, 1.31, 1.34];
+/// The same for the small ones that `MCH_idigits` lists, of tuplets and octave signs
+const SMALL_DIGITS: [f32; 10] = [0.93, 0.79, 1.0, 0.98, 0.99, 0.92, 0.82, 0.93, 1.05, 0.86];
+
+/// The numerals of `n` as SMuFL's codes, with their widths in spaces: `NumToSonataStr`
+pub fn numerals(n: u32, small: bool) -> Vec<(u32, f32)> {
+    let digits = n.to_string().into_bytes().into_iter().map(|b| b - b'0');
+    digits
+        .map(|d| match small {
+            true => (0xE880 + d as u32, SMALL_DIGITS[d as usize]),
+            false => (0xE080 + d as u32, DIGITS[d as usize]),
+        })
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::collections::HashMap;
+
+    /// Every correction is what the measurements of the two fonts say, and what is not
+    /// corrected doesn't need it.
+    #[test]
+    fn corrections_follow_from_the_fonts() {
+        // Left, bottom, right and top edges of Sonata's characters, from OG's resources
+        let text = include_str!("../tests/og_reference/sonata_boxes.txt");
+        let lines = text.lines().filter(|l| !l.starts_with('#'));
+        let sonata: HashMap<u8, Vec<f32>> = lines
+            .map(|l| {
+                let n: Vec<f32> = l.split(' ').map(|n| n.parse().unwrap()).collect();
+                (n[0] as u8, n[1..].iter().map(|n| n / 250.0).collect())
+            })
+            .collect();
+        let font = std::fs::read("assets/fonts/Bravura.otf").unwrap();
+        let font = ttf_parser::Face::parse(&font, 0).unwrap();
+        let bravura = |code: u32| {
+            let glyph = font.glyph_index(char::from_u32(code).unwrap()).unwrap();
+            let b = font.glyph_bounding_box(glyph).unwrap();
+            (b.y_min as f32 / 250.0, b.y_max as f32 / 250.0)
+        };
+
+        // vars.h
+        let small: [u8; 10] = [0xBC, 0xC1, 0xAA, 0xA3, 0xA2, 0xB0, 0xA4, 0xA6, 0xA5, 0xBB];
+        let digits: Vec<u8> = (b'0'..=b'9').collect();
+        for (chars, first, widths) in [
+            (&digits[..], 0xE080, DIGITS),
+            (&small[..], 0xE880, SMALL_DIGITS),
+        ] {
+            let theirs: f32 = chars.iter().map(|c| sonata[c][4] - sonata[c][2]).sum();
+            let ours = (first..first + 10).map(bravura).map(|(b, t)| t - b);
+            let size = theirs / ours.sum::<f32>();
+            assert!((fit(first).size - size).abs() < 0.005, "{first:X}: {size}");
+            for (c, wide) in chars.iter().zip(widths) {
+                assert!((sonata[c][0] - wide).abs() < 0.006, "{c}: {wide}");
+            }
+        }
+
+        // Rests: with OG's offset, Sonata's are as far from the middle line as Bravura's are
+        // without it.
+        for (i, c) in [228u8, 197, 168, 244, 229].into_iter().enumerate() {
+            let code = 0xE4E6 + i as u32;
+            let (bottom, top) = bravura(code);
+            let ours = (bottom + top) / 2.0 - fit(code).down;
+            let theirs = (sonata[&c][2] + sonata[&c][4]) / 2.0;
+            assert!((ours - theirs).abs() < 0.15, "{code:X}: {ours} {theirs}");
+        }
+
+        // Flags end with the stem.
+        for code in 0xE240..=0xE249u32 {
+            let (bottom, top) = bravura(code);
+            let past = if code % 2 == 0 { top } else { bottom };
+            let past = past - fit(code).down;
+            assert!(past.abs() < 0.06, "{code:X}: {past}");
+        }
+    }
 
     #[test]
     fn test_stem_space_width_ddist() {

@@ -258,6 +258,8 @@ pub fn flag_glyph(l_dur: i8, stem_up: bool) -> Option<u32> {
                 Some(0xE243) // flag16thDown
             }
         }
+        // Then flag32ndUp, flag32ndDown, flag64thUp and so on
+        7..=9 => Some(0xE244 + 2 * (l_dur - 7) as u32 + !stem_up as u32),
         _ => None,
     }
 }

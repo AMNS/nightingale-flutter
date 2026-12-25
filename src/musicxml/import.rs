@@ -1445,7 +1445,7 @@ impl Music {
                 dots: if n.whole { 0 } else { n.dots },
                 stem_info,
                 appear: 1,
-                mods: None,
+                mods: Vec::new(),
             };
         }
         NotelistRecord::Note {
@@ -1463,7 +1463,7 @@ impl Music {
             velocity: 75,
             stem_info,
             appear: 1,
-            mods: None,
+            mods: Vec::new(),
             segments: [0; 6],
         }
     }
@@ -1957,22 +1957,34 @@ impl Music {
             let height = staff.staff_height;
             let space = height / (staff.staff_lines as Ddist - 1).max(1);
             let (mut top, mut bottom, mut ups, mut stems) = (0, height, 0, 0);
+            let (mut ends, mut beamed) = (Vec::new(), true);
             for &sync in syncs {
                 let notes = crate::edit::place::notes_of(score, sync).iter();
                 for n in notes.filter(|n| n.voice == voice && !n.rest) {
                     top = top.min(n.yd - space / 2).min(n.ystem);
                     bottom = bottom.max(n.yd + space / 2).max(n.ystem);
+                    beamed &= n.beamed;
                     if n.ystem != n.yd {
+                        ends.push(n.ystem);
                         stems += 1;
                         ups += (n.ystem < n.yd) as i32;
                     }
                 }
             }
-            let y = match start.above.unwrap_or(2 * ups >= stems) {
-                true => top - space / 2,
-                false => bottom + 3 * space / 2,
-            };
+            let above = start.above.unwrap_or(2 * ups >= stems);
             if let Some(ObjData::Tuplet(t)) = score.get_mut(*tuplet).map(|o| &mut o.data) {
+                // A number alone goes to the middle of the beam, which may be far from its
+                // higher or lower end.
+                let along = beamed && t.brack_vis == 0 && ups == if above { stems } else { 0 };
+                if let (true, Some(a), Some(b)) = (along, ends.first(), ends.last()) {
+                    let middle = (a + b) / 2;
+                    (top, bottom) = (middle.min(0), middle.max(height));
+                }
+                // Half a space from the numbers, which are 1.37 spaces high and stand on y
+                let y = match above {
+                    true => top - space / 2,
+                    false => bottom + 15 * space / 8,
+                };
                 (t.yd_first, t.yd_last) = (y, y);
             }
         }

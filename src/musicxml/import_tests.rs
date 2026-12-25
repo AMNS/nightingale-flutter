@@ -404,7 +404,8 @@ fn a_quartet_looks_like_its_file() {
     assert!(texts.iter().any(|t| t.contains("Movement III")));
     assert!(!texts.iter().any(|t| t.trim_matches('\0') == "1"));
 
-    // Numbers of tuplets are close to the notes and stems, and don't touch them.
+    // Numbers of tuplets are close to the notes and stems, and don't touch them. Those of
+    // beams are close to the middle of the beam.
     let mut tuplets = 0;
     for o in score.walk() {
         let ObjData::Tuplet(t) = &o.data else {
@@ -412,11 +413,23 @@ fn a_quartet_looks_like_its_file() {
         };
         let space = staves[0].staff_height / 4;
         let (mut top, mut bottom) = (0, 4 * space);
+        let (mut ends, mut beamed) = (Vec::new(), t.brack_vis == 0);
         for n in &score.tuplets[&o.header.first_sub_obj] {
             let notes = crate::edit::place::notes_of(score, n.tp_sync);
             for n in notes.iter().filter(|n| n.voice == t.voice && !n.rest) {
                 top = top.min(n.yd).min(n.ystem);
                 bottom = bottom.max(n.yd).max(n.ystem);
+                beamed &= n.beamed;
+                ends.extend((n.ystem != n.yd).then_some(n.ystem));
+            }
+        }
+        if beamed && !ends.is_empty() {
+            let middle = (ends[0] + ends[ends.len() - 1]) / 2;
+            let below = t.yd_first > 0;
+            match below {
+                true if middle > 2 * space => bottom = middle.max(4 * space),
+                false if middle < 2 * space => top = middle.min(0),
+                _ => {}
             }
         }
         let away = match t.yd_first > 0 {

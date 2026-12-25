@@ -540,7 +540,9 @@ fn draw_note(
                     };
                     (xd_norm, fy) // Sonata: notehead X, adjusted Y
                 } else {
-                    (stem_x, d2r_sum(note_ctx.staff_top, anote.ystem)) // SMuFL: stem X, stem tip Y
+                    // SMuFL: stem X, stem tip Y
+                    let down = crate::music_font::fit(flag).down * lnspace * size / 100.0;
+                    (stem_x, d2r_sum(note_ctx.staff_top, anote.ystem) + down)
                 };
                 renderer.music_char(flag_x, flag_y, MusicGlyph::smufl(flag), size);
             }
@@ -665,11 +667,12 @@ fn draw_rest(
         x if x == WHOLE_L_DUR => -lnspace,
         _ => 0.0,
     };
-    let rest_y = note_y + rest_y_off + smufl_rest_correction;
-
     // Draw rest glyph
     let size = size_of(anote);
     let rest_glyph = rest_glyph_for_duration(draw_l_dur);
+    let down = crate::music_font::fit(rest_glyph).down * lnspace * size / 100.0;
+    let rest_y = note_y + rest_y_off + smufl_rest_correction + down;
+
     renderer.music_char(note_x, rest_y, MusicGlyph::smufl(rest_glyph), size);
 
     // Draw pseudo-ledger line for whole/half rests outside the staff.
@@ -916,7 +919,9 @@ pub fn draw_grsync(
                                 };
                                 (xd_norm, fy)
                             } else {
-                                (stem_x, d2r_sum(note_ctx.staff_top, grnote.ystem))
+                                let down = crate::music_font::fit(flag).down * lnspace;
+                                let down = down * grace_size_pct / 100.0;
+                                (stem_x, d2r_sum(note_ctx.staff_top, grnote.ystem) + down)
                             };
                             renderer.music_char(
                                 flag_x,
