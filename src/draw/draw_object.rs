@@ -2663,10 +2663,14 @@ pub fn draw_tempo(
         return;
     };
 
-    // Right of the text, if there is any: xdMM = dEnclBox.right + lnSpace + extraHorizGap, which
-    // is config.tempoMarkHGap, 4 quarter-spaces. GetTempoDBox adds to what isn't plain.
+    // As 5.3 prints it: the note at 90%, in whole points, a space after the text even if there
+    // is none, and the number as large as the text. The source of 6.0 makes both smaller
+    // (METROSIZE) and has another space in between (config.tempoMarkHGap).
+    // GetTempoDBox adds to what isn't plain.
     let space = line_space as f32 / 16.0;
-    let mut xd_mm = x;
+    let staff = staff_ctx.staff_height as f32 / 16.0;
+    let size = 100.0 * (0.9 * staff).floor() / staff;
+    let mut xd_mm = x + space;
     if !verbal.is_empty() {
         let styled = font.bold || font.italic;
         let more = if styled {
@@ -2674,9 +2678,9 @@ pub fn draw_tempo(
         } else {
             0
         };
-        xd_mm += text_width(verbal, &font) + more as f32 + 2.0 * space;
+        xd_mm += text_width(verbal, &font) + more as f32;
     }
-    renderer.music_char(xd_mm, y, glyph, 80.0); // METROSIZE
+    renderer.music_char(xd_mm, y, glyph, size);
 
     // "We'll cheat and get the width of the note and dot in the current font": that of the text,
     // where the note is a letter
@@ -2685,16 +2689,13 @@ pub fn draw_tempo(
     if tempo.dotted {
         note_width += 2.0 + width(".");
         let dot_x = xd_mm + note_width - width(".");
-        renderer.music_char(dot_x, y, MusicGlyph::smufl(0xE1E7), 80.0);
+        renderer.music_char(dot_x, y, MusicGlyph::smufl(0xE1E7), size);
     } else if tempo.sub_type > QTR_L_DUR {
         note_width += space;
     }
 
-    let mm_font = TextFont::new(font.name.clone(), (8.0 * font.size / 10.0).floor())
-        .bold(font.bold)
-        .italic(font.italic);
     let number = format!(" = {metro_num}");
-    renderer.text_string(xd_mm + note_width, y, &number, &mm_font);
+    renderer.text_string(xd_mm + note_width, y, &number, &font);
 }
 
 /// Map a Tempo subType (l_dur code) to a SMuFL "individual note" glyph, and OG's character.
