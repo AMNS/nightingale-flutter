@@ -240,32 +240,69 @@ fn ties_and_slurs() {
 /// The paper, the size of the staves and what is between them, brackets, and names
 #[test]
 fn an_orchestra_fits_on_its_page() {
-    let path = "musicxml_examples/xmlsamples";
-    let path = files(path, &["mxl"]).into_iter().find(|p| {
-        let name = p.file_name().unwrap().to_string_lossy();
-        name.starts_with("ActorPrelude")
-    });
-    let (editor, _) = Editor::open_musicxml(&std::fs::read(path.unwrap()).unwrap()).unwrap();
+    let names = [
+        "Piccolo",
+        "Flute",
+        "Horns in F 1 2",
+        "Timpani",
+        "Violin I",
+        "Violin II",
+        "Cello",
+    ];
+    // The woodwinds and brass, and the strings, are groups.
+    let mut list = String::new();
+    let mut parts = String::new();
+    for (i, name) in names.iter().enumerate() {
+        let group = |what: &str| {
+            format!(
+                "<part-group type=\"{what}\" number=\"1\">\
+                 <group-symbol>bracket</group-symbol></part-group>"
+            )
+        };
+        if [0, 4].contains(&i) {
+            list += &group("start");
+        }
+        list += &format!("<score-part id=\"P{i}\"><part-name>{name}</part-name></score-part>");
+        if [2, 6].contains(&i) {
+            list += "<part-group type=\"stop\" number=\"1\"/>";
+        }
+        let first = "<attributes><divisions>480</divisions><time><beats>4</beats>\
+            <beat-type>4</beat-type></time><clef><sign>G</sign><line>2</line></clef></attributes>";
+        parts += &format!("<part id=\"P{i}\">");
+        for number in 1..=40 {
+            let start = if number == 1 { first } else { "" };
+            let notes = note("C5", 480, "quarter", "").repeat(4);
+            parts += &format!("<measure number=\"{number}\">{start}{notes}</measure>");
+        }
+        parts += "</part>";
+    }
+    // 11 by 14 inches, with staves of 5 mm
+    let layout = "<defaults><scaling><millimeters>5</millimeters><tenths>40</tenths></scaling>\
+        <page-layout><page-height>2844.8</page-height><page-width>2235.2</page-width>\
+        </page-layout></defaults>";
+    let xml =
+        format!("<score-partwise>{layout}<part-list>{list}</part-list>{parts}</score-partwise>");
+    let (editor, _) = open(&xml);
     let score = editor.score();
-    // 11 by 14 inches
     let paper = (score.page_width_pt.round(), score.page_height_pt.round());
     assert_eq!(paper, (792.0, 1008.0));
     let bottoms = score.walk().filter_map(|o| match &o.data {
         ObjData::System(s) => Some(s.system_rect.bottom as f32 / 16.0),
         _ => None,
     });
-    assert!(bottoms.into_iter().all(|b| b < score.page_height_pt));
+    let bottoms: Vec<f32> = bottoms.collect();
+    assert!(bottoms.len() > 3);
+    assert!(bottoms.iter().all(|&b| b < score.page_height_pt));
     let name = |i: usize| {
         let name = score.part_infos[i].name.split(|b| *b == 0).next().unwrap();
         String::from_utf8_lossy(name).into_owned()
     };
     assert_eq!(name(1), "Piccolo");
-    assert_eq!(name(8), "Horns in F 1 2");
+    assert_eq!(name(3), "Horns in F 1 2");
     let groups = score.connects.values().next().unwrap().iter();
     let groups = groups.filter(|c| c.conn_level == crate::obj_types::ConnLevel::GroupLevel as u8);
     let groups: Vec<_> = groups.map(|c| (c.staff_above, c.staff_below)).collect();
-    assert_eq!(groups[0], (1, 7));
-    assert_eq!(groups.len(), 4);
+    assert_eq!(groups, [(1, 3), (5, 7)]);
 }
 
 /// Lines of other sizes in one credit are strings of their own.

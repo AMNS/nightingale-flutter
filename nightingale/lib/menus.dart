@@ -7,11 +7,13 @@ import 'package:material_ui/material_ui.dart';
 import 'src/rust/api/editor.dart';
 
 const _about = 'About Nightingale…';
+const _help = 'Nightingale Help…';
 
 /// Codes of the original's menu commands that do something here: 100 times the menu,
 /// plus the place in it.
 abstract final class Command {
   static const about = 101;
+  static const help = 102;
   static const newScore = 201;
   static const open = 202;
   static const openReadOnly = 203;
@@ -91,6 +93,19 @@ class MenuCommand {
 }
 
 /// The keys for a menu item, or null if it has none.
+/// Command-?, wherever that is on the keyboard
+bool isHelpKey(KeyEvent event) =>
+    event.logicalKey == LogicalKeyboardKey.question ||
+    event.logicalKey == LogicalKeyboardKey.slash &&
+        HardwareKeyboard.instance.isShiftPressed;
+
+final _helpKey = SingleActivator(
+  LogicalKeyboardKey.slash,
+  meta: Platform.isMacOS,
+  control: !Platform.isMacOS,
+  shift: true,
+);
+
 SingleActivator? shortcutFor(MenuItemDto item) {
   if (item.key.isEmpty) return null;
   // Keys that give a character are known by it.
@@ -244,6 +259,12 @@ List<Widget> windowMenus(List<MenuDto> menus, Map<int, MenuCommand> commands) {
           onPressed: commands[Command.about]?.run,
           child: const Text(_about),
         ),
+        MenuItemButton(
+          key: const ValueKey('menu-${Command.help}'),
+          shortcut: _helpKey,
+          onPressed: commands[Command.help]?.run,
+          child: const Text(_help),
+        ),
       ],
       child: const Text('Help'),
     ),
@@ -286,6 +307,11 @@ List<PlatformMenuItem> platformMenus(
             PlatformMenuItem(
               label: _about,
               onSelected: commands[Command.about]?.run,
+            ),
+            PlatformMenuItem(
+              label: _help,
+              shortcut: _helpKey,
+              onSelected: commands[Command.help]?.run,
             ),
           ],
         ),

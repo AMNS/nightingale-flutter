@@ -234,11 +234,12 @@ pub fn wipe(
     without_repeats(items.iter().filter(within).map(|i| i.what))
 }
 
-/// `SMThread`: everything that a path passes over, on one page
-pub fn thread(items: &[Item], path: &[PagePoint]) -> Vec<Selected> {
+/// `DoThreadSelect`: what the threader does to `selected`. Each note or rest it comes to is
+/// selected, or no longer if it was; or, for `texts`, each piece of text.
+pub fn thread(items: &[Item], path: &[PagePoint], texts: bool, selected: &mut Vec<Selected>) {
     /// So that nothing between two points is missed
     const STEP: f32 = 1.0;
-    let mut found = Vec::new();
+    let mut last = None;
     for (i, to) in path.iter().enumerate() {
         let from = path[i.saturating_sub(1)];
         let (dx, dy) = (to.x - from.x, to.y - from.y);
@@ -246,15 +247,24 @@ pub fn thread(items: &[Item], path: &[PagePoint]) -> Vec<Selected> {
         for n in 1..=steps as usize {
             let along = n as f32 / steps;
             let (x, y) = (from.x + dx * along, from.y + dy * along);
-            let under = items
-                .iter()
-                .filter(|i| i.rect.contains(PagePoint { x, y, ..*to }));
-            // Not what goes over many notes
-            let single = |i: &&Item| !matches!(i.what, Selected::Mark(MarkRef::Slur(..)));
-            found.extend(under.filter(single).map(|i| i.what));
+            let threads = |i: &&Item| match i.what {
+                Selected::Note(_) => !texts,
+                Selected::Mark(MarkRef::Text(_)) => texts,
+                _ => false,
+            };
+            let under = items.iter().filter(threads);
+            let under = under.filter(|i| i.rect.contains(PagePoint { x, y, ..*to }));
+            let under = under.map(|i| i.what).next();
+            // Not again until it has left it
+            if let Some(what) = under.filter(|_| under != last) {
+                match selected.iter().position(|s| *s == what) {
+                    Some(there) => drop(selected.remove(there)),
+                    None => selected.push(what),
+                }
+            }
+            last = under;
         }
     }
-    without_repeats(found.into_iter())
 }
 
 fn is_bar_item(score: &InterpretedScore, what: Selected) -> bool {

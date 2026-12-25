@@ -125,7 +125,11 @@ class AboutBox extends StatelessWidget {
             ),
             child: const Text('Licenses…'),
           ),
-          FilledButton(onPressed: close, child: const Text('OK')),
+          FilledButton(
+            autofocus: true,
+            onPressed: close,
+            child: const Text('OK'),
+          ),
         ],
       ),
     );

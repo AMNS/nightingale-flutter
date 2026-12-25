@@ -70,6 +70,7 @@ flutter:
     - assets/licenses/
     - assets/about.png
     - assets/credits.txt
+    - assets/help.txt
     - assets/tool_cursors.png
     - assets/tool_palette.png
 

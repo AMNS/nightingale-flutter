@@ -58,6 +58,16 @@ class EntryMark {
   });
 }
 
+/// What a symbol is attached to: a dotted line through the system, thicker at the staff that the
+/// symbol belongs to. In points on the page.
+typedef AttachMark = ({
+  double x,
+  double top,
+  double bottom,
+  double staffTop,
+  double staffBottom,
+});
+
 /// A tie or slur being drawn. In points on the page.
 class SlurMark {
   final Offset from;
@@ -117,6 +127,8 @@ class ScorePage extends StatefulWidget {
   /// The handles of what is being shaped.
   final List<Offset> handles;
 
+  final List<AttachMark> attached;
+
   /// The cursor over the page, or null for the system's arrow.
   final DrawnCursor? cursor;
 
@@ -139,6 +151,7 @@ class ScorePage extends StatefulWidget {
     this.hairpin,
     this.lines = const [],
     this.handles = const [],
+    this.attached = const [],
     this.cursor,
     this.onDown,
     this.onMove,
@@ -241,6 +254,7 @@ class _ScorePageState extends State<ScorePage> {
               hairpin: widget.hairpin,
               lines: widget.lines,
               handles: widget.handles,
+              attached: widget.attached,
               cursor: widget.cursor,
               mouse: _mouse,
               caretOn: _caretOn,
@@ -272,6 +286,7 @@ class _OverlayPainter extends CustomPainter {
   final HairpinMark? hairpin;
   final List<Offset> lines;
   final List<Offset> handles;
+  final List<AttachMark> attached;
   final DrawnCursor? cursor;
   final ValueListenable<Offset?> mouse;
   final ValueListenable<bool> caretOn;
@@ -287,6 +302,7 @@ class _OverlayPainter extends CustomPainter {
     required this.hairpin,
     required this.lines,
     required this.handles,
+    required this.attached,
     required this.cursor,
     required this.mouse,
     required this.caretOn,
@@ -332,6 +348,9 @@ class _OverlayPainter extends CustomPainter {
         Paint()..strokeWidth = 1,
       );
     }
+    for (final a in attached) {
+      _paintAttached(canvas, a);
+    }
     for (final h in handles) {
       // The original's are four pixels wide.
       canvas.drawRect(
@@ -341,6 +360,21 @@ class _OverlayPainter extends CustomPainter {
     }
     final at = mouse.value;
     if (at != null) cursor?.paint(canvas, at);
+  }
+
+  /// `InvertSymbolHilite`, with every other screen pixel, at any zoom
+  void _paintAttached(Canvas canvas, AttachMark a) {
+    final x = (a.x * zoom).roundToDouble();
+    void dots(double top, double bottom, double left, double width) {
+      for (var y = (top * zoom).roundToDouble(); y < bottom * zoom; y += 2) {
+        canvas.drawRect(Rect.fromLTWH(left, y, width, 1), _invert);
+      }
+    }
+
+    if (a.staffBottom <= a.staffTop) return dots(a.top, a.bottom, x + 1, 1);
+    dots(a.top, a.staffTop, x + 1, 1);
+    dots(a.staffTop, a.staffBottom, x, 3);
+    dots(a.staffBottom, a.bottom, x + 1, 1);
   }
 
   void _paintSlur(Canvas canvas, SlurMark s) {
@@ -427,5 +461,6 @@ class _OverlayPainter extends CustomPainter {
       hairpin != old.hairpin ||
       !listEquals(lines, old.lines) ||
       !listEquals(handles, old.handles) ||
+      !listEquals(attached, old.attached) ||
       cursor != old.cursor;
 }

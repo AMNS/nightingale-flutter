@@ -3,6 +3,7 @@
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:nightingale/about.dart';
@@ -43,7 +44,7 @@ void main() {
     }
   });
 
-  testWidgets('the credits go by, and OK closes it', (tester) async {
+  testWidgets('the credits go by, and Return closes it', (tester) async {
     final credits = parseCredits(File('assets/credits.txt').readAsStringSync());
     await tester.pumpWidget(
       MaterialApp(
@@ -69,7 +70,7 @@ void main() {
       await tester.pump(const Duration(milliseconds: 70));
     }
     expect(find.text('Program by'), findsNothing);
-    await tester.tap(find.text('OK'));
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 300));
     expect(find.byType(AboutBox), findsNothing);

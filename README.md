@@ -219,7 +219,7 @@ See `PROGRESS.md` for the full roadmap and feature checklist.
 File > Open MusicXML File reads `.musicxml` and `.mxl` files as scores that can be edited, with the
 size of the page and its staves, and says what couldn't be brought along. File > Export MusicXML
 File writes MusicXML 4.0 with nearly everything that is in a score. Exports are checked against
-the DTD, and `src/musicxml/import_tests.rs` checks that 18 samples and all our own scores keep their
+the DTD, and `src/musicxml/import_tests.rs` checks that 17 samples and all our own scores keep their
 music both ways.
 
 ---

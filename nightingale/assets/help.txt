@@ -1,0 +1,268 @@
+# About This Help
+This is the help of the original Nightingale, much of it by Donald Byrd and David Gottlieb, from 2004 to 2006. It is left as it was, so some of it is about the Macs and the MIDI setup of that time. What is only about those, or about programs that are gone, is left out. Where this version is different:
+
+• On Linux and Windows, the Control key takes the place of the Command key, and Alt that of Option.
+
+• Sounds: Nightingale has its own, so there is nothing to set up to hear a score. A MIDI keyboard is only needed for recording.
+
+• PDF files: “Save PDF” in the File menu writes them, in place of PostScript files.
+
+• MusicXML files, which most music programs can read and write, are opened and exported from the File menu.
+
+• A slur’s two middle handles go together with the Option key, not Shift.
+
+• Much of what NightCustomizer was for is in the Preferences.
+
+• There is no Combine Parts command yet, and no chord frames, whose font can’t be included.
+
+# Palette Quick Reference
+@palette
+
+# Tips
+Dear fellow Nightingale user,
+
+As a very long term Nightingale user, I thought a small file of tips should be in the help file, where it is always accessible. It is not meant to be comprehensive, just my honest perspective on how to get the most out of Nightingale.
+
+Yours,
+David Gottlieb, President
+Adept Music Notation Solutions, Inc.
+
+6 May, 2006
+
+1) Printing on a PostScript capable printer will give engraver quality results with Nightingale. If you don’t have a PostScript printer, the best alternative is to make a PDF file. In Panther and Tiger, save your Nightingale file as a PostScript or EPS file. You can then open it in Apple’s Preview program and save it as a PDF file. The results are very good and comparable to those you can get by printing straight to a PostScript printer.
+
+2) Make Incremental Backups:
+Music Notation Software is a complex animal. At some point, particularly if you are doing large scores and/or complex scores, it is possible that you will have a problem with a file. We do our best to eliminate bugs as we find them, but because Nightingale, the computers it runs on and their Operating systems are constantly evolving, hard as we try, we will never find them all. Add to that the errors that we as users sometimes make, through inattention and fatigue, and the best piece of advice we can give anyone is preventive:
+
+Make lots of INCREMENTAL backups as you are working. This means not just saving your files as you go, but using the 'Save as' command to make 'your_file.a', then an interval later 'your_file.b' and so on. The Mac finder's duplicate command is another good way to do this: it makes 'your_file copy', and when done again 'your_file copy 1', 'your_file copy 2' etc. Having work you can go back to in the event you have a later problem, or change your mind about what you later put in a score, is invaluable. (For one thing, if you need to get back to old material that you have since changed, it is available for cutting and pasting.)
+
+3) Make 'Work on Page Format' changes the last thing you do.
+Nightingale's 'Master Page' is generally used at the beginning of your work to set up a file, but it can be useful for tweaking margins or rethinking the distribution of staves as you work, particularly if you have a dense score which is tight to the edges of pages or if you need to add a part mid-stream. (See above about backing up before making a change in 'Master Page' as you near the end of a large project.) 'Master Page' acts on the whole score; 'Work on Page Format' acts on individual staves and systems on individual pages, including allowing the hiding of staves. Remember that 'Work on Page Format' changes should be done last, and you should save your last version before making them. This is because any subsequent change to 'Master Page' will in almost all cases eliminate changes made in 'Work on Page Format'.
+
+4) Avoid Octave problems.
+Although Nightingale currently allows 1) dragging the octave signs bracket away from its covered notes, 2) using the 'Remove Octave Sign' command to remove notes from within a group of notes under an octave sign and 3) simply deleting notes from within a group under an octave sign, it probably should not allow this and you shouldn't do it: our sense is that this leads to problems. If you need to change the contents of an octave group, make it an all or nothing proposition: select the same notes you began with when the octave sign was created and remove the octave sign (command-8), then replace it with a new octave group of different content. (Dragging notes that are under an octave sign is probably OK, though.)
+
+5) Make sure of your attachment points.
+If you miss the note (or clef,  timesig, barline etc.) on which you are attempting to attach a piece of text (or dynamic, patch or pan symbol, metronome mark etc.), the symbol will go to the beginning of the bar. It can then possibly end up in strange places if any reformatting or parts extraction occurs. To avoid this problem, make sure that a synch line appears between the note and the symbol when you click in the attachment. Double clicking on the inserted symbol can confirm to what it is attached.
+
+6) Extraction.
+Text, metronome marks and other objects attached to the initial clef, timesig or keysig, and to all barlines, will be extracted to all parts. If you don’t want cluttered parts, use notes and rests to attach part specific (rather than universal) information. As above, be sure of where you attach things.
+If the left end of system information is different between the score and parts, you may want to do a ‘save as’ for your score and then change that information to what you want in the extracted parts. If you have a lot of parts, this will avoid having to make a change for each one.
+By using the ‘combine parts’ command, you can extract several adjacent, independent parts together.
+
+# Symbol Palette
+• The Palette always stays in front of the score window. It holds musical symbols that can be “picked up” and deposited into the score, and it holds the object-selection (solid) and symbol-dragging (hollow) arrows.
+
+• Choose a symbol from the palette by clicking on it. Then click in the Score window at one or more places where you want that symbol to appear.  Some symbols, when clicked in the score, bring up a dialog box requesting more information; this is indicated in the palette by a tiny “...” in the lower right corner of the symbol’s square.
+
+• To get the selection arrow pointer back again, click on the arrow symbol in the palette or hit the Enter key, or (if you have “mouse shaking” turned on) shake the mouse.
+
+• The palette can be dragged, resized and zoomed in the usual Macintosh way, like other windows, though the tiny “grow” and “zoom” icons look a bit different.
+
+• You may rearrange symbols in the palette.  To do this, hold down the Option key while dragging a symbol to a new location in the palette. The replaced symbol will swap places with the one you have just moved.  When you quit Nightingale, it will ask if you want to save the customized palette; if you agree, it will be saved in the Nightingale Prefs file, along with your Preferences and NightCustomizer settings.
+
+# Entering Notes/Rests
+This topic covers entering notes and rests using the Macintosh keyboard and mouse. For information on entering notes and rests via MIDI, see ‘MIDI Recording’; for information on using optical scanning, see ‘Open NoteScan File’.
+
+• Choose a note or rest duration from the palette by clicking on its icon.  (As always, you may also choose a note or rest by pressing its assigned key—see ‘Palette Quick Reference’ help for more details.) Then click in the score.  Before releasing the mouse button to “put the note down” you can change its pitch by moving the pointer up and down over the staff. Ledger lines appear when you move the pointer above or below the staff.  The note will go onto the staff where you first clicked, or as close as possible to that point.
+
+• If “Feedback on Note Insert” is turned on in the ‘MIDI Preferences’ dialog, and a MIDI synthesizer is connected (and set to receive on the correct MIDI channel!), you’ll hear the note’s pitch change as you move it up and down.
+
+• Pressing the Shift key while you hold the mouse button down lets you add an accidental to the note by moving the mouse up or down.  Be sure to let go of the mouse button before releasing the Shift key.
+
+• To add an augmentation dot to a note/rest, choose the dot icon (gray note with dot AFTER it—NOT the one with the dot above!)) from the palette, then click on the note you wish to add it to.  Dots can be removed with the ‘Set Duration’ command.
+
+• Pressing the Command (Apple) key while you hold the mouse button down will “stretch” or “shrink” the note’s duration as you drag the mouse left or right.
+
+• To create a tuplet, select notes and/or rests already entered, then choose ‘Create Tuplet’ or ‘Fancy Tuplet’ from the Notes menu.  The latter command gives you greater control over the tuplet’s ratio and its appearance.  Remove selected tuplets with the ‘Remove Tuplet’ command.
+
+• To create an octave sign, select notes, then choose ‘Create Octave Sign’ (Notes menu).  Restore selected notes to original octave with the ‘Remove Octave Sign’ command. (Warning: When removing an octave, make sure to remove all of it.)
+
+# Inserting Accidentals
+With Nightingale, the easiest time to place an accidental on a note is when the note itself is being entered.  This approach takes some getting used to, but is fast and easy once mastered.
+
+• First, enter and position a note as required (see help on Entering Notes & Rests if you need guidance on how to do this) but do NOT release the mouse button. Then, if you want an accidental, hold down the Shift key and slide the mouse and up and down to get the correct accidental.  Be sure you release the mouse button before the Shift key.
+
+• Accidentals on existing notes can be changed in a similar way. To add or change an accidental, first select the note, then click on it again with the Shift and Option keys both held down.  Hold the mouse button down and slide the mouse and up and down to get the correct accidental.  Be sure you release the mouse button before the Shift key if you want the accidental to appear. On the other hand, to REMOVE an accidental, drag it up or down without the Shift key, then just drag it back where it was.
+
+• Musically unnecessary accidentals can be removed en masse with 'Delete Redundant Accidentals' (in the Notes menu).
+
+# Insert by Position
+Nightingale has two modes for deciding where newly-inserted notes and rests belong relative to existing symbols.
+
+   • When ‘Insert by Position’ (found in the Notes/Rests menu) is not checked, if you insert the new note/rest at a horizontal position that’s very close to an existing note, rest, or chord on the same staff, the new note/rest is made into a chord with the existing note/rest/chord; otherwise it’s “moved to the left” as far as possible within the measure, based on the total duration of pre-existing notes/rests within the measure on the staff.  This is the way most other programs work.
+
+   • When ‘Insert by Position’ is checked, if you insert the new note/rest  at a horizontal position that’s very close to an existing note, rest, or chord on ANY staff, the new note is aligned with the existing one and played at the same time;  otherwise it goes between the two closest notes/rests.  This option is intended, for example, to let you fill in a melody, then just sketch in its accompaniment.
+
+# Selecting
+• Select a single musical symbol by clicking on it with the selection arrow from the palette.  For notes, click on their noteheads, NOT their flags, stems, or accidentals.  Select more than one symbol at a time by holding down the command key while clicking on each additional one.  Clicking a second time on the same symbol (with the command key still down) will deselect it.  As symbols are selected, Nightingale highlights them.
+
+• Everything in a section of one or more staves on a single system can be selected by pressing the mouse button at one end of the section you want, then dragging horizontally across the section and vertically across the staves you want. To add anything in other systems, you must use the command key, as described above. Or, select everything from the current selection or “insertion point” (see below) to a given point by shift-clicking. For example, to select the entire piano part in an ensemble that includes piano, click at the beginning of the score on the piano’s top staff, then shift-click at the end of the score on the piano’s bottom staff.
+
+• When you have the selection arrow chosen, you can click on an empty space in the score to place an “insertion point.” If you have previously copied music to the Clipboard, you can now Paste it where the insertion point is, or you can Continue Play, Record or Step Record there.
+
+• You can select NOTES AND RESTS ONLY with the “Threader” tool (the pointing finger icon in the palette).  While pressing the mouse button, move the cursor around: every note or rest “touched” by the cursor will become selected. Touching a note/rest a second time will deselect it. (For example, this can be useful with ‘Play Selection’, to hear only some of the notes in a passage. It’s also useful with the ‘QuickChange’ and ‘Set Duration’ commands, for example to select some notes you’ve played in and assign them to another voice or staff, or to adjust their velocities or durations.)
+An exception: with the caps lock key down, if you shift click (that is, hold the shift key down while clicking the mouse) on the first lyric or other piece of text with the threader, and then click on the last lyric or other piece of text you wish to select, all the text and/or lyrics in between will be selected.
+
+• As in most Mac OS applications, the highlighting color is set with the appropriate system control panel: in older versions of the OS, Color; in newer versions, Appearance.
+
+• ‘Extend Selection’ in the edit menu is useful for selecting a column of time signatures, key signatures or similarly synchronized objects.
+
+# Editing and Dragging
+• Any selected group of symbols can be cut, copied, pasted or merged, as long as the group is continuous. However, note that any selection that extends from one system into another is NOT considered continuous! But you can still cut, copy, and paste multiple systems by using the ‘Cut Pages’, ‘Copy Pages’, and ‘Paste Pages’ commands (Paste Pages replaces Paste Insert if the last Cut or Copy was of a page). For more information about this, see help on The Clipboard.
+
+• Using the hollow arrow (the dragging tool) or option-clicking on almost any type of symbol—notes and rests, beams, slurs and ties, clefs, key signatures, time signatures, dynamics, pieces of text, barlines, octave signs, tuplet numerals, etc.—lets you drag it around. In almost all cases, holding the shift key down constrains dragging in some way; the constraint is almost always to horizontal or vertical, as in drawing programs.
+
+• Notes and rests can be dragged either horizontally or vertically, but only one way at a time.  Dragging a note in a chord vertically affects only that note; dragging it horizontally moves the entire chord.  (Of course, dragging vertically affects pitch; this is the only situation where dragging affects the meaning of the notation.) The ‘Set Duration’ command allows you to change the notated duration (including augmentation dots) of any selected notes/rests, and the playback duration of any selected notes.
+
+• Double-clicking on many types of symbols with either the solid (selecting) or the hollow (dragging) arrow lets you edit the shape, content, font, and/or other details of the symbol, as follows:
+
+   -If you double-click on a slur or tie, four small “handles” pop up on and around it.  You can change its shape by dragging the handles around.   If the shift key is down, dragging either of the middle handles makes the other middle handle follow it symmetrically; this makes it much easier to change the curvature of a slur or tie without otherwise changing its shape. For better control, it may help to zoom in (with the Enlarge command, described below) first.  You can also drag the slur or tie around by pressing on it anywhere other than a handle.  Also, the ‘Flip Direction’ command turns all selected ties and slurs upside down.
+
+   -If you double-click on a beam, two handles pop up around it.  You can move the endpoints of the beam up and down by dragging the handles, or you can move the entire beam up and down by dragging the beam itself.
+
+   -Doubling-click on a hairpin dynamic allows the same editing as on beams, except the handles move left and right. Hairpins are also now (in v.4.5) tiltable by dragging the handles in a vertical direction. (To keep the hairpin lines vertically symmetrical, hold the shift key down while dragging the handles).
+
+   -If you double-click on a piece of text, the same dialog as for creating text appears so you can edit the text and/or change its font, size, and/or style.
+
+   -If you double-click on a tuplet accessory numeral, the Fancy Tuplet dialog appears so you can change its durational unit (e.g., make it 6:4 instead of 3:2) and/or the visibility of its numbers or bracket.
+
+   -If you double-click on a tempo mark or rehearsal mark, the same dialog appears as for creating it so you can edit its text.
+
+• When a single symbol is selected, you can view and change its detailed properties with the ‘Get Info’ command in the Edit menu. THIS CAN BE DANGEROUS: see ‘QuickChange and Get Info’ for more advice.
+
+• Starting in version 4.0, clickable editing of timesigs, keysigs, modifiers and dynamics is possible.
+
+   -This corrects a problem in previous versions of Nightingale: it used to be that changes within a column of timesigs and keysigs required deleting a timesig or keysig from the staff and then adding a new one just on that staff. As a result, the addition was not synchronized with the original column. Now, however editing of a timesig or keysig can be accomplished within the column by selecting the ‘On this staff’ button from the dialog. If a new part is added after a column of keysigs or timesigs is already in place in a score, it is suggested a new column be added (with the ‘On all staves’ button selected) and that the old column be deleted. (‘Extend Selection’ is useful for selecting a column.) Edits of an individual staff’s timsig or keysig will then remain synchronized within the column.
+
+   -Double clicking on a dynamic or modifier now brings up a palette which allows choosing from all the dynamics or modifiers.
+
+• Finally, double-clicking on many types of symbols also shows a vertical dotted line as long as the mouse button is held down after the second click. The line indicates what the symbol is attached to, if anything, and what staff it belongs to—the staff is indicated by a slight widening of the dotted line as it crosses that staff. This can be useful if you’re not sure what something is attached to, especially if you’ve been dragging things very much.
+
+# The Clipboard
+• Nightingale’s internal Clipboard is used in the usual way to cut, copy, and paste information. One unusual feature is that there are two types of pasting: ‘Paste Insert’, which “adds time” to the score and moves everything following “to the right”, and ‘Paste Merge’, which combines the contents of the clipboard with the score and does not add time. For ‘Paste Merge’ operations, make sure your insertion point is properly aligned.
+
+• ‘Cut’, ‘Copy’, and ‘Clear’ work only on continuous selections, and Nightingale considers any selection that crosses between systems or between pages to be discontinuous. You can still copy more than one system at a time with the ‘Copy Page(s)’ and ‘Paste Page(s)’ commands; if you wanted only part of a page, of course you can follow up Paste Pages by removing the unwanted material and then Reformatting. (Paste Pages replaces Paste Insert if the last Clear or Copy was of pages.) Similarly, you can remove one or more entire pages at a time with Clear Page(s).
+
+• Text can be moved from Nightingale to or from other applications via the Clipboard by Cutting, Copying, or Pasting in several of Nightingale’s dialogs. For example, you can prepare text in a word processor, Copy it in the word processor, then switch to Nightingale and Paste the text into the ‘Flow In Text’ dialog. Other than this, there is currently no way to use the Macintosh Clipboard, with the Scrapbook or any other technique, to exchange data between Nightingale and other applications. However, MIDI data can be gotten into and out of Nightingale by importing and exporting MIDI files, graphic information can be gotten out with the Save PostScript command, and “musical” information can be gotten out with the Save Notelist command.
+
+# QuickChange and Get Info
+Nightingale gives you two ways to change the information describing musical symbols that are already in your score: ‘QuickChange’ and ‘Get Info’. QuickChange can change the value of a single parameter in many objects (an object being a note, barline, text style or whatever) whereas Get Info gives access to many parameters in one object.
+
+QuickChange is as safe as anything in Nightingale. However, Get Info is a different story: it allows nearly direct access to Nightingale's data tables; as a result, Nightingale cannot always check that your changes are sensible, and incautious changes can have surprising—and possibly damaging—results to your score. Therefore, it is wise to do some experimenting to see the effect of various parameter changes, always making incremental file backups prior to changes of which you are not confident of the results. If you are not comfortable or confident, then AVOID Get Info whenever there’s another way to do what you want!
+
+• The QuickChange command has many options for making simple changes to whatever is selected.  The selection can contain any number of symbols, anywhere in the score—it can even be discontinuous.  Among other things, QuickChange is useful for:
+    - changing note head shapes to get harmonics, x-heads, etc. or to make them invisible: “Change Note/Rest appearance to ...”
+        - changing the visibility of the accessory numeral or bracket of a bunch of tuplets: “Change Tuplet Numerals to ...” or “Change Tuplet Bracket to ...”
+        - putting courtesy accidentals on notes, by adding parentheses: “Change Note/Rest accidental to in ()”
+        - resetting the velocities of notes “to default” as given by the table in the ‘MIDI Velocity Prefs’ command, e.g., to update them after changing the table: “Change Note/Rest velocity to default”
+    - vertically aligning pieces of text that are different heights, or moving them to a new height: “Change Text v-pos ...”
+    - moving a group of notes from one voice or staff to another: “Change Note/Rest voice to...” or “Change Note/Rest staff to ...”
+    - changing stem lengths (units are in quarters of the distance between two staff lines): “Change Note/Rest stem length to ...”
+    - restoring slurs that are hopelessly botched, most likely by dragging, to their original shapes: “Change Slur/Tie shape/position to default”
+    - changing barlines’ types: for example, single to double, or repeat-left to repeat-both-ways
+
+• Get Info is a tool for seeing and changing the fine details of a musical symbol.  Unlike QuickChange, it works on only one symbol at a time—you select a note, for instance, then choose ‘Get Info’ (Edit menu).  A dialog box will tell you about its graphical, musical and MIDI characteristics, and you can change the values by typing different numbers in the boxes.  For instance, Get Info provides ways—some convenient, some clumsy—of:
+    - fine-tuning symbol positions, including the distance between an accidental and its note, or the horizontal or vertical position of a note’s augmentation dots
+        - fine-tuning loudness, i.e., MIDI velocity
+    - changing the lengths of octave signs and hiding their “cutoff” lines
+    - changing articulation (by changing ‘Play duration’ )
+    - adjust the left and right end positions, and the vertical height, of repeat ending brackets. This is probably the most reliable method for doing this.
+    - modifying accidentals both in notation (1 thru 5 are double-flat thru double-sharp, 0 is none) and in sound (add or subtract 1 or 2 to the MIDI note number). But this is usually easier to do by dragging.
+
+Distances are normally in quarters of a point, i.e., “LaserWriter” (300 DPI) pixels. Vertical coordinates are relative to the top of the staff.  As with many sequencers, play durations are in 480ths of a quarter note (e.g., 8th note = 240, triplet 8th = 160, 16th note = 120, etc.).
+
+Notice the distinction, for some musical symbols, between “groups” and “symbols”.  For example, all notes and rests that occur at the same time, regardless of their staff or voice, are grouped into a structure called a “sync”. In this case the sync is the group, each note or rest is a symbol. (To help understand this, try the ‘Show Sync Lines’ command.) Similarly, all key signatures or time signatures inserted with a single command are made into a group.
+
+Again, a warning: Get Info does very little error checking! Furthermore, it updates the screen to only a limited extent, and the units of distance are too small to be convenient for most purposes. For these reasons, other tools, especially QuickChange and dragging, should be used whenever possible.
+
+# Voices and “Look at One Voice”
+• Normally all voices in the score are equally accessible, and notes and rests inserted on the nth staff from the highest OF ITS PART go into voice n of the part (on the top or only staff of the part, voice 1; on the next staff of the part, voice 2; etc.). However, the “Look at Voice” command (View menu) lets you specify a single voice that is to be “looked at”.  It causes all other voices to be dimmed and their component notes, rests, slurs, and beams then cannot be selected or manipulated.  Furthermore, all notes and rests inserted will go into the “looked at” voice, regardless of the staff; this allows putting several voices on a staff, or having any voice cross staves within its part.
+
+• The initial voice number shown when the “Look at Voice” dialog appears is set from the selection, so you can click on a note (or beam or other symbol that belongs to a voice), then give the “Look at Voice” command and, in effect, say “let me see that note’s voice”.  If there’s an insertion point, the initial voice number in the dialog is the insertion point’s staff’s default voice number.
+
+• To make all voices accessible again and displayed normally, choose “Look at All Voices”.
+
+• To get the stems of two voices on the same staff pointing in opposite directions, select the notes in one of the voices and choose the appropriate option from the “Multivoice Notation” dialog (Notes menu).  Then do the same for the other voice.  In complex music, “Looking at” a voice can make it easier to select only the notes (or other symbols) you want.  Or try the “Threader” tool, described under “Selecting”.
+
+# Parts and Staves
+• Nightingale operates in terms of parts (in the sense of “extracting parts”) more than most score-editing programs do. For example, to change the overall structure of your score—piano/vocal, large orchestra, whatever—in Nightingale, you add and delete parts, each of which has one or more staves, rather than the staves themselves. (See the ‘Add Part/Staff’ command in Master Page.) This means that Nightingale always knows what the parts in your score are, and its ‘Extract Parts’ command can operate with no further information. It also makes it possible for Nightingale to handle notational complexities such as multiple voices on a staff and cross-staff beams in a very straightforward way.
+
+Nightingale always sets newly-created scores up with a single two-staff part, presumably for piano or another keyboard instrument. If you want to work with a single-staff part and not a piano grand staff, you must:
+1) Go to the Score menu and select Master Page.
+2) In the Master Page menu (which was just added), select ‘Add Part at Bottom’.
+3) Use the ‘Add Part/Staff’ command to add 1 part of 1 staff.
+4) Select the piano grand staff and delete it.
+
+Finally, in parts of more than one staff, Nightingale automatically connects barlines across the part’s staves and draws a curly brace at the left end of the system. To “group” parts further, use the ‘Group Parts’ command in Master Page.
+
+• Staff size: although printing will not be affected, staff sizes 3, 4, 6 and 8 will sometimes appear to have unequal spaces between staff lines at certain magnifications. If possible, use staff sizes 0. 1, 2, 5 and 7. See Help’s ‘Master Page’ entry for more information.
+
+• A 'Staff and Ledger Lines' command (new in v.4.5) in 'Master Page' allows any staff to have from 0 through 6 staff lines, and allows ledger lines to be hidden. This feature allows for some elementary support of Tablature notation of 4 and 6 stringed instruments, as well as for some specialized percussion. (Note that correct MIDI Playback of Tablature is not yet supported.) With 0 staff lines selected, synchronized anchor staves for text and other symbols – for a narration line, for example – are now possible.
+
+• A Combine parts command (new in v.5.2) in the score menu puts separate parts adjacent to each other into one part encompassing all the staves. This is useful for combining two staves into a grand staff for a piano reduction, for example. Select at least one member (note, timesig, tempo mark etc.) of at least the top and bottom staves of the staves to be combined into the composite part and run the command. Note that parts must be ungrouped (in Master Page) before they can be combined.
+
+# Master Page
+• Master Page in General
+Nightingale has a “Master Page” that is analogous to master pages in page-layout programs in that it controls all graphic aspects of the overall score format. Simply by dragging, you can change the margins, spacing between staves within systems, and spacing between systems. In addition, when Master Page is in effect, it replaces the normal Play/Record menu with a menu of its own.
+
+Nightingale’s Master Page also controls some “performance”—i.e., MIDI—aspects of the overall score, along with the ‘MIDI Preferences’ and ‘Dynamic Prefs’ commands. The ‘Instrument’ command in the Master Page menu lets you set several characteristics of the selected part.
+
+Master Page displays a “page” of music in which the top system is drawn with solid lines, the second system with dashed lines, and all systems below in “gray” (dotted) lines. The top system does most of the work, and its individual staves can be clicked on or dragged. The only thing you can do with the second system is drag it up or down as a whole: this sets the spacing between systems. The systems below are “untouchable” and are drawn simply to give an idea of what the whole page will look like. In addition, margin lines are drawn, and you can drag them to set the margins (or you may prefer the Margins command).
+
+Many Master Page commands work on the selected part or parts. To select a single part, click anywhere on its staff (or any of its staves, if it has more than one) in the top (solid lines) system. To select several parts (for example, to use the Group Parts command), click on a staff, then shift-click on another staff. (As in earlier versions of Nightinagle, you can also press above or below a staff in the top system, drag up or down to include the parts you want, and release the mouse button.)
+
+You can scroll and zoom in and out to view a larger or smaller part of your score in Master Page, just as you always can.
+
+Notice that Master Page is for OVERALL (sometimes called “global”) aspects of the score. If you want to change the spacing between staves or systems “locally”, that is, in one (or several) place(s) in your score, use the ‘Work on Format’ command instead (IMPORTANT NOTE: most ‘Work on Format’ changes will be discarded if you subsequently make a change in ‘Master Page’, so it is advisable to use ‘Work on Format’, including its ‘Hide Staff’ option, LAST).
+
+If you want to change MIDI characteristics of groups of notes, use the ‘QuickChange’ command.
+
+• Staff Sizes in Nightingale
+Nightingale’s ‘Staff Size’ command is in the Master Page menu. Staff sizes in Nightingale are named roughly according to traditional engraver’s terminology. The staff size dialog gives the height of the staff in points and in inches. Nightingale assumes the screen resolution is the standard 72 pixels per inch, so that one pixel = one point. Here are the staff heights and corresponding numbers of pixels between staff lines for the more useful sizes, in two magnifications.
+
+Staff size   Points    Pixels between staff lines
+                                 at 100%      at 50%
+0                28             7               3-1/2
+1                24             6               3
+2                20             5               2-1/2
+5                16             4               2
+7                12             3               1-1/2
+
+Note that at 100% magnification, staff sizes 3, 4, 6 and 8 want fractional numbers of pixels between staff lines, which is impossible; as a result, the staff lines will be unequally spaced on the screen. But Nightingale knows where the lines “should” be, and nearly all printers are much higher resolution than screens, so scores in these sizes will still print well in most cases.
+
+• A 'Staff and Ledger Lines' command (new in v.4.5) in 'Master Page' allows any staff to have from 0 through 6 staff lines, and allows ledger lines to be hidden. See ‘Parts and Staves’ for more information.
+
+# Screen Page Layout
+Nightingale can simultaneously display any number of pages in a score, all fully editable. It does this arranging the pages in rows and/or columns on the screen, as if they were layed out on a huge “desktop”. You specify the number of rows and columns with the Screen Page Layout command. Although the imaginary desktop is very large, it is not infinite. Screen Page Layout doesn't let you specify more than a certain number of rows and columns. The exact number depends on the size of the pages; for U.S. letter-size paper, for example, it's 86 across and 66 down.
+
+Unfortunately, the number of pages that fit on the desktop goes way down if you enlarge the view of the score, and Screen Page Layout doesn't take this into account. As a result, it's possible to exceed the capacity of the desktop. If you're about to do so, an alert will appear warning you about the situation, and either telling you that you can't do the operation you tried, or giving you the option of cancelling it. But this is not likely to happen unless you work on scores with many pages in greatly-enlarged views. Even then, you can avoid the problem by choosing very conservative values for the numbers of pages across and down. Specifically, Nightingale’s highest magnification is 600 percent, or 6 times actual size. Therefore, to be completely safe, never use a number of pages across or down that’s more than 1/6 what Screen Page Layout will accept. For U.S. letter-size paper, that would be 14 across and 11 down.
+
+# MIDI Playback
+TIP: If you are not able to playback make sure that a device is selected. See ‘Instrument MIDI Settings’ below.
+
+• The ‘Play Entire’ command plays the whole score on the synthesizer.  Command-period stops playback; simply clicking stops playback and selects the notes that were being played (so just those notes can be played with Play Selection, or playback can be resumed with Continue Play).
+
+• ‘Play Selection’ plays only the selected notes. Command-period and clicking function as with ‘Play Entire’.
+
+• ‘Continue Play’ plays everything, whether selected or not, from the beginning of the selection (or the insertion point, if nothing was selected) to the end of the score.  Command-period and clicking function as with Play Entire.
+
+• The ‘MIDI Preferences’ command allows you, among other things, to:
+   - For recording, choose MIDI channel number, thresholds for recording notes and for combining them into chords, etc.
+   - Choose whether or not to use the MIDI characteristics—channel, patch, and balance velocity—defined for each part in the Instrument dialog. If “Play from Parts’ settings in Master Page” is checked, each  channel will be set to the appropriate patch number; then each part will be played on its specified channel, and the part’s balance velocity will be added to each note. If “Ignore Parts’ settings” is checked, no patch changes will be made, everything will be played on the basic channel, and the part balance velocities will be ignored.
+   - Choose whether to send MIDI commands to a synthesizer for audible feedback when notes are being entered into the score.  If the part belongs to a transposing instrument and ‘Transposed Score’ is checked in Parts Setup, feedback notes will be transposed.  Feedback is always at a velocity of 64 and on the channel the Play commands would play the note on.
+   - Tell Nightingale whether to “turn pages” on the screen as it plays. Note that the emphasis in Nightingale is on the notation, not the performance. Therefore, playback pauses at the top of each new page until it’s drawn, so you always see the notes as they’re played, even in the first measure of a page. On the other hand, turning pages is all this option does. Nightingale doesn’t do anything else to keep the notes in view if only part of a page fits in the window, so plenty of music may still go by that you can't see! To avoid this problem, make the window larger, or reduce magnification to make the page smaller.
+
+• You can use the ‘Instrument MIDI Settings’ command as a shortcut to change the MIDI characteristics—channel, patch, and balance velocity—that each part has without going into Master Page. Click anywhere on a part to make it the part you are setting in the dialog. Changing settings here has the exact same effect as going into Master Page, calling up the Instrument dialog for the part in question, changing settings in that dialog, and leaving Master Page telling Nightingale to apply the changes to the score. Using the new (in v.5.1) ‘To All Parts’ button instead of ‘OK’ assigns the selection in the device window to all parts in the score file.
+
+• An editable 'MIDI Modifier Effects' table (new in v.4.5) improves the quality of MIDI playback by allowing the user to adjust the duration and velocity of any notes with these six modifiers: staccato, wedge, accent, heavy accent, heavy accent staccato, and tenuto. You can turn the effects on and off in the 'MIDI Preferences' dialog.
+
+# MIDI Recording
+• When you give the ‘Record Insert’ or ‘Record Merge’ command, Nightingale displays a dialog box that tells you what part will be recorded from which MIDI channel, and how large the record buffer is.  If the part belongs to a transposing instrument (set in Master Page) it lets you choose whether to transpose the recorded notes. Also, for Record Insert only, if the part has two or more staves, it lets you set a split point (60=middle C).  All MIDI data other than note Ons and Offs will be ignored.  Click the mouse button to stop recording.  Data recorded will be treated as follows:
+   - With Record Insert, all notes recorded will have their correct On and Off velocities and PERFORMANCE durations, but their NOTATED durations will be set to “unknown”, indicated by stemless noteheads.  They will be put on the staff where the insertion point is and will be left selected. A barline will be inserted before the first and after the last recorded note, unless barlines were already there. Then you can use the ‘Transcribe Recording’ command to guess the standard-notation durations. With Record Merge, the process is the same, except that Nightingale gives the Transcribe Recording command for you.
+   - Only one MIDI channel will be recorded, the one set in ‘MIDI Preferences’.
+   - Groups of notes with close-together attacks will be made into chords.  In MIDI Preferences you can set the maximum time between consecutive attacks of recorded notes that will put them into a chord.  Default is 50 milliseconds.
+
+• Choosing ‘Step Record Insert’ or ‘Step Record Merge’ allows you to enter notes through MIDI “outside of” real time.  Each note or chord you play will be assigned the duration of the currently-selected palette note or, if none is selected, a duration of a quarter note.  Nightingale pays no attention to the timing of your performance.  You can change the “current duration” while Step Recording by hitting the key equivalent for a note duration, but not by clicking on the palette (which would stop the recording). You can also “advance the clock” by hitting the space bar; for example, if the current duration is eighth, playing a chord and then hitting the space bar changes its duration to a quarter; hitting the space bar again changes it to a dotted quarter, and again, to a half. This turns out to be amazingly useful. Click the mouse when you’re done recording, and the notes will appear in the score, selected and ready for further operations. Finally, while Step Recording, you can use the ESC key to turn recording off and on so you can experiment, then continue recording where you were.
+
+• After recording,  Nightingale will occasionally draw the score with a few notes on top of following notes, or even an entire system on top of another system. In most such cases, the ‘Respace Measures’ command should fix things; if that doesn’t work, use ‘Reformat Systems’.
