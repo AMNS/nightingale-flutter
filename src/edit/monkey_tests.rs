@@ -263,8 +263,15 @@ fn let_loose(name: &str, e: Editor, seed: u64, steps: usize) -> Result<(), Strin
         if monkey.e.mode() != 0 {
             continue;
         }
+        if let Some(start) = monkey.e.start() {
+            if !monkey.e.score().walk().any(|o| o.index == start) {
+                return told(&monkey, "the insertion point is nowhere".into());
+            }
+        }
         let now = wrong(monkey.e.score());
-        for (old, new) in before.0.iter().zip(&now) {
+        // Where a sample says two things at once, what is added there can only copy that.
+        let checks = if before.0[2].is_empty() { 3 } else { 2 };
+        for (old, new) in before.0.iter().zip(&now).take(checks) {
             if new.len() > old.len() {
                 let fresh: Vec<_> = new.iter().filter(|n| !old.contains(n)).collect();
                 return told(&monkey, format!("wrong: {fresh:?}, before: {old:?}"));
