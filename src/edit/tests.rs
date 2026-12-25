@@ -1412,9 +1412,8 @@ mod mouse {
             editor.click(arrow, drag(from, to)).unwrap();
             let n = editor.selection().len();
             let time = std::time::Instant::now();
-            match editor.delete_selection() {
-                Ok(_) => {}
-                Err(e) => println!("{name}: {e}"),
+            if let Err(e) = editor.delete_selection() {
+                panic!("{name}: {e}");
             }
             println!("{name}: {n} things, {:?}", time.elapsed());
             let bytes = editor.to_bytes().unwrap();
@@ -1602,7 +1601,7 @@ mod attached {
                     let note = NoteRef { sync, index: 0 };
                     match session.apply(EditOp::RemoveNote { note }) {
                         Ok(_) => steps += 1,
-                        Err(EditError::InSpan(_) | EditError::Attached(_)) => break,
+                        Err(EditError::Attached(_)) => break,
                         Err(e) => panic!("{name} {note:?}: {e:?}"),
                     }
                     let now = faults(session.score());

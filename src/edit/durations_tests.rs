@@ -67,9 +67,7 @@ fn halving_one_voice_leaves_the_others_and_no_gaps() {
             let mut new = score.clone();
             let after = match set(&mut new, chosen, &HOW) {
                 Ok(after) => after,
-                Err(
-                    EditError::PartOfTuplet | EditError::ShortestAlready | EditError::InSpan(_),
-                ) => {
+                Err(EditError::PartOfTuplet | EditError::ShortestAlready) => {
                     refused += 1;
                     continue;
                 }

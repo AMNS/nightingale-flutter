@@ -245,7 +245,7 @@ fn part_of_a_measure_can_go_to_another_staff() {
                 let at = format!("{name} measure {i} staff {staffn} to L{before} staff {to_staff}");
                 let (new, (first, last)) = match paste(&score, &clip, before, to_staff) {
                     Ok(done) => done,
-                    Err(EditError::InTuplet(_) | EditError::NestedSlurs | EditError::InSpan(_)) => {
+                    Err(EditError::InTuplet(_) | EditError::NestedSlurs) => {
                         refused += 1;
                         continue;
                     }

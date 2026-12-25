@@ -1867,9 +1867,6 @@ impl Editor {
                 "Can't insert anything in voice {} here; that voice already has a rest.",
                 voice_name(voice)
             ),
-            EditError::InSpan(_) => {
-                "The beam that this note is in can't be found.".into()
-            }
             EditError::BeamStaves => {
                 "Nightingale cannot beam notes on non-adjacent staves.".into()
             }
