@@ -9,6 +9,7 @@ use crate::context::ContextState;
 use crate::music_font::{fit, numerals};
 use crate::ngl::interpret::{InterpretedObject, InterpretedScore};
 use crate::obj_types::PartInfo;
+use crate::render::text_width::text_width;
 use crate::render::types::{ddist_to_render, BarLineType, MusicGlyph, Point, TextFont};
 use crate::render::MusicRenderer;
 
@@ -336,7 +337,7 @@ pub fn draw_part_names(
         let yd_mid = ((yd_top as i32 + yd_bot as i32) / 2) as i16;
         // OG PostScript path: yd += pt2d(fontSize/4) for baseline adjustment
         // Reference: DrawObject.cp:399
-        let yd_adjusted = yd_mid.saturating_add((font.size * 4.0) as i16); // pt2d = pt * 16
+        let yd_adjusted = yd_mid.saturating_add((font.size as i16 / 4) * 16); // pt2d = pt * 16
         let text_y = ddist_to_render(yd_adjusted);
 
         // --- Horizontal position ---
@@ -360,14 +361,14 @@ pub fn draw_part_names(
         // connWidth = 7 * lineSpace / 4 (DDIST) — OG SpaceTime.cp:536
         let conn_width = (7 * line_space) / 4;
 
-        // Approximate name width in points, then convert to DDIST (pt * 16)
-        let approx_name_width_pt = name.len() as f32 * font.size * 0.5;
-        let name_width_ddist = (approx_name_width_pt * 16.0) as i16; // full width in DDIST
+        // NPtStringWidth, in whole points
+        let name_width = text_width(&name, &font).round() as i16;
+        let name_width_ddist = name_width * 16;
 
         let xd = if indent > 0 {
             // OG centering formula: center the name in the indent area,
             // leaving room for the brace.
-            let half_name = name_width_ddist / 2;
+            let half_name = (name_width / 2) * 16;
             first_ctx
                 .system_left
                 .saturating_sub(conn_width)
@@ -1837,6 +1838,8 @@ pub fn draw_dynamic(
             let y = ddist_wide_to_render(yd);
 
             let size_pct = if adynamic.small != 0 { 75.0 } else { 100.0 };
+            let space = lnspace_ddist as f32 / 16.0 * size_pct / 100.0;
+            let x = x + fit(glyph_cp).right * space;
             renderer.music_char(x, y, MusicGlyph::smufl(glyph_cp), size_pct);
         }
     }
@@ -2264,11 +2267,15 @@ pub fn draw_graphic(
     // Reference: DrawTextBlock, DrawObject.cp:1808-1969
     let text_draw_x;
     if gfx.multi_line != 0 && text.contains('\r') {
-        let line_spacing = font.size * 1.2; // ~120% line spacing
+        // Ascent, descent and leading, which add up to the size for the Mac's Times
+        let line_spacing = match font.name.as_str() {
+            "Times New Roman" => font.size,
+            _ => font.size * 1.2,
+        };
         for (i, line) in text.split('\r').enumerate() {
             if !line.is_empty() {
                 // Apply justification per-line so each line is independently aligned
-                let line_x = apply_text_justification(x, line, &font, gfx.justify, renderer);
+                let line_x = apply_text_justification(x, line, &font, gfx.justify);
                 let line_y = y + (i as f32) * line_spacing;
                 renderer.text_string(line_x, line_y, line, &font);
             }
@@ -2278,7 +2285,7 @@ pub fn draw_graphic(
         // Apply text justification offset.
         // Reference: NObjTypes.h:612-617 (GRJustLeft, GRJustRight, GRJustCenter)
         // For right-justified text, xd marks the right edge; for centered, the center.
-        text_draw_x = apply_text_justification(x, text, &font, gfx.justify, renderer);
+        text_draw_x = apply_text_justification(x, text, &font, gfx.justify);
         renderer.text_string(text_draw_x, y, text, &font);
     }
 
@@ -2296,9 +2303,7 @@ pub fn draw_graphic(
         let encl_lw = 1.0_f32; // points (ENCLLW_DFLT=4 qtr-pts)
 
         // Compute text bounding box
-        let text_width = renderer
-            .measure_text_width(text, &font)
-            .unwrap_or(text.len() as f32 * font.size * 0.55);
+        let text_width = text_width(text, &font);
         // Text height: approximate as font ascent (~0.8 * font size for typical fonts).
         // The text baseline is at y; text extends upward by ~ascent.
         let text_height = font.size * 0.8;
@@ -2360,29 +2365,21 @@ fn graphic_rel_xd(
 /// For left-justified text (default), x is the left edge.
 /// For right-justified text, x is the right edge — subtract text width.
 /// For centered text, x is the center — subtract half the text width.
-///
-/// If the renderer doesn't support text measurement, falls back to an
-/// approximate width estimate (0.5 × font_size × character count).
 fn apply_text_justification(
     x: f32,
     text: &str,
     font: &crate::render::types::TextFont,
     justify: u8,
-    renderer: &dyn crate::render::MusicRenderer,
 ) -> f32 {
     use crate::defs::{GR_JUST_CENTER, GR_JUST_RIGHT};
 
     match justify {
         GR_JUST_RIGHT => {
-            let w = renderer
-                .measure_text_width(text, font)
-                .unwrap_or(text.len() as f32 * font.size * 0.5);
+            let w = text_width(text, font);
             x - w
         }
         GR_JUST_CENTER => {
-            let w = renderer
-                .measure_text_width(text, font)
-                .unwrap_or(text.len() as f32 * font.size * 0.5);
+            let w = text_width(text, font);
             x - w * 0.5
         }
         _ => x, // GR_JUST_LEFT or 0 (default)
@@ -2413,9 +2410,9 @@ fn rel_size_to_pt(code: u8, line_space: i16) -> f32 {
         return 12.0; // unused slot (code 8)
     }
     // d2pt: (ddist + 8) >> 4 = (ddist + 8) / 16
-    let ddist = multiplier * line_space as f32;
-    let pt = (ddist + 8.0) / 16.0;
-    pt.max(4.0) // MIN_TEXT_SIZE
+    // RelIndexToSize keeps both the DDISTs and the points in a `short`.
+    let ddist = (multiplier * line_space as f32) as i16;
+    (((ddist + 8) >> 4) as f32).max(4.0) // MIN_TEXT_SIZE
 }
 
 /// The font that a text style is drawn in, on a staff with this space between lines.
@@ -2801,82 +2798,67 @@ pub fn draw_tempo(
     // Decide whether to draw the metronome mark
     // OG: if (p->noMM) doDrawMM = False; else doDrawMM = !p->hideMM;
     // Reference: DrawObject.cp:2386-2387
-    let do_draw_mm = !tempo.no_mm && !tempo.hide_mm;
+    let do_draw_mm = !tempo.ignores_mm() && !tempo.hide_mm;
+    let Some((glyph, letter)) = tempo_glyph(tempo.sub_type).filter(|_| do_draw_mm) else {
+        return;
+    };
 
-    if do_draw_mm && tempo.sub_type != NO_L_DUR {
-        // Compute x position for metronome mark.
-        // If there's a verbal string, put the MM to its right with a gap.
-        // OG: xdMM = dEnclBox.right + lnSpace + extraHorizGap (when verbal string present)
-        // Reference: DrawObject.cp:2354-2362
-        let xd_mm = if !verbal.is_empty() {
-            let approx_width = renderer
-                .measure_text_width(verbal, &font)
-                .unwrap_or(verbal.len() as f32 * font.size * 0.55);
-            let gap = line_space as f32 / 16.0; // DDIST to points
-            x + approx_width + gap
+    // Right of the text, if there is any: xdMM = dEnclBox.right + lnSpace + extraHorizGap, which
+    // is config.tempoMarkHGap, 4 quarter-spaces. GetTempoDBox adds to what isn't plain.
+    let space = line_space as f32 / 16.0;
+    let mut xd_mm = x;
+    if !verbal.is_empty() {
+        let styled = font.bold || font.italic;
+        let more = if styled {
+            2 * verbal.chars().count() / 3
         } else {
-            x
+            0
         };
-        let yd_mm = y;
-
-        // Draw the duration glyph at 80% size (METROSIZE = 8*size/10)
-        // Reference: DrawObject.cp:2445, style.h:17
-        let note_glyph = tempo_glyph(tempo.sub_type);
-        if let Some(glyph) = note_glyph {
-            renderer.music_char(xd_mm, yd_mm, glyph, 80.0);
-        }
-
-        // Estimate note glyph width for positioning the dot and "= N" string.
-        // OG used CharWidth which is pixel-based; we approximate.
-        // Reference: DrawObject.cp:2370-2383
-        let note_width_pts = font.size * 0.8 * 0.7; // ~70% of metro font size
-
-        // Draw dot if dotted
-        let mut xd_after_note = xd_mm + note_width_pts;
-        if tempo.dotted {
-            // Augmentation dot: small gap + dot glyph
-            // Reference: DrawObject.cp:2446-2449
-            // SMuFL: U+E1E7 augmentationDot
-            let dot_x = xd_after_note + 1.5; // small gap
-            renderer.music_char(dot_x, yd_mm, MusicGlyph::smufl(0xE1E7), 80.0);
-            xd_after_note = dot_x + font.size * 0.3;
-        } else if tempo.sub_type > QTR_L_DUR {
-            // Flagged notes need extra spacing for the flag
-            xd_after_note += (line_space as f32 / 16.0) * 0.5;
-        }
-
-        // Draw " = N" string
-        // OG: sprintf(metroStr," = %s", PToCString(PCopy(p->metroStrOffset)));
-        // Reference: DrawObject.cp:2346, 2451-2452
-        let equals_str = format!(" = {}", metro_num);
-        let mm_font = TextFont::new(font.name.clone(), font.size * 0.8)
-            .bold(font.bold)
-            .italic(font.italic);
-        renderer.text_string(xd_after_note, yd_mm, &equals_str, &mm_font);
+        xd_mm += text_width(verbal, &font) + more as f32 + 2.0 * space;
     }
+    renderer.music_char(xd_mm, y, glyph, 80.0); // METROSIZE
+
+    // "We'll cheat and get the width of the note and dot in the current font": that of the text,
+    // where the note is a letter
+    let width = |c: &str| text_width(c, &font).round();
+    let mut note_width = width(letter);
+    if tempo.dotted {
+        note_width += 2.0 + width(".");
+        let dot_x = xd_mm + note_width - width(".");
+        renderer.music_char(dot_x, y, MusicGlyph::smufl(0xE1E7), 80.0);
+    } else if tempo.sub_type > QTR_L_DUR {
+        note_width += space;
+    }
+
+    let mm_font = TextFont::new(font.name.clone(), (8.0 * font.size / 10.0).floor())
+        .bold(font.bold)
+        .italic(font.italic);
+    let number = format!(" = {metro_num}");
+    renderer.text_string(xd_mm + note_width, y, &number, &mm_font);
 }
 
-/// Map a Tempo subType (l_dur code) to a SMuFL "individual note" glyph.
+/// Map a Tempo subType (l_dur code) to a SMuFL "individual note" glyph, and OG's character.
 ///
 /// OG Nightingale used Sonata font characters ('q', 'h', 'e', etc.) which are
 /// complete notes with stems. SMuFL equivalents are in the U+E1D0 range.
 ///
 /// Reference: DrawUtils.cp, TempoGlyph(), lines 2383-2411
 /// SMuFL: https://w3c.github.io/smufl/latest/tables/individual-notes.html
-fn tempo_glyph(sub_type: i8) -> Option<MusicGlyph> {
+fn tempo_glyph(sub_type: i8) -> Option<(MusicGlyph, &'static str)> {
     use crate::defs::*;
-    match sub_type {
-        BREVE_L_DUR => Some(MusicGlyph::smufl(0xE0A0)), // noteheadDoubleWhole
-        WHOLE_L_DUR => Some(MusicGlyph::smufl(0xE1D2)), // noteWhole
-        HALF_L_DUR => Some(MusicGlyph::smufl(0xE1D3)),  // noteHalfUp
-        QTR_L_DUR => Some(MusicGlyph::smufl(0xE1D5)),   // noteQuarterUp
-        EIGHTH_L_DUR => Some(MusicGlyph::smufl(0xE1D7)), // note8thUp
-        SIXTEENTH_L_DUR => Some(MusicGlyph::smufl(0xE1D9)), // note16thUp
-        THIRTY2ND_L_DUR => Some(MusicGlyph::smufl(0xE1DB)), // note32ndUp
-        SIXTY4TH_L_DUR => Some(MusicGlyph::smufl(0xE1DD)), // note64thUp
-        ONE28TH_L_DUR => Some(MusicGlyph::smufl(0xE1DF)), // note128thUp
-        _ => None,
-    }
+    let (code, letter) = match sub_type {
+        BREVE_L_DUR => (0xE0A0, "\u{203a}"),    // noteheadDoubleWhole
+        WHOLE_L_DUR => (0xE1D2, "w"),           // noteWhole
+        HALF_L_DUR => (0xE1D3, "h"),            // noteHalfUp
+        QTR_L_DUR => (0xE1D5, "q"),             // noteQuarterUp
+        EIGHTH_L_DUR => (0xE1D7, "e"),          // note8thUp
+        SIXTEENTH_L_DUR => (0xE1D9, "x"),       // note16thUp
+        THIRTY2ND_L_DUR => (0xE1DB, "r"),       // note32ndUp
+        SIXTY4TH_L_DUR => (0xE1DD, "\u{2206}"), // note64thUp
+        ONE28TH_L_DUR => (0xE1DF, "\u{e7}"),    // note128thUp
+        _ => return None,
+    };
+    Some((MusicGlyph::smufl(code), letter))
 }
 
 // =============================================================================

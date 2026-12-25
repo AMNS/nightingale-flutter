@@ -145,7 +145,7 @@ pub fn to_notelist(score: &InterpretedScore, selected: &[Selected], name: &str) 
                     continue;
                 }
                 let mut text = format!("M stf={} '{}'", t.ext_header.staffn, one_line(&verbal));
-                if t.no_mm {
+                if t.ignores_mm() {
                     text += " *=noMM";
                 } else if !t.hide_mm {
                     let letter = TEMPO_LETTERS.get(t.sub_type.max(0) as usize);

@@ -134,6 +134,8 @@ impl ContextState {
                             // systems where positions exceed i16 range.
                             ctx.staff_visible = astaff.visible;
                             ctx.staff_top = astaff.staff_top.saturating_add(ctx.system_top);
+                            // Until the first measure, for what is attached to that
+                            ctx.measure_top = ctx.staff_top;
                             ctx.staff_left = astaff.staff_left.saturating_add(ctx.system_left);
                             ctx.staff_right = astaff.staff_right.saturating_add(ctx.system_left);
                             ctx.staff_height = astaff.staff_height;

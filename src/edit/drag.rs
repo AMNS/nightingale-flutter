@@ -95,7 +95,7 @@ fn space_of(ctx: &Context) -> f32 {
 /// Around everything that is drawn for a tuplet or octave sign
 fn drawn_rect(score: &InterpretedScore, obj: &InterpretedObject, page: usize) -> Option<PageRect> {
     let context = context_for(score, obj.index);
-    let mut drawing = CommandRenderer::measuring();
+    let mut drawing = CommandRenderer::new();
     match obj.data {
         ObjData::Tuplet(_) => {
             crate::draw::draw_tuplet::draw_tuplet(score, obj, &context, &mut drawing)
@@ -315,7 +315,7 @@ pub fn handles(score: &InterpretedScore, thing: Thing) -> Vec<(Grip, PagePoint)>
                 return Vec::new();
             };
             let context = context_for(score, link);
-            let mut drawing = CommandRenderer::measuring();
+            let mut drawing = CommandRenderer::new();
             crate::draw::draw_object::draw_graphic(score, obj, &context, &mut drawing);
             let ends = drawing.commands().iter().find_map(|c| match c {
                 RenderCommand::Line { x0, y0, x1, y1, .. } => Some(vec![

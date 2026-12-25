@@ -212,7 +212,10 @@ fn drawn(score: &InterpretedScore) -> Vec<Mark> {
                 if let Some(code) = code {
                     add(
                         Kind::Glyph(code),
-                        &[*x, y - fit(code).down * size / 4.0],
+                        &[
+                            x - fit(code).right * size / 4.0,
+                            y - fit(code).down * size / 4.0,
+                        ],
                         size,
                     );
                 }
@@ -538,4 +541,87 @@ fn symbols_are_as_big_as_og_drew_them() {
         }
     }
     assert!(failed.is_empty(), "{}", failed.join("\n"));
+}
+
+/// Texts that OG printed: the size, the place, and what it says. Musical ones aren't here.
+fn og_texts(text: &str) -> Vec<(usize, String, [f32; 3])> {
+    let (mut page, mut started, mut music, mut size) = (0, false, false, 0.0);
+    let mut texts = Vec::new();
+    for line in text.lines() {
+        if line.starts_with("%%Page:") {
+            page += started as usize;
+            started = true;
+        }
+        let op = line.split_whitespace().last().unwrap_or("");
+        match op {
+            "NF" => {
+                music = line.contains("Briard");
+                let of = line.split_whitespace().nth(1);
+                size = of.and_then(|n| n.parse().ok()).unwrap_or(0.0);
+            }
+            "MF" => music = true,
+            "MS" if started && !music => {
+                let Some((chars, rest)) = string(line) else {
+                    continue;
+                };
+                let n = numbers(rest);
+                if let (true, [x, y, ..]) = (chars.is_ascii() && !chars.is_empty(), &n[..]) {
+                    let text = String::from_utf8(chars).unwrap();
+                    texts.push((page, text, [size, x / 16.0, y / 16.0]));
+                }
+            }
+            _ if line.ends_with("SQW") => music = true,
+            _ => {}
+        }
+    }
+    texts
+}
+
+/// Texts are as large as OG's and in the same places. Metronome marks are smaller since 6.0, and
+/// a little more to the right. What is centred can be off by a point, for want of Verdana.
+#[test]
+fn texts_are_as_og_drew_them() {
+    let (mut all, mut wrong) = (0, Vec::new());
+    for name in names().iter().filter(|n| *n != "wedding_01_mothers") {
+        let text = std::fs::read(format!("tests/fixtures/reference_ps/{name}.ps")).unwrap();
+        let og = og_texts(&String::from_utf8_lossy(&text));
+        let mut renderer = CommandRenderer::new();
+        render_score(&open(name), &mut renderer);
+        let (mut page, mut started, mut ours) = (0, false, Vec::new());
+        for c in renderer.commands() {
+            match c {
+                RenderCommand::BeginPage(_) => {
+                    page += started as usize;
+                    started = true;
+                }
+                RenderCommand::TextString { x, y, text, font } => {
+                    ours.push((page, text.clone(), [font.size, *x, *y]))
+                }
+                _ => {}
+            }
+        }
+        // Their measure numbers were turned off after they were printed.
+        let numbered = !["wedding_03_bride", "wedding_04_short_cue"].contains(&name.as_str());
+        for (page, text, at) in og {
+            if !numbered && text.parse::<u8>().is_ok() {
+                continue;
+            }
+            let far = |b: &[f32; 3]| (at[1] - b[1]).abs() + (at[2] - b[2]).abs();
+            let same = ours.iter().filter(|o| o.0 == page && o.1 == text);
+            let near = same.map(|o| o.2).min_by(|a, b| far(a).total_cmp(&far(b)));
+            let metronome = text.starts_with(" = ");
+            let fine = near.is_some_and(|n| match metronome {
+                true => n[0] == (at[0] * 0.8).floor() && far(&n) < 9.0,
+                false => n[0] == at[0] && far(&n) <= 1.0,
+            });
+            all += 1;
+            if !fine {
+                wrong.push(format!(
+                    "{name}, page {page}: {text:?} at {at:?}, ours {near:?}"
+                ));
+            }
+        }
+    }
+    println!("{} of {all}\n{}", wrong.len(), wrong.join("\n"));
+    assert!(all > 1000 && wrong.is_empty(), "{}", wrong.join("\n"));
 }

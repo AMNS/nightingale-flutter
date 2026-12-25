@@ -340,7 +340,7 @@ impl Editor {
                 Form::new("Tempo Mark")
                     .text("Tempo", &text)
                     .check("Expanded", t.expanded)
-                    .check("Use metronome mark for playback", !t.no_mm)
+                    .check("Use metronome mark for playback", !t.ignores_mm())
                     .check("Show it", !t.hide_mm)
                     .menu("Beat", beats, (t.sub_type - 1).clamp(0, 8) as usize)
                     .check("Dotted", t.dotted)

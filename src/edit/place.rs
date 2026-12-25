@@ -1444,7 +1444,7 @@ fn text_rect(
     if !obj.header.visible {
         return None;
     }
-    let mut drawing = CommandRenderer::measuring();
+    let mut drawing = CommandRenderer::new();
     match obj.data {
         ObjData::Graphic(_) => draw_graphic(score, obj, context, &mut drawing),
         ObjData::Tempo(_) => draw_tempo(score, obj, context, &mut drawing),

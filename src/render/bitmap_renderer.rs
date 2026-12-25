@@ -245,6 +245,25 @@ pub struct Fonts {
 }
 
 impl BitmapRenderer {
+    #[cfg(test)]
+    pub(crate) fn measure_text_width(&self, text: &str, font: &TextFont) -> Option<f32> {
+        let role = Self::text_font_role(font);
+        let font_size = font.size.max(4.0);
+
+        let loaded = self.fonts.text.get(&role)?;
+        let upm = loaded.units_per_em as f32;
+        let font_scale = font_size / upm;
+
+        let mut width = 0.0_f32;
+        for ch in text.chars() {
+            let cp = ch as u32;
+            if let Some(gid) = loaded.glyph_id(cp) {
+                width += loaded.advance_width(gid) as f32 * font_scale;
+            }
+        }
+        Some(width)
+    }
+
     /// Create a new BitmapRenderer at the given DPI.
     ///
     /// Common DPI values: 72 (1:1 with points), 150 (good for tests), 300 (print).
@@ -1321,24 +1340,6 @@ impl MusicRenderer for BitmapRenderer {
 
     fn uses_sonata_font(&self) -> bool {
         self.fonts.sonata.is_some()
-    }
-
-    fn measure_text_width(&self, text: &str, font: &TextFont) -> Option<f32> {
-        let role = Self::text_font_role(font);
-        let font_size = font.size.max(4.0);
-
-        let loaded = self.fonts.text.get(&role)?;
-        let upm = loaded.units_per_em as f32;
-        let font_scale = font_size / upm;
-
-        let mut width = 0.0_f32;
-        for ch in text.chars() {
-            let cp = ch as u32;
-            if let Some(gid) = loaded.glyph_id(cp) {
-                width += loaded.advance_width(gid) as f32 * font_scale;
-            }
-        }
-        Some(width)
     }
 }
 

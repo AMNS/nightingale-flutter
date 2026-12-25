@@ -124,7 +124,8 @@ from its resources (`tests/og_reference/sonata_boxes.txt`). Briard, which the sa
 in, has the same ones.
 - [x] Every symbol that is in the 32 samples is where OG has it, and as big within 10%
       (`music_font::fit` corrects Bravura)
-- [ ] The same for text: size, width and place
+- [x] The same for text: all 2,200 that OG printed with 31 of them have its size and place
+- [ ] Metronome marks are as in 6.0, which made them smaller: compare with what 6.0 prints
 - [ ] Scores made for this, with every symbol, modifier, clef and kind of tuplet once, untouched
       by hand (`tests/engraving`, Notelists): to be printed by OG 5.3 with Briard and with Sonata, and by 6.0, to tell its versions apart
 - [ ] The defaults for what is put in anew, compared with those scores: OG's own files have what

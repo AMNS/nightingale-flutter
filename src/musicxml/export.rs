@@ -706,13 +706,13 @@ impl<'a> Exporter<'a> {
             let words = Self::font(&font, text("words", verbal.trim()).attr("default-y", &y));
             types.push(words);
         }
-        let plays = !t.no_mm && t.tempo_mm > 0;
+        let plays = !t.ignores_mm() && t.tempo_mm > 0;
         let number = match metronome.trim() {
             "" if plays => t.tempo_mm.to_string(),
             m => m.to_owned(),
         };
         let beat = note_type(t.sub_type);
-        let shown = !t.no_mm && !t.hide_mm && !number.is_empty();
+        let shown = !t.ignores_mm() && !t.hide_mm && !number.is_empty();
         if let Some(beat) = beat.filter(|_| shown) {
             let mut new = el("metronome").with([text("beat-unit", beat)]);
             if t.dotted {
