@@ -137,7 +137,10 @@ extension on WidgetTester {
 
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
-  setUpAll(RustLib.init);
+  setUpAll(() async {
+    registerLicenses();
+    await RustLib.init();
+  });
 
   final folder = Directory.systemTemp.createTempSync('nightingale-test');
   tearDownAll(() => folder.deleteSync(recursive: true));
@@ -193,8 +196,23 @@ void main() {
     await t.until(() => find.byType(AboutBox).evaluate().isNotEmpty, 'the box');
     await t.picture('about');
     await t.tap(find.text('Licenses…'));
-    final bravura = find.textContaining('Bravura');
-    await t.until(() => bravura.evaluate().isNotEmpty, 'the licenses');
+    final first = find.textContaining('allo-isolate');
+    await t.until(
+      () {
+        final lists = find.byType(Scrollable).evaluate();
+        if (first.evaluate().isEmpty && lists.isNotEmpty) {
+          final list = t.state<ScrollableState>(find.byType(Scrollable).last);
+          list.position.jumpTo(
+            (list.position.pixels + 200).clamp(
+              0,
+              list.position.maxScrollExtent,
+            ),
+          );
+        }
+        return first.evaluate().isNotEmpty;
+      },
+      'the licenses',
+    );
     await t.picture('licenses');
   });
 
