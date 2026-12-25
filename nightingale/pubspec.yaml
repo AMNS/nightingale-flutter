@@ -67,6 +67,9 @@ flutter:
   assets:
     - assets/fonts/
     - assets/sounds/
+    - assets/licenses/
+    - assets/about.png
+    - assets/credits.txt
     - assets/tool_cursors.png
     - assets/tool_palette.png
 

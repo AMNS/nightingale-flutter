@@ -6,9 +6,12 @@ import 'package:material_ui/material_ui.dart';
 
 import 'src/rust/api/editor.dart';
 
+const _about = 'About Nightingale…';
+
 /// Codes of the original's menu commands that do something here: 100 times the menu,
 /// plus the place in it.
 abstract final class Command {
+  static const about = 101;
   static const newScore = 201;
   static const open = 202;
   static const openReadOnly = 203;
@@ -232,6 +235,18 @@ List<Widget> windowMenus(List<MenuDto> menus, Map<int, MenuCommand> commands) {
         menuChildren: [for (final i in menu.items) item(menu, i)],
         child: Text(menu.title),
       ),
+    // Only a Mac has a menu for the application itself.
+    SubmenuButton(
+      key: const ValueKey('menu-bar-1'),
+      menuChildren: [
+        MenuItemButton(
+          key: const ValueKey('menu-${Command.about}'),
+          onPressed: commands[Command.about]?.run,
+          child: const Text(_about),
+        ),
+      ],
+      child: const Text('Help'),
+    ),
   ];
 }
 
@@ -262,12 +277,16 @@ List<PlatformMenuItem> platformMenus(
   }
 
   return [
-    const PlatformMenu(
+    PlatformMenu(
       label: 'Nightingale',
       menus: [
         PlatformMenuItemGroup(
           members: [
-            PlatformProvidedMenuItem(type: PlatformProvidedMenuItemType.about),
+            // Not the Mac's own, which has no room for licenses
+            PlatformMenuItem(
+              label: _about,
+              onSelected: commands[Command.about]?.run,
+            ),
           ],
         ),
         PlatformMenuItemGroup(

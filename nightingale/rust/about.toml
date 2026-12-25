@@ -1,0 +1,24 @@
+# What `make licenses` collects for the app, and which licenses code that we use may have:
+# only those that ask no more of ours, which has the MPL, than to be named.
+accepted = [
+    "MIT",
+    "Apache-2.0",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "ISC",
+    "Zlib",
+    "CC0-1.0",
+    "Unicode-DFS-2016",
+    "MPL-2.0",
+]
+targets = [
+    "aarch64-apple-darwin",
+    "x86_64-apple-darwin",
+    "x86_64-pc-windows-msvc",
+    "x86_64-unknown-linux-gnu",
+]
+ignore-build-dependencies = true
+ignore-dev-dependencies = true
+
+[allo-isolate]
+accepted = ["Apache-2.0"]

@@ -93,7 +93,7 @@ BEGIN
             VALUE "FileDescription", "Nightingale" "\0"
             VALUE "FileVersion", VERSION_AS_STRING "\0"
             VALUE "InternalName", "Nightingale" "\0"
-            VALUE "LegalCopyright", "Copyright (C) 2026 Avian Music Notation Foundation. All rights reserved." "\0"
+            VALUE "LegalCopyright", "Copyright (C) 2026 Avian Music Notation Foundation. MPL-2.0." "\0"
             VALUE "OriginalFilename", "Nightingale.exe" "\0"
             VALUE "ProductName", "Nightingale" "\0"
             VALUE "ProductVersion", VERSION_AS_STRING "\0"

@@ -1,0 +1,14 @@
+{{#each licenses}}
+--------------------------------------------------------------------------------
+{{#each used_by}}
+{{crate.name}}
+{{/each}}
+
+{{#each used_by}}
+{{crate.name}} {{crate.version}}, {{#if crate.repository}}{{{crate.repository}}}{{else}}https://crates.io/crates/{{crate.name}}{{/if}}
+{{#unless ../source_path}}{{#each crate.authors}}    by {{{this}}}
+{{/each}}{{/unless}}{{/each}}
+
+{{{text}}}
+
+{{/each}}

@@ -9,7 +9,7 @@ UI — from ~195K lines of C/QuickDraw/Carbon to a modern Rust core with a Flutt
 engine and data model are already ported and functioning.
 
 - Upstream (origin C source): https://github.com/AMNS/Nightingale
-- License: MPL-2.0
+- License: MPL-2.0. `THIRD_PARTY.md` lists the fonts, sounds and libraries, and their licenses
 
 ---
 

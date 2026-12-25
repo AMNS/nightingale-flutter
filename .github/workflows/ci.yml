@@ -46,6 +46,17 @@ jobs:
       - name: cargo clippy
         run: cargo clippy --all-targets -- -D warnings
 
+      - name: Install cargo-about
+        uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-about@0.9.3
+
+      # Fails for a license that nightingale/rust/about.toml doesn't have, or an old list.
+      - name: Licenses of the libraries
+        run: |
+          make licenses
+          git diff --exit-code --stat nightingale/assets/licenses
+
       # The engraving and editing should be able to run in a browser one day.
       - name: cargo check for the web
         run: |

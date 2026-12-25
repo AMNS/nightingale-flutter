@@ -1,0 +1,32 @@
+# What others made
+
+Nightingale is © Avian Music Notation Foundation and under the Mozilla Public License 2.0
+(`LICENSE`), as the [original](https://github.com/AMNS/Nightingale) is, whose code this is a
+translation of. The menus, dialogs, palette, cursors, credits and logo in `assets/og-ui/` and
+`nightingale/assets/` come from there too.
+
+All that the app is made with may be used so. Help > About Nightingale… > Licenses (on a Mac,
+Nightingale > About Nightingale…) has the full texts.
+
+| What | License | Where |
+|------|---------|-------|
+| [Bravura](https://github.com/steinbergmedia/bravura), © Steinberg | SIL OFL 1.1 | `nightingale/assets/fonts/OFL.txt` |
+| [Liberation fonts](https://github.com/liberationfonts/liberation-fonts), © Google, Red Hat | SIL OFL 1.1 | `nightingale/assets/fonts/LICENSE-Liberation.txt` |
+| FluidR3Mono GM sounds, © Frank Wen, Michael Cowgill and others | MIT | `nightingale/assets/sounds/LICENSE-FluidR3Mono.txt` |
+| Rust libraries | MIT, Apache 2.0, BSD, ISC, Zlib, CC0, Unicode, MPL 2.0 | `nightingale/assets/licenses/rust.txt` |
+| Flutter and its packages | mostly BSD | Flutter puts them in the app |
+| [Cargokit](https://github.com/irondash/cargokit), for building only | MIT or Apache 2.0 | `nightingale/rust_builder/cargokit/LICENSE` |
+
+After changing a Rust dependency, run `make licenses`. CI fails if that list is out of date or a
+license isn't among those in `nightingale/rust/about.toml`.
+
+## Only for tests
+
+These aren't in the app.
+
+- `tests/schemas/musicxml-4.0/`: the [MusicXML](https://github.com/w3c/musicxml) DTD, © the
+  Contributors to the MusicXML Group, W3C Community Contributor License Agreement
+- `tests/musicxml_examples/`: MakeMusic's and Recordare's samples of MusicXML. Their own notices
+  are in them (`<rights>`). `NothingBetterToDo.mxl` is by Geoff Chirgwin
+- `tests/fixtures/`, `tests/notelist_examples/`, `tests/og_reference/`: scores from the work on
+  the original
