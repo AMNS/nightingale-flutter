@@ -99,9 +99,15 @@ extension on WidgetTester {
           )
           .first,
     ).data!;
-    await tap(bar);
-    await pump(const Duration(milliseconds: 300));
+    await closeMenu();
     return text;
+  }
+
+  /// A long menu can cover its own title, so click where there is nothing.
+  Future<void> closeMenu() async {
+    final window = getRect(find.byKey(_window));
+    await tapAt(window.bottomRight - const Offset(3, 3));
+    await pump(const Duration(milliseconds: 300));
   }
 
   /// Choose from the menu bar if it can be chosen now, and answer what it asks. Whether it was.
@@ -112,8 +118,7 @@ extension on WidgetTester {
     final item = find.byKey(ValueKey('menu-$code'));
     if (item.evaluate().isEmpty) fail('There is no $code');
     if (widget<MenuItemButton>(item).onPressed == null) {
-      await tap(bar);
-      await pump(const Duration(milliseconds: 300));
+      await closeMenu();
       return false;
     }
     await ensureVisible(item);
@@ -461,7 +466,7 @@ void main() {
     for (final tool in palette().tools.where((tool) => tool.ready)) {
       palette().onSelected(tool);
       await t.pump(const Duration(milliseconds: 50));
-      final before = await t.read(Command.undo);
+      final before = t.page.image;
       final mouse = await t.startGesture(
         t.onScreen(at),
         kind: PointerDeviceKind.mouse,
@@ -472,12 +477,13 @@ void main() {
       await t.pump(const Duration(milliseconds: 50));
       await mouse.up();
       await t.answer();
-      if (await t.read(Command.undo) != before) did.add(tool.name);
+      // Drawn again only if something is different
+      if (t.page.image != before) did.add(tool.name);
     }
     await t.picture('every-tool');
     // ignore: avoid_print
-    print('Tools that did something else than the one before: $did');
-    expect(did.length, greaterThan(12));
+    print('Tools that did something: $did');
+    expect(did.length, greaterThan(40));
 
     // The size of the palette, and two tools that change places
     final (across, down) = palette().size;
@@ -570,8 +576,9 @@ void main() {
     await t.until(() => t.page.caret != null, 'an insertion point');
     final caret = t.page.caret!.center;
     var opened = 0;
-    for (var i = 0; i < 24; i++) {
-      final at = caret + Offset(12.0 * i, i.isEven ? 0 : 12);
+    // Clefs and signatures are to the left of it.
+    for (var i = -12; i < 16; i++) {
+      final at = caret + Offset(8.0 * i, i.isEven ? 0 : 6);
       await t.tapAt(t.onScreen(at), kind: PointerDeviceKind.mouse);
       await t.pump(const Duration(milliseconds: 40));
       await t.tapAt(t.onScreen(at), kind: PointerDeviceKind.mouse);
