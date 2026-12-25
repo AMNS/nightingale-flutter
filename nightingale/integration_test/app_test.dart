@@ -286,10 +286,8 @@ void main() {
     await t.tap(find.widgetWithText(TextButton, 'Flow'));
     await t.until(() => t.message.contains('CMD-. TO EXIT'), 'the words');
     expect(t.message, startsWith('glo-'));
-    // The first note, which is where the spacing has put it now
-    for (var x = 4.0; x < 40 && t.message.startsWith('glo-'); x += 4) {
-      await t.click(caret.centerRight + Offset(x, 0));
-    }
+    // The spacing has put the first note where the insertion point was.
+    await t.click(caret.center);
     await t.until(() => t.message.startsWith('ri-'), 'the second syllable');
     await t.sendKeyEvent(LogicalKeyboardKey.tab);
     await t.until(() => t.message.startsWith('a'), 'the third');
