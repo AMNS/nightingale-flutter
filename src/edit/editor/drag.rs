@@ -15,6 +15,7 @@ use crate::edit::marks;
 use crate::edit::place::{self, PagePoint};
 use crate::edit::select::{self, Selected};
 use crate::edit::signs::{self, SignPlace};
+use crate::edit::texts::equated_beat;
 use crate::edit::{note_at, remove_all, texts, EditError, MarkRef, SignRef};
 use crate::ngl::interpret::{InterpretedScore, ObjData, TextStyle};
 use crate::obj_types::GraphicType;
@@ -340,7 +341,11 @@ impl Editor {
                 Form::new("Tempo Mark")
                     .text("Tempo", &text)
                     .check("Expanded", t.expanded)
-                    .check("Use metronome mark for playback", !t.ignores_mm())
+                    .check(
+                        "Use metronome mark for playback",
+                        // An equation is shown though it sets no speed.
+                        !t.ignores_mm() || equated_beat(&metronome).is_some(),
+                    )
                     .check("Show it", !t.hide_mm)
                     .menu("Beat", beats, (t.sub_type - 1).clamp(0, 8) as usize)
                     .check("Dotted", t.dotted)

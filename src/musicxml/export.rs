@@ -20,6 +20,7 @@ use crate::draw::draw_object::{
 use crate::duration::simple_l_dur;
 use crate::edit::barlines::is_fake;
 use crate::edit::notes::ottava_offset;
+use crate::edit::texts::equated_beat;
 use crate::midi::performance::is_transposed;
 use crate::ngl::interpret::{InterpretedScore, ObjData};
 use crate::ngl::reader::mac_roman_to_string;
@@ -713,13 +714,23 @@ impl<'a> Exporter<'a> {
             m => m.to_owned(),
         };
         let beat = note_type(t.sub_type);
-        let shown = !t.ignores_mm() && !t.hide_mm && !number.is_empty();
+        let equation = equated_beat(&number);
+        let shown = !t.hide_mm && !number.is_empty() && (!t.ignores_mm() || equation.is_some());
         if let Some(beat) = beat.filter(|_| shown) {
             let mut new = el("metronome").with([text("beat-unit", beat)]);
             if t.dotted {
                 new.push(el("beat-unit-dot"));
             }
-            types.push(new.with([text("per-minute", number)]));
+            match equation.and_then(|(unit, dotted)| Some((note_type(unit)?, dotted))) {
+                Some((unit, dotted)) => {
+                    new.push(text("beat-unit", unit));
+                    if dotted {
+                        new.push(el("beat-unit-dot"));
+                    }
+                }
+                None => new.push(text("per-minute", number)),
+            }
+            types.push(new);
         }
         let quarters = simple_l_dur(t.sub_type, t.dotted as u8) as f32 / QUARTER as f32;
         let sound = plays.then(|| el("sound").attr("tempo", tidy(t.tempo_mm as f32 * quarters)));
