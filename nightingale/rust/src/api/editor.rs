@@ -647,6 +647,7 @@ pub fn editor_reformat(how: ReformatDto, anyway: bool) -> AskedDto {
         systems: how.systems,
         measures: limit(how.measures),
         exactly: how.exactly,
+        anew: false,
         justify: how.justify,
         systems_per_page: limit(how.systems_per_page),
         title_margin: how.title_margin.clamp(0, 127) as i16,

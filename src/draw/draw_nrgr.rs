@@ -700,8 +700,8 @@ fn draw_rest(
     // AugDotXDOffset for rests: xdDots = dhalfSp, + dhalfSp if IS_WIDEREST
     if anote.ndots > 0 && anote.y_move_dots != 0 {
         let mut xd_offset = half_sp;
-        // IS_WIDEREST: whole/half rests are wider
-        if draw_l_dur <= 3 {
+        // IS_WIDEREST: those with more than one flag
+        if draw_l_dur > crate::defs::EIGHTH_L_DUR {
             xd_offset += half_sp;
         }
         // xMoveDots fine-tune (same formula as notes)
@@ -1134,8 +1134,8 @@ mod mod_glyphs {
 
     // Ornaments
     pub const TRILL: u32 = 0xE566; // ornamentTrill
-    pub const MORDENT: u32 = 0xE56C; // ornamentMordent
-    pub const INV_MORDENT: u32 = 0xE56D; // ornamentShortTrill (inverted mordent)
+    pub const MORDENT: u32 = 0xE56D; // ornamentMordent, with a line
+    pub const INV_MORDENT: u32 = 0xE56C; // ornamentShortTrill
     pub const TURN: u32 = 0xE567; // ornamentTurn
     pub const LONG_INV_MORDENT: u32 = 0xE56E; // ornamentTremblement
 

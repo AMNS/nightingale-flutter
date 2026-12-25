@@ -318,6 +318,22 @@ impl Editor {
         let mut score = Self::open(&crate::notelist::editable::notelist_to_ngl(notelist)?)?;
         score.session.change_quietly(super::slurs::create_all);
         score.space_out();
+        score.session.change_quietly(|s| {
+            // DoAutoBeam. As with slurs, a note that can't be beamed stays as it is.
+            let mut voices = std::collections::BTreeMap::<i8, Vec<Link>>::new();
+            for o in s.walk().filter(|o| matches!(o.data, ObjData::Sync(_))) {
+                for n in s.notes.get(&o.header.first_sub_obj).into_iter().flatten() {
+                    let syncs = voices.entry(n.voice).or_default();
+                    if syncs.last() != Some(&o.index) {
+                        syncs.push(o.index);
+                    }
+                }
+            }
+            for (voice, syncs) in voices {
+                let _ = super::beaming::beam_by_beat(s, &syncs, voice);
+            }
+            super::tuplets::place_all(s);
+        });
         score
             .session
             .change_quietly(|s| super::from_notelist::add_marks(s, notelist));
@@ -378,12 +394,33 @@ impl Editor {
         // If one can't be done, it stays as it was.
         let _ = self.respace(percent, true);
         self.select_all();
-        let how = Reformat::usual(self.score());
+        // The systems there are were only made to have some.
+        let how = Reformat {
+            anew: true,
+            ..Reformat::usual(self.score())
+        };
         let _ = self.reformat(&how, true);
-        self.select_all();
-        let _ = self.justify(true);
-        // Notelists say when things are, but the score has yet to be told.
         let mut score = self.score().clone();
+        // IIJustifySystem: once to see how wide the spacing must be, and once more after spacing
+        // it so, which keeps the first notes near their barlines
+        let systems = score.walk().filter(|o| reformat::is_system(&o.data));
+        let systems: Vec<Link> = systems.map(|o| o.index).collect();
+        clipboard::keep_slurs_flat(&mut score, |score| {
+            for system in systems {
+                if respace::justify_system(score, system) != Ok(true) {
+                    continue;
+                }
+                let measures = reformat::measures_in(score, system);
+                let first = measures.first().and_then(|&m| score.get(m));
+                let percent = match first.map(|o| &o.data) {
+                    Some(ObjData::Measure(m)) => m.space_percent,
+                    _ => continue,
+                };
+                respace::respace_to(score, &measures, percent);
+                let _ = respace::justify_system(score, system);
+            }
+        });
+        // Notelists say when things are, but the score has yet to be told.
         let measures = score.walk().filter(|o| reformat::is_measure(&o.data));
         let measures: Vec<Link> = measures.map(|o| o.index).collect();
         for m in measures {

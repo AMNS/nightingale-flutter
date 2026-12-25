@@ -128,10 +128,12 @@ in, has the same ones.
       (`music_font::fit` corrects Bravura)
 - [x] The same for text: all 2,200 that OG printed with 31 of them have its size and place
 - [x] Metronome marks as 5.3 prints them, not smaller as in the source of 6.0
-- [ ] Scores made for this, with every symbol, modifier, clef and kind of tuplet once, untouched
-      by hand (`tests/engraving`, Notelists): to be printed by OG 5.3 with Briard and with Sonata, and by 6.0, to tell its versions apart
-- [ ] The defaults for what is put in anew, compared with those scores: OG's own files have what
-      people moved by hand
+- [x] Scores made for this, with every symbol, modifier, clef and kind of tuplet once, untouched
+      by hand (`tests/engraving`, Notelists), which OG 5.3 opened, saved and printed with Briard
+      (`tests/fixtures/og_*.ngl`): all is drawn where OG has it (`og_postscript.rs`)
+- [x] Notelists become the same scores as in OG (`og_import.rs`): beams by the meter, heights of
+      tuplets, spacing. 5.3 made staves of 20 points; we go by the 16 of the source of 6.0, and by
+      it for the heights of modifiers, which 5.3 left on the top line
 - [x] Music fonts of two kinds (`music_font.rs`): those like Sonata, of which Briard comes with the
       app and is the default, and SMuFL ones like Bravura, which also draws what the others don't
       have. More of either kind can be put in the folder `Fonts` beside the preferences

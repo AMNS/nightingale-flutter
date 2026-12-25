@@ -474,8 +474,8 @@ pub fn sonata_char_to_smufl(ch: u8) -> Option<u32> {
         0xAE => Some(0xE4A8), // MCH_wedge -> articStaccatissimoAbove
         0x27 => Some(0xE4A9), // '\'' = MCH_wedgeBelow -> articStaccatissimoBelow
         0x2D => Some(0xE4A4), // '-' = MCH_tenuto -> articTenutoAbove
-        0x4D => Some(0xE56C), // 'M' = MCH_mordent -> ornamentMordent
-        0x6D => Some(0xE56D), // 'm' = MCH_invMordent -> ornamentMordentInverted
+        0x4D => Some(0xE56D), // 'M' = MCH_mordent -> ornamentMordent
+        0x6D => Some(0xE56C), // 'm' = MCH_invMordent -> ornamentShortTrill
         0x54 => Some(0xE567), // 'T' = MCH_turn -> ornamentTurn
         0x2B => Some(0xE633), // '+' = MCH_plus -> pluckedLeftHandPizzicato
         0x6F => Some(0xE614), // 'o' = MCH_circle -> stringsHarmonic

@@ -184,6 +184,10 @@ fn sounding(score: &InterpretedScore) -> usize {
 fn sample_scores_come_back() {
     let (mut all, mut same) = (0, 0);
     for (name, e) in crate::edit::view_tests::editors() {
+        // Some have only rests.
+        if sounding(e.score()) == 0 {
+            continue;
+        }
         let bytes = export_to_midi(e.score(), None);
         let file = MidiFile::read(&bytes).unwrap();
         let answers = file.form(&name).answers();

@@ -8,6 +8,7 @@
 use super::signs;
 use super::spans::{for_voice, main_note, members, voice_notes};
 use super::{find_insert_pt, insert_object, set_n_entries, unlink, EditError};
+use crate::basic_types::Ddist;
 use crate::basic_types::{Link, NILINK};
 use crate::context::get_context_at;
 use crate::defs::{SYNC_TYPE, TUPLET_TYPE};
@@ -25,6 +26,33 @@ const BELOW: f32 = 22.0;
 const MAX_NUM: i32 = 255;
 /// Times this near each other, in PDUR ticks, are the same: tuplets are rounded.
 pub(super) const SAME_TIME: i32 = 2;
+
+/// `SetTupletYPos`: below the staff if the first notehead is above the middle line, or on it
+fn usual_height(yd: Ddist, staff: Ddist) -> Ddist {
+    if yd <= staff / 2 {
+        staff + stdist_to_ddist(BELOW, staff)
+    } else {
+        stdist_to_ddist(ABOVE, staff)
+    }
+}
+
+/// Put all tuplets at the usual height, as `NotelistToNight` does.
+pub(super) fn place_all(score: &mut InterpretedScore) {
+    let all = score.walk().filter_map(|o| {
+        let ObjData::Tuplet(t) = &o.data else {
+            return None;
+        };
+        let first = score.tuplets.get(&o.header.first_sub_obj)?.first()?.tp_sync;
+        let note = main_note(score, first, t.voice)?;
+        let staff = get_context_at(score, first, t.ext_header.staffn).staff_height;
+        Some((o.index, usual_height(note.yd, staff)))
+    });
+    for (tuplet, yd) in all.collect::<Vec<_>>() {
+        if let Some(ObjData::Tuplet(t)) = score.get_mut(tuplet).map(|o| &mut o.data) {
+            (t.yd_first, t.yd_last) = (yd, yd);
+        }
+    }
+}
 
 /// `GetTupleDenom`: the usual number of notes that this many take the time of.
 fn usual_denominator(num: i32) -> i32 {
@@ -168,13 +196,7 @@ pub fn make_as(
         let note = main_note(score, syncs[0], voice).ok_or(EditError::NoTuplet)?;
         let staffn = note.header.staffn;
         let height = get_context_at(score, syncs[0], staffn).staff_height;
-        // SetTupletYPos: below if the first notehead is above the middle line
-        let yd = if note.yd <= height / 2 {
-            height + stdist_to_ddist(BELOW, height)
-        } else {
-            stdist_to_ddist(ABOVE, height)
-        };
-        (staffn, yd)
+        (staffn, usual_height(note.yd, height))
     };
     let key = score.tuplets.keys().max().map_or(1, |k| k + 1);
     insert_object(score, syncs[0], TUPLET_TYPE, key, n, |header| {
