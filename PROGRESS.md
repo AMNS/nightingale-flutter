@@ -216,7 +216,10 @@ New:
       one distance for all staves; `relative-x`; no second page number
 - [x] Files from Sibelius 24 and Dorico 6 (their own example scores, which can't be in here) open
       with all notes. Sibelius has titles above the first staff, and Dorico's are on another scale
-- [ ] Our files in Sibelius and Dorico
+- [x] Staves of one line, for percussion: the line is E4 in the file, but the middle one of five here
+- [x] All our exports, and those of the two scores above, are valid by the schema of MusicXML 4.1.
+      What the two lose through us: ties to nothing, wavy lines, and slurs from grace notes
+- [ ] Our files in Sibelius and Dorico themselves
 
 ### Later: Optical Music Recognition
 - [ ] Open a scan, by way of a program that writes MusicXML (Audiveris, for one, run as a program of

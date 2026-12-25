@@ -8,6 +8,7 @@
 //! moved from where they would be.
 
 use super::harmony::harmony;
+use super::import::ONE_LINE_UP;
 use super::xml::{el, text, El};
 use crate::accidentals::effective_acc;
 use crate::basic_types::{Ddist, KsInfo, Link, NILINK};
@@ -1269,6 +1270,16 @@ impl<'a> Exporter<'a> {
         new
     }
 
+    /// Whether a staff shows only its middle line
+    fn has_one_line(&self, staffn: i8) -> bool {
+        let staves = self.score.walk().find_map(|o| match &o.data {
+            ObjData::Staff(_) => self.score.staffs.get(&o.header.first_sub_obj),
+            _ => None,
+        });
+        let mut staves = staves.into_iter().flatten();
+        staves.any(|s| s.staffn == staffn && s.show_lines == 1)
+    }
+
     /// `staff-layout`s: from the bottom of the staff above to the top of each of the part
     fn distances(&self, part: &Part) -> Vec<El> {
         let staves = self.score.walk().find_map(|o| match &o.data {
@@ -1279,6 +1290,8 @@ impl<'a> Exporter<'a> {
         let layouts = (part.first..=part.last).filter_map(|n| {
             let (above, this) = (staff(n - 1)?, staff(n)?);
             let gap = this.staff_top as f32 - (above.staff_top + above.staff_height) as f32;
+            let hidden = [above, this].map(|s| (s.show_lines == 1) as i32 as f32 / 2.0);
+            let gap = gap + hidden.iter().sum::<f32>() * self.staff_height as f32;
             let new = el("staff-layout").attr("number", n - part.first + 1);
             let gap = tidy(gap * TENTHS / self.staff_height as f32);
             Some(new.with([text("staff-distance", gap)]))
@@ -1813,9 +1826,12 @@ impl<'a> Exporter<'a> {
             letters[place.rem_euclid(7) as usize]
         };
         if clef as u8 == PERC_CLEF {
-            // Said as if it was a treble clef.
-            let place =
+            // Said as if it was a treble clef. If only the middle line is shown, that is E4.
+            let mut place =
                 place + clef_middle_c_half_ln(TREBLE_CLEF) - clef_middle_c_half_ln(PERC_CLEF);
+            if self.has_one_line(note.header.staffn) {
+                place -= ONE_LINE_UP;
+            }
             return el("unpitched").with([
                 text("display-step", step(place)),
                 text("display-octave", (4 + place.div_euclid(7)).clamp(0, 9)),

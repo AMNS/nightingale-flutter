@@ -212,6 +212,9 @@ fn parsed<T: std::str::FromStr>(text: Option<&str>) -> Option<T> {
     text?.trim().parse().ok()
 }
 
+/// From the lowest of five lines to the middle one, in half-lines
+pub(super) const ONE_LINE_UP: i16 = 4;
+
 /// Of a measure while it is read
 struct Reading {
     part: usize,
@@ -239,6 +242,14 @@ struct Page {
     distances: BTreeMap<i8, Vec<f32>>,
     /// The same for staves of which that isn't said
     distance: Option<f32>,
+    /// Staves whose number of lines is given, and whether they have just one, all the time
+    one_line: BTreeMap<i8, bool>,
+}
+
+impl Page {
+    fn has_one_line(&self, staffn: i8) -> bool {
+        self.one_line.get(&staffn) == Some(&true)
+    }
 }
 
 impl Music {
@@ -515,6 +526,15 @@ impl Music {
             };
             // In a chord or before a backup it is still for the staff's time now.
             self.signs.push((at.bar, now, staffn, Sign::Clef(kind)));
+        }
+        for details in xml.all("staff-details") {
+            if let Some(lines) = parsed::<i32>(details.text_of("staff-lines")) {
+                let from_start = at.bar == 0;
+                for staffn in staves_of(details) {
+                    let one = self.page.one_line.entry(staffn).or_insert(from_start);
+                    *one &= lines == 1;
+                }
+            }
         }
         let own = xml.first("transpose");
         let later = xml
@@ -1518,6 +1538,10 @@ impl Music {
         let mut place = note.place;
         if note.unpitched {
             place += clef_middle_c_half_ln(clef) - clef_middle_c_half_ln(TREBLE_CLEF);
+            if self.page.has_one_line(note.staffn) {
+                // Its line is E4 in the file, but the middle one of five in OG.
+                place += ONE_LINE_UP;
+            }
         }
         let acc = (note.alter + AC_NATURAL as i8) as u8;
         (place, pitch_to_midi(place, acc).clamp(0, 127) as u8)
@@ -1751,6 +1775,12 @@ impl Music {
                 right: (w - right) as i16,
             });
         }
+        let one_line = self.page.one_line.iter().filter(|(_, one)| **one);
+        master.selected = one_line.map(|(staffn, _)| *staffn).collect();
+        if !master.selected.is_empty() {
+            master.set_staff_lines(1, true, true);
+            master.selected.clear();
+        }
         let usual = master.staff_size() as usize;
         let near = |size: f32| {
             let off = |i: &usize| ((STAFF_SIZES[*i] as f32 - size).abs() * 100.0) as i32;
@@ -1802,7 +1832,14 @@ impl Music {
             told.sort_by(f32::total_cmp);
             let gap = told.get(told.len() / 2).copied().or(self.page.distance);
             let gap = gap.unwrap_or(usual);
-            let gap = gap.clamp(0.5, 6.0).max(lyrics(staffn - 1));
+            // In the file it is from line to line, and here from where the five would be.
+            let hidden =
+                [staffn - 1, staffn].map(|s| self.page.has_one_line(s) as i32 as f32 / 2.0);
+            let is_told = !told.is_empty() || self.page.distance.is_some();
+            let hidden = if is_told { hidden.iter().sum() } else { 0.0 };
+            let gap = (gap.clamp(0.5, 6.0) - hidden)
+                .max(0.0)
+                .max(lyrics(staffn - 1));
             tops.push(tops[i - 1] + ((1.0 + gap) * staff) as i32);
         }
         let last = old.len() - 1;
