@@ -225,3 +225,67 @@ fn saved_notelists_have_the_same_notes() {
     assert!(not.is_empty(), "{not:#?}");
     assert!(same > least(50), "{same}");
 }
+
+/// The scores to compare OG's engraving with: nothing in them is lost, and saving them as
+/// Notelists again gives the same modifiers, dynamics and texts.
+#[test]
+fn what_is_attached_to_notes_comes_along() {
+    let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/engraving");
+    let mut found = [0; 3];
+    for file in std::fs::read_dir(dir).unwrap() {
+        let path = file.unwrap().path();
+        let name = path.file_stem().unwrap().to_string_lossy().into_owned();
+        let bytes = std::fs::read(&path).unwrap();
+        let mut editor = Editor::open_notelist(&bytes).unwrap_or_else(|e| panic!("{name}: {e}"));
+        assert_eq!(faults(editor.score()), Vec::<String>::new(), "{name}");
+        editor.select_all();
+        let saved = editor.to_notelist(&name).unwrap();
+        let attached = |text: &[u8]| {
+            let text = crate::ngl::reader::mac_roman_to_string(text).replace('\r', "\n");
+            let mods = text
+                .lines()
+                .filter_map(|l| Some(l.split_once("mods=")?.1.trim().to_owned()));
+            let mods: Vec<String> = mods.collect();
+            let symbols = |l: &&str| {
+                let kind = l
+                    .split_once("dType=")
+                    .and_then(|(_, n)| n.trim().parse().ok());
+                kind.is_some_and(|k: u8| (2..10).contains(&k) || k == 15)
+            };
+            let dynamics: Vec<String> = text.lines().filter(symbols).map(Into::into).collect();
+            (mods, dynamics, text.matches("\nA ").count())
+        };
+        let (before, after) = (attached(&bytes), attached(&saved));
+        assert_eq!((&before.0, &before.1), (&after.0, &after.1), "{name}");
+        // Dynamics that aren't symbols are texts.
+        if name == "10 dynamics" {
+            assert_eq!(after.2, 12);
+        }
+        found = [
+            found[0] + after.0.len(),
+            found[1] + after.1.len(),
+            found[2] + after.2,
+        ];
+    }
+    assert!(found.iter().all(|&n| n > 8), "{found:?}");
+}
+
+/// Notes shorter than a sixteenth have flags too, which end where the stem does.
+#[test]
+fn every_short_note_has_a_flag() {
+    let text = "%%Notelist-V2 file='flags'  partstaves=1 0 startmeas=1\nC stf=1 type=3\n\
+                K stf=1 KS=0\nT stf=1 num=4 denom=4\n";
+    let mut text = text.to_owned();
+    for (i, dur) in (5..=9).enumerate() {
+        let t = i * 960;
+        text += &format!(
+            "N t={t} v=1 npt=1 stf=1 dur={dur} dots=0 nn=65 acc=0 eAcc=3 pDur=10 vel=75 ...... appear=1\n"
+        );
+    }
+    let editor = Editor::open_notelist(text.as_bytes()).unwrap();
+    let drawn = drawing(editor.score());
+    for code in [0xE240, 0xE242, 0xE244, 0xE246, 0xE248u32] {
+        let flag = format!("Smufl({code})");
+        assert!(drawn.iter().any(|c| c.contains(&flag)), "{code:X}");
+    }
+}

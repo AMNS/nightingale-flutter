@@ -49,6 +49,13 @@ pub fn fit(code: u32) -> Fit {
         0xE4E6 => (1.0, 0.5),
         0xE4E7 | 0xE4E8 => (1.0, -0.5),
         0xE4E9 | 0xE4EA => (1.0, -1.5),
+        // Flags end where the stem does. SMuFL lets those of 32nds and shorter go further.
+        0xE244 => (1.0, 0.6),
+        0xE245 => (1.0, -0.69),
+        0xE246 => (1.0, 1.39),
+        0xE247 => (1.0, -1.5),
+        0xE248 => (1.0, 2.13),
+        0xE249 => (1.0, -2.32),
         _ => (1.0, 0.0),
     };
     Fit { size, down }

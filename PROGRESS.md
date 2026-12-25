@@ -125,7 +125,7 @@ in, has the same ones.
       (`music_font::fit` corrects Bravura)
 - [ ] The same for text: size, width and place
 - [ ] Scores made for this, with every symbol, modifier, clef and kind of tuplet once, untouched
-      by hand: printed by OG 5.3 with Briard and with Sonata, and by 6.0, to tell its versions apart
+      by hand (`tests/engraving`, Notelists): to be printed by OG 5.3 with Briard and with Sonata, and by 6.0, to tell its versions apart
 - [ ] The defaults for what is put in anew, compared with those scores: OG's own files have what
       people moved by hand
 - [ ] Other music fonts than Bravura, by a table for each as in OG's `BBX#`, `MCMp`, `MCOf` and

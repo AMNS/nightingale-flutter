@@ -540,7 +540,9 @@ fn draw_note(
                     };
                     (xd_norm, fy) // Sonata: notehead X, adjusted Y
                 } else {
-                    (stem_x, d2r_sum(note_ctx.staff_top, anote.ystem)) // SMuFL: stem X, stem tip Y
+                    // SMuFL: stem X, stem tip Y
+                    let down = crate::music_font::fit(flag).down * lnspace * size / 100.0;
+                    (stem_x, d2r_sum(note_ctx.staff_top, anote.ystem) + down)
                 };
                 renderer.music_char(flag_x, flag_y, MusicGlyph::smufl(flag), size);
             }
@@ -917,7 +919,9 @@ pub fn draw_grsync(
                                 };
                                 (xd_norm, fy)
                             } else {
-                                (stem_x, d2r_sum(note_ctx.staff_top, grnote.ystem))
+                                let down = crate::music_font::fit(flag).down * lnspace;
+                                let down = down * grace_size_pct / 100.0;
+                                (stem_x, d2r_sum(note_ctx.staff_top, grnote.ystem) + down)
                             };
                             renderer.music_char(
                                 flag_x,

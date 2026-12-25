@@ -1445,7 +1445,7 @@ impl Music {
                 dots: if n.whole { 0 } else { n.dots },
                 stem_info,
                 appear: 1,
-                mods: None,
+                mods: Vec::new(),
             };
         }
         NotelistRecord::Note {
@@ -1463,7 +1463,7 @@ impl Music {
             velocity: 75,
             stem_info,
             appear: 1,
-            mods: None,
+            mods: Vec::new(),
             segments: [0; 6],
         }
     }

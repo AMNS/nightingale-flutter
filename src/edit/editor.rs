@@ -313,6 +313,9 @@ impl Editor {
         let mut score = Self::open(&crate::notelist::editable::notelist_to_ngl(notelist)?)?;
         score.session.change_quietly(super::slurs::create_all);
         score.space_out();
+        score
+            .session
+            .change_quietly(|s| super::from_notelist::add_marks(s, notelist));
         // The file format of 5.8, which this goes through, has no room for them.
         let segments = notelist.records.iter().filter_map(|r| match r {
             NotelistRecord::Note {

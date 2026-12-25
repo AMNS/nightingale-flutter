@@ -94,7 +94,8 @@ pub enum NotelistRecord {
         velocity: u8,
         stem_info: String,
         appear: u8,
-        mods: Option<u8>,
+        /// Codes of its modifiers
+        mods: Vec<u8>,
         /// Colours of its notehead graph
         segments: [u8; 6],
     },
@@ -108,7 +109,8 @@ pub enum NotelistRecord {
         dots: u8,
         stem_info: String,
         appear: u8,
-        mods: Option<u8>,
+        /// Codes of its modifiers
+        mods: Vec<u8>,
     },
     /// Grace note record (G).
     GraceNote {
@@ -124,7 +126,8 @@ pub enum NotelistRecord {
         velocity: u8,
         stem_char: char,
         appear: u8,
-        mods: Option<u8>,
+        /// Codes of its modifiers
+        mods: Vec<u8>,
     },
     /// Barline record (/).
     Barline {
@@ -502,9 +505,16 @@ fn parse_note(line: &str, line_num: usize) -> Result<NotelistRecord, ParseError>
         velocity: parse_u8_field(&fields, "vel", line_num)?,
         stem_info,
         appear: parse_u8_field(&fields, "appear", line_num)?,
-        mods: fields.get("mods").and_then(|s| s.parse::<u8>().ok()),
+        mods: modifiers(&fields),
         segments: fields.get("segs").map_or([0; 6], |s| segments(s)),
     })
+}
+
+/// `ExtractNoteMods`: codes, each maybe with a number after a colon, which says how high it is
+fn modifiers(fields: &std::collections::HashMap<String, String>) -> Vec<u8> {
+    let all = fields.get("mods").map_or("", |s| s.as_str());
+    let codes = all.split(',').map(|m| m.split(':').next().unwrap_or(m));
+    codes.filter_map(|m| m.parse().ok()).collect()
 }
 
 /// Parse rest record.
@@ -521,7 +531,7 @@ fn parse_rest(line: &str, line_num: usize) -> Result<NotelistRecord, ParseError>
         dots: parse_u8_field(&fields, "dots", line_num)?,
         stem_info,
         appear: parse_u8_field(&fields, "appear", line_num)?,
-        mods: fields.get("mods").and_then(|s| s.parse::<u8>().ok()),
+        mods: modifiers(&fields),
     })
 }
 
@@ -545,7 +555,7 @@ fn parse_grace_note(line: &str, line_num: usize) -> Result<NotelistRecord, Parse
         velocity: parse_u8_field(&fields, "vel", line_num)?,
         stem_char,
         appear: parse_u8_field(&fields, "appear", line_num)?,
-        mods: fields.get("mods").and_then(|s| s.parse::<u8>().ok()),
+        mods: modifiers(&fields),
     })
 }
 
@@ -810,7 +820,7 @@ mod tests {
                 assert_eq!(velocity, 75);
                 assert_eq!(stem_info, "......");
                 assert_eq!(appear, 1);
-                assert_eq!(mods, None);
+                assert!(mods.is_empty());
             }
             _ => panic!("Expected Note record"),
         }
