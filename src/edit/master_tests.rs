@@ -390,3 +390,149 @@ fn first_staff(score: &InterpretedScore) -> crate::basic_types::Link {
     let staff = score.walk().find(|o| matches!(o.data, ObjData::Staff(_)));
     staff.unwrap().header.first_sub_obj
 }
+
+/// What the parts of a score are: their staves, their voices, braces and barlines
+fn parts(score: &InterpretedScore) -> impl PartialEq + std::fmt::Debug {
+    let infos = |p: &[crate::obj_types::PartInfo]| {
+        let all = p.iter().skip(1).map(|p| (p.first_staff, p.last_staff));
+        all.collect::<Vec<_>>()
+    };
+    let connects = score.connects.iter().map(|(&key, all)| {
+        let all = all.iter().filter(|c| c.conn_level != 0);
+        let mut all: Vec<_> = all
+            .map(|c| (c.staff_above, c.staff_below, c.conn_level, c.xd))
+            .collect();
+        all.sort_unstable();
+        (key, all)
+    });
+    let bars = score.measures.iter().map(|(&key, all)| {
+        let all = all.iter();
+        let all = all.map(|m| (m.header.staffn, m.conn_above, m.conn_staff));
+        (key, all.collect::<Vec<_>>())
+    });
+    let voices = super::parts::VOICE_TAB;
+    let voices = &score.score_header_raw.as_ref().unwrap()[voices..voices + 202];
+    (
+        (infos(&score.part_infos), infos(&score.master_part_infos)),
+        connects.collect::<std::collections::BTreeMap<_, _>>(),
+        bars.collect::<std::collections::BTreeMap<_, _>>(),
+        // What isn't used can have anything in it.
+        voices
+            .chunks(2)
+            .skip(1)
+            .take_while(|v| v[0] > 0)
+            .collect::<Vec<_>>()
+            .concat(),
+    )
+}
+
+#[test]
+fn parts_are_combined() {
+    let (mut combined, mut whole_again) = (0, 0);
+    for (name, e) in editors() {
+        let score = e.score();
+        let n = score.part_infos.len() - 1;
+        let staves = |a: usize, b: usize| {
+            (score.part_infos[a].first_staff..=score.part_infos[b].last_staff).collect()
+        };
+        for (a, b) in [(1, 2), (n.max(2) - 1, n), (1, n)] {
+            if a >= b || b > n {
+                continue;
+            }
+            let mut m = Master::of(score).unwrap();
+            m.selected = staves(a, b);
+            if m.has_group() {
+                assert!(m.combine_parts().is_err());
+                m.ungroup();
+            }
+            m.combine_parts().unwrap();
+            let new = m.apply();
+            let what = format!("{name} {a} and {b}");
+            check(&what, score, &new);
+            assert_eq!(notes(&new), notes(score), "{what}");
+            assert_eq!(new.part_infos.len(), score.part_infos.len() - (b - a));
+            // Every note's voice is of the part that its staff is in.
+            let table = super::parts::VOICE_TAB;
+            let voices = |s: &InterpretedScore| s.score_header_raw.as_ref().unwrap().clone();
+            let (old, now) = (voices(score), voices(&new));
+            for note in new.notes.values().flatten() {
+                let at = table + 2 * note.voice as usize;
+                let part = |s: &InterpretedScore, v: &[u8]| {
+                    let staff = note.header.staffn;
+                    let p = s.part_infos.get(v[at] as usize);
+                    p.is_some_and(|p| p.first_staff <= staff && staff <= p.last_staff)
+                };
+                assert!(!part(score, &old) || part(&new, &now), "{what}");
+            }
+            // One brace and one barline
+            for all in new.connects.values() {
+                let (top, bottom) = (new.part_infos[a].first_staff, new.part_infos[a].last_staff);
+                let ours = all.iter().filter(|c| c.conn_level == 7);
+                let ours = ours.filter(|c| c.staff_below >= top && c.staff_above <= bottom);
+                let ours: Vec<_> = ours.map(|c| (c.staff_above, c.staff_below)).collect();
+                assert_eq!(ours, [(top, bottom)], "{what}");
+            }
+            combined += 1;
+        }
+        // Split, and put together again
+        for part in 1..=n {
+            let mut m = Master::of(score).unwrap();
+            m.selected = staves(part, part);
+            let before = parts(&m.apply());
+            if m.split_part().is_err() {
+                continue;
+            }
+            m.selected = staves(part, part);
+            m.ungroup();
+            m.combine_parts().unwrap();
+            assert!(parts(&m.apply()) == before, "{name} {part}");
+            whole_again += 1;
+        }
+    }
+    println!("{combined} combined, {whole_again} split and combined");
+    assert!(combined > 20 && whole_again > 2, "{combined} {whole_again}");
+}
+
+#[test]
+fn parts_are_combined_by_the_command() {
+    let mut n = 0;
+    for (name, mut e) in some_editors() {
+        let Some(form) = e
+            .form(code::COMBINE)
+            .filter(|_| e.score().part_infos.len() > 2)
+        else {
+            assert!(!e.commands().contains(&code::COMBINE));
+            continue;
+        };
+        let old = e.score().clone();
+        let mut answers = form.answers();
+        (answers[0], answers[1]) = ("0".into(), "1".into());
+        // To a score of its own, which leaves this one as it is
+        answers[2] = "1".into();
+        e.submit(code::COMBINE, &answers)
+            .unwrap_or_else(|e| panic!("{name}: {e:?}"));
+        assert_eq!(notes(e.score()), notes(&old));
+        let [(_, new)] = &e.take_extracted()[..] else {
+            panic!("{name}: one score");
+        };
+        let staves = old.part_infos[2].last_staff;
+        let sounding = |s: &InterpretedScore| {
+            let all = notes(s).into_iter().filter(|n| n.0 > 0 && n.3 <= staves);
+            all.map(|n| (n.0, n.1, n.3)).collect::<Vec<_>>()
+        };
+        assert_eq!(new.score().part_infos.len(), 2, "{name}");
+        assert_eq!(sounding(new.score()), sounding(&old), "{name}");
+
+        answers[2] = "0".into();
+        if e.submit(code::COMBINE, &answers).is_err() {
+            // In a group
+            assert_eq!(e.score().part_infos.len(), old.part_infos.len());
+            continue;
+        }
+        assert_eq!(e.score().part_infos.len(), old.part_infos.len() - 1);
+        e.undo();
+        assert_eq!(e.score().part_infos.len(), old.part_infos.len());
+        n += 1;
+    }
+    assert!(n > 0);
+}

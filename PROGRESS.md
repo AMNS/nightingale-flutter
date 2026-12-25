@@ -110,9 +110,11 @@ doc/DetailedVersionHistory_2012ToPresent.txt and a comparison of its resources w
       keep their pitches
 - [x] MIDI Map (`src/midi/map.rs`): a text file that says which notes to play for which in parts
       with one patch. OG keeps its place in the score's resource fork, we in the preferences
-- [ ] Combine Parts, all that is missing of what is in OG's menus (`parity_tests.rs` checks that).
-      OG only finished it for a combined part in the same score
-- [ ] Try a file that 6.0 saved, and open one of ours in 6.0
+- [x] Combine Parts, the last that was missing of what is in OG's menus (`parity_tests.rs` checks
+      that). OG only finished it for a combined part in the same score; here it can also go to a
+      score of its own
+- We go by the source of 6.0, but don't run it: the build in OG's repository doesn't open N105
+  files, and lacks its palettes
 - [ ] "2027" in the copyright, from January on (`about.dart`, `Runner.rc`, `AppInfo.xcconfig`)
 - [x] A window icon on Linux
 - Left out: NoteScan and Finale ETF files, the Test menu; Paste as Cue and artificial harmonics,
@@ -125,7 +127,7 @@ in, has the same ones.
 - [x] Every symbol that is in the 32 samples is where OG has it, and as big within 10%
       (`music_font::fit` corrects Bravura)
 - [x] The same for text: all 2,200 that OG printed with 31 of them have its size and place
-- [ ] Metronome marks are as in 6.0, which made them smaller: compare with what 6.0 prints
+- [x] Metronome marks as 5.3 prints them, not smaller as in the source of 6.0
 - [ ] Scores made for this, with every symbol, modifier, clef and kind of tuplet once, untouched
       by hand (`tests/engraving`, Notelists): to be printed by OG 5.3 with Briard and with Sonata, and by 6.0, to tell its versions apart
 - [ ] The defaults for what is put in anew, compared with those scores: OG's own files have what

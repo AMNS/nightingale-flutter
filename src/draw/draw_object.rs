@@ -2360,10 +2360,8 @@ pub fn style_font(style: &crate::ngl::interpret::TextStyle, line_space: i16) -> 
         .italic(style.font_style & 2 != 0)
 }
 
-/// Resolve font parameters for a GRAPHIC object.
-///
-/// If graphic.info == FONT_THISITEMONLY (0), use the graphic's own font fields.
-/// Otherwise, look up the text style from the score header.
+/// The font of a GRAPHIC: the one it has itself. `info` only says which text style it was given;
+/// that style can be another by now, or come from another score.
 ///
 /// line_space: staff line spacing in DDIST = staff_height / (staff_lines - 1).
 ///
@@ -2374,104 +2372,33 @@ pub(crate) fn resolve_graphic_font(
     gtype: &crate::obj_types::GraphicType,
     line_space: i16,
 ) -> TextFont {
-    use crate::defs::FONT_THISITEMONLY;
-
-    let style_idx = match gtype {
-        // This is the patch or the setting.
-        crate::obj_types::GraphicType::GrMidiPatch
-        | crate::obj_types::GraphicType::GrMidiPan
-        | crate::obj_types::GraphicType::GrSusPedalDown
-        | crate::obj_types::GraphicType::GrSusPedalUp => FONT_THISITEMONLY as usize,
-        _ => gfx.info as usize,
-    };
-
-    // Try to use text style from header.
-    // FONT_* constants are 1-based (FONT_MN=1, FONT_PN=2, etc.) but
-    // text_styles[] is 0-indexed, so we use text_styles[style_idx - 1].
-    // Reference: defs.h enum (line 6-18), DrawObject.cp SetFontFromTEXTSTYLE()
-    if style_idx > FONT_THISITEMONLY as usize && (style_idx - 1) < score.text_styles.len() {
-        let ts = &score.text_styles[style_idx - 1];
-        let pt_size = if ts.rel_f_size {
-            rel_size_to_pt(ts.font_size, line_space)
-        } else {
-            (ts.font_size as f32).max(4.0)
-        };
-        let bold = (ts.font_style & 1) != 0;
-        let italic = (ts.font_style & 2) != 0;
-        let name = if ts.font_name.is_empty() {
-            default_font_for_type(gtype)
-        } else {
-            map_mac_font_name(&ts.font_name)
-        };
-        TextFont::new(name, pt_size).bold(bold).italic(italic)
+    let pt_size = if gfx.rel_f_size != 0 {
+        rel_size_to_pt(gfx.font_size, line_space)
+    } else if gfx.font_size > 0 {
+        (gfx.font_size as f32).max(4.0) // MIN_TEXT_SIZE
     } else {
-        // FONT_THISITEMONLY: use the graphic's own font fields.
-        // Look up font name from font_names[fontInd] (score header font table).
-        // Reference: GetGraphicFontInfo() — doc->fontTable[p->fontInd].fontID
-        let pt_size = if gfx.rel_f_size != 0 {
-            rel_size_to_pt(gfx.font_size, line_space)
-        } else if gfx.font_size > 0 {
-            gfx.font_size as f32
-        } else {
-            12.0
-        };
-        let bold = (gfx.font_style & 1) != 0;
-        let italic = (gfx.font_style & 2) != 0;
-        let font_idx = gfx.font_ind as usize;
-        let name = if font_idx < score.font_names.len() {
-            let table_name = &score.font_names[font_idx];
-            if table_name == "Sonata" {
-                // Sonata text will be rendered as music glyphs via is_sonata_font(),
-                // but we still need a font for metrics. Use Sonata name so the
-                // renderer can identify it if needed.
-                "Sonata".to_string()
-            } else {
-                map_mac_font_name(table_name)
-            }
-        } else {
-            default_font_for_type(gtype)
-        };
-        TextFont::new(name, pt_size).bold(bold).italic(italic)
-    }
+        12.0
+    };
+    let name = match score.font_names.get(gfx.font_ind as usize) {
+        // For the measurements: it is drawn as glyphs of the music font.
+        Some(name) if name == "Sonata" => name.clone(),
+        Some(name) => map_mac_font_name(name),
+        None => default_font_for_type(gtype),
+    };
+    TextFont::new(name, pt_size)
+        .bold(gfx.font_style & 1 != 0)
+        .italic(gfx.font_style & 2 != 0)
 }
 
-/// Check whether a GRAPHIC object's font is a Sonata-compatible music font.
-///
-/// When a music font is detected, the text characters are music symbol codes
-/// (e.g. '%' = segno, 'U' = fermata, 'q' = quarter note) and must be
-/// mapped to SMuFL glyphs rather than rendered as normal text.
-///
-/// Recognizes Sonata and compatible music fonts (Briard, Petrucci, Opus, etc.)
-/// via `is_music_font_name()`.
-///
-/// For info > FONT_THISITEMONLY: checks text_styles[info-1].font_name.
-/// For info == FONT_THISITEMONLY (0): checks font_names[fontInd] from
-/// the score header's font table.
-///
-/// Reference: DrawUtils.cp GetGraphicFontInfo() (line 2481-2506)
+/// Whether a GRAPHIC is in a music font (Sonata, Briard, Petrucci and so on), so that its
+/// characters are symbols: '%' a segno, 'U' a fermata, 'q' a quarter note.
 pub(crate) fn is_sonata_font(gfx: &crate::obj_types::Graphic, score: &InterpretedScore) -> bool {
-    use super::draw_utils::is_music_font_name;
-    use crate::defs::FONT_THISITEMONLY;
-
     use crate::obj_types::GraphicType::{GrMidiPan, GrMidiPatch};
     if [GrMidiPatch as i8, GrMidiPan as i8].contains(&gfx.graphic_type) {
         return false;
     }
-    let style_idx = gfx.info as usize;
-    if style_idx > FONT_THISITEMONLY as usize && (style_idx - 1) < score.text_styles.len() {
-        let ts = &score.text_styles[style_idx - 1];
-        if is_music_font_name(&ts.font_name) {
-            return true;
-        }
-    } else if gfx.info == FONT_THISITEMONLY as i16 {
-        // FONT_THISITEMONLY: use the graphic's own fontInd to look up the font table.
-        // Reference: GetGraphicFontInfo() — doc->fontTable[p->fontInd].fontID
-        let font_idx = gfx.font_ind as usize;
-        if font_idx < score.font_names.len() && is_music_font_name(&score.font_names[font_idx]) {
-            return true;
-        }
-    }
-    false
+    let name = score.font_names.get(gfx.font_ind as usize);
+    name.is_some_and(|n| super::draw_utils::is_music_font_name(n))
 }
 
 /// Map OG Nightingale Mac font names to modern equivalents.
@@ -2736,10 +2663,14 @@ pub fn draw_tempo(
         return;
     };
 
-    // Right of the text, if there is any: xdMM = dEnclBox.right + lnSpace + extraHorizGap, which
-    // is config.tempoMarkHGap, 4 quarter-spaces. GetTempoDBox adds to what isn't plain.
+    // As 5.3 prints it: the note at 90%, in whole points, a space after the text even if there
+    // is none, and the number as large as the text. The source of 6.0 makes both smaller
+    // (METROSIZE) and has another space in between (config.tempoMarkHGap).
+    // GetTempoDBox adds to what isn't plain.
     let space = line_space as f32 / 16.0;
-    let mut xd_mm = x;
+    let staff = staff_ctx.staff_height as f32 / 16.0;
+    let size = 100.0 * (0.9 * staff).floor() / staff;
+    let mut xd_mm = x + space;
     if !verbal.is_empty() {
         let styled = font.bold || font.italic;
         let more = if styled {
@@ -2747,9 +2678,9 @@ pub fn draw_tempo(
         } else {
             0
         };
-        xd_mm += text_width(verbal, &font) + more as f32 + 2.0 * space;
+        xd_mm += text_width(verbal, &font) + more as f32;
     }
-    renderer.music_char(xd_mm, y, glyph, 80.0); // METROSIZE
+    renderer.music_char(xd_mm, y, glyph, size);
 
     // "We'll cheat and get the width of the note and dot in the current font": that of the text,
     // where the note is a letter
@@ -2758,16 +2689,13 @@ pub fn draw_tempo(
     if tempo.dotted {
         note_width += 2.0 + width(".");
         let dot_x = xd_mm + note_width - width(".");
-        renderer.music_char(dot_x, y, MusicGlyph::smufl(0xE1E7), 80.0);
+        renderer.music_char(dot_x, y, MusicGlyph::smufl(0xE1E7), size);
     } else if tempo.sub_type > QTR_L_DUR {
         note_width += space;
     }
 
-    let mm_font = TextFont::new(font.name.clone(), (8.0 * font.size / 10.0).floor())
-        .bold(font.bold)
-        .italic(font.italic);
     let number = format!(" = {metro_num}");
-    renderer.text_string(xd_mm + note_width, y, &number, &mm_font);
+    renderer.text_string(xd_mm + note_width, y, &number, &font);
 }
 
 /// Map a Tempo subType (l_dur code) to a SMuFL "individual note" glyph, and OG's character.

@@ -658,6 +658,74 @@ impl Master {
         Ok(())
     }
 
+    /// `CombineInPlace` (CombineParts.cp): the selected parts become one, with all their staves.
+    /// It has the name, the instrument and the transposition of the first. Returns why not.
+    ///
+    /// OG also refuses upper or lower voices in more than one of the parts, though every voice
+    /// stays on its own staff; and it leaves voices that aren't their staff's own in the old parts.
+    pub fn combine_parts(&mut self) -> Result<(), String> {
+        let Some((part, other)) = self.selected_parts() else {
+            return Ok(());
+        };
+        if part == other {
+            return Err("Combine Parts: the selection is already a single part.".into());
+        }
+        if self.has_group() {
+            return Err(
+                "Combine Parts: please remove all groups containing parts to be combined and then \
+                 retry the operation."
+                    .into(),
+            );
+        }
+        let (first, last) = (self.staves_of(part).0, self.staves_of(other).1);
+        for parts in [
+            &mut self.score.part_infos,
+            &mut self.score.master_part_infos,
+        ] {
+            if other < parts.len() {
+                parts.drain(part + 1..=other);
+                parts[part].last_staff = last;
+            }
+        }
+        // UpdatePartNums and RenumberRelVoices
+        let gone = other - part;
+        renumber_voices(&mut self.score, |mut table| {
+            let mut number = 0;
+            for (_, entry) in &mut table {
+                match entry[0] as usize {
+                    p if (part..=other).contains(&p) => {
+                        number += 1;
+                        *entry = [part as u8, entry[1] & 0xE0 | number & 0x1F];
+                    }
+                    p if p > other => entry[0] -= gone as u8,
+                    _ => {}
+                }
+            }
+            table
+        });
+        for connects in self.score.connects.values_mut() {
+            connects.retain(|c| {
+                let ours = inside(c.staff_above, first, last) && inside(c.staff_below, first, last);
+                c.conn_level != PART || !ours
+            });
+        }
+        self.connect_part(first, last);
+        let bars = Bars::of(&self.score).change(|all| {
+            let mut whole = (first, last);
+            all.retain(|&(a, b)| {
+                let apart = b < first || a > last;
+                if !apart {
+                    whole = (whole.0.min(a), whole.1.max(b));
+                }
+                apart
+            });
+            all.push(whole);
+        });
+        bars.put(&mut self.score);
+        self.changed = true;
+        Ok(())
+    }
+
     // ── Staves ──────────────────────────────────────────────────
 
     /// `MPDistributeStaves`: the same distance between all that are selected
