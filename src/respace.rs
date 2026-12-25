@@ -596,11 +596,11 @@ fn make_room_before(items: &[Item], before: &mut [i32], at: &mut [i32], config: 
             if goes_before(i) || !goes_before(i - 1) {
                 continue;
             }
-            // IPGroupWidth
+            // IPGroupWidth. OG stops at the first that isn't on this staff, and so has no room for
+            // a meter before grace notes on two staves.
             let group = (0..i).rev().take_while(|&j| goes_before(j));
-            let group = group.skip_while(|&j| !items[j].staves.contains_key(&s));
             let group: Vec<usize> = group
-                .take_while(|&j| items[j].staves.contains_key(&s))
+                .filter(|&j| items[j].staves.contains_key(&s))
                 .collect();
             if group.is_empty() {
                 continue;
@@ -617,27 +617,22 @@ fn make_room_before(items: &[Item], before: &mut [i32], at: &mut [i32], config: 
         }
     }
 
-    // Objects next to each other that share no staff can be at the same place.
-    let mut i = items.len() - 1;
-    while i > 0 {
-        i -= 1;
+    // Each goes as far right as what comes after it on its staves lets it. Those that share no
+    // staff can be at the same place. OG looks only at the one after it for that, and puts grace
+    // notes of another staff to the left of those.
+    let mut run = items.len() - 1;
+    for i in (0..items.len() - 1).rev() {
         if !goes_before(i) {
+            run = i;
             continue;
         }
-        let mut next = i + 1;
-        let mut leftmost = i;
-        at[i] = at[next] - margin(i, next) - after[i];
-        while i > 0 && goes_before(i - 1) {
-            i -= 1;
-            let mut shared = items[i].staves.keys();
-            if shared.any(|s| items[i + 1].staves.contains_key(s)) {
-                next = leftmost;
-            }
-            at[i] = at[next] - margin(i, next) - after[i];
-            if at[i] < at[leftmost] {
-                leftmost = i;
-            }
-        }
+        let shares = |j: usize| {
+            let mut own = items[i].staves.keys();
+            own.any(|s| items[j].staves.contains_key(s))
+        };
+        let limits = (i + 1..run).filter(|&j| shares(j)).chain([run]);
+        let limits = limits.map(|j| at[j] - margin(i, j));
+        at[i] = limits.min().unwrap_or(0) - after[i];
     }
 }
 

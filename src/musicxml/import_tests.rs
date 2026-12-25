@@ -324,6 +324,70 @@ fn titles_have_their_sizes() {
     assert!(music.credits[1].y > music.credits[0].y);
 }
 
+/// Where the title of a file by some program is, as a part of the page from the left and the top
+fn title_by(software: &str, page: (i32, i32), title: &str) -> Vec<(f32, f32)> {
+    let head = format!(
+        "<identification><rights>All mine</rights><encoding><software>{software}</software>\
+         </encoding></identification><defaults><scaling><millimeters>7</millimeters>\
+         <tenths>40</tenths></scaling><page-layout><page-height>{}</page-height>\
+         <page-width>{}</page-width><page-margins><left-margin>100</left-margin>\
+         <right-margin>100</right-margin><top-margin>100</top-margin>\
+         <bottom-margin>100</bottom-margin></page-margins></page-layout></defaults>{title}\
+         <part-list>",
+        page.1, page.0
+    );
+    let print = "<print><system-layout><top-system-distance>200</top-system-distance>\
+                 </system-layout></print><note>";
+    let xml = one_part(&note("C4", 1920, "whole", "")).replace("<part-list>", &head);
+    let music = Music::read(xml.replacen("<note>", print, 1).as_bytes()).unwrap();
+    let credits = music.credits.iter();
+    credits.map(|c| (c.x.unwrap(), c.y.unwrap())).collect()
+}
+
+/// Sibelius has titles above the first staff, and Dorico's places can be on another scale.
+#[test]
+fn titles_of_sibelius_and_dorico() {
+    let credit = |x, y, size, text: &str| {
+        format!(
+            "<credit page=\"1\"><credit-words default-x=\"{x}\" default-y=\"{y}\" \
+             font-size=\"{size}\" justify=\"center\">{text}</credit-words></credit>"
+        )
+    };
+    let text = credit(500, 80, 24, "Fern hill") + &credit(500, 60, 8, "All mine");
+    let title = title_by("Sibelius 24.10.0", (1000, 2000), &text);
+    // 100 and 200 to the staff, and 80 up; what isn't a title stays at the foot of the page
+    let near = |a: (f32, f32), b: (f32, f32)| (a.0 - b.0).abs() + (a.1 - b.1).abs() < 0.001;
+    assert!(
+        near(title[0], (0.5, 0.11)) && near(title[1], (0.5, 0.97)),
+        "{title:?}"
+    );
+    let text = credit(500, 1900, 24, "Fern hill");
+    let title = title_by("Sibelius 24.10.0", (1000, 2000), &text);
+    assert!(near(title[0], (0.5, 0.05)), "{title:?}");
+    let title = title_by("Dorico 6.1", (1500, 3000), &text);
+    assert!(near(title[0], (0.5, 0.05)), "{title:?}");
+    let title = title_by("Another", (1000, 2000), &text);
+    assert!(near(title[0], (0.5, 0.05)), "{title:?}");
+}
+
+/// "f marc." is a dynamic and words at one note: the words go after it.
+#[test]
+fn words_go_after_a_dynamic() {
+    let direction =
+        |inside: &str| format!("<direction><direction-type>{inside}</direction-type></direction>");
+    let both = |y: i32| {
+        direction("<dynamics default-y=\"-66\"><f/></dynamics>")
+            + &direction(&format!("<words default-y=\"{y}\">marc.</words>"))
+            + &note("C4", 1920, "whole", "")
+    };
+    let right = |y| {
+        let music = Music::read(one_part(&both(y)).as_bytes()).unwrap();
+        music.marks[1].right - music.marks[0].right
+    };
+    assert!((0.3..1.0).contains(&right(-67)), "{}", right(-67));
+    assert_eq!(right(30), 0.0);
+}
+
 #[test]
 fn what_is_not_a_score() {
     let error = |bytes: &[u8]| Editor::open_musicxml(bytes).err().unwrap();
@@ -497,4 +561,51 @@ fn lines_and_measure_numbers() {
         line("stop", 20, "down"),
     ));
     assert!(open(&hooked).1.contains("dashed or hooked lines (1)"));
+}
+
+/// Grace notes of two staves go to their own notes, with room for the meter before them.
+#[test]
+fn grace_notes_of_two_staves_are_above_each_other() {
+    let grace = |staff: i32| {
+        format!(
+            "<note><grace/><pitch><step>D</step><octave>5</octave></pitch><voice>{staff}</voice>\
+             <type>16th</type><staff>{staff}</staff></note>"
+        )
+    };
+    let on = |staff: i32| note("C5", 1440, "half", &format!("<staff>{staff}</staff>"));
+    let staff = |i: i32| {
+        format!(
+            "{}{}",
+            grace(i).repeat(4),
+            on(i).replace("half</type>", "half</type><dot/>")
+        )
+    };
+    let inside = format!(
+        "{}</measure><measure number=\"2\"><attributes><time><beats>3</beats>\
+         <beat-type>4</beat-type></time></attributes>{}<backup><duration>1440</duration></backup>{}",
+        note("C5", 1920, "whole", "<staff>1</staff>"),
+        staff(1),
+        staff(2)
+    );
+    let xml = one_part(&inside).replace("<key>", "<staves>2</staves><key>");
+    let (editor, _) = open(&xml);
+    let score = editor.score();
+    let mut at = [Vec::new(), Vec::new()];
+    let mut meter = None;
+    for o in score.walk() {
+        match &o.data {
+            ObjData::GrSync(_) => {
+                let staff = score.grnotes[&o.header.first_sub_obj][0].header.staffn;
+                at[staff as usize - 1].push(o.header.xd);
+            }
+            ObjData::TimeSig(t) if t.in_measure => meter = Some(o.header.xd),
+            _ => {}
+        }
+    }
+    assert_eq!(at[0].len(), 4);
+    assert_eq!(at[0], at[1]);
+    assert!(
+        meter.unwrap() > 0 && meter.unwrap() < at[0][0],
+        "{meter:?} {at:?}"
+    );
 }

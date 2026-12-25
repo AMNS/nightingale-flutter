@@ -265,6 +265,7 @@ impl Music {
         for n in new.notes.iter().filter(|n| !n.grace) {
             new.bars[n.bar].times.insert(n.time);
         }
+        new.words_after_dynamics();
         new.read_page(&root);
         new.read_credits(&root);
         Ok(new)
@@ -1208,10 +1209,103 @@ impl Music {
         });
     }
 
+    /// Words that belong with a dynamic, such as "f marc.", are at the same note in a file. Put
+    /// them after it.
+    fn words_after_dynamics(&mut self) {
+        let ends = self.marks.iter().filter_map(|m| {
+            let MarkKind::Dynamic(kind) = m.kind else {
+                return None;
+            };
+            let glyph = crate::draw::draw_object::dynamic_type_to_smufl(kind as i8)?;
+            // The font is as large as a staff is high.
+            let (ch, ..) = *crate::music_font::as_sonata(glyph).first()?;
+            let width = crate::music_font::char_width(ch);
+            Some((
+                (m.bar, m.time, m.staffn),
+                m.half_ln,
+                m.above,
+                m.right + width + 0.1,
+            ))
+        });
+        let ends: Vec<_> = ends.collect();
+        for m in &mut self.marks {
+            if !matches!(m.kind, MarkKind::Text(GraphicType::GrString, ..)) {
+                continue;
+            }
+            for (at, half_ln, above, end) in &ends {
+                let level = match (half_ln, m.half_ln) {
+                    (Some(a), Some(b)) => (a - b).abs() <= 3,
+                    (None, None) => *above == m.above,
+                    _ => false,
+                };
+                if *at == (m.bar, m.time, m.staffn) && level && m.right > end - 1.0 {
+                    m.right = m.right.max(*end);
+                }
+            }
+        }
+    }
+
+    /// How two programs give the places of credits: what to divide the page's size by, and how far
+    /// up those are that are given from the first staff, as MusicXML has them all from the bottom
+    /// left corner of the page.
+    fn credit_places(root: &El, width: Option<f32>, height: Option<f32>) -> (f32, f32) {
+        let usual = (1.0, 0.0);
+        let encoding = root
+            .first("identification")
+            .and_then(|i| i.first("encoding"));
+        let software = encoding.and_then(|e| e.text_of("software"));
+        let (Some(software), Some(width), Some(height)) = (software, width, height) else {
+            return usual;
+        };
+        let words = |page: Option<&str>| {
+            let credits = root.all("credit");
+            let page = page.map(str::to_owned);
+            credits
+                .filter(move |c| page.is_none() || c.get("page") == page.as_deref())
+                .filter_map(|c| c.first("credit-words"))
+        };
+        let place = |w: &El, name| parsed::<f32>(w.get(name));
+        if software.contains("Dorico") {
+            // The units can be of another size than the page's. Those in the middle tell.
+            let middle = words(None).find(|w| w.get("justify") == Some("center"));
+            let middle = middle.and_then(|w| place(w, "default-x"));
+            return match middle.map(|x| width / 2.0 / x) {
+                Some(scale) if (1.03..4.0).contains(&scale) => (scale, 0.0),
+                _ => usual,
+            };
+        }
+        if software.contains("Sibelius") {
+            // Titles are above the first staff. If the largest text is at the foot of the page,
+            // that is why.
+            let size = |w: &El| place(w, "font-size").unwrap_or(0.0);
+            let largest = words(Some("1")).max_by(|a, b| size(a).total_cmp(&size(b)));
+            let y = largest.and_then(|w| place(w, "default-y"));
+            if y.is_some_and(|y| y < height / 4.0) {
+                let tenths = |e: Option<&El>, name| e.and_then(|e| parsed::<f32>(e.text_of(name)));
+                let layout = root.first("defaults").and_then(|d| d.first("page-layout"));
+                let margins = layout.and_then(|l| l.first("page-margins"));
+                let bar = root.first("part").and_then(|p| p.first("measure"));
+                let system = bar.and_then(|b| b.first("print"));
+                let system = system.and_then(|p| p.first("system-layout"));
+                let down = tenths(margins, "top-margin").unwrap_or(0.0)
+                    + tenths(system, "top-system-distance").unwrap_or(0.0);
+                return (1.0, height - down);
+            }
+        }
+        usual
+    }
+
     fn read_credits(&mut self, root: &El) {
         let layout = root.first("defaults").and_then(|d| d.first("page-layout"));
         let size = |name| layout.and_then(|l| parsed::<f32>(l.text_of(name)));
         let (width, height) = (size("page-width"), size("page-height"));
+        let (scale, up) = Self::credit_places(root, width, height);
+        let plain = |s: &str| s.split_whitespace().collect::<Vec<_>>().join(" ");
+        let rights = root.first("identification").into_iter();
+        let rights: Vec<String> = rights
+            .flat_map(|i| i.all("rights"))
+            .map(|r| plain(r.text()))
+            .collect();
         for credit in root.all("credit") {
             let page = parsed::<i32>(credit.get("page")).unwrap_or(1);
             let kind = credit.text_of("credit-type").unwrap_or_default().trim();
@@ -1224,7 +1318,14 @@ impl Music {
             let Some(&first) = words.peek() else { continue };
             let place = |name, size: Option<f32>| {
                 let value = parsed::<f32>(first.get(name)).zip(size);
-                value.map(|(v, size)| (v / size).clamp(0.0, 1.0))
+                let from_staff = |v, size| {
+                    let is_rights = rights.contains(&plain(first.text()));
+                    name == "default-y" && up > 0.0 && v < size / 4.0 && !is_rights
+                };
+                value.map(|(v, size)| {
+                    let v = v * scale + if from_staff(v, size) { up } else { 0.0 };
+                    (v / size).clamp(0.0, 1.0)
+                })
             };
             let align = first.get("halign").or(first.get("justify"));
             // A string in OG has one size, so lines of other sizes are strings of their own.
@@ -1535,8 +1636,21 @@ impl Music {
     pub(crate) fn add_graces(&self, score: &mut InterpretedScore) {
         for infos in [&mut score.part_infos, &mut score.master_part_infos] {
             for (info, part) in infos.iter_mut().skip(1).zip(&self.parts) {
+                let shorter;
                 let short = match part.short_name.is_empty() {
                     true => &part.name,
+                    // OG has room for 11 characters: "Cl. (B Flat) 1" is better as "Cl. 1".
+                    false if part.short_name.chars().count() >= info.short_name.len() => {
+                        let plain = |n: &str| {
+                            Some(format!(
+                                "{} {}",
+                                n.split_once(" (")?.0,
+                                n.rsplit_once(") ")?.1
+                            ))
+                        };
+                        shorter = plain(&part.short_name).unwrap_or(part.short_name.clone());
+                        &shorter
+                    }
                     false => &part.short_name,
                 };
                 if !part.name.is_empty() {
