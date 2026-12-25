@@ -403,9 +403,9 @@ class _SlashesDialogState extends State<_SlashesDialog> {
 
 // ── Pictures ──────────────────────────────────────────────────
 
-/// A SMuFL character in Bravura. [x] is in staff spaces from the left edge, and
+/// A character in Briard. [x] is in staff spaces from the left edge, and
 /// [halfLine] is 0 for the top line and increases downwards.
-typedef _Glyph = ({int code, double x, int halfLine, bool centered});
+typedef _Glyph = ({String char, double x, int halfLine, bool centered});
 
 List<_Glyph> _keySigGlyphs(int sharps) {
   const sharpAt = [0, 3, -1, 2, 5, 1, 4];
@@ -414,7 +414,7 @@ List<_Glyph> _keySigGlyphs(int sharps) {
   return [
     for (var i = 0; i < sharps.abs(); i++)
       (
-        code: sharps > 0 ? 0xE262 : 0xE260,
+        char: sharps > 0 ? '#' : 'b',
         x: 3.6 + i * 1.1,
         halfLine: places[i],
         centered: false,
@@ -423,13 +423,13 @@ List<_Glyph> _keySigGlyphs(int sharps) {
 }
 
 List<_Glyph> _timeSigGlyphs(int kind, int numerator, int denominator) {
-  _Glyph sign(int code) => (code: code, x: 5.5, halfLine: 4, centered: true);
+  _Glyph sign(String char) => (char: char, x: 5.5, halfLine: 4, centered: true);
   List<_Glyph> number(int n, int halfLine) {
-    final digits = '$n'.split('').map(int.parse).toList();
+    final digits = '$n'.split('');
     return [
       for (final (i, d) in digits.indexed)
         (
-          code: 0xE080 + d,
+          char: d,
           x: 5.5 + (i - (digits.length - 1) / 2) * 1.8,
           halfLine: halfLine,
           centered: true,
@@ -438,8 +438,8 @@ List<_Glyph> _timeSigGlyphs(int kind, int numerator, int denominator) {
   }
 
   return switch (kind) {
-    2 => [sign(0xE08A)],
-    3 => [sign(0xE08B)],
+    2 => [sign('c')],
+    3 => [sign('C')],
     4 => number(numerator, 4),
     _ => [...number(numerator, 2), ...number(denominator, 6)],
   };
@@ -461,13 +461,14 @@ class _StaffPainter extends CustomPainter {
       final y = top + i * _space;
       canvas.drawLine(Offset(0, y), Offset(size.width - _space, y), line);
     }
-    const clef = (code: 0xE050, x: 0.4, halfLine: 6, centered: false);
+    // The clef goes by the bottom line.
+    const clef = (char: '&', x: 0.4, halfLine: 8, centered: false);
     for (final g in [clef, ...glyphs]) {
       final text = TextPainter(
         text: TextSpan(
-          text: String.fromCharCode(g.code),
+          text: g.char,
           style: const TextStyle(
-            fontFamily: 'Bravura',
+            fontFamily: 'Briard',
             fontSize: 4 * _space,
             color: Color(0xFF000000),
           ),

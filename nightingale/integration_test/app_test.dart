@@ -203,7 +203,9 @@ void main() {
 
   testWidgets('notes are entered, undone, saved and opened again', (t) async {
     await t.start();
-    expect(File('${findAssets('fonts')}/Bravura.otf').existsSync(), isTrue);
+    for (final font in ['Briard.ttf', 'Bravura.otf']) {
+      expect(File('${findAssets('fonts')}/$font').existsSync(), isTrue);
+    }
     final sounds = '${findAssets('sounds')}/FluidR3Mono_GM.sf3';
     expect(File(sounds).existsSync(), isTrue, reason: sounds);
     await t.picture('1-start');

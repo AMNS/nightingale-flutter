@@ -89,6 +89,8 @@ impl Editor {
         let sizes = sizes.map(|(i, pts)| format!("{i} ({pts} points)"));
         let inches = (p.first_page_margin as f64 / 72.0 * 100.0).round() / 100.0;
         let (w, g) = (p.line_widths, p.engraving);
+        let fonts = crate::music_font::choices();
+        let font = fonts.iter().position(|f| *f == p.music_font).unwrap_or(0);
         let tables = SPACE_TABLES.iter().map(|t| t.1.to_string());
         Form::new("Preferences")
             .ok("Save & OK")
@@ -128,6 +130,8 @@ impl Editor {
             .number("Tuplets", g.tuplet_numbers, 1, 127)
             .number("Colon between them", g.tuplet_colon, 1, 127)
             .number("Octave signs", g.octave_numbers, 1, 127)
+            .note("Drawing")
+            .menu("Music font", fonts, font)
             .note("This score")
             .check(
                 "Create beams with contemporary-style rests",
@@ -185,7 +189,10 @@ impl Editor {
         if stems.iter().any(|&s| s < 1) {
             return Err(alert("All stem lengths must be at least 1."));
         }
+        let fonts = crate::music_font::choices();
+        let music_font = fonts.get(asked.choice()).unwrap_or(&fonts[0]).clone();
         let new = prefs::Preferences {
+            music_font,
             first_page_margin: margin.clamp(0, 360),
             time_signature: time,
             staff_size,

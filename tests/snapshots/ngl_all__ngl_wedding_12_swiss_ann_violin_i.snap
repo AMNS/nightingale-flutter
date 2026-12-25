@@ -8,14 +8,14 @@ Beam: 101
 BeginPage: 2
 EndPage: 2
 LedgerLine: 161
-MusicChar: 804
+MusicChar: 809
 NoteStem: 454
 SetMusicSize: 18
 SetWidths: 1
 Slur: 84
 Staff: 18
 TextString: 215
-TOTAL: 2056
+TOTAL: 2061
 
 === STAVES ===
 y=58.2 x=[93.0..583.0] lines=5 spacing=4.50
@@ -53,7 +53,6 @@ Smufl(57476): 6
 Smufl(57507): 93
 Smufl(57508): 361
 Smufl(57811): 6
-Smufl(57813): 10
 Smufl(57831): 105
 Smufl(57920): 4
 Smufl(57921): 23
@@ -67,3 +66,5 @@ Smufl(58598): 13
 Smufl(58658): 1
 Smufl(58668): 2
 Smufl(58669): 2
+Sonata(113): 10
+Sonata(247): 5

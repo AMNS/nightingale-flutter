@@ -312,8 +312,8 @@ class _OverlayPainter extends CustomPainter {
     ..color = Colors.white
     ..blendMode = BlendMode.difference;
 
-  // Bravura glyphs for accidental codes 1 to 5.
-  static const _accidentals = ['\uE264', '\uE260', '\uE261', '\uE262', '\uE263'];
+  // Briard's characters for accidental codes 1 to 5
+  static const _accidentals = ['\u222B', 'b', 'n', '#', '\u2039'];
 
   Rect _onScreen(Rect r) =>
       Rect.fromPoints(r.topLeft * zoom, r.bottomRight * zoom);
@@ -432,7 +432,7 @@ class _OverlayPainter extends CustomPainter {
       text: TextSpan(
         text: _accidentals[m.accidental - 1],
         style: const TextStyle(
-          fontFamily: 'Bravura',
+          fontFamily: 'Briard',
           fontSize: 18,
           color: Colors.black,
         ),

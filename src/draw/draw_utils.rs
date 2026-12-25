@@ -471,18 +471,18 @@ pub fn sonata_char_to_smufl(ch: u8) -> Option<u32> {
         0x3E => Some(0xE4A0), // '>' = MCH_accent -> articAccentAbove
         0x5E => Some(0xE4AC), // '^' = MCH_heavyAccent -> articMarcatoAbove
         0x76 => Some(0xE4AD), // 'v' = MCH_heavyAccentBelow -> articMarcatoBelow
-        0xAE => Some(0xE4A2), // MCH_wedge -> articStaccatissimoAbove
-        0x27 => Some(0xE4A3), // '\'' = MCH_wedgeBelow -> articStaccatissimoBelow
+        0xAE => Some(0xE4A8), // MCH_wedge -> articStaccatissimoAbove
+        0x27 => Some(0xE4A9), // '\'' = MCH_wedgeBelow -> articStaccatissimoBelow
         0x2D => Some(0xE4A4), // '-' = MCH_tenuto -> articTenutoAbove
         0x4D => Some(0xE56C), // 'M' = MCH_mordent -> ornamentMordent
         0x6D => Some(0xE56D), // 'm' = MCH_invMordent -> ornamentMordentInverted
         0x54 => Some(0xE567), // 'T' = MCH_turn -> ornamentTurn
-        0x2B => Some(0xE4AF), // '+' = MCH_plus -> articPlusAbove (stopped horn)
-        0x6F => Some(0xE4AB), // 'o' = MCH_circle -> articHarmonicAbove
+        0x2B => Some(0xE633), // '+' = MCH_plus -> pluckedLeftHandPizzicato
+        0x6F => Some(0xE614), // 'o' = MCH_circle -> stringsHarmonic
         0xB2 => Some(0xE612), // MCH_upbow -> stringsUpBow
         0xB3 => Some(0xE610), // MCH_downbow -> stringsDownBow
         0xAC => Some(0xE4AE), // MCH_heavyAccAndStaccato -> articMarcatoStaccatoAbove
-        0xE8 => Some(0xE4AF), // MCH_heavyAccAndStaccatoBelow -> (approx)
+        0xE8 => Some(0xE4AF), // MCH_heavyAccAndStaccatoBelow -> articMarcatoStaccatoBelow
         0xB5 => Some(0xE56E), // MCH_longInvMordent -> ornamentTremblement
 
         // Dynamic marks
@@ -494,7 +494,7 @@ pub fn sonata_char_to_smufl(ch: u8) -> Option<u32> {
         0x66 => Some(0xE522), // 'f' = MCH_f -> dynamicForte
         0xC4 => Some(0xE52F), // MCH_ff -> dynamicFF
         0xEC => Some(0xE530), // MCH_fff -> dynamicFFF
-        0x53 => Some(0xE539), // 'S' = MCH_sf -> dynamicSforzando1
+        0x53 => Some(0xE536), // 'S' = MCH_sf -> dynamicSforzando
 
         // Repeat dots
         0x7B => Some(0xE043), // MCH_rptDots -> repeatDots
@@ -521,8 +521,8 @@ pub fn sonata_char_to_smufl(ch: u8) -> Option<u32> {
         0x65 => Some(0xE1D7), // 'e' = eighth note -> note8thUp
         0x78 => Some(0xE1D9), // 'x' = 16th note -> note16thUp
         0x72 => Some(0xE1DB), // 'r' = 32nd note -> note32ndUp
-        0x74 => Some(0xE1DD), // 't' = 64th note -> note64thUp
-        0x79 => Some(0xE1DF), // 'y' = 128th note -> note128thUp
+        0xC6 => Some(0xE1DD), // 64th note -> note64thUp (TempoGlyph)
+        0x8D => Some(0xE1DF), // 128th note -> note128thUp
 
         // Grace note slash
         0x47 => Some(0xE560), // 'G' = MCH_graceSlash -> graceNoteSlashStemUp
@@ -538,8 +538,8 @@ pub fn sonata_char_to_smufl(ch: u8) -> Option<u32> {
         0xDE => Some(0xE048), // coda (alternate position, used by Briard) -> coda
 
         // Pedal markings (from vars.h symtable[]: GRSusPedalDown at line 263)
-        0xB6 | 0xA1 => Some(0xE650), // sustain pedal down "Ped." -> keyboardPedalPed
-        0x2A => Some(0xE655),        // '*' = sustain pedal up -> keyboardPedalUp
+        0xA1 => Some(0xE650), // sustain pedal down "Ped." -> keyboardPedalPed
+        0x2A => Some(0xE655), // '*' = sustain pedal up -> keyboardPedalUp
 
         // Rest glyphs (MCH_rests[] from vars.h)
         0xE3 => Some(0xE4E2), // rests[0] -> restDoubleWhole (breve)

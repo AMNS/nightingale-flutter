@@ -21,7 +21,8 @@ const _original = 'https://github.com/AMNS/Nightingale';
 
 /// What the app has besides Flutter's packages, whose licenses Flutter collects itself.
 const _licenses = {
-  'Bravura (music fonts)': 'assets/fonts/OFL.txt',
+  'Briard (music font)': 'assets/fonts/LICENSE-Briard.txt',
+  'Bravura (music font)': 'assets/fonts/OFL.txt',
   'Liberation (text fonts)': 'assets/fonts/LICENSE-Liberation.txt',
   'FluidR3Mono GM (sounds)': 'assets/sounds/LICENSE-FluidR3Mono.txt',
 };

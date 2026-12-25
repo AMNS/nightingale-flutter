@@ -74,12 +74,12 @@ flutter:
     - assets/tool_cursors.png
     - assets/tool_palette.png
 
-  # Bravura SMuFL font for music notation glyphs.
-  # Source: https://github.com/steinbergmedia/bravura (OFL license)
+  # Music fonts: Briard, by Fox Mahoney, has the Mac's characters, as Sonata does. Bravura is a
+  # SMuFL font, https://github.com/steinbergmedia/bravura (OFL license).
   fonts:
+    - family: Briard
+      fonts:
+        - asset: assets/fonts/Briard.ttf
     - family: Bravura
       fonts:
         - asset: assets/fonts/Bravura.otf
-    - family: BravuraText
-      fonts:
-        - asset: assets/fonts/BravuraText.otf

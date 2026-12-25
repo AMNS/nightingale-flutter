@@ -8,7 +8,11 @@
 
 use crate::basic_types::Ddist;
 use crate::defs::EIGHTH_L_DUR;
-use crate::draw::draw_utils::REST_Y_OFFSET;
+use crate::draw::draw_utils::{sonata_char_to_smufl, REST_Y_OFFSET};
+use crate::prefs;
+use crate::render::types::MusicGlyph;
+use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
 
 /// MusFontStemSpaceWidthDDIST — stem-space width (distance from left edge of
 /// notehead to where the stem attaches on the right side for stems-up).
@@ -48,10 +52,10 @@ pub struct Fit {
 pub fn fit(code: u32) -> Fit {
     let right = match code {
         // Tails of dynamics go to the left of where SMuFL's start.
-        0xE520 | 0xE52A => 0.36, // p, ppp
-        0xE52B => 0.33,          // pp
-        0xE522 | 0xE52F => 0.55, // f, ff
-        0xE530 | 0xE531 => 0.62, // fff, ffff
+        0xE520 | 0xE52A => 0.36,                   // p, ppp
+        0xE52B => 0.33,                            // pp
+        0xE522 | 0xE52F | 0xE534 | 0xE535 => 0.55, // f, ff, fp, fz
+        0xE530 | 0xE531 => 0.62,                   // fff, ffff
         _ => 0.0,
     };
     let (size, down) = match code {
@@ -93,6 +97,229 @@ pub fn fit(code: u32) -> Fit {
     Fit { size, down, right }
 }
 
+/// Sonata's characters as OG has them in its resources, which are Briard's too: widths and boxes
+const SONATA_BOXES: &str = include_str!("sonata_boxes.txt");
+
+/// How wide a character of Sonata's kind of font is, for a font of one point: `CharWidth`
+pub fn char_width(ch: u8) -> f32 {
+    static WIDTHS: OnceLock<[f32; 256]> = OnceLock::new();
+    let widths = WIDTHS.get_or_init(|| {
+        let mut widths = [0.0; 256];
+        for line in SONATA_BOXES.lines().filter(|l| !l.starts_with('#')) {
+            let mut n = line.split(' ').map(|n| n.parse::<f32>().unwrap_or(0.0));
+            if let (Some(ch), Some(width)) = (n.next(), n.next()) {
+                widths[ch as usize & 0xFF] = width / 1000.0;
+            }
+        }
+        widths
+    });
+    widths[ch as usize]
+}
+
+/// The two kinds of music font. What is drawn is asked for by SMuFL's codes, in the places
+/// where such a font has it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Kind {
+    /// Bravura, Leland and other new ones, with the characters where SMuFL says
+    Smufl,
+    /// Sonata, Briard and others that OG could use, with characters of the Mac's keyboard
+    Sonata,
+}
+
+/// Which kind of music font this is, if it is one
+pub fn kind_of(font: &[u8]) -> Option<Kind> {
+    let face = ttf_parser::Face::parse(font, 0).ok()?;
+    if face.glyph_index('\u{E050}').is_some() {
+        return Some(Kind::Smufl);
+    }
+    // A clef, a notehead and a flat are in fonts for text too, as characters, but what isn't
+    // music is hardly ever as low and high as a treble clef.
+    let clef = face.glyph_bounding_box(mac_glyph(&face, b'&')?)?;
+    let em = face.units_per_em() as i32;
+    (clef.height() as i32 > em * 5 / 4 && clef.y_min < 0).then_some(Kind::Sonata)
+}
+
+/// The glyph for a character of the Mac's, if there is something to see in it
+pub fn mac_glyph(face: &ttf_parser::Face, ch: u8) -> Option<ttf_parser::GlyphId> {
+    use ttf_parser::PlatformId::Macintosh;
+    let subtables = face.tables().cmap.into_iter().flat_map(|c| c.subtables);
+    let mac = { subtables }.find(|t| t.platform_id == Macintosh);
+    let glyph = match mac {
+        Some(table) => table.glyph_index(ch as u32),
+        None => crate::ngl::reader::mac_roman_to_string(&[ch])
+            .chars()
+            .next()
+            .and_then(|c| face.glyph_index(c))
+            // Windows' fonts for symbols
+            .or_else(|| face.glyph_index(char::from_u32(0xF000 + ch as u32)?)),
+    };
+    glyph.filter(|g| g.0 != 0 && face.glyph_bounding_box(*g).is_some())
+}
+
+/// The music fonts to choose from: those that come with the app, and then the user's own
+pub fn choices() -> Vec<String> {
+    let mut names = OURS.map(String::from).to_vec();
+    names.extend(own_fonts().into_iter().map(|(name, _)| name));
+    names
+}
+
+/// In the app, as `Briard.ttf` and `Bravura.otf`
+const OURS: [&str; 2] = ["Briard", "Bravura"];
+
+fn own_fonts() -> Vec<(String, PathBuf)> {
+    let files = prefs::fonts_folder().and_then(|f| std::fs::read_dir(f).ok());
+    let files = files.into_iter().flatten().flatten().map(|f| f.path());
+    let mut fonts: Vec<_> = files
+        .filter_map(|path| {
+            let name = path.file_stem()?.to_str()?.to_string();
+            let kind = kind_of(&std::fs::read(&path).ok()?);
+            (kind.is_some() && !OURS.contains(&name.as_str())).then_some((name, path))
+        })
+        .collect();
+    fonts.sort();
+    fonts
+}
+
+/// The fonts to draw with, for the renderers: the one that is chosen in Preferences, and for what
+/// one of Sonata's kind doesn't have, Bravura. `folder` is where the app's own are.
+pub fn chosen(folder: &Path) -> Vec<Vec<u8>> {
+    let read = |path: &Path| std::fs::read(path).ok();
+    let name = prefs::with(|p| p.music_font.clone());
+    let bravura = read(&folder.join("Bravura.otf"));
+    let briard = || read(&folder.join("Briard.ttf"));
+    let font = match name.as_str() {
+        "Bravura" => None,
+        "Briard" => briard(),
+        _ => {
+            let own = own_fonts().into_iter().find(|f| f.0 == name);
+            own.and_then(|f| read(&f.1)).or_else(briard)
+        }
+    };
+    match font {
+        Some(font) if kind_of(&font) == Some(Kind::Smufl) => vec![font],
+        font => { [font, bravura] }.into_iter().flatten().collect(),
+    }
+}
+
+/// One character to draw: where, and how large in points
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Mark {
+    pub kind: Kind,
+    /// The Mac's character or SMuFL's code
+    pub code: u32,
+    pub x: f32,
+    pub y: f32,
+    pub size: f32,
+}
+
+/// What to draw for a symbol: characters of the font of Sonata's kind if `in_sonata` says it has
+/// them, or else that of the SMuFL font.
+pub fn marks(
+    glyph: MusicGlyph,
+    x: f32,
+    y: f32,
+    size: f32,
+    in_sonata: impl Fn(u8) -> bool,
+) -> Vec<Mark> {
+    let mark = |kind, code, x, y, size| Mark {
+        kind,
+        code,
+        x,
+        y,
+        size,
+    };
+    let space = size / 4.0;
+    match glyph {
+        MusicGlyph::Smufl(code) => {
+            let chars = as_sonata(code);
+            if chars.is_empty() || !chars.iter().all(|c| in_sonata(c.0)) {
+                return vec![mark(Kind::Smufl, code, x, y, size)];
+            }
+            let fit = fit(code);
+            let (x, y) = (x - fit.right * space, y - fit.down * space);
+            let all = chars.into_iter().map(|(ch, right, down)| {
+                let (x, y) = (x + right * space, y + down * space);
+                mark(Kind::Sonata, ch as u32, x, y, size / fit.size)
+            });
+            all.collect()
+        }
+        MusicGlyph::Sonata(ch) if in_sonata(ch) => vec![mark(Kind::Sonata, ch as u32, x, y, size)],
+        MusicGlyph::Sonata(ch) => {
+            let Some(code) = sonata_char_to_smufl(ch) else {
+                return Vec::new();
+            };
+            let fit = fit(code);
+            let own = as_sonata(code).into_iter().find(|c| c.0 == ch);
+            let (_, right, down) = own.unwrap_or_default();
+            let (x, y) = (
+                x + (fit.right - right) * space,
+                y + (fit.down - down) * space,
+            );
+            vec![mark(Kind::Smufl, code, x, y, size * fit.size)]
+        }
+    }
+}
+
+/// The characters that make a SMuFL symbol in Sonata's kind of font, and how far to the right and
+/// down they go from where SMuFL has it, in spaces. Empty if there are none.
+fn as_sonata(code: u32) -> Vec<(u8, f32, f32)> {
+    let one = |ch, right, down| vec![(ch, right, down)];
+    let at = |ch| one(ch, 0.0, 0.0);
+    /// Flags have their characters where the notehead is: from a stem up its width to the left, and
+    /// a stem of an octave away.
+    const FLAG: f32 = -1.125;
+    const OCTAVE: f32 = 3.5;
+    match code {
+        // Clefs are at the bottom line; the 8s are LCGet8Pos's.
+        0xE050 => one(b'&', 0.0, 1.0),
+        0xE053 => vec![(b'&', 0.0, 1.0), (0xA5, 0.875, -4.0)],
+        0xE052 => vec![(b'&', 0.0, 1.0), (0xA5, 0.5, 3.75)],
+        0xE064 => vec![(b'?', 0.0, 3.0), (0xA5, 0.0, 3.25)],
+        0xE05C => one(b'B', 0.0, 2.0),
+        0xE062 => one(b'?', 0.0, 3.0),
+        0xE069 => one(b'/', 0.0, 1.0),
+        0xE0A0 => one(0xDD, 0.0, 1.0),
+        0xE0A7..=0xE0A9 => at(0xC0),
+        0xE0D2 | 0xE0D3 => at(0xE1),
+        0xE26A => one(b'(', 0.0, 0.9),
+        0xE26B => one(b')', 0.0, 0.9),
+        0xE240 => one(b'j', FLAG, OCTAVE),
+        0xE241 => one(b'J', 0.0, -OCTAVE),
+        0xE242 => one(b'k', FLAG, OCTAVE),
+        0xE243 => one(b'K', 0.0, -OCTAVE),
+        // From 32nds on: a flag for each, FlagLeading apart
+        0xE244..=0xE249 => {
+            let (flags, up) = (3 + (code - 0xE244) / 2, code.is_multiple_of(2));
+            let flag = |i: u32| match up {
+                true => (0xFB, FLAG, 0.75 * i as f32),
+                false => (0xF0, 0.0, -0.75 * i as f32),
+            };
+            (0..flags).map(flag).collect()
+        }
+        0xE4E3 => one(0xB7, 0.0, 1.0),
+        // Segno and coda, which are in texts only
+        0xE047 => one(b'%', 0.0, -1.48),
+        0xE048 => one(0xDE, 0.0, -1.48),
+        // As those above the note
+        0xE4A1 => at(b'>'),
+        0xE4A2 | 0xE4A3 => at(b'.'),
+        0xE4A5 => at(b'-'),
+        // MCH_idigits
+        0xE880..=0xE889 => {
+            let digits = [0xBC, 0xC1, 0xAA, 0xA3, 0xA2, 0xB0, 0xA4, 0xA6, 0xA5, 0xBB];
+            at(digits[(code - 0xE880) as usize])
+        }
+        0xE080..=0xE089 => at(b'0' + (code - 0xE080) as u8),
+        0xE534 => at(0xB6), // fp
+        0xE535 => at(b'Z'), // fz
+        0xE539 => at(0xEB), // sfz
+        _ => {
+            let ch = (0x20..=0xFF).find(|c| sonata_char_to_smufl(*c) == Some(code));
+            ch.map_or(Vec::new(), at)
+        }
+    }
+}
+
 /// How high Sonata's numerals are, compared with Bravura's
 const TIME_NUMERALS: f32 = 0.85;
 const SMALL_NUMERALS: f32 = 0.81;
@@ -123,7 +350,7 @@ mod tests {
     #[test]
     fn corrections_follow_from_the_fonts() {
         // Left, bottom, right and top edges of Sonata's characters, from OG's resources
-        let text = include_str!("../tests/og_reference/sonata_boxes.txt");
+        let text = SONATA_BOXES;
         let lines = text.lines().filter(|l| !l.starts_with('#'));
         let sonata: HashMap<u8, Vec<f32>> = lines
             .map(|l| {
@@ -224,6 +451,76 @@ mod tests {
             let past = past - fit(code).down;
             assert!(past.abs() < 0.06, "{code:X}: {past}");
         }
+    }
+
+    /// Every symbol that Briard has is where Bravura's is, and as large, whichever draws it.
+    #[test]
+    fn both_kinds_of_font_draw_in_the_same_places() {
+        let (briard, bravura) = (
+            std::fs::read("assets/fonts/Briard.ttf").unwrap(),
+            std::fs::read("assets/fonts/Bravura.otf").unwrap(),
+        );
+        assert_eq!(kind_of(&briard), Some(Kind::Sonata));
+        assert_eq!(kind_of(&bravura), Some(Kind::Smufl));
+        let text = std::fs::read("assets/fonts/LiberationSerif-Regular.ttf").unwrap();
+        assert_eq!(kind_of(&text), None);
+        let briard = ttf_parser::Face::parse(&briard, 0).unwrap();
+        let bravura = ttf_parser::Face::parse(&bravura, 0).unwrap();
+        // The ink of some marks: left, bottom, right and top, in spaces
+        let ink = |marks: Vec<Mark>| {
+            let boxes = marks.into_iter().map(|m| {
+                let (font, glyph) = match m.kind {
+                    Kind::Sonata => (&briard, mac_glyph(&briard, m.code as u8)),
+                    Kind::Smufl => {
+                        let c = char::from_u32(m.code).unwrap();
+                        (&bravura, bravura.glyph_index(c))
+                    }
+                };
+                let b = font.glyph_bounding_box(glyph?)?;
+                let em = font.units_per_em() as f32;
+                let (x, y) = (
+                    |v| m.x + v as f32 / em * m.size,
+                    |v| -m.y + v as f32 / em * m.size,
+                );
+                Some([x(b.x_min), y(b.y_min), x(b.x_max), y(b.y_max)])
+            });
+            boxes
+                .collect::<Option<Vec<_>>>()?
+                .into_iter()
+                .reduce(|a, b| {
+                    let ([l, b1, r, t], [l2, b2, r2, t2]) = (a, b);
+                    [l.min(l2), b1.min(b2), r.max(r2), t.max(t2)]
+                })
+        };
+        let has = |ch| mac_glyph(&briard, ch).is_some();
+        let (mut both, mut wrong) = (0, Vec::new());
+        // Not asked for so: braces, brackets, arpeggios and the parts of flags. From 32nds on,
+        // flags are made of parts, and what counts there is that they start at the stem's end.
+        let other = |code| {
+            let parts = [0xE000, 0xE003, 0xE004, 0xE250, 0xE251, 0xE560, 0xE63C];
+            parts.contains(&code) || (0xE244..=0xE249).contains(&code)
+        };
+        for code in (0xE000..0xE700).filter(|c| !other(*c)) {
+            let f = fit(code);
+            // As the drawing code asks for it: with the correction for Bravura
+            let glyph = MusicGlyph::Smufl(code);
+            let theirs = marks(glyph, f.right, f.down, 4.0 * f.size, has);
+            if theirs.first().is_none_or(|m| m.kind == Kind::Smufl) {
+                continue;
+            }
+            let ours = marks(glyph, f.right, f.down, 4.0 * f.size, |_| false);
+            let (Some(a), Some(b)) = (ink(theirs), ink(ours)) else {
+                continue;
+            };
+            both += 1;
+            let left = a[0] - b[0];
+            let middle = (a[1] + a[3] - b[1] - b[3]) / 2.0;
+            if left.abs() > 0.3 || middle.abs() > 0.25 {
+                wrong.push(format!("{code:X}: {left:+.2} {middle:+.2}"));
+            }
+        }
+        println!("{both}");
+        assert!(wrong.is_empty() && both > 90, "{both} {}", wrong.join("\n"));
     }
 
     #[test]

@@ -11,7 +11,6 @@ use nightingale_core::draw::draw_high_level::render_score;
 use nightingale_core::ngl::{interpret_heap, NglFile};
 use nightingale_core::render::{BitmapRenderer, MusicRenderer};
 use std::fs;
-use std::path::Path;
 
 /// Safe stderr logging that won't panic on broken pipe (release .app bundles).
 macro_rules! log_debug {
@@ -61,30 +60,6 @@ pub struct ComparisonPageResult {
     pub diff_pct: f64,
 }
 
-// ── Font loading helper ─────────────────────────────────────────
-
-/// Load music fonts and text fonts into a BitmapRenderer.
-///
-/// Loads Sonata for OG-accurate glyph shapes, with Bravura as fallback.
-fn load_fonts(renderer: &mut BitmapRenderer, font_dir: &str) {
-    let font_dir_path = std::path::Path::new(font_dir);
-    // Load Sonata first (for OG comparison — glyphs match reference PDFs)
-    let sonata_path = font_dir_path.join("Sonata.ttf");
-    if sonata_path.exists() {
-        if let Ok(data) = fs::read(&sonata_path) {
-            renderer.load_sonata_font(data);
-        }
-    }
-    // Bravura as fallback for any glyphs not in Sonata
-    let bravura_path = font_dir_path.join("Bravura.otf");
-    if bravura_path.exists() {
-        if let Ok(data) = fs::read(&bravura_path) {
-            renderer.load_music_font(data);
-        }
-    }
-    renderer.load_text_fonts_from_dir(font_dir_path);
-}
-
 // ── Public API ──────────────────────────────────────────────────
 
 /// List all OG fixtures with metadata.
@@ -126,7 +101,7 @@ pub fn list_og_fixtures(project_root: String) -> Vec<OgFixtureInfo> {
                         Ok(score) => {
                             let mut r = BitmapRenderer::new(72.0);
                             r.set_page_size(score.page_width_pt, score.page_height_pt);
-                            load_fonts(&mut r, &font_dir);
+                            super::score::load_fonts_for_bitmap(&mut r, &font_dir);
                             render_score(&score, &mut r);
                             r.page_count() as i32
                         }
@@ -245,7 +220,7 @@ pub fn get_comparison(
 
     let mut renderer = BitmapRenderer::new(72.0);
     renderer.set_page_size(score.page_width_pt, score.page_height_pt);
-    load_fonts(&mut renderer, &font_dir);
+    super::score::load_fonts_for_bitmap(&mut renderer, &font_dir);
     render_score(&score, &mut renderer);
 
     let page_idx = (page_num - 1) as usize;

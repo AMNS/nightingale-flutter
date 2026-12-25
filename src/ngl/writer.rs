@@ -541,7 +541,7 @@ fn reconstruct_score_header_from_interpreted(score: &InterpretedScore) -> ScoreH
             font_id: 0,
             font_name: *default_font_name,
         }; MAX_SCOREFONTS],
-        mus_font_name: *b"Bravura\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0",
+        mus_font_name: *b"\x06Briard\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0",
 
         // Display and editing state
         magnify: 0,

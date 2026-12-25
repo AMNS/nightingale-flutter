@@ -389,5 +389,5 @@ fn saving_parts() {
         assert_eq!(part.score().part_infos.len(), 2);
     }
     std::fs::remove_dir_all(&dir).unwrap();
-    assert!(e.to_pdf(None).starts_with(b"%PDF-"));
+    assert!(e.to_pdf(Vec::new()).starts_with(b"%PDF-"));
 }

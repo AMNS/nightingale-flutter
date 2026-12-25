@@ -791,52 +791,9 @@ pub fn draw_clef(
                     // Mid-measure clefs drawn at 75% (OG: SMALLSIZE macro, style.h:16)
                     let size_pct = if aclef.small != 0 { 75.0 } else { 100.0 };
 
-                    // Sonata correction: Sonata clef glyphs have their origin at the
-                    // bottom staff line (4*lnspace from top for 5-line staff), but our
-                    // halfline positions assume SMuFL convention (origin at reference
-                    // pitch line: treble=G, alto=C, bass=F).
-                    // Reference: DrawUtils.cp GetClefDrawInfo() lines 320-384.
-                    //
-                    // At reduced size (size_pct < 100), the Sonata origin-to-reference
-                    // distance scales, so we use SizePercentSCALE for the correction.
-                    // Formula from OG: ydR = <reference_hl>*lnspace/2 + SCALE(<correction>)
-                    let clef_y = if renderer.uses_sonata_font() {
-                        let scale_f = size_pct / 100.0;
-                        let sonata_correction = match clef_type {
-                            // Treble/Treble8/TrTenor: ref at G line (hl 6 = 3*ln),
-                            // Sonata origin at bottom line (4*ln). Correction = +1*ln.
-                            1 | 3 | 7 => 1.0 * lnspace * scale_f,
-                            // Soprano: ref at C bottom line (hl 8 = 4*ln), but
-                            // Sonata C clef origin at bottom = 4*ln + 0 correction
-                            // OG: ydR = 4*dLnHt + SCALE(2*dLnHt) - SCALE(2*dLnHt)
-                            4 => 0.0,
-                            // Mezzosoprano: ref at C 2nd line (hl 6 = 3*ln)
-                            // OG: ydR = 3*dLnHt + SCALE(dLnHt) + SCALE(dLnHt)
-                            5 => 2.0 * lnspace * scale_f,
-                            // Alto: ref at C middle (hl 4 = 2*ln), Sonata at 4*ln.
-                            // Correction = +2*ln.
-                            6 => 2.0 * lnspace * scale_f,
-                            // Tenor: ref at C 4th line (hl 2 = 1*ln)
-                            // OG: ydR = 1*dLnHt + SCALE(3*dLnHt) - SCALE(dLnHt)
-                            8 => 2.0 * lnspace * scale_f,
-                            // Baritone: ref at C top line (hl 0 = 0*ln)
-                            // OG: ydR = 0 + SCALE(4*dLnHt) - SCALE(2*dLnHt)
-                            9 => 2.0 * lnspace * scale_f,
-                            // Bass/Bass8b: ref at F line (hl 2 = 1*ln), Sonata at 4*ln.
-                            // Correction = +3*ln.
-                            10 | 11 => 3.0 * lnspace * scale_f,
-                            // Percussion: different handling
-                            // OG: ydR = 2*dLnHt + SCALE(dLnHt)
-                            12 => 1.0 * lnspace * scale_f,
-                            _ => 2.0 * lnspace * scale_f,
-                        };
-                        ddist_to_render(clef_ctx.staff_top)
-                            + (halfline as f32 * lnspace / 2.0)
-                            + sonata_correction
-                    } else {
-                        // SMuFL: glyph origin IS at reference pitch line. No correction.
-                        ddist_to_render(clef_ctx.staff_top) + (halfline as f32 * lnspace / 2.0)
-                    };
+                    // On the line that the clef is about
+                    let clef_y =
+                        ddist_to_render(clef_ctx.staff_top) + (halfline as f32 * lnspace / 2.0);
 
                     renderer.music_char(clef_x, clef_y, MusicGlyph::smufl(glyph), size_pct);
                 }
@@ -2219,46 +2176,22 @@ pub fn draw_graphic(
     let mut font = resolve_graphic_font(gfx, score, &gtype, line_space);
     font.italic |= gtype == GraphicType::GrMidiPan;
 
-    // If the original font is a Sonata-compatible music font, render each character
-    // as a SMuFL music glyph rather than as text. Sonata/Briard/etc. music fonts use
-    // the same character encoding where '%' = segno, 'U' = fermata, etc.
-    //
-    // Text has been converted from Mac Roman → UTF-8 during parsing, so we must
-    // convert each UTF-8 char back to its original Mac Roman byte value before
-    // looking up the SMuFL mapping.
-    //
-    // Reference: MusicFont.cp MapMusChar(), defs.h MCH_* constants
+    // Text in a music font: its characters are drawn as they are, for the renderer to find in
+    // its own font.
     if is_sonata {
-        use super::draw_utils::utf8_music_char_to_smufl;
-        use crate::render::types::MusicGlyph;
-
-        // Compute size_percent from font size relative to the music font size
-        // (line_space * 4 is roughly the staff height; standard music font = ~24pt)
-        let size_pct = (font.size / 24.0 * 100.0).max(50.0);
+        let staff_size = 4.0 * line_space as f32 / 16.0;
         let mut char_x = x;
-        for ch in text.chars() {
-            if ch == ' ' {
-                // Space: advance by ~0.5 em width
-                char_x += font.size * 0.5;
-                continue;
-            }
-            if ch == '~' {
-                // Tilde in music font context often means "hairpin" or space-like separator
-                char_x += font.size * 0.3;
-                continue;
-            }
-            if let Some(smufl_cp) = utf8_music_char_to_smufl(ch) {
-                renderer.music_char(char_x, y, MusicGlyph::Smufl(smufl_cp), size_pct);
-                // Advance by approximate glyph width (~1.0 em for most music chars)
-                char_x += font.size * 1.0;
-            } else if ch.is_ascii_graphic() {
-                // Unmapped ASCII chars (e.g. 'd' in "D.S." text) — render as text
-                // using the resolved font. This handles music fonts like Briard that
-                // contain both Sonata glyphs AND regular letterforms.
-                let s = ch.to_string();
-                renderer.text_string(char_x, y, &s, &font);
-                char_x += font.size * 0.5; // narrower than music glyphs
-            }
+        for ch in text
+            .chars()
+            .filter_map(super::draw_utils::utf8_char_to_mac_roman)
+        {
+            renderer.music_char(
+                char_x,
+                y,
+                MusicGlyph::Sonata(ch),
+                100.0 * font.size / staff_size,
+            );
+            char_x += crate::music_font::char_width(ch) * font.size;
         }
         return;
     }

@@ -279,15 +279,4 @@ pub trait MusicRenderer {
 
     /// Set the current drawing color.
     fn set_color(&mut self, color: Color);
-
-    // ================== Font Query (optional) ==================
-
-    /// Returns true if the renderer is using the Sonata legacy music font.
-    ///
-    /// When true, drawing code applies Sonata-specific glyph origin corrections
-    /// (clefs, rests) since Sonata glyph origins differ from SMuFL convention.
-    /// Default: false (assumes SMuFL-compatible font).
-    fn uses_sonata_font(&self) -> bool {
-        false
-    }
 }

@@ -120,7 +120,7 @@ doc/DetailedVersionHistory_2012ToPresent.txt and a comparison of its resources w
 
 ### Engraving: as OG first, then better
 What OG drew is known from its PostScript (`tests/og_postscript.rs`), and Sonata's measurements
-from its resources (`tests/og_reference/sonata_boxes.txt`). Briard, which the samples were printed
+from its resources (`src/sonata_boxes.txt`). Briard, which the samples were printed
 in, has the same ones.
 - [x] Every symbol that is in the 32 samples is where OG has it, and as big within 10%
       (`music_font::fit` corrects Bravura)
@@ -130,8 +130,12 @@ in, has the same ones.
       by hand (`tests/engraving`, Notelists): to be printed by OG 5.3 with Briard and with Sonata, and by 6.0, to tell its versions apart
 - [ ] The defaults for what is put in anew, compared with those scores: OG's own files have what
       people moved by hand
-- [ ] Other music fonts than Bravura, by a table for each as in OG's `BBX#`, `MCMp`, `MCOf` and
-      `MFEx`: other SMuFL fonts, and Sonata's kind (Briard and Sonata) from a file of the user's
+- [x] Music fonts of two kinds (`music_font.rs`): those like Sonata, of which Briard comes with the
+      app and is the default, and SMuFL ones like Bravura, which also draws what the others don't
+      have. More of either kind can be put in the folder `Fonts` beside the preferences
+- [ ] Measurements of other SMuFL fonts: they are drawn with Bravura's corrections. OG has its own
+      for some more fonts of the older kind (`MCMp`, `MCOf` and `MFEx`)
+- [ ] The music font as OG has it: one for each score
 - [x] Sizes of tuplet and octave numerals in Preferences. OG draws the octave ones at 120% (its
       `CNFG` resource), not the 110% that its code falls back on
 - [ ] The rest of `CNFG`'s sizes in Preferences: hairpins, dashes, endings, courtesy accidentals,

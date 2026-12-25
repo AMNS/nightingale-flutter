@@ -171,10 +171,10 @@ impl Editor {
     }
 
     /// The score as OG prints it, without what the View menu shows on the screen.
-    pub fn to_pdf(&self, music_font: Option<Vec<u8>>) -> Vec<u8> {
+    pub fn to_pdf(&self, music_fonts: Vec<Vec<u8>>) -> Vec<u8> {
         let score = self.score();
         let mut pdf = PdfRenderer::new(score.page_width_pt, score.page_height_pt);
-        if let Some(font) = music_font {
+        for font in music_fonts {
             pdf.load_music_font(font);
         }
         render_score(score, &mut pdf);

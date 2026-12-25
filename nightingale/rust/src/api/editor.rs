@@ -17,6 +17,7 @@ use nightingale_core::edit::texts::{self, NewTempo, NewText, TextPlace};
 use nightingale_core::midi::import::{is_midi, MidiFile};
 use nightingale_core::midi::player::{Request, Sequence};
 use nightingale_core::musicxml::is_musicxml;
+use nightingale_core::music_font;
 use nightingale_core::ngl::interpret::TextStyle;
 use nightingale_core::obj_types::GraphicType;
 use nightingale_core::prefs;
@@ -933,8 +934,8 @@ pub fn editor_export(code: i32, path: String, title: String, font_dir: String) -
         213 => (editor().as_ref()).map(|e| Ok(e.to_musicxml(&title).into_bytes())),
         222 => editor().as_ref().map(|e| e.to_notelist(&title)),
         _ => editor().as_ref().map(|e| {
-            let font = std::fs::read(Path::new(&font_dir).join("Bravura.otf"));
-            Ok(e.to_pdf(font.ok()))
+            let fonts = music_font::chosen(Path::new(&font_dir));
+            Ok(e.to_pdf(fonts))
         }),
     };
     act(|_| match made {
@@ -988,13 +989,13 @@ pub fn menu_bar() -> Vec<MenuDto> {
         .collect()
 }
 
-/// Fonts for drawing pages, and the directory they are from. Pages can be drawn at the
-/// same time, each with its own.
+/// Fonts for drawing pages, with the name of the music font. Pages can be drawn at the same
+/// time, each with its own.
 static FONTS: Mutex<Vec<(String, Fonts)>> = Mutex::new(Vec::new());
 
-fn take_fonts(font_dir: &str) -> Option<Fonts> {
+fn take_fonts(music_font: &str) -> Option<Fonts> {
     let mut all = FONTS.lock().unwrap_or_else(|e| e.into_inner());
-    all.retain(|(dir, _)| dir == font_dir);
+    all.retain(|(name, _)| name == music_font);
     all.pop().map(|(_, fonts)| fonts)
 }
 
@@ -1038,7 +1039,8 @@ pub fn editor_render_page(
     let mut renderer = BitmapRenderer::new(dpi as f32);
     renderer.set_only_page(page_num);
     renderer.set_page_size(score.page_width_pt, score.page_height_pt);
-    match take_fonts(&font_dir) {
+    let music_font = prefs::with(|p| p.music_font.clone());
+    match take_fonts(&music_font) {
         Some(fonts) => renderer.set_fonts(fonts),
         None => load_fonts_for_bitmap(&mut renderer, &font_dir),
     }
@@ -1047,7 +1049,7 @@ pub fn editor_render_page(
         (result.width, result.height) = (width as i32, height as i32);
         result.rgba = rgba;
     }
-    let fonts = (font_dir, renderer.into_fonts());
+    let fonts = (music_font, renderer.into_fonts());
     FONTS.lock().unwrap_or_else(|e| e.into_inner()).push(fonts);
     result
 }
@@ -1058,6 +1060,7 @@ fn look(picture: &Picture, page_num: u32) -> i64 {
     renderer.set_only_page(page_num);
     picture.draw(&mut renderer);
     let mut hasher = DefaultHasher::new();
+    prefs::with(|p| p.music_font.clone()).hash(&mut hasher);
     for command in renderer.commands() {
         format!("{command:?}").hash(&mut hasher);
     }

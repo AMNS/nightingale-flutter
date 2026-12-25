@@ -5,11 +5,13 @@ Nightingale is © Avian Music Notation Foundation and under the Mozilla Public L
 translation of. The menus, dialogs, palette, cursors, credits and logo in `assets/og-ui/` and
 `nightingale/assets/` come from there too.
 
-All that the app is made with may be used so. Help > About Nightingale… > Licenses (on a Mac,
+All that the app is made with may be used so, but for Briard: Fox Mahoney lets Nightingale and what
+descends from it have that, and any other use needs his permission. Help > About Nightingale… > Licenses (on a Mac,
 Nightingale > About Nightingale…) has the full texts.
 
 | What | License | Where |
 |------|---------|-------|
+| Briard, © Francis X. (Fox) Mahoney, Jr., who made it with Don Byrd's guidance | By permission | `nightingale/assets/fonts/LICENSE-Briard.txt` |
 | [Bravura](https://github.com/steinbergmedia/bravura), © Steinberg | SIL OFL 1.1 | `nightingale/assets/fonts/OFL.txt` |
 | [Liberation fonts](https://github.com/liberationfonts/liberation-fonts), © Google, Red Hat | SIL OFL 1.1 | `nightingale/assets/fonts/LICENSE-Liberation.txt` |
 | FluidR3Mono GM sounds, © Frank Wen, Michael Cowgill and others | MIT | `nightingale/assets/sounds/LICENSE-FluidR3Mono.txt` |
