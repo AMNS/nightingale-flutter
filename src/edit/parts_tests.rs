@@ -1,6 +1,7 @@
 //! Extracting the parts of the sample scores.
 
 use super::clipboard_tests::faults;
+use super::master::Master;
 use super::parts::extract;
 use super::reformat_tests::bad_structure;
 use super::sign_tests::contradictions;
@@ -83,6 +84,37 @@ fn the_same_parts_as_og() {
             let og = music(get(&format!("{score}_{part}")));
             let ours = extract(get(score), i + 1, Some(100)).unwrap();
             assert_eq!(music(&ours), og, "{score} {part}");
+        }
+    }
+}
+
+/// Neighbouring parts of the same quartets that are combined into a score of their own: on each
+/// staff are the notes of the part that OG extracted.
+#[test]
+fn combined_parts_have_the_notes_of_ogs() {
+    let all = editors();
+    let get = |name: &str| all.iter().find(|(n, _)| n == name).unwrap().1.score();
+    let on = |score: &InterpretedScore, staffn: i8| -> Vec<_> {
+        let all = music(score).into_iter().filter(|n| !n.4 && n.3 == staffn);
+        all.map(|n| (n.0, n.1, n.2)).collect()
+    };
+    for name in ["wedding_11_penjinskya", "wedding_12_swiss_ann"] {
+        let parts = ["violin_i", "violin_ii", "viola", "cello"];
+        let score = get(name);
+        for (a, b) in [(1, 2), (2, 3), (3, 4), (1, 3), (2, 4), (1, 4)] {
+            let mut m = Master::of(score).unwrap();
+            m.selected = (a..=b).collect();
+            m.ungroup();
+            m.combine_parts().unwrap();
+            let combined = extract(&m.apply(), a as usize, Some(100)).unwrap();
+            assert_eq!(combined.part_infos.len(), 2);
+            for staffn in a..=b {
+                let part = parts[staffn as usize - 1];
+                let og = on(get(&format!("{name}_{part}")), 1);
+                assert!(og.len() > 10);
+                let ours = on(&combined, staffn - a + 1);
+                assert_eq!(ours, og, "{name}: {part} of {a} to {b}");
+            }
         }
     }
 }
