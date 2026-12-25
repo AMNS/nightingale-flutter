@@ -1,0 +1,85 @@
+---
+source: tests/ngl_all.rs
+expression: summary
+---
+=== COMMAND COUNTS ===
+BarLine: 48
+Beam: 59
+BeginPage: 2
+Bracket: 10
+ConnectorLine: 10
+EndPage: 2
+LedgerLine: 232
+Line: 12
+MusicChar: 619
+NoteStem: 330
+SetMusicSize: 20
+SetWidths: 1
+Slur: 90
+Staff: 20
+TextString: 36
+TOTAL: 1491
+
+=== STAVES ===
+y=95.1 x=[106.5..568.0] lines=5 spacing=5.00
+y=153.0 x=[106.5..568.0] lines=5 spacing=5.00
+y=236.2 x=[36.0..568.0] lines=5 spacing=5.00
+y=294.1 x=[36.0..568.0] lines=5 spacing=5.00
+y=377.3 x=[36.0..568.0] lines=5 spacing=5.00
+y=435.2 x=[36.0..568.0] lines=5 spacing=5.00
+y=518.4 x=[36.0..568.0] lines=5 spacing=5.00
+y=576.4 x=[36.0..568.0] lines=5 spacing=5.00
+y=659.6 x=[36.0..568.0] lines=5 spacing=5.00
+y=717.5 x=[36.0..568.0] lines=5 spacing=5.00
+y=70.1 x=[36.0..568.0] lines=5 spacing=5.00
+y=128.0 x=[36.0..568.0] lines=5 spacing=5.00
+y=211.2 x=[36.0..568.0] lines=5 spacing=5.00
+y=269.1 x=[36.0..568.0] lines=5 spacing=5.00
+y=352.3 x=[36.0..568.0] lines=5 spacing=5.00
+y=410.2 x=[36.0..568.0] lines=5 spacing=5.00
+y=493.4 x=[36.0..568.0] lines=5 spacing=5.00
+y=551.4 x=[36.0..568.0] lines=5 spacing=5.00
+y=634.6 x=[36.0..568.0] lines=5 spacing=5.00
+y=692.5 x=[36.0..568.0] lines=5 spacing=5.00
+
+=== BARLINES: 48 total ===
+
+=== BEAMS: 59 total ===
+
+=== STEMS: 330 total ===
+
+=== SLURS: 90 total ===
+
+=== GLYPHS ===
+Smufl(57424): 20
+Smufl(57474): 4
+Smufl(57475): 6
+Smufl(57476): 42
+Smufl(57479): 2
+Smufl(57480): 4
+Smufl(57481): 2
+Smufl(57506): 9
+Smufl(57507): 48
+Smufl(57508): 286
+Smufl(57811): 3
+Smufl(57813): 1
+Smufl(57831): 11
+Smufl(57920): 8
+Smufl(57921): 7
+Smufl(57952): 17
+Smufl(57953): 2
+Smufl(57954): 53
+Smufl(58528): 3
+Smufl(58529): 1
+Smufl(58560): 4
+Smufl(58595): 2
+Smufl(58596): 6
+Smufl(58597): 24
+Smufl(58598): 13
+Smufl(58656): 8
+Smufl(58658): 9
+Smufl(58667): 2
+Smufl(58668): 6
+Smufl(58669): 8
+Smufl(58671): 5
+Smufl(59523): 3

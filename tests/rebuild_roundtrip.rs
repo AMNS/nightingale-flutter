@@ -126,6 +126,7 @@ fn rebuilt_heaps_preserve_content() {
 fn subobj_mask(heap: usize, at: usize) -> u8 {
     match (heap, at) {
         (0, 62..) => 0,                        // obsolete FreeMIDI destination
+        (2, 29) => 0,                          // ANOTE fillerN
         (6, 13 | 49) => 0,                     // ASTAFF
         (6, 31..=43) if at % 2 == 1 => 0,      // its KSITEMs
         (7, 19..=31 | 33) if at % 2 == 1 => 0, // AMEASURE KSITEMs, pad
@@ -151,6 +152,7 @@ fn object_mask(obj_type: u8, at: usize) -> u8 {
         (13, 24) => 0x01,
         (13 | 21, 25) => 0,
         (15, 27 | 42 | 43) => 0, // pad; lastObj is only set for GRDraw
+        (15, 32 | 33) => 0,      // half of a handle: the thickness is in the other half
         (22, 29) => 0,
         _ => 0xFF,
     }
