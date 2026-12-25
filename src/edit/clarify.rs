@@ -40,9 +40,9 @@ fn beat_strength(beat: i32, beats: i32) -> i32 {
 }
 
 #[derive(Clone, Copy)]
-struct Meter {
-    num: i32,
-    denom: i32,
+pub(super) struct Meter {
+    pub num: i32,
+    pub denom: i32,
 }
 
 impl Meter {
@@ -81,6 +81,32 @@ impl Meter {
             part /= 2;
         }
         level - compound as i32
+    }
+
+    /// Which way a fractional beam points that could point both ways: the four steps of
+    /// section 4.4.2 of Don Byrd's dissertation, that OG's `FillSlantBeam` calls much better
+    /// than its own rule. The times are of the note before, the note itself and the one after.
+    pub fn fraction_goes_left(self, times: [i32; 3]) -> bool {
+        let [before, own, after] = times;
+        let [s1, s2, s3] = times.map(|t| self.strength(t));
+        let least = s1.max(s2).min(s2.max(s3));
+        let whole = time_sig_dur(self.num as i8, self.denom as i8);
+        let shortest = simple_l_dur(MAX_L_DUR, 0) as usize;
+        for least in least..=DOWNBEAT {
+            let strong = |t: &i32| self.strength(*t) >= least;
+            let earlier = (0..own).step_by(shortest).rfind(strong);
+            let later = (0..=whole).step_by(shortest);
+            let mut later = later.filter(|t| *t >= own && strong(t));
+            let points = [earlier, later.next(), later.next()];
+            // Which of the four parts of the time that the three points make
+            let part = |t: i32| points.iter().flatten().filter(|&&p| p <= t).count();
+            match [part(before), part(own), part(after)] {
+                [1, 1, 2] | [0, 1, 2] => return true,
+                [1, 2, 2] => return false,
+                _ => {}
+            }
+        }
+        true
     }
 
     /// `FindStrongPoint`: the first time from `start` on and before `end` that is at least
@@ -323,6 +349,23 @@ mod tests {
     use super::*;
 
     /// Examples of section 4.4.1: a note is divided where it hides a stronger beat.
+    /// Fig. 10 of the dissertation, but for what other rules decide there
+    #[test]
+    fn fractional_beams_point_as_the_meter_has_it() {
+        let two_four = Meter { num: 2, denom: 4 };
+        let six_eight = Meter { num: 6, denom: 8 };
+        let twelve_sixteen = Meter { num: 12, denom: 16 };
+        // d: the second note of the first beam, and the third of the second one
+        assert!(two_four.fraction_goes_left([0, 180, 240]));
+        assert!(!two_four.fraction_goes_left([540, 720, 780]));
+        // e, f, g
+        assert!(!six_eight.fraction_goes_left([0, 240, 360]));
+        assert!(twelve_sixteen.fraction_goes_left([0, 240, 360]));
+        assert!(six_eight.fraction_goes_left([120, 360, 480]));
+        // A sixteenth on the second beat of a beam of two
+        assert!(!two_four.fraction_goes_left([240, 480, 600]));
+    }
+
     #[test]
     fn where_notes_are_divided() {
         const QUARTER: i32 = 480;

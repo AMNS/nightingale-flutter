@@ -157,6 +157,9 @@ Wrong here too:
 - [x] Slurs and ties curve the wrong way in two-voice notation (#75), and turn over when a system
       break splits or joins them (#141). New ones are on the side of their voice, slurs from stem
       to stem and around the notes in between
+- [x] Partial beams always point left where they can go both ways. New ones go as in section 4.4.2 of
+      Byrd's dissertation, that OG's `FillSlantBeam` calls much better (`Meter::fraction_goes_left`),
+      and away from rests
 - [ ] Slurs of a voice that is alone on its staff pay no attention to notes between their ends (#75)
 - [ ] A septuplet of 16ths takes 476 ticks, not 480 (#149). Files of OG's have such times
 
