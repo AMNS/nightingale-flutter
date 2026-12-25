@@ -368,6 +368,76 @@ pub(super) fn clef_changed(
     Ok(again)
 }
 
+/// The clefs that a voice's notes are read in, by their syncs and staves
+pub(super) fn clefs_of(score: &InterpretedScore, syncs: &[Link], voice: i8) -> Vec<Vec<(i8, i8)>> {
+    let of = |&sync: &Link| {
+        let notes = spans::voice_notes(score, sync, voice).into_iter();
+        let mut staves: Vec<i8> = notes.map(|n| n.header.staffn).collect();
+        staves.sort_unstable();
+        staves.dedup();
+        let clef = |s: i8| (s, get_context_at(score, sync, s).clef_type);
+        staves.into_iter().map(clef).collect()
+    };
+    syncs.iter().map(of).collect()
+}
+
+/// Where a voice's notes have been moved to the other side of a clef, put them where their
+/// pitches are in it. `old` is from `clefs_of`, before that.
+pub(super) fn follow_clefs(
+    score: &mut InterpretedScore,
+    syncs: &[Link],
+    voice: i8,
+    old: &[Vec<(i8, i8)>],
+) {
+    let new = clefs_of(score, syncs, voice);
+    let mut moved = Vec::new();
+    for ((&sync, new), old) in syncs.iter().zip(new).zip(old) {
+        for (staffn, clef) in new {
+            let Some(&(_, before)) = old.iter().find(|o| o.0 == staffn) else {
+                continue;
+            };
+            if before == clef {
+                continue;
+            }
+            let half_lines =
+                clef_middle_c_half_ln(clef as u8) - clef_middle_c_half_ln(before as u8);
+            let ctx = get_context_at(score, sync, staffn);
+            let down = (half_lines as i32 * ctx.staff_height as i32
+                / (2 * (ctx.staff_lines as i32 - 1)).max(1)) as Ddist;
+            let ours = |n: &&crate::obj_types::ANote| n.header.staffn == staffn && !n.rest;
+            let notes = spans::voice_notes(score, sync, voice).into_iter();
+            let mods: Vec<Link> = notes.filter(ours).map(|n| n.first_mod).collect();
+            spans::for_voice(score, sync, voice, |n| {
+                if ours(&&*n) {
+                    n.yd += down;
+                    n.ystem += down;
+                }
+            });
+            for first in mods.into_iter().filter(|&m| m != NILINK) {
+                move_mods(score, first, half_lines);
+            }
+            fix_sync_voice(score, sync, voice);
+            super::notes::fix_dots(score, sync, voice);
+            moved.push(sync);
+        }
+    }
+    let beams = score.walk().filter_map(|o| match &o.data {
+        ObjData::BeamSet(b) if b.voice == voice && b.grace == 0 => {
+            let subs = score.notebeams.get(&o.header.first_sub_obj)?;
+            let first = subs.first()?.bp_sync;
+            let any = subs.iter().any(|s| moved.contains(&s.bp_sync));
+            any.then_some((o.index, first))
+        }
+        _ => None,
+    });
+    for (beam, first) in beams.collect::<Vec<_>>() {
+        if let Some(removed) = spans::remove_beam(score, beam) {
+            // Without its beam, a note is still right.
+            let _ = spans::beam_again(score, &removed, first);
+        }
+    }
+}
+
 /// `MoveModNRs`: move what is attached to a note, but for tremolo slashes.
 pub(super) fn move_mods(score: &mut InterpretedScore, first: Link, half_lines: i16) {
     const MOD_TREMOLO1: u8 = 24;

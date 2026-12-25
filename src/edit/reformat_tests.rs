@@ -113,7 +113,10 @@ fn all_ways(score: &InterpretedScore) -> Vec<(&'static str, Reformat)> {
     ]
 }
 
-fn reformat_all(score: &mut InterpretedScore, how: &Reformat) -> Result<Reformatted, CantReformat> {
+pub(super) fn reformat_all(
+    score: &mut InterpretedScore,
+    how: &Reformat,
+) -> Result<Reformatted, CantReformat> {
     let all = systems(score);
     reformat(score, all[0], all[all.len() - 1], how)
 }

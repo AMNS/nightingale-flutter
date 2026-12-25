@@ -16,7 +16,7 @@ fn reopened(e: &Editor) -> Editor {
     Editor::open(&e.to_bytes().unwrap()).unwrap()
 }
 
-fn notes(e: &Editor) -> Vec<NoteRef> {
+pub(super) fn notes(e: &Editor) -> Vec<NoteRef> {
     let score = e.score();
     let mut all = Vec::new();
     for o in score.walk().filter(|o| matches!(o.data, ObjData::Sync(_))) {

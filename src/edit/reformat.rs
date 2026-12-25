@@ -16,8 +16,8 @@ use crate::defs::{
 use crate::doc_types::DocumentHeader;
 use crate::ngl::interpret::{InterpretedObject, InterpretedScore, ObjData};
 use crate::obj_types::{
-    AClef, AKeySig, AMeasure, Clef, Connect, Context, KeySig, Measure, Page, Staff, SubObjHeader,
-    System, TimeSig,
+    AClef, AKeySig, AMeasure, ATimeSig, Clef, Connect, Context, KeySig, Measure, Page, Staff,
+    SubObjHeader, System, TimeSig,
 };
 use crate::respace::{meas_just_width, set_width};
 use crate::space_time::{keysig_width_right, stdist_to_ddist, SpacingConfig};
@@ -376,6 +376,25 @@ pub(super) fn contexts_at(score: &InterpretedScore, at: Link) -> Vec<Context> {
     let all = (1..=staves as i8).map(|s| state.get(s).cloned());
     all.map(|c| c.unwrap_or_else(ContextState::default_context))
         .collect()
+}
+
+/// What is in effect after the signs that a system starts with. Its Staff can have an old time
+/// signature, and unless it has a new one nothing shows which is right: the one before is.
+fn contexts_opening(score: &InterpretedScore, system: Link, measure: Link) -> Vec<Context> {
+    let mut opening = contexts_at(score, measure);
+    let has_meter = score
+        .walk()
+        .skip_while(|o| o.index != system)
+        .take_while(|o| o.index != measure)
+        .any(|o| matches!(o.data, ObjData::TimeSig(_)));
+    if !has_meter {
+        for (own, before) in opening.iter_mut().zip(contexts_at(score, system)) {
+            own.time_sig_type = before.time_sig_type;
+            own.numerator = before.numerator;
+            own.denominator = before.denominator;
+        }
+    }
+    opening
 }
 
 fn set_context(sub: &mut AMeasure, ctx: &Context) {
@@ -921,6 +940,19 @@ fn rebuild_systems(
     let staff_height = contexts_height(score, start);
     let after_bar = stdist_to_ddist(config.sp_after_bar as f32, staff_height) as i32;
 
+    // What was in effect before the system that a measure starts, and after its own signs.
+    // They differ if what is between has been cleared.
+    let signs: Vec<Option<[Vec<Context>; 2]>> = moving
+        .iter()
+        .map(|m| {
+            m.starts_system.then(|| {
+                let own = contexts_opening(score, m.system, m.measure);
+                [contexts_at(score, m.system), own]
+            })
+        })
+        .collect();
+    let mut added = Vec::new();
+
     let mut systems = Vec::new();
     let mut number = None;
     let mut end_at = 0;
@@ -938,7 +970,8 @@ fn rebuild_systems(
         let mut own = measure;
         if starts_new {
             number = Some(m.new_system);
-            let made = create_system(score, layout, start, layout.top, measure, None);
+            let opening = signs[i].as_ref().map(|[_, own]| &own[..]);
+            let made = create_system(score, layout, start, layout.top, measure, opening);
             let (system, bar) = made.ok_or(CantReformat::NoLayout)?;
             systems.push(system);
             // The new system has a Measure already.
@@ -954,6 +987,10 @@ fn rebuild_systems(
             move_barline_marks(score, measure, own);
             unlink(score, measure);
             end_at = xd(score, own);
+        }
+
+        if let Some([before, own]) = signs[i].as_ref().filter(|_| !starts_new) {
+            added.extend(add_changes(score, start, before, own));
         }
 
         let second = moving[i].second_piece;
@@ -1005,6 +1042,9 @@ fn rebuild_systems(
     fix_structure(score);
     let first_new = *systems.first().ok_or(CantReformat::NoLayout)?;
     cross_system::fix(score, first_new, end, truncated);
+    for sign in added {
+        super::signs::make_space(score, sign);
+    }
 
     // FixMeasVis: show barlines that used to be the first in their systems.
     let there: HashSet<Link> = score.walk().map(|o| o.index).collect();
@@ -1014,6 +1054,113 @@ fn rebuild_systems(
         }
     }
     Ok(systems)
+}
+
+/// Signs for what is different after `before`, where a system that began with it goes on from
+/// another one now. OG loses such changes.
+fn add_changes(
+    score: &mut InterpretedScore,
+    place: Link,
+    before: &[Context],
+    after: &[Context],
+) -> Vec<Link> {
+    let staves = || (1i8..).zip(before.iter().zip(after));
+    let mut added = Vec::new();
+    let clefs: Vec<AClef> = staves()
+        .filter(|(_, (a, b))| a.clef_type != b.clef_type)
+        .map(|(s, (_, b))| AClef {
+            header: plain(s, b.clef_type, true),
+            filler1: 0,
+            small: 1,
+            filler2: 0,
+            xd: 0,
+            yd: 0,
+        })
+        .collect();
+    if !clefs.is_empty() {
+        let key = score.clefs.keys().max().map_or(1, |k| k + 1);
+        added.push(insert_object(
+            score,
+            place,
+            CLEF_TYPE,
+            key,
+            clefs.len(),
+            |header| {
+                ObjData::Clef(Clef {
+                    header,
+                    in_measure: true,
+                })
+            },
+        ));
+        score.clefs.insert(key, clefs);
+    }
+    let keys: Vec<AKeySig> = staves()
+        .filter(|(_, (a, b))| !super::signs::same_key(&a.ks_info, &b.ks_info))
+        .map(|(s, (a, b))| {
+            let naturals = match b.ks_info.n_ks_items {
+                0 => a.ks_info.n_ks_items,
+                _ => 0,
+            };
+            AKeySig {
+                header: plain(s, naturals, true),
+                nonstandard: 0,
+                filler1: 0,
+                small: 0,
+                filler2: 0,
+                xd: 0,
+                ks_info: b.ks_info,
+            }
+        })
+        .collect();
+    if !keys.is_empty() {
+        let key = score.keysigs.keys().max().map_or(1, |k| k + 1);
+        added.push(insert_object(
+            score,
+            place,
+            KEYSIG_TYPE,
+            key,
+            keys.len(),
+            |header| {
+                ObjData::KeySig(KeySig {
+                    header,
+                    in_measure: true,
+                })
+            },
+        ));
+        score.keysigs.insert(key, keys);
+    }
+    let meter = |c: &Context| (c.time_sig_type, c.numerator, c.denominator);
+    let times: Vec<ATimeSig> = staves()
+        .filter(|(_, (a, b))| meter(a) != meter(b))
+        .map(|(s, (_, b))| ATimeSig {
+            header: plain(s, b.time_sig_type, true),
+            filler: 0,
+            small: 0,
+            conn_staff: 0,
+            xd: 0,
+            yd: 0,
+            numerator: b.numerator,
+            denominator: b.denominator,
+        })
+        .collect();
+    if !times.is_empty() {
+        let key = score.timesigs.keys().max().map_or(1, |k| k + 1);
+        added.push(insert_object(
+            score,
+            place,
+            TIMESIG_TYPE,
+            key,
+            times.len(),
+            |header| {
+                ObjData::TimeSig(TimeSig {
+                    header,
+                    in_measure: true,
+                })
+            },
+        ));
+        score.timesigs.insert(key, times);
+    }
+    added
 }
 
 /// `MoveInMeasure` and `MoveTimeInMeasure`, for one object.
@@ -1175,7 +1322,11 @@ fn reformat_pages(
 
     // What is in effect at each system, while they are still in order: new pages are made after
     // all that hasn't been moved yet.
-    let signs: Vec<Vec<Context>> = systems.iter().map(|s| contexts_at(score, s.link)).collect();
+    let opened = |s: &Sys| {
+        let bar = find_right(score, s.link, is_measure);
+        contexts_opening(score, s.link, bar.unwrap_or(s.link))
+    };
+    let signs: Vec<Vec<Context>> = systems.iter().map(opened).collect();
     let mut number = 0;
     for i in 0..systems.len() {
         let system = systems[i].link;

@@ -5,6 +5,7 @@
 //! voice, begin. OG then builds the measure's syncs anew (`RearrangeNotes`); here, only
 //! the syncs that change are moved, divided or joined.
 
+use super::signs;
 use super::spans::{for_voice, main_note, members, voice_notes};
 use super::{find_insert_pt, insert_object, set_n_entries, unlink, EditError};
 use crate::basic_types::{Link, NILINK};
@@ -284,6 +285,8 @@ pub(super) fn retime(
     new_times: &[(Link, i32)],
 ) -> Vec<Link> {
     let end = end_meas_search(score, measure);
+    let syncs: Vec<Link> = new_times.iter().map(|t| t.0).collect();
+    let clefs = signs::clefs_of(score, &syncs, voice);
     let old_times: HashMap<Link, i32> = line.iter().copied().collect();
     let stays = new_times.iter();
     let stays = stays.map(|(l, t)| old_times.get(l).is_some_and(|o| (o - t).abs() <= SAME_TIME));
@@ -344,6 +347,7 @@ pub(super) fn retime(
         move_attached(score, sync, to, voice);
         result[i] = to;
     }
+    signs::follow_clefs(score, &result, voice, &clefs);
     result
 }
 

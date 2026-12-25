@@ -188,3 +188,58 @@ fn tuplets_are_set_whole_or_not_at_all() {
     println!("{part} {whole}");
     assert!(part > 10 && whole > 5, "{part} {whole}");
 }
+
+/// Notes that move to the other side of a clef keep their pitches in the clef there.
+#[test]
+fn notes_that_cross_a_clef_when_gaps_go() {
+    use super::change_tests;
+    use super::sign_tests::contradictions;
+    use super::signs::{insert_clef, SignPlace};
+    use crate::time_stamps::measure_of;
+    let mut crossed = 0;
+    for (name, e) in super::view_tests::some_editors() {
+        if !contradictions(e.score()).is_empty() {
+            continue;
+        }
+        for at in change_tests::notes(&e).into_iter().step_by(7) {
+            let mut score = e.score().clone();
+            let note = super::note_at(&score, at).unwrap().clone();
+            let clef = if note.header.staffn % 2 == 0 { 3 } else { 10 };
+            if insert_clef(
+                &mut score,
+                SignPlace::Before(at.sync),
+                note.header.staffn,
+                clef,
+            )
+            .is_err()
+                || !contradictions(&score).is_empty()
+            {
+                continue;
+            }
+            // A gap before it, from the note before being shorter
+            let earlier = change_tests::notes(&e).into_iter().filter(|n| {
+                let same = super::note_at(&score, *n).is_ok_and(|n| n.voice == note.voice);
+                same && measure_of(&score, n.sync) == measure_of(&score, at.sync)
+            });
+            let Some(earlier) = earlier.take_while(|n| *n != at).last() else {
+                continue;
+            };
+            let shorter = SetDuration {
+                written: Some(NewDuration::Halve),
+                compact: false,
+                played: None,
+            };
+            let voices = by_voice(&score, &[earlier]);
+            if set(&mut score, voices, &shorter).is_err() {
+                continue;
+            }
+            let voices = by_voice(&score, &[at]);
+            if remove_gaps(&mut score, &voices) {
+                let wrong = contradictions(&score);
+                assert!(wrong.is_empty(), "{name} {at:?}: {:?}", &wrong[..1]);
+                crossed += 1;
+            }
+        }
+    }
+    assert!(crossed > 5, "{crossed}");
+}

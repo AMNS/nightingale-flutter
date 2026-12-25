@@ -104,8 +104,10 @@ doc/DetailedVersionHistory_2012ToPresent.txt and a comparison of its resources w
 - [x] Flow In Text as in OG: a click on a note for each syllable, Tab, Backspace, the Option and
       Shift keys. Unisons in chords, which 6.0 lets in
 - [x] A test that does random things to the sample scores (`monkey_tests.rs`), and what it found
-- [ ] A clef put in at the start of a system, before its first barline, is lost when Reformat or Move
-      Measures puts what comes before it in the same system. (The notes then look wrong)
+- [x] What Clear System takes away can hold the clef, key or meter change that the next system
+      starts with. OG loses it when that goes on in the same system as what is before; here
+      Reformat and Move Measures put the change there. Notes that Remove Gaps moves past a clef
+      keep their pitches
 - Left out: Combine Parts (by request); NoteScan and Finale ETF files, MIDI Map, the Test menu;
   Paste as Cue and artificial harmonics, which OG never finished
 
