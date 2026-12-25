@@ -5,8 +5,7 @@
 Nightingale is a music notation editor for the Mac, developed from 1988 through
 the mid-2020s, largely by Don Byrd from the software's inception until not long before his death.
 This project attempts to port the full application — its engraving engine, data model, and
-UI — from ~195K lines of C/QuickDraw/Carbon to a modern Rust core with a Flutter UI. Much of the engraving
-engine and data model are already ported and functioning.
+UI — from ~195K lines of C/QuickDraw/Carbon to a modern Rust core with a Flutter UI.
 
 - Upstream (origin C source): https://github.com/AMNS/Nightingale
 - License: MPL-2.0. `THIRD_PARTY.md` lists the fonts, sounds and libraries, and their licenses
@@ -200,56 +199,20 @@ Golden bitmaps live in `tests/golden_bitmaps/`. Update them intentionally with
 
 ---
 
-## Current Status
+## Status
 
-See `PROGRESS.md` for the full roadmap and feature checklist.
-
-### Phase 2: Drawing/Rendering (well underway)
-
-- **Working well**: staff/barline/clef/keysig/timesig layout, notes/rests/accidentals,
-  beams (with 33% slope reduction), stems, slurs (single-system), tuplets, dynamics,
-  tempo, lyrics, ties, grace notes, articulations, repeats, ottava, chord symbols,
-  key cancellation, multi-voice, multi-page, page numbers
-- **In progress / known gaps**: cross-system slurs, RPTEND symbols (segno/coda/D.C./D.S.),
-  alias clefs, header/footer text, arpeggio signs
-- **Not started**: editor operations, MIDI playback
-
-### Phase 5: MusicXML Import/Export (complete)
-
-File > Open MusicXML File reads `.musicxml` and `.mxl` files as scores that can be edited, with the
-size of the page and its staves, and says what couldn't be brought along. File > Export MusicXML
-File writes MusicXML 4.0 with nearly everything that is in a score. Exports are checked against
-the DTD, and `src/musicxml/import_tests.rs` checks that 17 samples and all our own scores keep their
-music both ways.
+Nearly everything that Nightingale 6.0 could do works, from entering notes to playback, MIDI and
+printing (as PDF), and it reads and writes MusicXML besides. `PROGRESS.md` has the details, and
+what is left.
 
 ---
 
-## UI / Editing Roadmap
+## Credits
 
-The app can enter, select and delete notes and rests in `.ngl` scores. See
-`PROGRESS.md` for what is done.
-The OG Nightingale editor (in `CFilesEditor/`, ~76K lines) covers:
+**This version**: [Geoff Chirgwin](https://github.com/chirgwin), with
+[Claude](https://claude.com/claude-code) by Anthropic.
 
-- **Tool palette**: select, insert (note/rest/grace note), duration, pitch, articulation,
-  dynamics, text, slur, hairpin tools — all driven by a palette-based interaction model
-- **Note input**: step-time and real-time (MIDI) entry, auto-advancing cursor, chord building
-- **Selection & editing**: click-select, drag-select, pitch adjust, duration change,
-  copy/paste, delete, transpose, insert/delete measures
-- **Reformatting**: re-lay out after edits (RespaceMeasure, ReformatSystem),
-  system/page break control
-- **MIDI I/O**: CoreMIDI playback (replace with cross-platform MIDI library), step-time input
-- **Undo/redo**: OG uses a command-based undo stack (Undo.cp)
-
-The porting strategy for the editor layer:
-
-1. **Flutter tool palette** — replicate the OG palette UI in Flutter, wired to Rust
-   mutation commands (not yet designed)
-2. **Rust mutation API** — add `score.insert_note()`, `score.delete_measure()`, etc.
-   to the Rust core, with the OG editor functions as the reference implementation
-3. **Reformatting** — port `RespaceMeasure` / `ReformatSystem` (SpaceHighLevel.cp,
-   SFormat.cp) to trigger after any mutation
-4. **MIDI playback** — replace CoreMIDI with a cross-platform MIDI library
-   (e.g. `midir` crate) once the viewer phase is stable
-
-MusicXML import/export is tracked separately (Phase 5) and is independent of the
-editor work.
+**The original** ([AMNS/Nightingale](https://github.com/AMNS/Nightingale)): designed and mostly
+written by Donald Byrd, with Charles Rose, Doug McKenna, John Gibson and Dave Winzler. Donald
+Byrd and Geoff Chirgwin kept it going on GitHub from 2012 on. All of its own credits go by in
+About Nightingale.

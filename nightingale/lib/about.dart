@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'dialog_keys.dart';
+import 'file_dialogs.dart' show openInViewer;
 
 /// As in pubspec.yaml, which a test checks.
 const appVersion = '0.0.2-alpha';
@@ -16,6 +17,7 @@ const _copyright =
     'Under the Mozilla Public License, version 2.0';
 
 const _source = 'https://github.com/AMNS/nightingale-flutter';
+const _original = 'https://github.com/AMNS/Nightingale';
 
 /// What the app has besides Flutter's packages, whose licenses Flutter collects itself.
 const _licenses = {
@@ -50,8 +52,8 @@ void registerLicenses() {
 /// A line of the credits
 typedef Credit = ({String text, bool bold, bool pauses});
 
-/// The original's credits as they are in its resources (`TEXT` 451): π to pause at a line, then
-/// ∫ for a bold one. See `SetupCredits`.
+/// Who made this version, then the original's credits as they are in its resources (`TEXT`
+/// 451): π to pause at a line, then ∫ for a bold one. See `SetupCredits`.
 List<Credit> parseCredits(String all) => [
   // As there, only what a line's end comes after
   for (var line in all.split('\n')..removeLast())
@@ -76,7 +78,19 @@ Future<void> showAbout(BuildContext context) async {
 class AboutBox extends StatelessWidget {
   final List<Credit> credits;
 
-  const AboutBox({super.key, required this.credits});
+  /// Shows a web page.
+  final Future<void> Function(String url) open;
+
+  const AboutBox({
+    super.key,
+    required this.credits,
+    this.open = openInViewer,
+  });
+
+  Widget _link(String text, String url) => Tooltip(
+    message: url,
+    child: TextButton(onPressed: () => open(url), child: Text(text)),
+  );
 
   @override
   Widget build(BuildContext context) {
@@ -105,7 +119,13 @@ class AboutBox extends StatelessWidget {
                 Text(_copyright, style: small, textAlign: TextAlign.center),
                 const SizedBox(height: 8),
                 Credits(credits),
-                const SizedBox(height: 8),
+                Wrap(
+                  alignment: WrapAlignment.center,
+                  children: [
+                    _link('This version on GitHub', _source),
+                    _link('The original on GitHub', _original),
+                  ],
+                ),
                 Text(
                   'HINT: To drag symbols, use the hollow arrow tool or hold down the '
                   'option key. To add or change accidentals on notes, use the shift key.',
