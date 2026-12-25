@@ -30,5 +30,6 @@ These aren't in the app.
   Contributors to the MusicXML Group, W3C Community Contributor License Agreement
 - `tests/musicxml_examples/`: MakeMusic's and Recordare's samples of MusicXML. Their own notices
   are in them (`<rights>`). `NothingBetterToDo.mxl` is by Geoff Chirgwin
-- `tests/fixtures/`, `tests/notelist_examples/`, `tests/og_reference/`: scores from the work on
+- `tests/fixtures/byrd_*.ngl`: three duets for violins, © Donald Byrd
+- The rest of `tests/fixtures/`, `tests/notelist_examples/`, `tests/og_reference/`: scores from the work on
   the original

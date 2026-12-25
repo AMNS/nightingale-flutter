@@ -1,6 +1,6 @@
 %%Notelist-V2 file='8 meters'  partstaves=1 0 startmeas=1
 C stf=1 type=3
-K stf=1 KS=0
+K stf=1 KS=0 #
 T stf=1 num=4 denom=4
 T stf=1 num=2 denom=4
 N t=0 v=1 npt=1 stf=1 dur=4 dots=0 nn=71 acc=0 eAcc=3 pDur=456 vel=75 ...... appear=1

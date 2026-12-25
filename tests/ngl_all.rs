@@ -26,7 +26,7 @@ use std::path::Path;
 
 /// NGL fixture files under test.
 /// Geoff's 17 songs (16 N103 + 1 N105) plus 8 Tim Crawford scores (5 N105 + 2 N103 + 1 N105)
-/// plus 17 legacy scores (2 N102 Schumann + 4 N101 + 11 N102 from Old_scores).
+/// plus Don Byrd's 3 violin duets plus 17 legacy scores (2 N102 Schumann + 4 N101 + 11 N102 from Old_scores).
 const ALL_NGL_FILES: &[&str] = &[
     // ── Geoff Chirgwin's songs ──
     "tests/fixtures/01_me_and_lucy.ngl",
@@ -90,6 +90,10 @@ const ALL_NGL_FILES: &[&str] = &[
     "tests/fixtures/wedding_96_dont_stop_the_wedding.ngl",
     "tests/fixtures/wedding_97_short_vamp.ngl",
     "tests/fixtures/wedding_98_short_and_nasty.ngl",
+    // ── Don Byrd's violin duets ──
+    "tests/fixtures/byrd_lento_duet.ngl",
+    "tests/fixtures/byrd_rhythmic_duet.ngl",
+    "tests/fixtures/byrd_set_for_two_violins_3.ngl",
     // ── Schumann (N102) ──
     "tests/fixtures/tc_schumann_eusebius_play.ng2",
     "tests/fixtures/tc_schumann_reconnaissance.ng2",
@@ -671,6 +675,9 @@ fn test_all_ngl_command_stream_hashes() {
         ("16_esmerelda", 1911177605956340546),
         ("17_capital_regiment_march", 17144317629070833167),
         ("beamed_grace_notes", 1938041737226899484),
+        ("byrd_lento_duet", 17478493170380317355),
+        ("byrd_rhythmic_duet", 4434355511951098735),
+        ("byrd_set_for_two_violins_3", 10267788782251537435),
         ("tc_02", 10919408358461050994),
         ("tc_03a", 13193863663045882590),
         ("tc_03b", 1328582154926425366),

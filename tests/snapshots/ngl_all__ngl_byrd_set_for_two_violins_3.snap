@@ -1,0 +1,96 @@
+---
+source: tests/ngl_all.rs
+expression: summary
+---
+=== COMMAND COUNTS ===
+BarLine: 44
+Beam: 70
+BeginPage: 3
+Brace: 13
+ConnectorLine: 13
+EndPage: 3
+LedgerLine: 63
+Line: 18
+MusicChar: 829
+NoteStem: 357
+SetMusicSize: 26
+SetWidths: 1
+Slur: 46
+Staff: 26
+TextString: 59
+TOTAL: 1571
+
+=== STAVES ===
+y=110.8 x=[86.0..577.0] lines=5 spacing=5.00
+y=169.5 x=[86.0..577.0] lines=5 spacing=5.00
+y=248.8 x=[42.0..577.0] lines=5 spacing=5.00
+y=307.5 x=[42.0..577.0] lines=5 spacing=5.00
+y=396.8 x=[42.0..577.0] lines=5 spacing=5.00
+y=455.5 x=[42.0..577.0] lines=5 spacing=5.00
+y=528.8 x=[42.0..577.0] lines=5 spacing=5.00
+y=587.5 x=[42.0..577.0] lines=5 spacing=5.00
+y=65.8 x=[42.0..577.0] lines=5 spacing=5.00
+y=124.5 x=[42.0..577.0] lines=5 spacing=5.00
+y=205.8 x=[42.0..577.0] lines=5 spacing=5.00
+y=264.5 x=[42.0..577.0] lines=5 spacing=5.00
+y=345.8 x=[42.0..577.0] lines=5 spacing=5.00
+y=404.5 x=[42.0..577.0] lines=5 spacing=5.00
+y=485.8 x=[42.0..577.0] lines=5 spacing=5.00
+y=544.5 x=[42.0..577.0] lines=5 spacing=5.00
+y=625.8 x=[42.0..577.0] lines=5 spacing=5.00
+y=684.5 x=[42.0..577.0] lines=5 spacing=5.00
+y=65.8 x=[42.0..577.0] lines=5 spacing=5.00
+y=124.5 x=[42.0..577.0] lines=5 spacing=5.00
+y=205.8 x=[42.0..577.0] lines=5 spacing=5.00
+y=264.5 x=[42.0..577.0] lines=5 spacing=5.00
+y=345.8 x=[42.0..577.0] lines=5 spacing=5.00
+y=404.5 x=[42.0..577.0] lines=5 spacing=5.00
+y=485.8 x=[42.0..577.0] lines=5 spacing=5.00
+y=544.5 x=[42.0..577.0] lines=5 spacing=5.00
+
+=== BARLINES: 44 total ===
+
+=== BEAMS: 70 total ===
+
+=== STEMS: 357 total ===
+
+=== SLURS: 46 total ===
+
+=== GLYPHS ===
+Smufl(57424): 26
+Smufl(57472): 10
+Smufl(57473): 20
+Smufl(57474): 8
+Smufl(57475): 4
+Smufl(57476): 46
+Smufl(57477): 14
+Smufl(57478): 6
+Smufl(57480): 36
+Smufl(57481): 10
+Smufl(57506): 17
+Smufl(57507): 40
+Smufl(57508): 333
+Smufl(57813): 1
+Smufl(57831): 19
+Smufl(57920): 2
+Smufl(57921): 3
+Smufl(57952): 6
+Smufl(57953): 15
+Smufl(57954): 86
+Smufl(58528): 4
+Smufl(58530): 2
+Smufl(58532): 11
+Smufl(58595): 14
+Smufl(58596): 14
+Smufl(58597): 8
+Smufl(58598): 24
+Smufl(58599): 1
+Smufl(58656): 8
+Smufl(58666): 9
+Smufl(58667): 8
+Smufl(58668): 1
+Smufl(58671): 10
+Smufl(58672): 4
+Smufl(58896): 5
+Smufl(59525): 2
+Sonata(113): 2

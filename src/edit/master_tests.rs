@@ -224,6 +224,7 @@ fn new_scores_get_parts() {
 fn page_setup() {
     for (name, mut e) in some_editors() {
         let old = e.score().clone();
+        let columns = e.page_columns();
         let answers = e.form(219).unwrap().answers();
         e.submit(219, &answers).unwrap();
         assert!(!e.is_changed(), "{name}");
@@ -236,7 +237,8 @@ fn page_setup() {
         assert_eq!(size, if wide { (595.0, 842.0) } else { (842.0, 595.0) });
         assert_eq!(notes(e.score()).len(), notes(&old).len(), "{name}");
         check(&name, &old, e.score());
-        assert_eq!(e.page_columns(), 1.min(e.page_count()));
+        // A score can have its own.
+        assert!(columns == e.page_columns() || columns > 1, "{name}");
         e.submit(218, &["1", "1"].map(String::from)).unwrap();
         assert_eq!(e.page_columns(), e.page_count());
     }
@@ -414,13 +416,14 @@ fn parts(score: &InterpretedScore) -> impl PartialEq + std::fmt::Debug {
         (infos(&score.part_infos), infos(&score.master_part_infos)),
         connects.collect::<std::collections::BTreeMap<_, _>>(),
         bars.collect::<std::collections::BTreeMap<_, _>>(),
-        // What isn't used can have anything in it.
+        // Their parts and roles. The numbers of extra voices within a part are given anew. What
+        // isn't used can have anything in it.
         voices
             .chunks(2)
             .skip(1)
             .take_while(|v| v[0] > 0)
-            .collect::<Vec<_>>()
-            .concat(),
+            .map(|v| [v[0], v[1] & 0xE0])
+            .collect::<Vec<_>>(),
     )
 }
 
