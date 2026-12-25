@@ -416,13 +416,14 @@ fn parts(score: &InterpretedScore) -> impl PartialEq + std::fmt::Debug {
         (infos(&score.part_infos), infos(&score.master_part_infos)),
         connects.collect::<std::collections::BTreeMap<_, _>>(),
         bars.collect::<std::collections::BTreeMap<_, _>>(),
-        // What isn't used can have anything in it.
+        // Their parts and roles. The numbers of extra voices within a part are given anew. What
+        // isn't used can have anything in it.
         voices
             .chunks(2)
             .skip(1)
             .take_while(|v| v[0] > 0)
-            .collect::<Vec<_>>()
-            .concat(),
+            .map(|v| [v[0], v[1] & 0xE0])
+            .collect::<Vec<_>>(),
     )
 }
 
