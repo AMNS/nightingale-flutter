@@ -11,6 +11,7 @@ use crate::context::get_context_at;
 use crate::defs::SLUR_TYPE;
 use crate::ngl::interpret::{InterpretedScore, ObjData};
 use crate::obj_types::{ANote, ASlur, ExtObjHeader, Slur, SplineSeg};
+use crate::objects::VoiceRole;
 use crate::respace::{has_graphs, width_info};
 use crate::space_time::{stdist_to_ddist, sync_width_right, STD_LINEHT_F};
 use crate::time_stamps::measure_of;
@@ -471,8 +472,16 @@ fn insert(
 }
 
 /// The control points of a curve `span` wide whose right end is `rise` lower than
-/// its left, relative to its ends. `line` is the distance between staff lines.
-pub fn control_points(span: i32, rise: i32, line: i32, tie: bool, up: bool) -> (DPoint, DPoint) {
+/// its left, relative to its ends. `line` is the distance between staff lines. They are `least`
+/// away from the line between the ends, or more.
+pub fn control_points(
+    span: i32,
+    rise: i32,
+    line: i32,
+    tie: bool,
+    up: bool,
+    least: i32,
+) -> (DPoint, DPoint) {
     // One rule for short spans, another for long, and a blend between.
     let mut x = (2 * line).min(span / 3);
     let curvature = if tie { TIE_CURVATURE } else { SLUR_CURVATURE };
@@ -485,6 +494,7 @@ pub fn control_points(span: i32, rise: i32, line: i32, tie: bool, up: bool) -> (
         x = (x as f64 + t * (long_x - x) as f64) as i32;
         y = (y as f64 + t * (long_y - y) as f64) as i32;
     }
+    let y = y.max(least);
     let y = if up { -y } else { y };
 
     // RotateSlurCtrlPts, so that it is symmetrical about its own axis.
@@ -521,9 +531,64 @@ fn set_staves(score: &mut InterpretedScore, slur: Link) {
     }
 }
 
+/// The side of its voice for what is on a staff from `from` to `to`, or to the end of the system:
+/// up for an upper voice and down for a lower one, if there is another voice on the staff.
+pub(super) fn voice_side(
+    score: &InterpretedScore,
+    voice: i8,
+    staffn: i8,
+    from: Link,
+    to: Link,
+) -> Option<bool> {
+    let up = match super::notes::voice_role(score, voice, staffn) {
+        VoiceRole::Upper => true,
+        VoiceRole::Lower => false,
+        VoiceRole::Single => return None,
+    };
+    let mut link = from;
+    while let Some(o) = score.get(link) {
+        match &o.data {
+            ObjData::System(_) if link != from => break,
+            ObjData::Sync(_) => {
+                let notes = score.notes.get(&o.header.first_sub_obj);
+                let mut notes = notes.into_iter().flatten();
+                if notes.any(|n| n.header.staffn == staffn && n.voice != voice) {
+                    return Some(up);
+                }
+            }
+            _ => {}
+        }
+        if link == to {
+            break;
+        }
+        link = o.header.right;
+    }
+    None
+}
+
 /// Give a tie or slur its standard shape: `GetSlurContext`, `GetTiesCurveDir` or
-/// `GetSlurTieCurveDir`, and `SetSlurCtlPoints`.
+/// `GetSlurTieCurveDir`, and `SetSlurCtlPoints`. OG goes by the first note's stem only. Here,
+/// what is in one of two voices on a staff is on the side of that voice, from stem to stem, and
+/// goes around the notes in between.
 pub fn shape_slur(score: &mut InterpretedScore, slur: Link) {
+    shape(score, slur, Side::Usual);
+}
+
+/// The same for one that has been broken in two at the end of a system, or joined again, but it
+/// curves the way it did before.
+pub(super) fn reshape_slur(score: &mut InterpretedScore, slur: Link) {
+    shape(score, slur, Side::AsItIs);
+}
+
+/// Which side a slur is to curve to
+#[derive(Clone, Copy, PartialEq)]
+enum Side {
+    Usual,
+    AsItIs,
+    Up(bool),
+}
+
+fn shape(score: &mut InterpretedScore, slur: Link, to: Side) {
     set_staves(score, slur);
     let Some(obj) = score.get(slur) else { return };
     let key = obj.header.first_sub_obj;
@@ -533,6 +598,8 @@ pub fn shape_slur(score: &mut InterpretedScore, slur: Link) {
     let is_sync = |l| matches!(score.get(l).map(|o| &o.data), Some(ObjData::Sync(_)));
     let (from_note, to_note) = (is_sync(first), is_sync(last));
     let there = if from_note { first } else { last };
+    // The second half of one that is broken starts at a measure.
+    let first_place = first;
     let subs = score.slurs.get(&key).map_or(&[][..], |v| v);
     let ctx = get_context_at(score, there, staffn);
     let line = stdist_to_ddist(STD_LINEHT_F, ctx.staff_height) as i32;
@@ -576,6 +643,30 @@ pub fn shape_slur(score: &mut InterpretedScore, slur: Link) {
         .collect();
     heights.sort_unstable();
 
+    let side = match s.cross_staff {
+        0 => voice_side(score, voice, staffn, first_place, last),
+        _ => None,
+    };
+    // Between the ends: where the notes of this voice are, with their stems
+    let mut between = Vec::new();
+    if side.is_some() && !tie {
+        let mut link = score.get(first_place).map_or(NILINK, |o| o.header.right);
+        while let Some(o) = score.get(link).filter(|_| link != last) {
+            if matches!(o.data, ObjData::System(_)) {
+                break;
+            }
+            if matches!(o.data, ObjData::Sync(_)) {
+                let notes = voice_notes(score, link, voice).into_iter();
+                let notes = notes.filter(|(_, n)| !n.rest && n.header.staffn == staffn);
+                between.extend(notes.map(|(_, n)| {
+                    let ((x, y), stem) = (at(link, n), (n.ystem - n.yd) as i32);
+                    (x, y + stem.min(0), y + stem.max(0))
+                }));
+            }
+            link = o.header.right;
+        }
+    }
+
     let mut shapes = Vec::new();
     for sub in subs {
         let start = from_note
@@ -607,12 +698,17 @@ pub fn shape_slur(score: &mut InterpretedScore, slur: Link) {
         if end.as_ref().is_some_and(|n| n.rest) && start.is_some() {
             p1.1 = p0.1;
         }
-        let up = match &start.or(end) {
+        let up = match start.as_ref().or(end.as_ref()) {
             Some(n) if subs.len() > 1 => {
                 let order = heights.iter().position(|&h| h == n.yd).unwrap_or(0);
                 order < heights.len() / 2
             }
-            _ => single_up,
+            _ => side.unwrap_or(single_up),
+        };
+        let up = match to {
+            Side::Up(up) => up,
+            Side::AsItIs if sub.seg.knot.v != 0 => sub.seg.knot.v < 0,
+            _ => up,
         };
 
         // The note positions are kept in whole points.
@@ -620,9 +716,39 @@ pub fn shape_slur(score: &mut InterpretedScore, slur: Link) {
         let (p0, p1) = (point(p0), point(p1));
         let knot_h = if from_note { 2 * width(first) / 3 } else { 0 };
         let end_h = if to_note { width(last) / 6 } else { 0 };
-        let knot_v = if up { -line } else { line };
-        let rise = 16 * (p1.1 - p0.1);
-        let (c0, c1) = control_points(16 * (p1.0 - p0.0) + end_h - knot_h, rise, line, tie, up);
+        let out = |by: i32| if up { -by } else { by };
+        // How far from the note it is: from the head, or from the end of a stem on that side
+        let away = |n: &Option<ANote>| {
+            let n = n.as_ref()?;
+            let stem = (n.ystem - n.yd) as i32;
+            let there = side.is_some() && !tie && !n.rest && out(stem) > 0;
+            Some(if there {
+                stem + out(line / 2)
+            } else {
+                out(line)
+            })
+        };
+        let (start_v, end_v) = (away(&start), away(&end));
+        let knot_v = start_v.or(end_v).unwrap_or(out(line));
+        let end_v = end_v.unwrap_or(knot_v);
+        let rise = 16 * (p1.1 - p0.1) + end_v - knot_v;
+        let span = 16 * (p1.0 - p0.0) + end_h - knot_h;
+        // How high the control points must be for the curve to clear what is between
+        let (x0, y0) = (16 * p0.0 + knot_h, 16 * p0.1 + knot_v);
+        let needed = between
+            .iter()
+            .filter(|_| span > 0)
+            .map(|&(x, top, bottom)| {
+                let t = ((x - x0) as f32 / span as f32).clamp(0.15, 0.85);
+                let straight = y0 as f32 + rise as f32 * t;
+                let past = match up {
+                    true => straight - top as f32,
+                    false => bottom as f32 - straight,
+                };
+                ((past + line as f32 / 2.0) / (3.0 * t * (1.0 - t))) as i32
+            });
+        let needed = needed.max().unwrap_or(0).min(6 * line);
+        let (c0, c1) = control_points(span, rise, line, tie, up, needed);
         let seg = SplineSeg {
             knot: DPoint {
                 h: knot_h as Ddist,
@@ -633,7 +759,7 @@ pub fn shape_slur(score: &mut InterpretedScore, slur: Link) {
         };
         let end_knot = DPoint {
             h: end_h as Ddist,
-            v: knot_v as Ddist,
+            v: end_v as Ddist,
         };
         let pt = |(x, y): (i32, i32)| Point {
             h: x as i16,
@@ -650,9 +776,47 @@ pub fn shape_slur(score: &mut InterpretedScore, slur: Link) {
     }
 }
 
+/// Turn over a slur in one of two voices that is as `shape_slur` makes it. Others keep the shape
+/// that somebody gave them.
+fn turn_over(score: &mut InterpretedScore, slur: Link, index: usize) -> bool {
+    let Some(o) = score.get(slur) else {
+        return false;
+    };
+    let ObjData::Slur(s) = &o.data else {
+        return false;
+    };
+    let (from, to) = (s.first_sync_l, s.last_sync_l);
+    let side = voice_side(score, s.voice, s.ext_header.staffn, from, to);
+    if s.tie || s.cross_staff != 0 || side.is_none() {
+        return false;
+    }
+    let key = o.header.first_sub_obj;
+    let Some(old) = score.slurs.get(&key).cloned() else {
+        return false;
+    };
+    let Some(up) = old.get(index).map(|s| s.seg.knot.v < 0) else {
+        return false;
+    };
+    shape(score, slur, Side::Up(up));
+    let points = |s: &ASlur| [s.seg.knot, s.seg.c0, s.seg.c1, s.end_knot].map(|p| (p.h, p.v));
+    let same = score.slurs[&key]
+        .iter()
+        .zip(&old)
+        .all(|(a, b)| points(a) == points(b));
+    if same {
+        shape(score, slur, Side::Up(!up));
+    } else {
+        score.slurs.insert(key, old);
+    }
+    same
+}
+
 /// `FlipSelSlur`: turn a slur, or one of a set of ties, over: its curve to the other side of
 /// the line between its ends, and the ends to the other side of the notes.
 pub fn flip(score: &mut InterpretedScore, slur: Link, index: usize) {
+    if turn_over(score, slur, index) {
+        return;
+    }
     let Some(ends) = ends_of(score, slur, index) else {
         return;
     };

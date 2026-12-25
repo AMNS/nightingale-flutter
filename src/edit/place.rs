@@ -829,12 +829,16 @@ pub fn slur_start(score: &InterpretedScore, p: PagePoint) -> Option<NoteRef> {
     found.filter(|n| is_sync(score, n.sync))
 }
 
-/// Whether a slur from this note curves up: if its stem goes down.
+/// Whether a slur from this note curves up: if its stem goes down, or, next to another voice on the
+/// staff, if it is in the upper one.
 pub fn slur_curves_up(score: &InterpretedScore, note: NoteRef) -> bool {
     let notes = notes_of(score, note.sync);
-    notes
-        .get(note.index)
-        .is_some_and(|n| find_stem_down(n, notes))
+    let Some(n) = notes.get(note.index) else {
+        return false;
+    };
+    let next = super::slurs::next_in_voice(score, note.sync, n.voice).unwrap_or(note.sync);
+    let side = super::slurs::voice_side(score, n.voice, n.header.staffn, note.sync, next);
+    side.unwrap_or_else(|| find_stem_down(n, notes))
 }
 
 /// `ValidSlurEndpt`: the sync nearest to `p` on the staff there, with nothing but

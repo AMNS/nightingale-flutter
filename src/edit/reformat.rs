@@ -1532,7 +1532,7 @@ fn finish_moving(
     let there: HashSet<Link> = score.walk().map(|o| o.index).collect();
     for slur in std::mem::take(&mut truncated.shaped) {
         if there.contains(&slur) {
-            super::slurs::shape_slur(score, slur);
+            super::slurs::reshape_slur(score, slur);
         }
     }
 }
@@ -1664,7 +1664,7 @@ pub fn reformat(
     let there: HashSet<Link> = score.walk().map(|o| o.index).collect();
     for slur in std::mem::take(&mut result.truncated.shaped) {
         if there.contains(&slur) {
-            super::slurs::shape_slur(score, slur);
+            super::slurs::reshape_slur(score, slur);
         }
     }
     Ok(result)

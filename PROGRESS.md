@@ -150,8 +150,10 @@ here is done, can't happen here (redrawing, Carbon, printing), or is about OG's 
 Wrong here too:
 - [x] Redundant time signatures pile up when reformatting (#91); hidden staves are shaded for
       duration problems (#179)
-- [ ] Slurs and ties curve the wrong way in two-voice notation, and pay no attention to notes
-      between their ends (#75, #141)
+- [x] Slurs and ties curve the wrong way in two-voice notation (#75), and turn over when a system
+      break splits or joins them (#141). New ones are on the side of their voice, slurs from stem
+      to stem and around the notes in between
+- [ ] Slurs of a voice that is alone on its staff pay no attention to notes between their ends (#75)
 - [ ] A septuplet of 16ths takes 476 ticks, not 480 (#149). Files of OG's have such times
 
 To try here:

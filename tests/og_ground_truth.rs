@@ -362,7 +362,7 @@ fn slur_shapes() {
                     plain[kind] += 1;
                     let (line, up) = ((a.seg.knot.v as i32).abs(), a.seg.knot.v < 0);
                     let made = (1..700).any(|n| {
-                        let (d0, d1) = control_points(8 * n, 0, line, tie, up);
+                        let (d0, d1) = control_points(8 * n, 0, line, tie, up, 0);
                         near(c0, d0, 2) && near(c1, d1, 2)
                     });
                     curves[kind] += made as i32;
