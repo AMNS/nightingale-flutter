@@ -1,212 +1,51 @@
-# Nightingale Testing Strategy
+# Testing
 
-## Philosophy
+## How much
 
-Testing serves two purposes:
-1. **Catch regressions** — ensure changes don't break existing functionality
-2. **Enable human review** — make it easy to visually verify rendering changes
+| Command | Takes | What it runs |
+|---|---|---|
+| `make test-small` | 10 s | The Rust tests that need no sample scores |
+| `make test` | 1 min | All Rust tests, the slowest with 14 scores that are unlike each other, and Flutter's widget tests |
+| `make test-large` | 5 min | All Rust tests with every sample score, and more random editing |
+| `make test-huge` | 15 min | 2,800 long sessions of random editing, for before a release |
+| `make ui-test` | 5 min | The app itself, with mouse and keys, on a virtual screen (Linux) |
+| `make coverage` | 10 min | How much of the code the tests run |
 
-We prioritize **human-in-the-loop visual review** over automated pixel-perfect regression, because music engraving is fundamentally a visual craft where "correct" is often a matter of judgment.
+The times are on two cores, without building. Pull requests get `make test`, the lints and the app's
+own tests. After a merge, `main` also gets every score, and the coverage for the badge in the
+README. That is drawn by CI and kept in the branch `badges`.
 
-## Inspiration: LilyPond's Regression Tests
+Tests that go through the sample scores are in modules whose names end in `_tests`, which is how
+`make test-small` leaves them out. `src/test_scores.rs` has the 14 scores.
 
-LilyPond's testing approach is exemplary: https://lilypond.org/doc/v2.23/input/regression/collated-files.html
+## Kinds of tests
 
-Each test is:
-- **Focused** — demonstrates one specific feature or edge case
-- **Minimal** — contains only what's needed to test that feature
-- **Visual** — rendered output is the primary artifact
-- **Documented** — includes explanation of what's being tested
+- **Editing** (`src/edit/*_tests.rs`): do something to real scores, and check that the music, the
+  structure and the drawing are what they should be. `contradictions`, `faults` and `bad_structure`
+  find what is wrong with a score.
+- **Random editing** (`src/edit/monkey_tests.rs`): any tool, any command, any answers. It says what
+  it did when something goes wrong, and `MONKEY=name:seed` does that again.
+- **Parity** (`src/edit/parity_tests.rs`): every command in the original's menus can be given, but
+  for those that it lists.
+- **Drawing** (`tests/ngl_all.rs`, `tests/notelist_all.rs`): all that is drawn, as a list of
+  commands, compared with `insta` snapshots.
+- **The original's output** (`tests/og_postscript.rs`, `tests/og_ground_truth.rs`): where symbols are,
+  compared with what Nightingale 5.6 printed.
+- **Files** (`tests/rebuild_roundtrip.rs`, `src/musicxml/*_tests.rs`, `src/midi/*_tests.rs`): what is
+  saved or exported comes back the same.
+- **The app** (`nightingale/test/`, `nightingale/integration_test/`): dialogs by themselves, and the
+  whole app. CI keeps pictures of the window ("app-pictures" among the artifacts of a run).
 
-We adopt this philosophy: tests should be **small, focused, and visual**.
+## After changing how things are drawn
 
-## Testing Architecture
-
-### Primary Review Tool: Flutter App
-
-The `nightingale/` Flutter app is the **ONLY visual review tool** for engraving changes:
-
-```bash
-cd nightingale
-flutter run -d macos
+```sh
+INSTA_UPDATE=always cargo test     # accept the new snapshots, once they are looked at
+./scripts/qa-compare-smart.sh      # pages before and after, in test-output/qa-compare/
 ```
 
-The app:
-- Loads all NGL and Notelist fixtures from `assets/scores/`
-- Renders them via Rust → RenderCommand stream → Flutter Canvas
-- Allows interactive panning/zooming for detailed inspection
-- **This is your source of truth for visual quality**
+Look at the scores in the app too (`make run`). What is right in engraving is for eyes to say.
 
-**Workflow (MANDATORY before committing rendering changes):**
-1. Make rendering change in Rust
-2. `flutter run` in `nightingale/`
-3. Browse ALL affected scores visually
-4. Check for collisions, spacing issues, missing elements
-5. If correct → commit
-6. If wrong → iterate
+## Adding a test
 
-**Never commit rendering changes without Flutter visual review.**
-
-### QA Compare: Before/After PDF Rendering Deltas
-
-For detailed before/after comparisons at the PDF level, use the QA Compare workflow:
-
-```bash
-# Smart mode: Shows deltas only for changed fixtures (fast)
-./scripts/qa-compare-smart.sh
-
-# Full mode: Comprehensive comparison of all fixtures
-./scripts/qa-compare-smart.sh --all
-```
-
-**Output:**
-- `test-output/qa-compare/report.txt` — Text summary of all changes
-- `test-output/qa-compare/before/*.png` — Before screenshots (150 DPI)
-- `test-output/qa-compare/after/*.png` — After screenshots (150 DPI)
-
-**Workflow:**
-1. Make rendering change in Rust
-2. Run QA Compare to identify PDF changes:
-   ```bash
-   ./scripts/qa-compare-smart.sh
-   ```
-3. Review before/after PNGs in `test-output/qa-compare/`
-4. If changes match expectations → commit
-5. If unexpected → iterate in Rust
-
-**Example output:**
-```
-Changed fixtures: 4
-
-✓ SAME        tc_02_minuet
-✓ SAME        tc_04_scales
-⚠ MODIFIED    tc_05_chord_accidentals      (accidental positioning refined)
-⚠ MODIFIED    grace_notes_test             (grace note offset scaling)
-
-Summary:
-  Total:    26 fixtures
-  Changed:  2 fixtures
-  Unchanged: 24 fixtures
-```**
-
-### Automated Test Suite
-
-Rust tests in `tests/` verify **structural correctness**, not pixel-perfect output:
-
-#### 1. Command Stream Tests (`ngl_all.rs`, `notelist_all.rs`)
-- Renders all fixtures to `CommandRenderer`
-- Snapshots the command stream with `insta`
-- Detects unexpected changes in drawing call sequences
-- **Purpose:** Catch unintended side effects in rendering logic
-
-#### 2. PDF Generation Tests (`ngl_all.rs`, `notelist_all.rs`)
-- Renders all fixtures to `PdfRenderer`
-- Verifies PDF generation doesn't panic
-- Checks for obviously broken output (e.g., zero-size pages)
-- **Purpose:** Ensure PDF output is valid and non-empty
-
-#### 3. Geometry Tests (`ngl_all.rs`, `notelist_all.rs`)
-- Validates basic sanity: stems point up/down, notes are on staff, etc.
-- **Purpose:** Catch gross positioning errors
-
-#### 4. Focused Feature Tests (future: `tests/focused/`)
-- Small, single-issue tests in LilyPond style
-- Each test demonstrates one specific rendering feature
-- E.g., `grace_notes_before_barline.nl`, `beam_across_rest.nl`, `ledger_lines_stem_collision.nl`
-- **Purpose:** Regression tests for specific bugs/features
-
-### 5. Roundtrip Visual Regression (`roundtrip_visual.rs`)
-- Renders all 26 NGL fixtures via BitmapRenderer, writes NGL, re-reads, re-renders
-- Compares original vs roundtrip bitmaps (must be 0% pixel difference)
-- Validates that the NGL writer preserves rendering fidelity
-- **Purpose:** Ensure save/load cycle is lossless
-
-### What We Don't Test
-
-- **Cross-validation against OG Nightingale** — implementation has diverged too far
-- **Exhaustive combinatorial coverage** — real-world scores provide better coverage
-
-## Test Data
-
-### Fixture Priorities
-
-1. **Notelist files** (`tests/notelist_examples/`) — simplest, most portable
-2. **NGL fixtures** (`tests/fixtures/`) — real Nightingale documents
-3. **Focused test cases** (future: `tests/focused/`) — minimal examples per issue
-
-### Adding New Tests
-
-When fixing a bug or adding a feature:
-
-1. **Create a minimal Notelist file** demonstrating the issue
-   - Place in `tests/notelist_examples/`
-   - Name clearly: `bug_123_grace_note_collision.nl`
-   - Add a comment at the top explaining what's being tested
-
-2. **Add to Flutter app assets** (optional, for visual review)
-   - Copy to `nightingale/assets/scores/`
-   - Add entry in `nightingale/lib/main.dart` `_bundledScores` list
-
-3. **Run automated tests** to verify the fix doesn't break other things
-   ```bash
-   cargo test --test ngl_all
-   cargo test --test notelist_all
-   ```
-
-## Running Tests
-
-### Full test suite (structural validation only)
-```bash
-cargo test
-```
-
-### Update command stream snapshots after intentional changes
-```bash
-INSTA_UPDATE=always cargo test
-```
-
-### Run tests for a specific fixture
-```bash
-cargo test --test ngl_all test_all_ngl_regression_snapshots -- 01_me_and_lucy --nocapture
-```
-
-### Visual review (human inspection)
-```bash
-cd nightingale
-flutter run -d macos
-```
-
-## CI/CD
-
-The pre-commit hook runs the full test suite. Don't run `cargo test --all` manually before committing — the hook already does it.
-
-CI should:
-1. Run `cargo test` (structural validation + roundtrip visual regression)
-2. Run `cargo clippy` and `cargo fmt --check`
-
-## Principles
-
-1. **Tests should enable change, not prevent it** — brittle tests that break on every rendering tweak are worse than no tests.
-
-2. **Visual review is king** — automated tests catch gross errors; human eyes verify correct engraving.
-
-3. **Real-world scores beat synthetic tests** — Geoff's 17 songs and the classical repertoire Notelists provide better coverage than hand-crafted edge cases.
-
-4. **One test per issue** — when you fix a bug, add a minimal test demonstrating that specific bug, LilyPond-style.
-
-5. **Delete tests that don't pull their weight** — if a test is flaky, unclear, or redundant, remove it.
-
-## Current Stats
-
-| Metric | Value |
-|--------|-------|
-| Total tests | 408 (399 passed + 9 ignored) |
-| Test files | 11 (.rs files under tests/) |
-| Test fixtures | 26 NGL + 41 Notelist + 55 MusicXML |
-| Insta snapshots | 87 |
-
-## The app itself
-
-`nightingale/integration_test/` starts the real app with the real engine, and uses its menus,
-mouse and keys. CI runs it on a virtual screen and keeps pictures of the window ("app-pictures"
-among the artifacts of a run). To run it on Linux: `make ui-test`.
+A bug gets a test that fails without the fix. If it takes a certain kind of score, add the smallest
+one that has it to `tests/notelist_examples/`.

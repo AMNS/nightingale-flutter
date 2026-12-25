@@ -1,5 +1,7 @@
 # Nightingale Flutter
 
+[![Coverage](https://raw.githubusercontent.com/AMNS/nightingale-flutter/badges/coverage.svg)](TESTING.md)
+
 **Nightingale reborn in the 21st century: a faithful cross-platform port of the classic Mac music notation app.**
 
 Nightingale is a music notation editor for the Mac, developed from 1988 through
@@ -80,14 +82,10 @@ All implement the `MusicRenderer` trait:
 ### Build & test
 
 ```sh
-# Run all tests (fast — ~30s, skips slow bitmap regression)
-cargo test
-
-# Run with visual regression tests (slow — ~3min, generates/compares 491 PNGs)
-cargo test --features visual-regression
-
-# With every sample score. The slowest tests use only some otherwise (src/test_scores.rs)
-ALL_SCORES=1 cargo test
+make test-small   # 10 s: what needs no sample scores
+make test         # 1 min: the usual
+make test-large   # 5 min: with every sample score
+make test-huge    # 15 min: thousands of random edits, for before a release
 
 # Run a specific test
 cargo test test_ngl_capital_regiment_march
@@ -183,19 +181,9 @@ When in doubt about the intended behavior, read the OG C source
 
 ---
 
-## Testing Strategy
+## Testing
 
-| Test suite | File | What it covers |
-|------------|------|----------------|
-| Unit tests | `src/**/*.rs` | Individual functions (spacing math, glyph mapping, etc.) |
-| NGL integration | `tests/ngl_all.rs` | Read + render all 17 .ngl fixtures |
-| Notelist integration | `tests/notelist_all.rs` | Parse + render all 41 .nl fixtures |
-| Visual regression | (both, `--features visual-regression`) | Pixel-diff against 491 golden PNGs |
-| OG comparison | `tests/og_comparison.rs` | Side-by-side vs original Nightingale output |
-| Cross-validation | `tests/cross_validate.rs` | Consistency checks across formats |
-
-Golden bitmaps live in `tests/golden_bitmaps/`. Update them intentionally with
-`REGENERATE_REFS=1`; the diff check in the pre-commit hook will catch accidental changes.
+See `TESTING.md`.
 
 ---
 

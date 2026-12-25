@@ -15,7 +15,7 @@ PODS := $(APP)/macos/Pods/Manifest.lock
 # The version that pubspec.yaml pins.
 FRB := $(shell sed -n 's/^  flutter_rust_bridge: *//p' $(APP)/pubspec.yaml)
 
-.PHONY: licenses test-all run run-release build package fresh-pods bindings codegen-tool test ui-test coverage check clean help
+.PHONY: licenses test-small test-large test-huge run run-release build package fresh-pods bindings codegen-tool test ui-test coverage check clean help
 
 run: $(BINDINGS) fresh-pods  ## Run the app, with the samples and tools for developers
 	cd $(APP) && flutter run -d $(DEVICE)
@@ -62,12 +62,19 @@ codegen-tool:
 	@flutter_rust_bridge_codegen --version 2>/dev/null | grep -qF ' $(FRB)' || \
 	  cargo install flutter_rust_bridge_codegen --version $(FRB) --locked
 
-test: $(BINDINGS)  ## Run the Rust and Flutter tests
+# TESTING.md says what is in each.
+test-small:  ## Run the tests that need no sample scores (10 s)
+	cargo test --lib -- --skip _tests::
+
+test: $(BINDINGS)  ## Run the Rust and Flutter tests (1 min)
 	cargo test --all
 	cd $(APP) && flutter test
 
-test-all:  ## Run the Rust tests with every sample score, which takes longer
-	ALL_SCORES=1 cargo test --all
+test-large:  ## Run the Rust tests with every sample score, and more random editing (5 min)
+	ALL_SCORES=1 MONKEYS=10 cargo test --all
+
+test-huge:  ## Edit the sample scores at random 2,800 times, for before a release (15 min)
+	MONKEYS=200 MONKEY_STEPS=80 cargo test --release --lib monkeys -- --nocapture
 
 ui-test: $(BINDINGS)  ## Try the app itself with the mouse and keys (Linux; needs xvfb)
 	cd $(APP) && xvfb-run -a -s "-screen 0 1400x1000x24" flutter test integration_test -d linux

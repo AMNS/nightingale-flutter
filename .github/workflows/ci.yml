@@ -244,6 +244,13 @@ jobs:
       - name: What the tests run
         run: ../scripts/coverage-summary.sh "Flutter" coverage/widgets.info coverage/app.info
 
+      - name: Upload what the tests run
+        uses: actions/upload-artifact@v4
+        with:
+          name: coverage-flutter
+          path: nightingale/coverage/*.info
+          retention-days: 30
+
       - name: Upload pictures of the app
         if: always()
         uses: actions/upload-artifact@v4
@@ -257,3 +264,33 @@ jobs:
       - name: flutter build linux
         if: github.event_name != 'pull_request'
         run: flutter build linux --release
+
+  # ─── The badge in README.md ────────────────────────────────────────────────
+  # In a branch of its own, `badges`, so that it needs no service.
+  badge:
+    name: Coverage badge
+    if: github.ref == 'refs/heads/main'
+    needs: [coverage, flutter]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: coverage-*
+          path: measured
+
+      - name: Draw it and keep it
+        run: |
+          mkdir badge
+          scripts/coverage-badge.sh badge/coverage.svg $(find measured -name '*.info')
+          cd badge
+          git init -q -b badges
+          git add coverage.svg
+          git -c user.name='github-actions[bot]' \
+            -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
+            commit -q -m "Coverage of ${GITHUB_SHA}"
+          git push -q --force "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" badges
