@@ -338,3 +338,35 @@ fn parts_have_all_tempo_marks_and_their_own_staff_size() {
         assert!(faults(&new).is_empty(), "{:?}", faults(&new));
     }
 }
+
+/// #60: "a check for instruments that come in after a long rest without a dynamic mark"
+#[test]
+fn score_info_tells_entrances_without_a_dynamic() {
+    // The first part plays all the time, and the second only in the measures that are told.
+    let with = |second: &[i32], dynamics: &[i32]| {
+        let mut text = String::new();
+        for bar in 0..12 {
+            let time = 1920 * bar;
+            if bar == 0 {
+                text += "D stf=1 dType=8\n";
+            }
+            if dynamics.contains(&bar) {
+                text += "D stf=2 dType=8\n";
+            }
+            text += &note(time, 1, 2);
+            if second.contains(&bar) {
+                text += &note(time, 2, 2);
+            }
+            if bar < 11 {
+                text += &format!("/ t={} type=1\n", time + 1920);
+            }
+        }
+        super::fill::entries_without_dynamic(open(&text).score())
+    };
+    // Four measures of rest are many, and three aren't.
+    assert_eq!(with(&[0, 4, 9], &[0]), [(2, 10)]);
+    assert_eq!(with(&[0, 4, 9], &[0, 9]), []);
+    // The start counts too, but not a dynamic from before the rest.
+    assert_eq!(with(&[5], &[]), [(2, 6)]);
+    assert_eq!(with(&[0, 11], &[0]), [(2, 12)]);
+}

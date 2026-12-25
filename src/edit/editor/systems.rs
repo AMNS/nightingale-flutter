@@ -512,18 +512,18 @@ impl Editor {
         let page = place::page_of(self.score(), from);
         let mut score = self.score().clone();
         let filled = fill::fill_empty(&mut score, from, to).map_err(|e| self.alert_of(e))?;
-        let note = match filled.other_staff {
-            true => {
-                "Nightingale left one or more empty measures unfilled because the default voice \
-                 was on another staff."
-            }
-            false => "",
+        // OG doesn't say how many.
+        let mut note = match filled.count {
+            0 => "There were no empty measures to fill.".to_string(),
+            1 => "Added 1 whole-measure rest.".into(),
+            n => format!("Added {n} whole-measure rests."),
         };
+        if filled.other_staff {
+            note += " Nightingale left one or more empty measures unfilled because the default \
+                     voice was on another staff.";
+        }
         if filled.count == 0 {
-            return Ok(Done {
-                page: None,
-                note: note.into(),
-            });
+            return Ok(Done { page: None, note });
         }
         let selected = std::mem::take(&mut self.selected);
         self.replace(score, page)?;
@@ -531,7 +531,7 @@ impl Editor {
         self.selected = selected;
         Ok(Done {
             page: Some(page),
-            note: note.into(),
+            note,
         })
     }
 

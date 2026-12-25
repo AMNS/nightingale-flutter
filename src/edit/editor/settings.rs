@@ -412,6 +412,7 @@ impl Editor {
             .collect();
         let empty = fill::empty_places(score);
         let outside = pitches::out_of_range(score);
+        let quiet = fill::entries_without_dynamic(score);
         // CountUnjustifiedSystems
         let off = |s: &&Link| {
             let factor = crate::respace::just_factor(score, **s).map_or(1.0, |f| f.0);
@@ -468,6 +469,15 @@ impl Editor {
                     crate::edit::place::page_of(score, first) as i16 + score.first_page_number
                 ),
                 None => "All systems are right justified.".into(),
+            },
+            match quiet.first() {
+                Some((part, number)) => format!(
+                    "{} without a dynamic after {} or more measures (first: {}, measure {number}).",
+                    count(quiet.len(), "entrance"),
+                    fill::LONG_REST,
+                    self.short_part_name(*part),
+                ),
+                None => "All entrances after long rests have a dynamic.".into(),
             },
         ];
         let form = Form::new("Score Information");

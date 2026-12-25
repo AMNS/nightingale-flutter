@@ -252,6 +252,7 @@ fn empty_measures_are_filled_once() {
     };
     let made = rests(&e);
     assert!(made >= 2);
+    assert_eq!(done.note, format!("Added {made} whole-measure rests."));
     let done = e.submit(code::FILL_EMPTY, &form.answers()).unwrap();
     assert_eq!((done.page, rests(&e)), (None, made));
     assert!(e

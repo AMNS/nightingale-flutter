@@ -46,6 +46,67 @@ pub fn empty_places(score: &InterpretedScore) -> Vec<(i8, i16)> {
     found
 }
 
+/// How many measures of rest are many for `entries_without_dynamic`
+pub const LONG_REST: i32 = 4;
+
+/// The parts that come in after a long rest, or for the first time, without a dynamic, and the
+/// numbers of the measures: OG hasn't got this, but Don Byrd wanted Score Info to tell it.
+pub fn entries_without_dynamic(score: &InterpretedScore) -> Vec<(usize, i16)> {
+    /// Of a part, since it last had a note
+    #[derive(Clone, Copy)]
+    struct Since {
+        /// The measure of that note, counted with those in multibar rests
+        measure: i32,
+        dynamic: bool,
+    }
+    let part_of = |staffn| super::clipboard::part_of(score, staffn);
+    let start = Since {
+        // The start counts as a long rest.
+        measure: -LONG_REST - 1,
+        dynamic: false,
+    };
+    let mut parts = vec![start; score.part_infos.len()];
+    let mut found = Vec::new();
+    let (mut measure, mut number) = (0, 0);
+    for o in score.walk() {
+        let key = o.header.first_sub_obj;
+        match &o.data {
+            ObjData::Measure(m) if m.fake_meas == 0 => {
+                measure += 1;
+                let subs = score.measures.get(&key).and_then(|m| m.first());
+                number = subs.map_or(number, |m| m.measure_num + score.first_mn_number);
+            }
+            ObjData::Dynamic(_) => {
+                for d in score.dynamics.get(&key).into_iter().flatten() {
+                    if let Some(p) = parts.get_mut(part_of(d.header.staffn)) {
+                        p.dynamic = true;
+                    }
+                }
+            }
+            ObjData::Sync(_) => {
+                let notes = score.get_notes(key);
+                for n in notes.iter().filter(|n| !n.rest) {
+                    let part = part_of(n.header.staffn);
+                    let Some(p) = parts.get_mut(part) else {
+                        continue;
+                    };
+                    if measure - p.measure > LONG_REST && !p.dynamic {
+                        found.push((part, number));
+                    }
+                    *p = Since {
+                        measure,
+                        dynamic: false,
+                    };
+                }
+                let long = notes.first().filter(|n| n.rest && n.header.sub_type < -1);
+                measure += long.map_or(0, |n| -n.header.sub_type as i32 - 1);
+            }
+            _ => {}
+        }
+    }
+    found
+}
+
 /// `FillEmptyMeas`: put whole-measure rests in the staves with nothing on them, in the
 /// measures from `first` to `last`.
 pub fn fill_empty(
