@@ -543,9 +543,11 @@ fn symbols_are_as_big_as_og_drew_them() {
     assert!(failed.is_empty(), "{}", failed.join("\n"));
 }
 
-/// Texts that OG printed: the size, the place, and what it says. Musical ones aren't here.
-fn og_texts(text: &str) -> Vec<(usize, String, [f32; 3])> {
+/// Texts that OG printed: the page, what it says, the size and the place, and the font. Musical
+/// ones aren't here.
+fn og_texts(text: &str) -> Vec<(usize, String, [f32; 3], String)> {
     let (mut page, mut started, mut music, mut size) = (0, false, false, 0.0);
+    let mut font = String::new();
     let mut texts = Vec::new();
     for line in text.lines() {
         if line.starts_with("%%Page:") {
@@ -556,7 +558,9 @@ fn og_texts(text: &str) -> Vec<(usize, String, [f32; 3])> {
         match op {
             "NF" => {
                 music = line.contains("Briard");
-                let of = line.split_whitespace().nth(1);
+                let mut of = line.split_whitespace();
+                font = of.next().unwrap_or("").trim_start_matches('/').into();
+                let of = of.next();
                 size = of.and_then(|n| n.parse().ok()).unwrap_or(0.0);
             }
             "MF" => music = true,
@@ -567,7 +571,7 @@ fn og_texts(text: &str) -> Vec<(usize, String, [f32; 3])> {
                 let n = numbers(rest);
                 if let (true, [x, y, ..]) = (chars.is_ascii() && !chars.is_empty(), &n[..]) {
                     let text = String::from_utf8(chars).unwrap();
-                    texts.push((page, text, [size, x / 16.0, y / 16.0]));
+                    texts.push((page, text, [size, x / 16.0, y / 16.0], font.clone()));
                 }
             }
             _ if line.ends_with("SQW") => music = true,
@@ -577,7 +581,7 @@ fn og_texts(text: &str) -> Vec<(usize, String, [f32; 3])> {
     texts
 }
 
-/// Texts are as large as OG's and in the same places. Metronome marks are smaller since 6.0, and
+/// Texts are as large as OG's, in the same fonts and in the same places. Metronome marks are smaller since 6.0, and
 /// a little more to the right. What is centred can be off by a point, for want of Verdana.
 #[test]
 fn texts_are_as_og_drew_them() {
@@ -595,19 +599,26 @@ fn texts_are_as_og_drew_them() {
                     started = true;
                 }
                 RenderCommand::TextString { x, y, text, font } => {
-                    ours.push((page, text.clone(), [font.size, *x, *y]))
+                    let name = match &*font.name {
+                        "Times New Roman" if font.italic => "Times-Italic",
+                        "Times New Roman" => "Times-Roman",
+                        name => name,
+                    };
+                    ours.push((page, text.clone(), [font.size, *x, *y], name.to_string()))
                 }
                 _ => {}
             }
         }
         // Their measure numbers were turned off after they were printed.
         let numbered = !["wedding_03_bride", "wedding_04_short_cue"].contains(&name.as_str());
-        for (page, text, at) in og {
+        for (page, text, at, font) in og {
             if !numbered && text.parse::<u8>().is_ok() {
                 continue;
             }
             let far = |b: &[f32; 3]| (at[1] - b[1]).abs() + (at[2] - b[2]).abs();
-            let same = ours.iter().filter(|o| o.0 == page && o.1 == text);
+            let font = font.replace("ArialMT", "Helvetica");
+            let same = ours.iter();
+            let same = same.filter(|o| o.0 == page && o.1 == text && o.3 == font);
             let near = same.map(|o| o.2).min_by(|a, b| far(a).total_cmp(&far(b)));
             let metronome = text.starts_with(" = ");
             let fine = near.is_some_and(|n| match metronome {
@@ -617,7 +628,7 @@ fn texts_are_as_og_drew_them() {
             all += 1;
             if !fine {
                 wrong.push(format!(
-                    "{name}, page {page}: {text:?} at {at:?}, ours {near:?}"
+                    "{name}, page {page}: {text:?} in {font} at {at:?}, ours {near:?}"
                 ));
             }
         }
