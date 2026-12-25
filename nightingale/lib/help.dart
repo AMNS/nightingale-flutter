@@ -61,6 +61,9 @@ class _HelpBoxState extends State<HelpBox> {
     if (_scroll.hasClients) _scroll.jumpTo(0);
   }
 
+  /// The key for the arrow has no character to show.
+  static bool _isEnter(String key) => key.isNotEmpty && key.codeUnitAt(0) < 32;
+
   Widget _palette() {
     final small = Theme.of(context).textTheme.bodySmall;
     return Wrap(
@@ -77,11 +80,16 @@ class _HelpBoxState extends State<HelpBox> {
                 SizedBox(
                   width: 18,
                   child: Text(
-                    key,
+                    _isEnter(key) ? '' : key,
                     style: const TextStyle(fontWeight: FontWeight.bold),
                   ),
                 ),
-                Expanded(child: Text(tool.name, style: small)),
+                Expanded(
+                  child: Text(
+                    _isEnter(key) ? '${tool.name} (Enter)' : tool.name,
+                    style: small,
+                  ),
+                ),
               ],
             ),
           ),
