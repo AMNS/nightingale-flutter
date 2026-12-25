@@ -336,6 +336,14 @@ fn changes_stay_when_the_system_they_were_in_is_cleared() {
                 Vec::<String>::new(),
                 "{name} L{system}"
             );
+            // Signs before the system that begins with the changes stop there.
+            let first = new.walk().find(|o| matches!(o.data, ObjData::Sync(_)));
+            let place = SignPlace::Before(first.unwrap().index);
+            let mut other = new.clone();
+            insert_clef(&mut other, place, 1, 6).unwrap();
+            insert_key_sig(&mut other, place, None, -2).unwrap();
+            let wrong = contradictions(&other);
+            assert!(wrong.is_empty(), "{name} L{system}: {:?}", &wrong[..1]);
             let had = signs(&new);
             // As many measures as fit, so that systems are joined
             let how = Reformat {
