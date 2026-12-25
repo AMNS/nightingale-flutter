@@ -472,6 +472,23 @@ pub fn insert_line(
     Ok(())
 }
 
+/// A line from one place on a staff to another, both from the syncs they are attached to and
+/// the top of the staff, in DDIST
+pub(crate) fn insert_stroke(
+    score: &mut InterpretedScore,
+    (staffn, voice): (i8, i8),
+    [from, to]: [Link; 2],
+    [(x1, y1), (x2, y2)]: [(Ddist, Ddist); 2],
+) {
+    let link = insert_graphic(score, from, GraphicType::GrDraw, (from, staffn, voice), 0);
+    if let Some((g, x, y)) = graphic_mut(score, link) {
+        (*x, *y) = (x1, y1);
+        (g.info, g.info2) = (x2, y2);
+        g.gu_thickness = LINE_WIDTH;
+        g.last_obj = to;
+    }
+}
+
 pub fn insert_ending(score: &mut InterpretedScore, new: NewEnding) -> Result<(), EditError> {
     let ctx = context(score, new.first, new.staffn);
     let xd = new.first_x - score.sys_rel_xd(new.first) as Ddist;

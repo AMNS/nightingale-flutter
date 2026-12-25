@@ -356,7 +356,8 @@ fn a_quartet_looks_like_its_file() {
     let score = editor.score();
 
     // The distance between staves is said for all of them at once.
-    let staves = score.staffs.values().next().unwrap();
+    let staves = score.walk().find(|o| matches!(o.data, ObjData::Staff(_)));
+    let staves = &score.staffs[&staves.unwrap().header.first_sub_obj];
     let gap = staves[1].staff_top - staves[0].staff_top - staves[0].staff_height;
     let gap = gap as f32 / staves[0].staff_height as f32;
     assert!((gap - 93.0 / 40.0).abs() < 0.05, "{gap}");
@@ -392,4 +393,58 @@ fn a_quartet_looks_like_its_file() {
         tuplets += 1;
     }
     assert!(tuplets > 100, "{tuplets}");
+}
+
+/// Lines are where the file has them, `glissando`s go from note to note, and what OG has no
+/// lines for is said to be lost.
+#[test]
+fn lines_and_measure_numbers() {
+    let line = |what: &str, y: i32, end: &str| {
+        format!(
+            "<direction><direction-type><bracket type=\"{what}\" number=\"1\" \
+             default-y=\"{y}\" line-end=\"{end}\"/></direction-type></direction>"
+        )
+    };
+    let gliss =
+        |what: &str| format!("<notations><glissando type=\"{what}\" number=\"1\"/></notations>");
+    let xml = one_part(&format!(
+        "<print><measure-numbering>measure</measure-numbering></print>{}{}{}{}{}{}",
+        line("start", 20, "none"),
+        note("C5", 480, "quarter", ""),
+        line("stop", 10, "none"),
+        note("D5", 480, "quarter", ""),
+        note("E5", 480, "quarter", &gliss("start")),
+        note("G4", 480, "quarter", &gliss("stop")),
+    ));
+    let (editor, lost) = open(&xml);
+    assert_eq!(lost, "");
+    assert_eq!(editor.score().number_meas, 1);
+    // Whether each is between two notes, and how high its ends are, in half-spaces
+    let lines = |score: &InterpretedScore| {
+        let staff = score.walk().find(|o| matches!(o.data, ObjData::Staff(_)));
+        let half = score.staffs[&staff.unwrap().header.first_sub_obj][0].staff_height / 8;
+        let all = score.walk().filter_map(|o| match &o.data {
+            ObjData::Graphic(g) if g.graphic_type == GraphicType::GrDraw as i8 => Some((
+                g.first_obj != g.last_obj,
+                o.header.yd / half,
+                g.info2 / half,
+            )),
+            _ => None,
+        });
+        all.collect::<Vec<_>>()
+    };
+    let found = lines(editor.score());
+    // From above the staff down a little; then from E to G
+    assert_eq!(found, [(true, -4, -2), (true, 1, 6)]);
+    // They are exported, and come back.
+    let (again, _) = open(&export_musicxml(editor.score()));
+    assert_eq!(lines(again.score()), found);
+
+    let hooked = one_part(&format!(
+        "{}{}{}",
+        line("start", 20, "down"),
+        note("C5", 1920, "whole", ""),
+        line("stop", 20, "down"),
+    ));
+    assert!(open(&hooked).1.contains("dashed or hooked lines (1)"));
 }
