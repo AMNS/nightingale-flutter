@@ -321,7 +321,10 @@ fn multibar_rests(score: &mut InterpretedScore, staves: i8) -> Result<(), EditEr
             }
             ObjData::Sync(_) => {
                 let notes = score.get_notes(*key);
-                let rest = notes.iter().all(|n| n.header.sub_type == WHOLE_MEASURE);
+                // One with a fermata stays on its own. OG makes it a part of the long one.
+                let mut notes = notes.iter();
+                let rest =
+                    notes.all(|n| n.header.sub_type == WHOLE_MEASURE && n.first_mod == NILINK);
                 interrupted = !rest;
                 if rest && possible {
                     match &mut now {
