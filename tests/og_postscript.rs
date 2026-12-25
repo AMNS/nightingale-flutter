@@ -474,7 +474,7 @@ fn notes_dragged_there_and_back_are_as_og_drew_them() {
 /// points. OG printed in Briard here, which has the measurements of Sonata.
 #[test]
 fn symbols_are_as_big_as_og_drew_them() {
-    let boxes = std::fs::read_to_string("tests/og_reference/sonata_boxes.txt").unwrap();
+    let boxes = std::fs::read_to_string("src/sonata_boxes.txt").unwrap();
     let boxes = boxes.lines().filter(|l| !l.starts_with('#')).map(numbers);
     let mut sonata: BTreeMap<u32, [f32; 2]> = BTreeMap::new();
     for b in boxes {

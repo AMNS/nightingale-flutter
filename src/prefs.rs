@@ -220,6 +220,8 @@ pub struct Preferences {
     pub time_signature: [i32; 2],
     /// `config.defaultRastral`
     pub staff_size: i32,
+    /// The music font, by its name in `music_font::choices`. OG has one for each score.
+    pub music_font: String,
     /// `config.makeBackup`
     pub backup: bool,
     pub line_widths: LineWidths,
@@ -241,6 +243,7 @@ impl Default for Preferences {
             first_page_margin: 36,
             time_signature: [4, 4],
             staff_size: 5,
+            music_font: "Briard".into(),
             backup: false,
             line_widths: LineWidths::default(),
             engraving: Engraving::default(),
@@ -297,6 +300,12 @@ pub fn set(new: Preferences) -> Result<(), String> {
         std::fs::create_dir_all(folder).map_err(|e| format!("Can't keep the preferences: {e}"))?;
     }
     crate::edit::editor::write_file(&path, text.as_bytes())
+}
+
+/// The folder for the user's own music fonts, beside the preferences
+pub fn fonts_folder() -> Option<PathBuf> {
+    let place = PLACE.read().unwrap_or_else(|e| e.into_inner());
+    Some(place.as_ref()?.parent()?.join("Fonts"))
 }
 
 /// Where applications keep such files

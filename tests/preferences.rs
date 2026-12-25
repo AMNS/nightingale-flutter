@@ -4,8 +4,10 @@
 use nightingale_core::edit::editor::{save_file, Editor};
 use nightingale_core::edit::master::Master;
 use nightingale_core::midi::export::dynamic_to_velocity;
+use nightingale_core::music_font::{self, kind_of, Kind};
 use nightingale_core::ngl::interpret::ObjData;
 use nightingale_core::prefs::{self, Preferences};
+use std::path::Path;
 
 const PREFERENCES: i32 = 225;
 const DYNAMICS: i32 = 818;
@@ -30,6 +32,34 @@ fn preferences_are_kept_and_used() {
         assert_eq!(prefs::get(), Preferences::default(), "{code}");
     }
     assert!(!e.is_changed());
+
+    // Briard, with Bravura for what it doesn't have; the user's own fonts, if they are for music
+    let ours = Path::new("assets/fonts");
+    let kinds = || {
+        let fonts = music_font::chosen(ours).into_iter();
+        fonts.map(|f| kind_of(&f).unwrap()).collect::<Vec<_>>()
+    };
+    assert_eq!(kinds(), [Kind::Sonata, Kind::Smufl]);
+    let own = dir.join("in/Fonts");
+    std::fs::create_dir_all(&own).unwrap();
+    std::fs::copy(ours.join("Bravura.otf"), own.join("Mine.otf")).unwrap();
+    std::fs::copy(ours.join("LiberationSans-Bold.ttf"), own.join("Text.ttf")).unwrap();
+    assert_eq!(music_font::choices(), ["Briard", "Bravura", "Mine"]);
+    let mut answers = e.form(PREFERENCES).unwrap().answers();
+    answers[20] = "2".into();
+    e.submit(PREFERENCES, &answers).unwrap();
+    assert_eq!(
+        (prefs::get().music_font.as_str(), kinds()),
+        ("Mine", vec![Kind::Smufl])
+    );
+    std::fs::remove_dir_all(&own).unwrap();
+    assert_eq!(
+        kinds(),
+        [Kind::Sonata, Kind::Smufl],
+        "gone, so Briard again"
+    );
+    answers[20] = "0".into();
+    e.submit(PREFERENCES, &answers).unwrap();
     let plain = Editor::new_score().unwrap();
 
     let mut answers = e.form(PREFERENCES).unwrap().answers();
@@ -58,13 +88,13 @@ fn preferences_are_kept_and_used() {
         let mut answers = e.form(PREFERENCES).unwrap().answers();
         assert_eq!(
             answers[9..],
-            ["30", "14", "10", "12", "11", "25", "12", "4", "110", "60", "120", "0", "1"]
+            ["30", "14", "10", "12", "11", "25", "12", "4", "110", "60", "120", "0", "0", "1"]
         );
         answers[10] = "0".into();
         assert!(e.submit(PREFERENCES, &answers).is_err());
         answers[10] = "20".into();
         answers[17..20].clone_from_slice(&["90", "50", "100"].map(String::from));
-        answers[21] = "3".into();
+        answers[22] = "3".into();
         e.submit(PREFERENCES, &answers).unwrap();
         let g = prefs::get().engraving;
         let sizes = (g.tuplet_numbers, g.tuplet_colon, g.octave_numbers);

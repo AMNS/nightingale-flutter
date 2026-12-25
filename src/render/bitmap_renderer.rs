@@ -20,6 +20,7 @@ use tiny_skia::{
 
 use super::types::{BarLineType, Color, MusicGlyph, Point, RenderRect, TextFont};
 use super::MusicRenderer;
+use crate::music_font::{self, Kind};
 
 // ── Font outline → tiny-skia path conversion ────────────────────────────
 
@@ -111,6 +112,21 @@ impl LoadedFont {
         })
     }
 
+    /// A font of Sonata's kind, by the Mac's characters
+    fn load_mac(data: Vec<u8>) -> Option<Self> {
+        let face = ttf_parser::Face::parse(&data, 0).ok()?;
+        let glyphs = (0x20..=0xFFu8).filter_map(|c| Some((c, music_font::mac_glyph(&face, c)?)));
+        let glyphs: Vec<_> = glyphs.collect();
+        let width = |g| face.glyph_hor_advance(g).unwrap_or(0);
+        Some(Self {
+            cmap: glyphs.iter().map(|(c, g)| (*c as u32, g.0)).collect(),
+            advance_widths: glyphs.iter().map(|(_, g)| (g.0, width(*g))).collect(),
+            units_per_em: face.units_per_em(),
+            glyph_cache: HashMap::new(),
+            data,
+        })
+    }
+
     /// Get or cache the glyph outline path (in font design units, Y-up).
     fn get_glyph_path(&mut self, glyph_id: u16) -> Option<tiny_skia::Path> {
         if let Some(cached) = self.glyph_cache.get(&glyph_id) {
@@ -134,6 +150,12 @@ impl LoadedFont {
     /// Get the horizontal advance width for a glyph, in font design units.
     fn advance_width(&self, glyph_id: u16) -> u16 {
         self.advance_widths.get(&glyph_id).copied().unwrap_or(0)
+    }
+
+    /// How wide a character is, for a font of one point
+    fn width_of(&self, codepoint: u32) -> f32 {
+        let glyph = self.glyph_id(codepoint).unwrap_or(0);
+        self.advance_width(glyph) as f32 / self.units_per_em as f32
     }
 
     /// Look up glyph ID for a Unicode codepoint.
@@ -233,13 +255,10 @@ pub struct BitmapRenderer {
 /// renderer.
 #[derive(Default)]
 pub struct Fonts {
-    /// Music font (Bravura or other SMuFL font).
+    /// SMuFL font, such as Bravura: for all symbols, or for those that the other doesn't have
     music: Option<LoadedFont>,
-    /// Sonata legacy music font (optional; used for OG comparison).
+    /// Font of Sonata's kind, such as Briard, by the Mac's characters
     sonata: Option<LoadedFont>,
-    /// Reverse mapping: SMuFL code point → Sonata char code.
-    /// Built when Sonata font is loaded, used to intercept Smufl glyphs.
-    smufl_to_sonata: HashMap<u32, u32>,
     /// Text fonts keyed by role: "sans", "sans-bold", "serif-italic", etc.
     text: HashMap<String, LoadedFont>,
 }
@@ -294,56 +313,27 @@ impl BitmapRenderer {
         self.fonts
     }
 
-    /// Load a SMuFL-compatible music font (e.g. Bravura.otf).
+    /// Load a music font of either kind. With one of each, what the one of Sonata's kind has is
+    /// drawn with it, and the rest with the other.
     pub fn load_music_font(&mut self, data: Vec<u8>) -> bool {
-        // Scan SMuFL Private Use Area (U+E000..U+F8FF)
-        if let Some(font) = LoadedFont::load(data, std::slice::from_ref(&(0xE000..=0xF8FF))) {
-            self.fonts.music = Some(font);
-            true
-        } else {
-            false
+        let kind = music_font::kind_of(&data);
+        let font = match kind {
+            Some(Kind::Smufl) => LoadedFont::load(data, std::slice::from_ref(&(0xE000..=0xF8FF))),
+            Some(Kind::Sonata) => LoadedFont::load_mac(data),
+            None => None,
+        };
+        let is_font = font.is_some();
+        match kind {
+            Some(Kind::Sonata) => self.fonts.sonata = font,
+            _ => self.fonts.music = font,
         }
+        is_font
     }
 
     /// Load a music font from a file path.
     pub fn load_music_font_file(&mut self, path: &Path) -> bool {
         if let Ok(data) = std::fs::read(path) {
             self.load_music_font(data)
-        } else {
-            false
-        }
-    }
-
-    /// Load the Sonata legacy music font for OG comparison.
-    ///
-    /// When loaded, `music_char()` will prefer Sonata over Bravura/SMuFL:
-    /// incoming `MusicGlyph::Smufl(cp)` code points are reverse-mapped to
-    /// Sonata character codes and rendered from this font.
-    ///
-    /// The reverse mapping is built from `draw_utils::sonata_char_to_smufl()`.
-    pub fn load_sonata_font(&mut self, data: Vec<u8>) -> bool {
-        use crate::draw::draw_utils::sonata_char_to_smufl;
-
-        // Sonata glyphs live at regular character positions (0x20..0xFF)
-        if let Some(font) = LoadedFont::load(data, std::slice::from_ref(&(0x20..=0xFF))) {
-            // Build reverse mapping: SMuFL code point → Sonata char code
-            let mut rev = HashMap::new();
-            for sonata_ch in 0x20u8..=0xFF {
-                if let Some(smufl_cp) = sonata_char_to_smufl(sonata_ch) {
-                    // Only map if the Sonata font actually has this glyph
-                    if font.glyph_id(sonata_ch as u32).is_some() {
-                        rev.insert(smufl_cp, sonata_ch as u32);
-                    }
-                }
-            }
-            crate::log_debug!(
-                "[bitmap] Sonata font loaded: {} cmap entries, {} reverse mappings",
-                font.cmap.len(),
-                rev.len()
-            );
-            self.fonts.smufl_to_sonata = rev;
-            self.fonts.sonata = Some(font);
-            true
         } else {
             false
         }
@@ -943,63 +933,15 @@ impl MusicRenderer for BitmapRenderer {
         }
 
         // OG: bar_width = CharWidth(MCH_topbracket) * 0.36275
-        // Default estimate if we can't measure the glyph
         let music_size = self.state.music_size;
-        let mut bar_width = music_size * 0.18;
-
-        // Try to get bar_width from bracketTop glyph advance width
-        if let Some(ref font) = self.fonts.music {
-            let top_cp: u32 = 0xE003; // bracketTop
-            if let Some(gid) = font.glyph_id(top_cp) {
-                let aw = font.advance_width(gid);
-                if aw > 0 {
-                    let upm = font.units_per_em as f32;
-                    let char_width_pt = (aw as f32 / upm) * music_size;
-                    bar_width = char_width_pt * 0.36275;
-                    if bar_width < 1.0 {
-                        bar_width = 1.0;
-                    }
-                }
-            }
-        }
-
-        // Draw top serif glyph (bracketTop U+E003)
-        if let Some(ref mut font) = self.fonts.music {
-            let top_cp: u32 = 0xE003;
-            if let Some(gid) = font.glyph_id(top_cp) {
-                if let Some(glyph_path) = font.get_glyph_path(gid) {
-                    let upm = font.units_per_em as f32;
-                    let glyph_scale = music_size / upm * self.state.scale_x * self.scale;
-                    let px_x = self.px(x);
-                    let px_y = self.py(y_top);
-                    let paint = self.make_paint();
-                    let transform =
-                        Transform::from_row(glyph_scale, 0.0, 0.0, -glyph_scale, px_x, px_y);
-                    if let Some(ref mut pixmap) = self.current_pixmap {
-                        pixmap.fill_path(&glyph_path, &paint, FillRule::Winding, transform, None);
-                    }
-                }
-            }
-        }
-
-        // Draw bottom serif glyph (bracketBottom U+E004)
-        if let Some(ref mut font) = self.fonts.music {
-            let bottom_cp: u32 = 0xE004;
-            if let Some(gid) = font.glyph_id(bottom_cp) {
-                if let Some(glyph_path) = font.get_glyph_path(gid) {
-                    let upm = font.units_per_em as f32;
-                    let glyph_scale = music_size / upm * self.state.scale_x * self.scale;
-                    let px_x = self.px(x);
-                    let px_y = self.py(y_bottom);
-                    let paint = self.make_paint();
-                    let transform =
-                        Transform::from_row(glyph_scale, 0.0, 0.0, -glyph_scale, px_x, px_y);
-                    if let Some(ref mut pixmap) = self.current_pixmap {
-                        pixmap.fill_path(&glyph_path, &paint, FillRule::Winding, transform, None);
-                    }
-                }
-            }
-        }
+        self.music_char(x, y_top, MusicGlyph::Smufl(0xE003), 100.0);
+        self.music_char(x, y_bottom, MusicGlyph::Smufl(0xE004), 100.0);
+        let width = match (&self.fonts.sonata, &self.fonts.music) {
+            (Some(font), _) if font.glyph_id(0xC2).is_some() => font.width_of(0xC2),
+            (_, Some(font)) => font.width_of(0xE003),
+            _ => 0.5,
+        };
+        let bar_width = (width * music_size * 0.36275).max(1.0);
 
         // Draw filled vertical bar connecting top and bottom serifs
         let bw_px = self.pw(bar_width);
@@ -1111,58 +1053,33 @@ impl MusicRenderer for BitmapRenderer {
 
     fn music_char(&mut self, x: f32, y: f32, glyph: MusicGlyph, size_percent: f32) {
         self.page_has_content = true;
-        let codepoint = match glyph {
-            MusicGlyph::Smufl(cp) => cp,
-            MusicGlyph::Sonata(ch) => ch as u32,
+        let size = self.state.music_size * size_percent / 100.0;
+        let has = |ch: u8| {
+            let font = self.fonts.sonata.as_ref();
+            font.is_some_and(|f| f.glyph_id(ch as u32).is_some())
         };
-
-        // If Sonata font is loaded, try to reverse-map SMuFL → Sonata and render.
-        // Compute sonata_cp before taking a mutable borrow on self.fonts.sonata to
-        // satisfy the borrow checker (self.fonts.smufl_to_sonata is a distinct field).
-        let sonata_cp: Option<u32> = if self.fonts.sonata.is_some() {
-            match glyph {
-                MusicGlyph::Sonata(ch) => Some(ch as u32),
-                MusicGlyph::Smufl(cp) => self.fonts.smufl_to_sonata.get(&cp).copied(),
-            }
-        } else {
-            None
-        };
-        if let Some(scp) = sonata_cp {
-            if let Some(font) = self.fonts.sonata.as_mut() {
-                if let Some(gid) = font.glyph_id(scp) {
-                    if let Some(glyph_path) = font.get_glyph_path(gid) {
-                        let font_size = self.state.music_size * size_percent / 100.0;
-                        let upm = font.units_per_em as f32;
-                        let font_scale = font_size / upm * self.state.scale_x * self.scale;
-                        let px_x = self.px(x);
-                        let px_y = self.py(y);
-                        let paint = self.make_paint();
-                        if let Some(ref mut pixmap) = self.current_pixmap {
-                            Self::render_glyph(pixmap, &glyph_path, font_scale, px_x, px_y, &paint);
-                        }
-                        return;
-                    }
-                }
-                // Sonata font loaded but glyph not found — fall through to SMuFL
+        let mut all_there = true;
+        for mark in music_font::marks(glyph, x, y, size, has) {
+            let (px_x, px_y, paint) = (self.px(mark.x), self.py(mark.y), self.make_paint());
+            let font = match mark.kind {
+                Kind::Smufl => self.fonts.music.as_mut(),
+                Kind::Sonata => self.fonts.sonata.as_mut(),
+            };
+            let path = font.and_then(|font| {
+                let path = font.get_glyph_path(font.glyph_id(mark.code)?)?;
+                Some((path, font.units_per_em as f32))
+            });
+            let Some((path, upm)) = path else {
+                all_there = false;
+                continue;
+            };
+            let scale = mark.size / upm * self.state.scale_x * self.scale;
+            if let Some(ref mut pixmap) = self.current_pixmap {
+                Self::render_glyph(pixmap, &path, scale, px_x, px_y, &paint);
             }
         }
-
-        // Primary path: render from SMuFL music font (Bravura etc.)
-        if let Some(ref mut font) = self.fonts.music {
-            if let Some(gid) = font.glyph_id(codepoint) {
-                if let Some(glyph_path) = font.get_glyph_path(gid) {
-                    let font_size = self.state.music_size * size_percent / 100.0;
-                    let upm = font.units_per_em as f32;
-                    let font_scale = font_size / upm * self.state.scale_x * self.scale;
-                    let px_x = self.px(x);
-                    let px_y = self.py(y);
-                    let paint = self.make_paint();
-                    if let Some(ref mut pixmap) = self.current_pixmap {
-                        Self::render_glyph(pixmap, &glyph_path, font_scale, px_x, px_y, &paint);
-                    }
-                    return;
-                }
-            }
+        if all_there {
+            return;
         }
 
         // Fallback: placeholder square
@@ -1336,10 +1253,6 @@ impl MusicRenderer for BitmapRenderer {
 
     fn set_color(&mut self, color: Color) {
         self.state.color = color;
-    }
-
-    fn uses_sonata_font(&self) -> bool {
-        self.fonts.sonata.is_some()
     }
 }
 

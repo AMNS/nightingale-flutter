@@ -9,6 +9,10 @@ github.com/AMNS/nightingale-flutter
 ∫with Claude, by Anthropic
 
 
+πThe music font, Briard, by
+∫Fox Mahoney
+
+
 πThe original, on GitHub since 2012
 github.com/AMNS/Nightingale
 

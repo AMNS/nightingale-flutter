@@ -5,11 +5,8 @@ use nightingale_core::render::BitmapRenderer;
 /// Load music + text fonts into a BitmapRenderer from a font directory.
 pub(crate) fn load_fonts_for_bitmap(renderer: &mut BitmapRenderer, font_dir: &str) {
     let font_dir_path = std::path::Path::new(font_dir);
-    let bravura_path = font_dir_path.join("Bravura.otf");
-    if bravura_path.exists() {
-        if let Ok(data) = std::fs::read(&bravura_path) {
-            renderer.load_music_font(data);
-        }
+    for font in nightingale_core::music_font::chosen(font_dir_path) {
+        renderer.load_music_font(font);
     }
     renderer.load_text_fonts_from_dir(font_dir_path);
 }

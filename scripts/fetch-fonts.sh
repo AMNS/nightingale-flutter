@@ -6,7 +6,8 @@
 #   - Liberation Sans/Serif — metric-compatible replacements for
 #     Times New Roman and Helvetica (fonts used in OG Nightingale files)
 #
-# All fonts are SIL Open Font License (OFL).
+# These are under the SIL Open Font License (OFL). Briard, the default music font, is in the
+# repository only (LICENSE-Briard.txt).
 #
 # Usage:
 #   ./scripts/fetch-fonts.sh
@@ -30,10 +31,9 @@ if [ ! -f "$FONT_DIR/Bravura.otf" ]; then
     curl -sL -o "$TMPDIR/bravura.zip" "$BRAVURA_URL"
     unzip -q -o "$TMPDIR/bravura.zip" -d "$TMPDIR/bravura"
     cp "$TMPDIR/bravura/redist/otf/Bravura.otf" "$FONT_DIR/"
-    cp "$TMPDIR/bravura/redist/otf/BravuraText.otf" "$FONT_DIR/"
     cp "$TMPDIR/bravura/redist/LICENSE.txt" "$FONT_DIR/OFL-Bravura.txt"
     rm -rf "$TMPDIR"
-    echo "  Bravura.otf + BravuraText.otf installed."
+    echo "  Bravura.otf installed."
 else
     echo "  Bravura.otf already present."
 fi

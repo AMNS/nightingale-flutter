@@ -19,10 +19,9 @@
 //   concat      → cm  (Content::transform)
 //
 // Font embedding:
-//   SMuFL glyphs are rendered using Bravura.otf (OpenType/CFF), embedded as a
-//   Type0 composite font with Identity-H encoding. Each music_char() call maps
-//   a SMuFL codepoint (U+E000-U+F8FF) to a glyph ID via ttf-parser, then emits
-//   the glyph as a 2-byte big-endian CID in a BT/ET text block.
+//   The music fonts are embedded as Type0 composite fonts with Identity-H encoding.
+//   music_font::marks() says which characters of which font make a symbol, and each is
+//   shown as a 2-byte big-endian glyph ID in a BT/ET text block.
 //
 // Reference: PS_Stdio.cp (2,388 lines), PDF Reference 1.7 §8-9
 
@@ -34,6 +33,8 @@ use pdf_writer::{Content, Finish, Name, Pdf, Rect, Ref, Str};
 
 use super::types::{BarLineType, Color, MusicGlyph, Point, RenderRect, TextFont};
 use super::MusicRenderer;
+use crate::draw::draw_utils::sonata_char_to_smufl;
+use crate::music_font::{self, Kind};
 
 /// Graphics state for save/restore stack
 #[derive(Clone, Debug)]
@@ -106,9 +107,10 @@ struct EmbeddedFont {
     data: Vec<u8>,
     /// Map from Unicode codepoint to glyph ID (u16)
     cmap: BTreeMap<u32, u16>,
-    /// Map from glyph ID to Unicode codepoint (for ToUnicode)
-    #[allow(dead_code)]
-    gid_to_unicode: BTreeMap<u16, u32>,
+    kind: Kind,
+    name: String,
+    /// The glyphs that are used, with what they are in Unicode
+    used: BTreeMap<u16, u32>,
     /// Glyph widths in PDF font units (1000 units/em)
     widths: Vec<f32>,
     /// Font metrics
@@ -125,36 +127,41 @@ impl EmbeddedFont {
     fn load(data: Vec<u8>) -> Option<Self> {
         // Parse font — the face borrows data, so we extract everything we need
         // before moving data into the struct.
-        let (cmap, gid_to_unicode, widths, units_per_em, ascender, descender, bbox, is_cff) = {
+        let kind = music_font::kind_of(&data)?;
+        let (name, cmap, widths, units_per_em, ascender, descender, bbox, is_cff) = {
             let face = ttf_parser::Face::parse(&data, 0).ok()?;
             let units_per_em = face.units_per_em();
             let num_glyphs = face.number_of_glyphs();
 
             let mut cmap = BTreeMap::new();
-            let mut gid_to_unicode = BTreeMap::new();
             let mut widths = vec![0.0f32; num_glyphs as usize];
 
-            // Build codepoint→glyph mapping using Face::glyph_index().
-            // We scan the SMuFL Private Use Area (U+E000..U+F8FF) which is where
-            // all music notation glyphs live in SMuFL-compatible fonts (Bravura,
-            // Leland, Petaluma, etc). This approach is font-agnostic.
-            for cp in 0xE000..=0xF8FFu32 {
-                if let Some(ch) = char::from_u32(cp) {
-                    if let Some(gid) = face.glyph_index(ch) {
-                        cmap.insert(cp, gid.0);
-                        gid_to_unicode.entry(gid.0).or_insert(cp);
-                        let advance = face.glyph_hor_advance(gid).unwrap_or(0);
-                        widths[gid.0 as usize] = advance as f32 / units_per_em as f32 * 1000.0;
-                    }
+            // SMuFL's characters are in the Private Use Area; those of Sonata's kind of font go
+            // by the Mac's codes.
+            let codes = match kind {
+                Kind::Smufl => 0xE000..=0xF8FFu32,
+                Kind::Sonata => 0x20..=0xFF,
+            };
+            for code in codes {
+                let glyph = match kind {
+                    Kind::Smufl => char::from_u32(code).and_then(|c| face.glyph_index(c)),
+                    Kind::Sonata => music_font::mac_glyph(&face, code as u8),
+                };
+                if let Some(gid) = glyph {
+                    cmap.insert(code, gid.0);
+                    let advance = face.glyph_hor_advance(gid).unwrap_or(0);
+                    widths[gid.0 as usize] = advance as f32 / units_per_em as f32 * 1000.0;
                 }
             }
+            let names = face.names().into_iter().filter(|n| n.name_id == 6);
+            let name = { names }.find_map(|n| n.to_string());
 
             let bbox = face.global_bounding_box();
             let is_cff = data.starts_with(b"OTTO");
 
             (
+                name,
                 cmap,
-                gid_to_unicode,
                 widths,
                 units_per_em,
                 face.ascender(),
@@ -166,8 +173,10 @@ impl EmbeddedFont {
 
         Some(Self {
             data,
+            kind,
+            name: name.unwrap_or_else(|| "Music".into()),
+            used: BTreeMap::new(),
             cmap,
-            gid_to_unicode,
             widths,
             units_per_em,
             ascender,
@@ -208,10 +217,8 @@ pub struct PdfRenderer {
     page_has_content: bool,
     /// Multiple pages' content streams (each page is a separate Content)
     pages: Vec<Vec<u8>>,
-    /// Embedded music font (Bravura), if loaded
-    music_font: Option<EmbeddedFont>,
-    /// Set of glyph IDs actually used (for width table and ToUnicode)
-    used_glyphs: BTreeMap<u16, u32>,
+    /// The music fonts: one of Sonata's kind and one of SMuFL's, or one of them
+    music_fonts: Vec<EmbeddedFont>,
 }
 
 impl PdfRenderer {
@@ -247,23 +254,30 @@ impl PdfRenderer {
             in_page: true,
             page_has_content: false,
             pages: Vec::new(),
-            music_font: None,
-            used_glyphs: BTreeMap::new(),
+            music_fonts: Vec::new(),
         }
     }
 
-    /// Load a SMuFL-compatible music font (e.g. Bravura.otf) for glyph rendering.
-    ///
-    /// The font is parsed immediately to build a codepoint→glyph mapping.
-    /// It will be embedded in the PDF when finish() is called.
-    ///
-    /// Works with any SMuFL font: Bravura, Leland, Petaluma, etc.
+    /// Load a music font of either kind. With one of each, what the one of Sonata's kind has is
+    /// drawn with it, and the rest with the other. Those that are used will be in the PDF.
     pub fn load_music_font(&mut self, font_data: Vec<u8>) -> bool {
-        if let Some(font) = EmbeddedFont::load(font_data) {
-            self.music_font = Some(font);
-            true
-        } else {
-            false
+        let Some(font) = EmbeddedFont::load(font_data) else {
+            return false;
+        };
+        self.music_fonts.retain(|f| f.kind != font.kind);
+        self.music_fonts.push(font);
+        true
+    }
+
+    fn music_font(&mut self, kind: Kind) -> Option<&mut EmbeddedFont> {
+        self.music_fonts.iter_mut().find(|f| f.kind == kind)
+    }
+
+    /// The name of a music font on the pages
+    fn resource(kind: Kind) -> Name<'static> {
+        match kind {
+            Kind::Smufl => Name(b"M1"),
+            Kind::Sonata => Name(b"M2"),
         }
     }
 
@@ -301,25 +315,25 @@ impl PdfRenderer {
         let num_pages = self.pages.len();
         let after_pages = first_page_ref + (num_pages as i32) * 2;
 
-        // Font-related refs (only used if music_font is present)
-        let type0_ref = Ref::new(after_pages);
-        let cid_ref = Ref::new(after_pages + 1);
-        let descriptor_ref = Ref::new(after_pages + 2);
-        let tounicode_ref = Ref::new(after_pages + 3);
-        let font_data_ref = Ref::new(after_pages + 4);
+        // Five for each of the two music fonts, after those of the text fonts
+        let music_ref = |font: usize, i: i32| Ref::new(after_pages + 8 + 5 * font as i32 + i);
         // Text font refs — standard PDF Type 1 fonts (always available without embedding).
         // Sans-serif (Helvetica): F1, F1B, F1I, F1BI
-        let text_font_ref = Ref::new(after_pages + 5);
-        let text_font_bold_ref = Ref::new(after_pages + 6);
-        let text_font_italic_ref = Ref::new(after_pages + 7);
-        let text_font_bold_italic_ref = Ref::new(after_pages + 8);
+        let text_font_ref = Ref::new(after_pages);
+        let text_font_bold_ref = Ref::new(after_pages + 1);
+        let text_font_italic_ref = Ref::new(after_pages + 2);
+        let text_font_bold_italic_ref = Ref::new(after_pages + 3);
         // Serif (Times-Roman): F2, F2B, F2I, F2BI
-        let serif_font_ref = Ref::new(after_pages + 9);
-        let serif_font_bold_ref = Ref::new(after_pages + 10);
-        let serif_font_italic_ref = Ref::new(after_pages + 11);
-        let serif_font_bold_italic_ref = Ref::new(after_pages + 12);
+        let serif_font_ref = Ref::new(after_pages + 4);
+        let serif_font_bold_ref = Ref::new(after_pages + 5);
+        let serif_font_italic_ref = Ref::new(after_pages + 6);
+        let serif_font_bold_italic_ref = Ref::new(after_pages + 7);
 
-        let has_font = self.music_font.is_some();
+        // What isn't used needn't be in the file.
+        let music_fonts: Vec<_> = { &self.music_fonts }
+            .iter()
+            .filter(|f| !f.used.is_empty())
+            .collect();
 
         // Catalog
         pdf.catalog(catalog_id).pages(page_tree_id);
@@ -348,8 +362,8 @@ impl PdfRenderer {
             {
                 let mut resources = page.resources();
                 let mut fonts = resources.fonts();
-                if has_font {
-                    fonts.pair(Name(b"Bravura"), type0_ref);
+                for (i, font) in music_fonts.iter().enumerate() {
+                    fonts.pair(Self::resource(font.kind), music_ref(i, 0));
                 }
                 // Built-in PDF text fonts (always available without embedding)
                 // Sans-serif (Helvetica)
@@ -368,8 +382,10 @@ impl PdfRenderer {
             pdf.stream(content_id, page_content);
         }
 
-        // Embed the music font if loaded
-        if let Some(ref font) = self.music_font {
+        for (i, font) in music_fonts.iter().enumerate() {
+            let refs = [0, 1, 2, 3, 4].map(|n| music_ref(i, n));
+            let [type0_ref, cid_ref, descriptor_ref, tounicode_ref, font_data_ref] = refs;
+            let font_name = font.name.as_bytes();
             let system_info = SystemInfo {
                 registry: Str(b"Adobe"),
                 ordering: Str(b"Identity"),
@@ -378,7 +394,7 @@ impl PdfRenderer {
 
             // Type0 font (composite font root)
             pdf.type0_font(type0_ref)
-                .base_font(Name(b"Bravura"))
+                .base_font(Name(font_name))
                 .encoding_predefined(Name(b"Identity-H"))
                 .descendant_font(cid_ref)
                 .to_unicode(tounicode_ref);
@@ -391,7 +407,7 @@ impl PdfRenderer {
             };
             let mut cid = pdf.cid_font(cid_ref);
             cid.subtype(cid_font_type);
-            cid.base_font(Name(b"Bravura"));
+            cid.base_font(Name(font_name));
             cid.system_info(system_info);
             cid.font_descriptor(descriptor_ref);
             cid.default_width(0.0);
@@ -402,7 +418,7 @@ impl PdfRenderer {
             // Write glyph widths for all used glyphs
             {
                 let mut widths = cid.widths();
-                for &gid in self.used_glyphs.keys() {
+                for &gid in font.used.keys() {
                     let w = if (gid as usize) < font.widths.len() {
                         font.widths[gid as usize]
                     } else {
@@ -427,7 +443,7 @@ impl PdfRenderer {
                                                // Not serif, not fixed-pitch, not italic
 
             let mut desc = pdf.font_descriptor(descriptor_ref);
-            desc.name(Name(b"Bravura"))
+            desc.name(Name(font_name))
                 .flags(flags)
                 .bbox(bbox)
                 .italic_angle(0.0)
@@ -446,9 +462,9 @@ impl PdfRenderer {
             desc.finish();
 
             // ToUnicode CMap (enables copy/paste of glyph names from PDF)
-            let cmap_name = Name(b"Bravura-ToUnicode");
+            let cmap_name = Name(b"Music-ToUnicode");
             let mut cmap = UnicodeCmap::new(cmap_name, system_info);
-            for (&gid, &cp) in &self.used_glyphs {
+            for (&gid, &cp) in &font.used {
                 if let Some(ch) = char::from_u32(cp) {
                     cmap.pair_with_multiple(gid, [ch]);
                 }
@@ -916,66 +932,15 @@ impl MusicRenderer for PdfRenderer {
         self.page_has_content = true;
 
         // OG: bar_width = CharWidth(MCH_topbracket) * 0.36275
-        // At music_size, the Sonata top bracket char is roughly 0.5em wide,
-        // so bar_width ≈ music_size * 0.5 * 0.36275 ≈ music_size * 0.18.
-        // We derive from the actual glyph advance width if available.
-        let mut bar_width = self.music_size * 0.18;
-        let mut drew_top_glyph = false;
-        let mut drew_bottom_glyph = false;
-
-        // Draw top serif glyph (bracketTop U+E003)
-        if let Some(ref font) = self.music_font {
-            let top_cp: u32 = 0xE003;
-            if let Some(gid) = font.glyph_id(top_cp) {
-                // Use glyph advance width to compute bar_width.
-                // widths[] is in PDF font units (1000/em), so convert to points.
-                let w1000 = font.widths.get(gid as usize).copied().unwrap_or(0.0);
-                if w1000 > 0.0 {
-                    let char_width_pt = (w1000 / 1000.0) * self.music_size;
-                    bar_width = char_width_pt * 0.36275;
-                    if bar_width < 1.0 {
-                        bar_width = 1.0;
-                    }
-                }
-                self.used_glyphs.entry(gid).or_insert(top_cp);
-                let encoded = [(gid >> 8) as u8, (gid & 0xFF) as u8];
-
-                let font_scale = self.music_size;
-                let tx = self.tx(x);
-                let ty = self.ty(y_top);
-
-                self.sync_fill_color();
-                self.content.begin_text();
-                self.content
-                    .set_text_matrix([font_scale, 0.0, 0.0, -font_scale, tx, ty]);
-                self.content.set_font(Name(b"Bravura"), 1.0);
-                self.content.show(Str(&encoded));
-                self.content.end_text();
-                drew_top_glyph = true;
-            }
-        }
-
-        // Draw bottom serif glyph (bracketBottom U+E004)
-        if let Some(ref font) = self.music_font {
-            let bottom_cp: u32 = 0xE004;
-            if let Some(gid) = font.glyph_id(bottom_cp) {
-                self.used_glyphs.entry(gid).or_insert(bottom_cp);
-                let encoded = [(gid >> 8) as u8, (gid & 0xFF) as u8];
-
-                let font_scale = self.music_size;
-                let tx = self.tx(x);
-                let ty = self.ty(y_bottom);
-
-                self.sync_fill_color();
-                self.content.begin_text();
-                self.content
-                    .set_text_matrix([font_scale, 0.0, 0.0, -font_scale, tx, ty]);
-                self.content.set_font(Name(b"Bravura"), 1.0);
-                self.content.show(Str(&encoded));
-                self.content.end_text();
-                drew_bottom_glyph = true;
-            }
-        }
+        self.music_char(x, y_top, MusicGlyph::Smufl(0xE003), 100.0);
+        self.music_char(x, y_bottom, MusicGlyph::Smufl(0xE004), 100.0);
+        let width = |kind, code| {
+            let font = self.music_fonts.iter().find(|f| f.kind == kind)?;
+            font.widths.get(font.glyph_id(code)? as usize).copied()
+        };
+        let width = width(Kind::Sonata, 0xC2).or_else(|| width(Kind::Smufl, 0xE003));
+        let bar_width = width.unwrap_or(500.0) / 1000.0 * self.music_size * 0.36275;
+        let bar_width = bar_width.max(1.0);
 
         // Draw filled vertical bar connecting top and bottom serifs.
         // OG BK: x y moveto x y+h lineto x+bkw y+h lineto x+bkw y lineto closepath fill
@@ -991,24 +956,6 @@ impl MusicRenderer for PdfRenderer {
         self.content.line_to(bx + bw, by_top);
         self.content.close_path();
         self.content.fill_nonzero();
-
-        // If we couldn't draw font glyphs, draw geometric serifs as fallback
-        if !drew_top_glyph {
-            let serif_len = bar_width * 2.5;
-            self.content.set_line_width(1.5 * self.state.scale_x);
-            self.content.move_to(bx, by_top);
-            self.content
-                .line_to(bx + serif_len * self.state.scale_x, by_top);
-            self.content.stroke();
-        }
-        if !drew_bottom_glyph {
-            let serif_len = bar_width * 2.5;
-            self.content.set_line_width(1.5 * self.state.scale_x);
-            self.content.move_to(bx, by_bot);
-            self.content
-                .line_to(bx + serif_len * self.state.scale_x, by_bot);
-            self.content.stroke();
-        }
     }
 
     /// Draw a brace connecting staves using the OG Nightingale homebrew Bezier path.
@@ -1112,49 +1059,43 @@ impl MusicRenderer for PdfRenderer {
     /// Reference: PS_Stdio.cp, PS_MusChar(), line 1834
     fn music_char(&mut self, x: f32, y: f32, glyph: MusicGlyph, size_percent: f32) {
         self.page_has_content = true;
-        let codepoint = match glyph {
-            MusicGlyph::Smufl(cp) => cp,
-            MusicGlyph::Sonata(_) => {
-                // Legacy Sonata glyphs not supported in font rendering
-                return;
-            }
-        };
-
-        // Try to render with embedded font
-        if let Some(ref font) = self.music_font {
-            if let Some(gid) = font.glyph_id(codepoint) {
-                // Track this glyph for width table and ToUnicode
-                self.used_glyphs.entry(gid).or_insert(codepoint);
-
-                // Encode glyph ID as 2-byte big-endian
-                let encoded = [(gid >> 8) as u8, (gid & 0xFF) as u8];
-
-                let font_size = self.music_size * size_percent / 100.0;
-                let tx = self.tx(x);
-                let ty = self.ty(y);
-
-                // We need to temporarily un-flip Y for text rendering because
-                // the font outlines are designed for bottom-up Y coordinates.
-                // The global transform is [1 0 0 -1 0 page_height] which flips Y.
-                // For text: we use a text matrix that flips Y back.
-                self.sync_fill_color();
-                self.content.begin_text();
-                // Text matrix: [sx 0 0 sy tx ty]
-                // We need Y to go upward for the font, so use [1 0 0 -1 tx ty]
-                // which flips the already-flipped Y back to normal.
-                self.content.set_text_matrix([
-                    font_size * self.state.scale_x,
-                    0.0,
-                    0.0,
-                    -font_size * self.state.scale_y,
-                    tx,
-                    ty,
-                ]);
-                self.content.set_font(Name(b"Bravura"), 1.0);
-                self.content.show(Str(&encoded));
-                self.content.end_text();
-                return;
-            }
+        let size = self.music_size * size_percent / 100.0;
+        let sonata = self.music_fonts.iter().find(|f| f.kind == Kind::Sonata);
+        let has = |ch: u8| sonata.is_some_and(|f| f.glyph_id(ch as u32).is_some());
+        let mut all_there = true;
+        for mark in music_font::marks(glyph, x, y, size, has) {
+            let glyph = self.music_font(mark.kind).and_then(|font| {
+                let glyph = font.glyph_id(mark.code)?;
+                let code = match mark.kind {
+                    Kind::Smufl => Some(mark.code),
+                    // For copying, a symbol is best what SMuFL says it is.
+                    Kind::Sonata => sonata_char_to_smufl(mark.code as u8),
+                };
+                font.used.entry(glyph).or_insert(code.unwrap_or(mark.code));
+                Some(glyph)
+            });
+            let Some(glyph) = glyph else {
+                all_there = false;
+                continue;
+            };
+            let (tx, ty) = (self.tx(mark.x), self.ty(mark.y));
+            // The page is upside down, so turn the characters back.
+            self.sync_fill_color();
+            self.content.begin_text();
+            self.content.set_text_matrix([
+                mark.size * self.state.scale_x,
+                0.0,
+                0.0,
+                -mark.size * self.state.scale_y,
+                tx,
+                ty,
+            ]);
+            self.content.set_font(Self::resource(mark.kind), 1.0);
+            self.content.show(Str(&glyph.to_be_bytes()));
+            self.content.end_text();
+        }
+        if all_there {
+            return;
         }
 
         // Fallback: placeholder square (no font loaded or glyph not found)

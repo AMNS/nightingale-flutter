@@ -7,6 +7,7 @@ use super::place::PagePoint;
 use super::record_tests::four_notes;
 use super::select::{self, Selected};
 use super::view_tests::drawing;
+use crate::draw::draw_utils::sonata_char_to_smufl;
 use crate::midi::export::{MidiEvent, MidiExporter};
 use crate::midi::performance::Control;
 use crate::ngl::interpret::ObjData;
@@ -48,6 +49,11 @@ fn glyphs(e: &Editor) -> Vec<u32> {
             glyph: MusicGlyph::Smufl(g),
             ..
         } => Some(g),
+        // Texts in the music font
+        RenderCommand::MusicChar {
+            glyph: MusicGlyph::Sonata(ch),
+            ..
+        } => sonata_char_to_smufl(ch),
         _ => None,
     })
     .collect()

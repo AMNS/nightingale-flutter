@@ -41,7 +41,8 @@ void main() {
     expect(
       names,
       containsAll([
-        'Bravura (music fonts)',
+        'Briard (music font)',
+        'Bravura (music font)',
         'Liberation (text fonts)',
         'FluidR3Mono GM (sounds)',
         'nightingale-core',

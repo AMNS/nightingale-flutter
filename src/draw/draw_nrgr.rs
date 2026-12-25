@@ -523,28 +523,10 @@ fn draw_note(
         // Check if note is beamed: beamed flag is in anote.beamed
         if !anote.beamed {
             if let Some(flag) = flag_glyph(l_dur, !stem_down) {
-                // Sonata flag correction:
-                // X: Sonata flags are drawn at xd (notehead X), not stem X.
-                //    The Sonata glyph includes internal horizontal positioning.
-                //    SMuFL flags go at the stem X (already adjusted for stem side).
-                // Y: Sonata flag glyphs assume drawing from notehead position with
-                //    octave-length stem baked in. OG shifts from stem tip toward
-                //    notehead by 7*halfSp. SMuFL flags go at the stem tip.
-                // Reference: DrawNRGR.cp lines 1058-1073.
-                let (flag_x, flag_y) = if renderer.uses_sonata_font() {
-                    let octave_len = 7.0 * half_sp;
-                    let fy = if stem_down {
-                        d2r_sum(note_ctx.staff_top, anote.ystem) - octave_len
-                    } else {
-                        d2r_sum(note_ctx.staff_top, anote.ystem) + octave_len
-                    };
-                    (xd_norm, fy) // Sonata: notehead X, adjusted Y
-                } else {
-                    // SMuFL: stem X, stem tip Y
-                    let down = crate::music_font::fit(flag).down * lnspace * size / 100.0;
-                    (stem_x, d2r_sum(note_ctx.staff_top, anote.ystem) + down)
-                };
-                renderer.music_char(flag_x, flag_y, MusicGlyph::smufl(flag), size);
+                // At the end of the stem, as SMuFL's flags go
+                let down = crate::music_font::fit(flag).down * lnspace * size / 100.0;
+                let flag_y = d2r_sum(note_ctx.staff_top, anote.ystem) + down;
+                renderer.music_char(stem_x, flag_y, MusicGlyph::smufl(flag), size);
             }
         }
     }
@@ -907,24 +889,11 @@ pub fn draw_grsync(
                     let flag_count = crate::utility::nflags(l_dur);
                     if !grnote.beamed && flag_count > 0 {
                         if let Some(flag) = flag_glyph(l_dur, !stem_down) {
-                            // Sonata: flags at notehead X with octave Y correction
-                            // SMuFL: flags at stem X, stem tip Y
-                            let (flag_x, flag_y) = if renderer.uses_sonata_font() {
-                                let scale_f = grace_size_pct / 100.0;
-                                let octave_len = 7.0 * half_sp * scale_f;
-                                let fy = if stem_down {
-                                    d2r_sum(note_ctx.staff_top, grnote.ystem) - octave_len
-                                } else {
-                                    d2r_sum(note_ctx.staff_top, grnote.ystem) + octave_len
-                                };
-                                (xd_norm, fy)
-                            } else {
-                                let down = crate::music_font::fit(flag).down * lnspace;
-                                let down = down * grace_size_pct / 100.0;
-                                (stem_x, d2r_sum(note_ctx.staff_top, grnote.ystem) + down)
-                            };
+                            let down = crate::music_font::fit(flag).down * lnspace;
+                            let flag_y = d2r_sum(note_ctx.staff_top, grnote.ystem)
+                                + down * grace_size_pct / 100.0;
                             renderer.music_char(
-                                flag_x,
+                                stem_x,
                                 flag_y,
                                 MusicGlyph::smufl(flag),
                                 grace_size_pct,
