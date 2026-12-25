@@ -93,7 +93,7 @@ pub fn text_width(text: &str, font: &TextFont) -> f32 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::render::{BitmapRenderer, MusicRenderer};
+    use crate::render::BitmapRenderer;
 
     #[test]
     fn widths_are_those_of_the_fonts() {

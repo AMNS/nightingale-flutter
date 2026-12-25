@@ -39,12 +39,21 @@ pub const STEM_SPACE_WIDTH_PCT: i32 = 118;
 pub struct Fit {
     /// How much larger to draw it
     pub size: f32,
-    /// How far to move it down, in spaces
+    /// How far to move it down and to the right, in spaces of a staff that it has the size for
     pub down: f32,
+    pub right: f32,
 }
 
 /// See [`Fit`]. `code` is SMuFL's.
 pub fn fit(code: u32) -> Fit {
+    let right = match code {
+        // Tails of dynamics go to the left of where SMuFL's start.
+        0xE520 | 0xE52A => 0.36, // p, ppp
+        0xE52B => 0.33,          // pp
+        0xE522 | 0xE52F => 0.55, // f, ff
+        0xE530 | 0xE531 => 0.62, // fff, ffff
+        _ => 0.0,
+    };
     let (size, down) = match code {
         // The numerals of time signatures and of tuplets: as high as Sonata's, on average
         0xE080..=0xE089 => (TIME_NUMERALS, 0.0),
@@ -63,9 +72,25 @@ pub fn fit(code: u32) -> Fit {
         0xE247 => (1.0, -1.5),
         0xE248 => (1.0, 2.13),
         0xE249 => (1.0, -2.32),
+        // Modifiers. OG has the same offsets for those below a note as for those above it, as
+        // all of Sonata's stand on the line, or are around it. SMuFL's for below hang from it.
+        0xE4A1 => (1.0, -1.01), // accent below
+        0xE4AC => (1.0, -0.33), // heavy accent
+        0xE4AD => (1.0, -1.34),
+        0xE4A2 => (1.0, 0.17), // staccato
+        0xE4A3 => (1.0, -0.17),
+        0xE4A8 => (1.0, 0.26), // wedge
+        0xE4A9 => (1.0, -0.9),
+        0xE4A4 => (1.0, 0.1), // tenuto
+        0xE4A5 => (1.0, -0.1),
+        0xE4AF => (1.0, -1.74), // heavy accent and staccato
+        0xE567 => (1.0, 0.44),  // turn
+        0xE612 => (1.0, 0.16),  // upbow
+        0xE633 => (1.0, 0.55),  // plus
+        0xE614 => (0.61, 0.4),  // circle
         _ => (1.0, 0.0),
     };
-    Fit { size, down }
+    Fit { size, down, right }
 }
 
 /// How high Sonata's numerals are, compared with Bravura's
@@ -113,6 +138,10 @@ mod tests {
             let b = font.glyph_bounding_box(glyph).unwrap();
             (b.y_min as f32 / 250.0, b.y_max as f32 / 250.0)
         };
+        let left = |code: u32| {
+            let glyph = font.glyph_index(char::from_u32(code).unwrap()).unwrap();
+            font.glyph_bounding_box(glyph).unwrap().x_min as f32 / 250.0
+        };
 
         // vars.h
         let small: [u8; 10] = [0xBC, 0xC1, 0xAA, 0xA3, 0xA2, 0xB0, 0xA4, 0xA6, 0xA5, 0xBB];
@@ -138,6 +167,54 @@ mod tests {
             let ours = (bottom + top) / 2.0 - fit(code).down;
             let theirs = (sonata[&c][2] + sonata[&c][4]) / 2.0;
             assert!((ours - theirs).abs() < 0.15, "{code:X}: {ours} {theirs}");
+        }
+
+        // Modifiers have their middle where Sonata's have it, and start where they do.
+        for (code, c) in [
+            (0xE4A0, b'>'),
+            (0xE4A1, b'>'),
+            (0xE4AC, b'^'),
+            (0xE4AD, b'v'),
+            (0xE4A2, b'.'),
+            (0xE4A3, b'.'),
+            (0xE4A8, 0xAE),
+            (0xE4A9, b'\''),
+            (0xE4A4, b'-'),
+            (0xE4A5, b'-'),
+            (0xE4AE, 0xAC),
+            (0xE4AF, 0xE8),
+            (0xE4C0, b'U'),
+            (0xE4C1, b'u'),
+            (0xE566, b'`'),
+            (0xE567, b'T'),
+            (0xE56C, b'M'),
+            (0xE56D, b'm'),
+            (0xE56E, 0xB5),
+            (0xE610, 0xB3),
+            (0xE612, 0xB2),
+            (0xE633, b'+'),
+            (0xE614, b'o'),
+        ] {
+            let ((bottom, top), box_) = (bravura(code), &sonata[&c]);
+            let Fit { size, down, right } = fit(code);
+            let theirs = (box_[2] + box_[4]) / 2.0;
+            let ours = ((bottom + top) / 2.0 - down) * size;
+            assert!((ours - theirs).abs() < 0.08, "{code:X}: {ours} {theirs}");
+            let start = (left(code) + right) * size - box_[1];
+            assert!(start.abs() < 0.06, "{code:X}: {start}");
+        }
+        for (code, c) in [
+            (0xE520, b'p'),
+            (0xE522, b'f'),
+            (0xE52A, 0xB8),
+            (0xE52B, 0xB9),
+            (0xE52C, b'P'),
+            (0xE52D, b'F'),
+            (0xE52F, 0xC4),
+            (0xE530, 0xEC),
+        ] {
+            let start = left(code) + fit(code).right - sonata[&c][1];
+            assert!(start.abs() < 0.1, "{code:X}: {start}");
         }
 
         // Flags end with the stem.

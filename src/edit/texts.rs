@@ -534,7 +534,7 @@ pub(super) fn change_tempo(
     if let Some(ObjData::Tempo(t)) = score.get_mut(link).map(|o| &mut o.data) {
         (t.str_offset, t.metro_str_offset) = (str_offset, metro_str_offset);
         (t.sub_type, t.dotted, t.expanded) = (new.beat, new.dotted, new.expanded);
-        (t.no_mm, t.hide_mm) = (!new.use_mm, !new.show_mm);
+        (t.no_mm, t.hide_mm, t.filler) = (!new.use_mm, !new.show_mm, 0);
         t.tempo_mm = beats_per_minute(new);
     }
     let strings = (text, new.metronome.clone());

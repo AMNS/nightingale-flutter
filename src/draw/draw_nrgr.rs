@@ -1231,7 +1231,7 @@ fn get_modnr_info(code: u8, above: bool, small: bool) -> Option<(u32, i16, i16, 
             Some((glyph, -5, if above { 4 } else { -4 }, size_pct))
         }
 
-        MOD_TRILL => Some((mod_glyphs::TRILL, 0, if above { 4 } else { 0 }, size_pct)),
+        MOD_TRILL => Some((mod_glyphs::TRILL, 0, 4, size_pct)),
 
         MOD_ACCENT => {
             let glyph = if above {
@@ -1239,7 +1239,7 @@ fn get_modnr_info(code: u8, above: bool, small: bool) -> Option<(u32, i16, i16, 
             } else {
                 mod_glyphs::ACCENT_BELOW
             };
-            Some((glyph, 0, if above { 3 } else { 0 }, size_pct))
+            Some((glyph, 0, 3, size_pct))
         }
 
         MOD_HEAVYACCENT => {
@@ -1248,7 +1248,7 @@ fn get_modnr_info(code: u8, above: bool, small: bool) -> Option<(u32, i16, i16, 
             } else {
                 mod_glyphs::MARCATO_BELOW
             };
-            Some((glyph, 0, if above { 5 } else { 0 }, size_pct))
+            Some((glyph, 0, 5, size_pct))
         }
 
         MOD_STACCATO => {
@@ -1266,7 +1266,7 @@ fn get_modnr_info(code: u8, above: bool, small: bool) -> Option<(u32, i16, i16, 
             } else {
                 mod_glyphs::STACCATISSIMO_BELOW
             };
-            Some((glyph, 2, if above { 2 } else { 0 }, size_pct))
+            Some((glyph, 2, 2, size_pct))
         }
 
         MOD_TENUTO => {
@@ -1278,13 +1278,8 @@ fn get_modnr_info(code: u8, above: bool, small: bool) -> Option<(u32, i16, i16, 
             Some((glyph, 0, 0, size_pct))
         }
 
-        MOD_MORDENT => Some((mod_glyphs::MORDENT, -4, if above { 4 } else { 0 }, size_pct)),
-        MOD_INV_MORDENT => Some((
-            mod_glyphs::INV_MORDENT,
-            -4,
-            if above { 4 } else { 0 },
-            size_pct,
-        )),
+        MOD_MORDENT => Some((mod_glyphs::MORDENT, -4, 4, size_pct)),
+        MOD_INV_MORDENT => Some((mod_glyphs::INV_MORDENT, -4, 4, size_pct)),
         MOD_TURN => Some((mod_glyphs::TURN, -4, 0, size_pct)),
         MOD_PLUS => Some((mod_glyphs::PLUS, 0, 0, size_pct)),
 
@@ -1297,8 +1292,8 @@ fn get_modnr_info(code: u8, above: bool, small: bool) -> Option<(u32, i16, i16, 
             Some((mod_glyphs::CIRCLE, 2, 0, circle_size))
         }
 
-        MOD_UPBOW => Some((mod_glyphs::UPBOW, 1, if above { 6 } else { 0 }, size_pct)),
-        MOD_DOWNBOW => Some((mod_glyphs::DOWNBOW, 0, if above { 5 } else { 0 }, size_pct)),
+        MOD_UPBOW => Some((mod_glyphs::UPBOW, 1, 6, size_pct)),
+        MOD_DOWNBOW => Some((mod_glyphs::DOWNBOW, 0, 5, size_pct)),
 
         // Tremolos (24-29): drawn as slashes, not glyphs — handled separately
         MOD_TREMOLO1..=MOD_TREMOLO6 => None,
@@ -1309,15 +1304,10 @@ fn get_modnr_info(code: u8, above: bool, small: bool) -> Option<(u32, i16, i16, 
             } else {
                 mod_glyphs::MARCATO_STACCATO_BELOW
             };
-            Some((glyph, 0, if above { 5 } else { 0 }, size_pct))
+            Some((glyph, 0, 5, size_pct))
         }
 
-        MOD_LONG_INVMORDENT => Some((
-            mod_glyphs::LONG_INV_MORDENT,
-            -6,
-            if above { 4 } else { 0 },
-            size_pct,
-        )),
+        MOD_LONG_INVMORDENT => Some((mod_glyphs::LONG_INV_MORDENT, -6, 4, size_pct)),
 
         _ => None, // Unknown modifier code
     }
@@ -1449,7 +1439,10 @@ pub fn draw_modnrs(
             let final_x = xd_mod + (eighth_sp * x_offset as f32);
             let final_y = d2r_sum(note_ctx.staff_top, 0) + yd_mod + (eighth_sp * y_offset as f32);
 
-            renderer.music_char(final_x, final_y, MusicGlyph::smufl(glyph), size_pct);
+            let fit = crate::music_font::fit(glyph);
+            let size = size_pct * fit.size;
+            let down = fit.down * lnspace * size / 100.0;
+            renderer.music_char(final_x, final_y + down, MusicGlyph::smufl(glyph), size);
         }
     }
 }

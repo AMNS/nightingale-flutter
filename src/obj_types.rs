@@ -1105,6 +1105,15 @@ pub struct Tempo {
     pub metro_str_offset: StringOffset, // "metronome mark" index return by String Manager
 }
 
+impl Tempo {
+    /// `noMM`, which came in 5.7 (2016), out of a filler. Before, that filler wasn't cleared: if
+    /// something else is in what is left of it, `noMM` means nothing. OG takes it as it is, and
+    /// doesn't show or play metronome marks of some old scores.
+    pub fn ignores_mm(&self) -> bool {
+        self.no_mm && self.filler == 0
+    }
+}
+
 // =============================================================================
 // Type 21: SPACER
 // =============================================================================

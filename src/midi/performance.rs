@@ -293,7 +293,7 @@ fn sounds(score: &InterpretedScore) -> Vec<(u8, Control)> {
 pub(super) fn time_scale(tempo: &Tempo) -> Option<i64> {
     let beat = code_to_l_dur(tempo.sub_type.max(0), tempo.dotted as u8) as i64;
     let scale = tempo.tempo_mm as i64 * beat;
-    (!tempo.no_mm && scale > 0).then_some(scale)
+    (!tempo.ignores_mm() && scale > 0).then_some(scale)
 }
 
 /// Converts PDUR ticks to milliseconds (`MakeTConvertTable` and `PDur2RealTime`).
