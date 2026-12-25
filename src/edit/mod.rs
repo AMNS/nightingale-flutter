@@ -917,14 +917,6 @@ fn add_note_to_sync(
     Ok(NoteRef { sync, index })
 }
 
-fn existing_note(
-    score: &InterpretedScore,
-    key: Link,
-    found: impl Fn(&ANote) -> bool,
-) -> Option<usize> {
-    score.notes.get(&key)?.iter().position(found)
-}
-
 pub(crate) fn set_n_entries(score: &mut InterpretedScore, sync: Link, n: usize) {
     if let Some(o) = score.get_mut(sync) {
         o.header.n_entries = n as u8;

@@ -118,7 +118,13 @@ impl Editor {
             }
         };
         let one = things.windows(2).all(|t| t[0].link() == t[1].link());
-        if self.mode() != 0 || self.is_stepping() || self.is_taking() || things.is_empty() || !one {
+        if self.mode() != 0
+            || self.is_stepping()
+            || self.is_taking()
+            || self.is_flowing()
+            || things.is_empty()
+            || !one
+        {
             return Ok(Done::default());
         }
         let pixel = (16.0 / zoom.max(0.1)).round().max(1.0) as i32;
@@ -145,7 +151,7 @@ impl Editor {
     /// Option key, that is only what is being shaped. Returns whether there was anything.
     pub fn grab(&mut self, at: PagePoint, option: bool) -> bool {
         self.dragging = None;
-        if self.mode() != 0 || self.is_stepping() || self.is_taking() {
+        if self.mode() != 0 || self.is_stepping() || self.is_taking() || self.is_flowing() {
             return false;
         }
         let items = select::items(self.score(), Some(at.page));

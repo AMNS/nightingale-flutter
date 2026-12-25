@@ -253,6 +253,7 @@ class ScoreEditorState extends State<ScoreEditor>
     canRedo: false,
     handles: const [],
     recording: '',
+    flowing: false,
     unsaved: false,
     message: const [],
     opened: const [],
@@ -383,6 +384,7 @@ class ScoreEditorState extends State<ScoreEditor>
   /// Finish what is being done, before another score comes to the front.
   Future<void> settle() async {
     if (_isRecording) await _stopRecording();
+    if (_state.flowing) await _askThen((_) => editorFlowStop());
     _stop();
     await _pulling;
     if (mounted && _drag != null) _cancelDrag();
@@ -396,7 +398,7 @@ class ScoreEditorState extends State<ScoreEditor>
     final names = {for (final n in _state.names) n.code: n.text};
     VoidCallback? when(bool can, Future<EditorStateDto> Function() action) =>
         can ? () => _act(action) : null;
-    if (_isRecording) {
+    if (_isRecording || _state.flowing) {
       widget.onCommandsChanged({});
       return;
     }
@@ -1321,6 +1323,10 @@ class ScoreEditorState extends State<ScoreEditor>
       return KeyEventResult.handled;
     }
     final key = event.logicalKey;
+    if (_state.flowing) {
+      _flowKey(event);
+      return KeyEventResult.handled;
+    }
     if (_playing != null) {
       // Command-period stops, and Command-slash also selects what was being played.
       final command = keyboard.isMetaPressed || keyboard.isControlPressed;
@@ -1380,6 +1386,54 @@ class ScoreEditorState extends State<ScoreEditor>
     return KeyEventResult.handled;
   }
 
+  // ── Flow In Text ──────────────────────────────────────────
+
+  /// Where the button went down while words are flowed in, and where the mouse is
+  ({int page, Offset down, Offset at})? _flowDown;
+
+  static bool get _again => HardwareKeyboard.instance.isAltPressed;
+  static bool get _centered => !HardwareKeyboard.instance.isShiftPressed;
+
+  /// The keys of `FlowInTextObjects`. Others do nothing.
+  void _flowKey(KeyEvent event) {
+    final keyboard = HardwareKeyboard.instance;
+    final command = keyboard.isMetaPressed || keyboard.isControlPressed;
+    final (again, centered) = (_again, _centered);
+    switch (event.logicalKey) {
+      case LogicalKeyboardKey.escape:
+      case LogicalKeyboardKey.period when command:
+        unawaited(_askThen((_) => editorFlowStop()));
+      case LogicalKeyboardKey.tab:
+        unawaited(
+          _askThen((_) => editorFlowNext(again: again, centered: centered)),
+        );
+      case LogicalKeyboardKey.backspace:
+        unawaited(_askThen((_) => editorFlowBack()));
+      default:
+    }
+  }
+
+  void _flowClick() {
+    final mouse = _flowDown;
+    _flowDown = null;
+    if (mouse == null) return;
+    final (:page, :down, :at) = mouse;
+    final dragged = (at.dy - down.dy).abs() * widget.zoom > 2;
+    final (again, centered) = (_again, _centered);
+    unawaited(
+      _askThen(
+        (_) => editorFlowClick(
+          page: page,
+          x: down.dx,
+          y: down.dy,
+          pitchY: dragged ? at.dy : null,
+          again: again,
+          centered: centered,
+        ),
+      ),
+    );
+  }
+
   // ── Mouse ─────────────────────────────────────────────────
 
   /// `AutoScroll`: while something is dragged outside of what is shown of the score, scroll
@@ -1426,6 +1480,10 @@ class ScoreEditorState extends State<ScoreEditor>
     }
     if (_playing != null) {
       _stop(select: true);
+      return;
+    }
+    if (_state.flowing) {
+      _flowDown = (page: page, down: at, at: at);
       return;
     }
     // As in the original, dragging with the Option key moves things.
@@ -1535,6 +1593,10 @@ class ScoreEditorState extends State<ScoreEditor>
   }
 
   void _onMove(Offset at) {
+    if (_flowDown case final mouse?) {
+      _flowDown = (page: mouse.page, down: mouse.down, at: at);
+      return;
+    }
     final drag = _drag;
     if (drag == null) return;
     drag.at = at;
@@ -1575,6 +1637,7 @@ class ScoreEditorState extends State<ScoreEditor>
   }
 
   void _onUp(Offset at) {
+    if (_flowDown != null) return _flowClick();
     final drag = _drag;
     if (drag == null) return;
     drag.at = at;
@@ -2062,7 +2125,7 @@ class ScoreEditorState extends State<ScoreEditor>
         for (final h in _pulledHandles ?? _state.handles)
           if (h.page == index) Offset(h.x, h.y),
       ],
-      cursor: _cursor(_drag?.tool ?? _tool),
+      cursor: _state.flowing ? null : _cursor(_drag?.tool ?? _tool),
       onDown: (at) => _onDown(index, at),
       onMove: _onMove,
       onUp: _onUp,

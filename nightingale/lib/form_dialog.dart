@@ -16,6 +16,9 @@ abstract final class FieldKind {
   static const check = 4;
   static const radio = 5;
   static const menu = 6;
+
+  /// Text of several lines
+  static const lines = 7;
 }
 
 /// Show a form. The answers are one for each field that is not just text to read, or null
@@ -95,9 +98,12 @@ class _FormDialogState extends State<FormDialog> {
 
   Widget _typed(int i) {
     final field = _asked[i];
-    final isText = field.kind == FieldKind.text;
+    final isLong = field.kind == FieldKind.lines;
+    final isText = isLong || field.kind == FieldKind.text;
     final entry = TextField(
       controller: _texts[i],
+      minLines: isLong ? 5 : null,
+      maxLines: isLong ? 8 : 1,
       autofocus: _asked.indexWhere((f) => _isTyped(f)) == i,
       inputFormatters: [
         if (field.kind == FieldKind.number)
@@ -109,7 +115,7 @@ class _FormDialogState extends State<FormDialog> {
       onSubmitted: (_) => _done(),
     );
     final box = SizedBox(
-      width: isText ? 280 : 72,
+      width: isLong ? 420 : isText ? 280 : 72,
       child: field.kind == FieldKind.number
           ? NumberKeys(
               controller: _texts[i],
@@ -139,7 +145,8 @@ class _FormDialogState extends State<FormDialog> {
   bool _isTyped(FieldDto field) =>
       field.kind == FieldKind.number ||
       field.kind == FieldKind.decimal ||
-      field.kind == FieldKind.text;
+      field.kind == FieldKind.text ||
+      field.kind == FieldKind.lines;
 
   /// Something to click, with a picture that shows whether it is on.
   Widget _choice(String text, IconData icon, VoidCallback onTap) {
