@@ -581,8 +581,7 @@ fn og_texts(text: &str) -> Vec<(usize, String, [f32; 3], String)> {
     texts
 }
 
-/// Texts are as large as OG's, in the same fonts and in the same places. Metronome marks are smaller since 6.0, and
-/// a little more to the right. What is centred can be off by a point, for want of Verdana.
+/// Texts are as large as OG's, in the same fonts and in the same places. What is centred can be off by a point, for want of Verdana.
 #[test]
 fn texts_are_as_og_drew_them() {
     let (mut all, mut wrong) = (0, Vec::new());
@@ -620,11 +619,9 @@ fn texts_are_as_og_drew_them() {
             let same = ours.iter();
             let same = same.filter(|o| o.0 == page && o.1 == text && o.3 == font);
             let near = same.map(|o| o.2).min_by(|a, b| far(a).total_cmp(&far(b)));
-            let metronome = text.starts_with(" = ");
-            let fine = near.is_some_and(|n| match metronome {
-                true => n[0] == (at[0] * 0.8).floor() && far(&n) < 9.0,
-                false => n[0] == at[0] && far(&n) <= 1.0,
-            });
+            // The note and the dot of a metronome mark are as wide as Verdana's "h" and "."
+            let limit = if text.starts_with(" = ") { 1.4 } else { 1.0 };
+            let fine = near.is_some_and(|n| n[0] == at[0] && far(&n) <= limit);
             all += 1;
             if !fine {
                 wrong.push(format!(
