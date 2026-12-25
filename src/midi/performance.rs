@@ -223,7 +223,11 @@ pub(crate) fn transposition(score: &InterpretedScore, staffn: i8) -> i16 {
 
 /// The MIDI number to play for a note that is `note_num` on this staff.
 fn sounding(score: &InterpretedScore, staffn: i8, note_num: i16) -> u8 {
-    (note_num + transposition(score, staffn)).clamp(1, 127) as u8
+    let key = (note_num + transposition(score, staffn)).clamp(1, 127) as u8;
+    match (&score.note_map, part_of(score, staffn)) {
+        (Some(map), Some(part)) => map.key(part.patch_num, key),
+        _ => key,
+    }
 }
 
 /// `UseMIDINoteNum`: the MIDI number to play for a note.

@@ -902,6 +902,7 @@ pub fn editor_save(path: String) -> EditorStateDto {
         save_file(&path, &bytes)?;
         e.set_path(Some(path));
         e.mark_saved();
+        e.save_midi_map()?;
         Ok(None)
     })
 }
@@ -919,7 +920,7 @@ pub fn load_preferences() -> String {
 #[flutter_rust_bridge::frb(sync)]
 pub fn editor_set_path(path: Option<String>) {
     if let Some(e) = editor().as_mut() {
-        e.set_path(path.map(PathBuf::from));
+        e.opened_from(path.map(PathBuf::from));
     }
 }
 
@@ -1497,6 +1498,22 @@ pub fn editor_mute(number: i32) {
     if let Some(e) = editor().as_mut() {
         e.muted = usize::try_from(number).ok().filter(|&p| p > 0);
     }
+}
+
+/// What the MIDI Map dialog says: the map as a table, or that there is none
+#[flutter_rust_bridge::frb(sync)]
+pub fn editor_midi_map_text() -> String {
+    editor()
+        .as_ref()
+        .map_or(String::new(), |e| e.midi_map_text())
+}
+
+/// Play notes as a file says, or as they are.
+pub fn editor_set_midi_map(path: Option<String>) -> EditorStateDto {
+    act(|e| {
+        e.set_midi_map(path.as_deref().map(Path::new))?;
+        Ok(None)
+    })
 }
 
 /// Milliseconds since the start of what is being played, or -1 when it has ended.

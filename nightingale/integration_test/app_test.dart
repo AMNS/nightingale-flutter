@@ -630,6 +630,24 @@ void main() {
       await t.until(() => file.existsSync() && file.lengthSync() > 100, name);
       await t.answer();
     }
+    // Notes are played as a MIDI Map says.
+    final map = File('${folder.path}/map.txt')..writeAsStringSync('patch 1\n60 35\n');
+    await t.choose(Command.midiMap);
+    await t.until(() => find.text('Install…').evaluate().isNotEmpty, 'the map');
+    await t.tap(find.text('Install…'));
+    await t.until(() => find.byType(TextField).evaluate().isNotEmpty, 'a dialog');
+    await t.enterText(find.byType(TextField), map.path);
+    await t.pump();
+    await t.tap(find.text('Open').last);
+    await t.until(
+      () => find.textContaining('MIDI Map File: map.txt').evaluate().isNotEmpty,
+      'what is in it',
+    );
+    await t.picture('midi-map');
+    await t.tap(find.text('Clear'));
+    await t.until(() => find.textContaining('No MIDI Map').evaluate().isNotEmpty, 'none');
+    await t.answer();
+
     // What it was is there again.
     await t.choose(Command.selectAll);
     await t.give(Command.clear);

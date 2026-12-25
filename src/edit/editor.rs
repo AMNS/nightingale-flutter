@@ -44,6 +44,7 @@ use super::texts::{NewEnding, NewTempo, NewText, TextPlace};
 use super::{remove_all, EditError, EditOp, EditSession, NoteRef};
 use crate::basic_types::{Link, NILINK};
 use crate::draw::view::View;
+use crate::midi::map::NoteMap;
 use crate::midi::performance::{self, FeedbackNote, Performance};
 use crate::ngl::interpret::{InterpretedScore, ObjData};
 use crate::ngl::writer::NglWriter;
@@ -54,6 +55,7 @@ use crate::respace;
 use crate::time_stamps::{time_sig_dur, MAX_SAFE_MEASDUR};
 use crate::ui::tools::{Tool, ToolKind};
 use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
 
 /// `MAX_L_DUR`: code of the shortest duration, a 128th.
 const MAX_L_DUR: i8 = 9;
@@ -159,6 +161,8 @@ pub struct Editor {
     pub by_position: bool,
     /// `doc->mutedPartNum`: the part that isn't played, counting from 1.
     pub muted: Option<usize>,
+    /// `doc->midiMap`. The score has it too, but undoing could lose it there.
+    note_map: Option<Arc<NoteMap>>,
     /// What the View menu has on, but for the voice looked at
     view: View,
     look: Option<LookAt>,
@@ -273,6 +277,7 @@ impl Editor {
             saved_at: Some(0),
             by_position: false,
             muted: None,
+            note_map: None,
             view,
             look: None,
             auto_respace,

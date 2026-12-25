@@ -27,6 +27,7 @@ abstract final class Command {
   static const exportMusicXml = 213;
   static const openMusicXml = 214;
   static const openNotelist = 215;
+  static const midiMap = 216;
   static const print = 220;
   static const savePostScript = 221;
   static const saveSelectionNotelist = 222;

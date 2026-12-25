@@ -106,6 +106,25 @@ fn preferences_are_kept_and_used() {
     prefs::load(&file).unwrap();
     assert_eq!(prefs::get(), kept);
 
+    // So is which MIDI Map a score has.
+    let (score, map) = (dir.join("mapped.ngl"), dir.join("map.txt"));
+    std::fs::write(&map, "patch 1\n60 35\n").unwrap();
+    let mapped = |e: &Editor| e.midi_map_text().contains("map.txt");
+    let mut e = open("01_me_and_lucy");
+    e.opened_from(Some(score.clone()));
+    assert!(!mapped(&e));
+    e.set_midi_map(Some(&map)).unwrap();
+    e.save_midi_map().unwrap();
+    let mut again = open("01_me_and_lucy");
+    again.opened_from(Some(score.clone()));
+    assert!(mapped(&again) && !again.is_changed());
+    again.set_midi_map(None).unwrap();
+    assert!(again.is_changed());
+    again.save_midi_map().unwrap();
+    let mut third = open("01_me_and_lucy");
+    third.opened_from(Some(score));
+    assert!(!mapped(&third));
+
     // A backup copy is made of what was there.
     let score = dir.join("score.ngl");
     save_file(&score, b"one").unwrap();

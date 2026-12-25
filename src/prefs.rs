@@ -3,6 +3,7 @@
 //! file.
 
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::{RwLock, RwLockReadGuard};
 
@@ -221,6 +222,9 @@ pub struct Preferences {
     pub use_modifiers: bool,
     pub recording: Recording,
     pub palette: Palette,
+    /// The MIDI Map of each score that has one, by their paths. OG has this in the score's
+    /// resource fork.
+    pub midi_maps: BTreeMap<String, String>,
 }
 
 impl Default for Preferences {
@@ -237,6 +241,7 @@ impl Default for Preferences {
             use_modifiers: true,
             recording: Recording::default(),
             palette: Palette::default(),
+            midi_maps: BTreeMap::new(),
         }
     }
 }

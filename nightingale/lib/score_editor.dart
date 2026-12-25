@@ -434,6 +434,7 @@ class ScoreEditorState extends State<ScoreEditor>
       Command.exportMusicXml: MenuCommand(
         () => _export(Command.exportMusicXml, 'musicxml'),
       ),
+      Command.midiMap: MenuCommand(_midiMap),
       Command.print: MenuCommand(_print),
       // There are PDFs now for what PostScript files were for.
       Command.savePostScript: MenuCommand(
@@ -629,6 +630,21 @@ class ScoreEditorState extends State<ScoreEditor>
       editorMute(number: mute ? now.number : 0);
       _tellCommands();
     }
+    _focus.requestFocus();
+  }
+
+  Future<void> _midiMap() async {
+    await _last;
+    if (!mounted) return;
+    await showMidiMap(
+      context,
+      text: editorMidiMapText,
+      install: () async {
+        final path = await askOpenPath(context);
+        if (path != null) await _act(() => editorSetMidiMap(path: path));
+      },
+      clear: () => _act(() => editorSetMidiMap(path: null)),
+    );
     _focus.requestFocus();
   }
 
