@@ -9,7 +9,7 @@ import 'package:material_ui/material_ui.dart';
 import 'dialog_keys.dart';
 
 /// As in pubspec.yaml, which a test checks.
-const appVersion = '0.0.1-alpha';
+const appVersion = '0.0.2-alpha';
 
 const _copyright =
     'Copyright © 1993–2026 Avian Music Notation Foundation.\n'
