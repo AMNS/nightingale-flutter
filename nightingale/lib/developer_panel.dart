@@ -5,7 +5,6 @@ import 'package:material_ui/material_ui.dart';
 
 import 'compare_screen.dart';
 import 'menus.dart';
-import 'qa_compare_screen.dart';
 import 'src/rust/api/score.dart';
 
 /// The folder of the project that the app was built in, or empty.
@@ -204,7 +203,6 @@ class DeveloperPanel extends StatelessWidget {
             ),
           ),
 
-          // QA Compare button (OG vs Modern)
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
             child: SizedBox(
@@ -222,30 +220,6 @@ class DeveloperPanel extends StatelessWidget {
                     );
                   } else {
                     debugPrint('[OG Compare] Failed to find project root');
-                  }
-                },
-              ),
-            ),
-          ),
-
-          // QA Compare button (Before/After)
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
-            child: SizedBox(
-              width: double.infinity,
-              child: OutlinedButton.icon(
-                icon: const Icon(Icons.difference, size: 16),
-                label: const Text('QA Diff', style: TextStyle(fontSize: 12)),
-                onPressed: () {
-                  final root = projectRoot();
-                  if (root.isNotEmpty) {
-                    Navigator.of(context).push(
-                      MaterialPageRoute(
-                        builder: (_) => QaCompareScreen(projectRoot: root),
-                      ),
-                    );
-                  } else {
-                    debugPrint('[QA Diff] Failed to find project root');
                   }
                 },
               ),

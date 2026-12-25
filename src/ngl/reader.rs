@@ -346,7 +346,7 @@ pub fn mac_roman_to_string(bytes: &[u8]) -> String {
 /// Mac Roman high-byte (0x80-0xFF) to Unicode mapping.
 /// Source: Apple Mac OS Roman encoding specification.
 #[rustfmt::skip]
-const MAC_ROMAN_HIGH: [char; 128] = [
+pub(crate) const MAC_ROMAN_HIGH: [char; 128] = [
     // 0x80-0x8F
     '\u{00C4}', '\u{00C5}', '\u{00C7}', '\u{00C9}', '\u{00D1}', '\u{00D6}', '\u{00DC}', '\u{00E1}',
     '\u{00E0}', '\u{00E2}', '\u{00E4}', '\u{00E3}', '\u{00E5}', '\u{00E7}', '\u{00E9}', '\u{00E8}',

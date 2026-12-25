@@ -1078,6 +1078,8 @@ mod change_tests;
 #[cfg(test)]
 mod clipboard_tests;
 #[cfg(test)]
+mod command_tests;
+#[cfg(test)]
 mod cross_beam_tests;
 #[cfg(test)]
 mod drag_tests;
@@ -1099,6 +1101,8 @@ mod note_command_tests;
 mod notelist_tests;
 #[cfg(test)]
 mod ottavas_tests;
+#[cfg(test)]
+mod parity_tests;
 #[cfg(test)]
 mod parts_tests;
 #[cfg(test)]

@@ -62,11 +62,6 @@ impl CommandRenderer {
         &self.commands
     }
 
-    /// Get a mutable reference to the recorded commands.
-    pub fn commands_mut(&mut self) -> &mut Vec<RenderCommand> {
-        &mut self.commands
-    }
-
     /// Take ownership of the recorded commands, leaving an empty vector.
     pub fn take_commands(&mut self) -> Vec<RenderCommand> {
         std::mem::take(&mut self.commands)
