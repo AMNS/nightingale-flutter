@@ -249,8 +249,6 @@ pub enum EditError {
     NoSuchNote(NoteRef),
     /// There is no measure at that place in the object list.
     NotInMeasure(Link),
-    /// The chord already has a note on that line or space.
-    Unison(NoteRef),
     /// A rest has no pitch.
     IsRest,
     /// A key signature can't go up or down a diminished second.
@@ -898,12 +896,6 @@ fn add_note_to_sync(
     }
     let mut note = notes::setup_note(score, sync, &new);
     note.in_ottava = around.ottava.is_some() && !new.rest;
-    let same_pitch = existing_note(score, key, |n| {
-        n.voice == new.voice && n.yqpit == note.yqpit
-    });
-    if let Some(index) = same_pitch.filter(|_| chord.is_some()) {
-        return Err(EditError::Unison(NoteRef { sync, index }));
-    }
     if let Some(n) = &chord {
         // Not the main note, so no stem until FixSyncForChord decides.
         note.ystem = note.yd;
@@ -966,15 +958,6 @@ fn set_note_pitch(
     let down = qd2half_ln(note.yqpit) - old_pos;
     if note.first_mod != NILINK && down != 0 {
         signs::move_mods(score, note.first_mod, down);
-    }
-    let same_pitch = existing_note(score, key, |n| {
-        n.voice == note.voice && !n.rest && n.yqpit == note.yqpit
-    });
-    if let Some(index) = same_pitch.filter(|&i| i != at.index) {
-        return Err(EditError::Unison(NoteRef {
-            sync: at.sync,
-            index,
-        }));
     }
     let role = beam.and_then(|b| spans::role_for_moved(score, b));
     let removed = beam.and_then(|b| spans::remove_beam(score, b));

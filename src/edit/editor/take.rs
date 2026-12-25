@@ -528,14 +528,10 @@ impl Editor {
             notes,
             record::settings(self.score()).0 as f64,
         );
-        let (new, left_out) = put.map_err(|e| alert(self.alert(e)))?;
+        let new = put.map_err(|e| alert(self.alert(e)))?;
+        let note = record::unisons_left(&score, &new);
         let mut done = self.take_new(score, new)?;
-        if left_out > 0 {
-            done.note = format!(
-                "Nightingale couldn't avoid unisons in chords, so {left_out} of the notes \
-                 couldn't be entered."
-            );
-        }
+        done.note = note;
         Ok(done)
     }
 
@@ -819,7 +815,7 @@ fn put_unknown(
     take: &Take,
     notes: &[Note],
     chord_ms: f64,
-) -> Result<(Vec<NoteRef>, usize), super::EditError> {
+) -> Result<Vec<NoteRef>, super::EditError> {
     const SINGLE: i8 = 1;
     let bar = |score: &mut InterpretedScore, before: Link| {
         let kind = SINGLE;
@@ -870,7 +866,7 @@ fn put_unknown(
         ndots: 0,
     };
     let limit = MAX_SAFE_MEASDUR as f64;
-    let (mut new, mut left_out) = (Vec::new(), 0);
+    let mut new = Vec::new();
     for group in &groups {
         let start = group[0].start.min(limit);
         // Which staff each is on: `USESTAFF`
@@ -898,9 +894,8 @@ fn put_unknown(
             };
             let at = sync.map_or(At::Before(end), At::Sync);
             let to = Target { staffn, voice };
-            let (entered, lost) = record::enter(score, at, to, &keys, unknown)?;
+            let entered = record::enter(score, at, to, &keys, unknown)?;
             record::set_velocities(score, &entered, &keys);
-            left_out += lost;
             for at in &entered {
                 sync = Some(at.sync);
                 let list = clipboard::notes_mut(score, at.sync);
@@ -933,5 +928,5 @@ fn put_unknown(
         }
     }
     lay_out(score, measure, measure);
-    Ok((new, left_out))
+    Ok(new)
 }

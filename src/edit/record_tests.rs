@@ -470,3 +470,20 @@ pub(super) fn four_notes() -> Editor {
     e.put_caret(second, 1);
     e
 }
+
+/// All keys are entered, even if two can't be written apart: `AvoidUnisonsInRange`
+#[test]
+fn unisons_that_stay_are_said() {
+    let mut e = new_score();
+    e.start_step(false, Some(Note(2))).unwrap();
+    // Between B and D, C and C sharp have only one place.
+    let keys: Vec<_> = [59, 60, 61, 62].map(|k| down(0.0, k)).into();
+    e.step_midi(5000.0, &keys).unwrap();
+    let done = e.stop_step().unwrap();
+    assert_eq!(
+        done.note,
+        "Nightingale couldn't avoid unisons in 1 chord(s) on staff 1."
+    );
+    let keys: Vec<_> = music(e.score()).iter().map(|n| n.1).collect();
+    assert_eq!(keys, [59, 60, 61, 62]);
+}

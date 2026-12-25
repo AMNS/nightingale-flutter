@@ -275,15 +275,6 @@ fn setup_grace(score: &mut InterpretedScore, link: Link, new: &NewNote) -> ANote
     note
 }
 
-/// Find a note of the voice on the same line or space.
-fn unison(score: &InterpretedScore, link: Link, note: &ANote, but: Option<usize>) -> Option<usize> {
-    let notes = score.grnotes.get(&key_of(score, link))?;
-    let mut others = notes.iter().enumerate();
-    let same =
-        others.find(|(i, n)| Some(*i) != but && n.voice == note.voice && n.yqpit == note.yqpit);
-    same.map(|(i, _)| i)
-}
-
 fn finish(score: &mut InterpretedScore, at: Link) {
     if let Some(measure) = measure_of(score, at) {
         respace_measure(score, measure);
@@ -344,9 +335,6 @@ pub fn add(
         new.ndots = n.ndots;
     }
     let mut note = setup_grace(score, link, &new);
-    if let Some(index) = unison(score, link, &note, None) {
-        return Err(EditError::Unison(NoteRef { sync: link, index }));
-    }
     if let Some(n) = &chord {
         note.xd = n.xd;
     }
@@ -378,9 +366,6 @@ pub fn move_to(
     let (staffn, old) = (note.header.staffn, qd2half_ln(note.yqpit));
     del_note_fix_accs(score, at.sync, staffn, old, note.accident);
     set_pitch(score, at.sync, &mut note, half_ln, accident);
-    if let Some(index) = unison(score, at.sync, &note, Some(at.index)) {
-        return Err(EditError::Unison(NoteRef { index, ..at }));
-    }
     note.ystem = note.yd;
     let voice = note.voice;
     if let Some(slot) = score

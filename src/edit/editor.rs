@@ -1827,7 +1827,6 @@ impl Editor {
     pub(super) fn alert(&self, error: EditError) -> String {
         let voice_name = |v: i8| super::notes::user_voice(self.score(), v);
         match error {
-            EditError::Unison(_) => "Nightingale can't handle chords containing unisons.".into(),
             EditError::VoiceOnStaff { voice, staffn } => format!(
                 "Can't insert in voice {} here; that voice already has something on staff {staffn}.",
                 voice_name(voice)
