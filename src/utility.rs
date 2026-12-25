@@ -104,25 +104,6 @@ pub fn nflags(l_dur: i8) -> i16 {
     }
 }
 
-/// GetLineAugDotPos — get Y offset for augmentation dot to avoid staff lines.
-///
-/// Port of GetLineAugDotPos from Utility.cp (line 262).
-/// If the notehead sits exactly on a staff line, the dot must be nudged up
-/// by a half-space so it sits in the space above, not on the line.
-///
-/// Returns DDIST Y adjustment for the augmentation dot.
-pub fn get_line_aug_dot_pos(half_ln: i16, staff_height: Ddist, staff_lines: i16) -> Ddist {
-    // Check if the note is on a line (even half-line positions = lines)
-    let on_line = half_ln % 2 == 0 && half_ln >= 0 && half_ln <= (staff_lines - 1) * 2;
-    if on_line {
-        // Nudge dot up by one half-space (quarter interline)
-        let d_interline = staff_height / (staff_lines - 1) as Ddist;
-        -(d_interline / 2)
-    } else {
-        0
-    }
-}
-
 // ===========================================================================
 // Coordinate conversion macros
 // ===========================================================================

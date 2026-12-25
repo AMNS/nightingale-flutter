@@ -16,7 +16,7 @@ use crate::ngl::interpret::{InterpretedScore, ObjData};
 use crate::objects::VoiceRole;
 use crate::test_scores::least;
 
-fn all_notes(score: &InterpretedScore) -> Vec<(NoteRef, i8, u8, bool)> {
+pub(super) fn all_notes(score: &InterpretedScore) -> Vec<(NoteRef, i8, u8, bool)> {
     let mut all = Vec::new();
     for o in score.walk().filter(|o| matches!(o.data, ObjData::Sync(_))) {
         for (index, n) in score.get_notes(o.header.first_sub_obj).iter().enumerate() {

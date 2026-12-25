@@ -328,41 +328,7 @@ pub const LOW_TYPE: u16 = ObjectType::Header as u16;
 /// Last object type value (one past the highest valid type).
 pub const HIGH_TYPE: u16 = 25;
 
-impl ObjectType {
-    /// Convert from u16 to ObjectType.
-    ///
-    /// Returns None if the value is out of range.
-    pub fn from_u16(value: u16) -> Option<Self> {
-        match value {
-            0 => Some(ObjectType::Header),
-            1 => Some(ObjectType::Tail),
-            2 => Some(ObjectType::Sync),
-            3 => Some(ObjectType::RptEnd),
-            4 => Some(ObjectType::Page),
-            5 => Some(ObjectType::System),
-            6 => Some(ObjectType::Staff),
-            7 => Some(ObjectType::Measure),
-            8 => Some(ObjectType::Clef),
-            9 => Some(ObjectType::KeySig),
-            10 => Some(ObjectType::TimeSig),
-            11 => Some(ObjectType::BeamSet),
-            12 => Some(ObjectType::Connect),
-            13 => Some(ObjectType::Dynamic),
-            14 => Some(ObjectType::ModNR),
-            15 => Some(ObjectType::Graphic),
-            16 => Some(ObjectType::Ottava),
-            17 => Some(ObjectType::Slur),
-            18 => Some(ObjectType::Tuplet),
-            19 => Some(ObjectType::GrSync),
-            20 => Some(ObjectType::Tempo),
-            21 => Some(ObjectType::Spacer),
-            22 => Some(ObjectType::Ending),
-            23 => Some(ObjectType::PsMeas),
-            24 => Some(ObjectType::Obj),
-            _ => None,
-        }
-    }
-}
+impl ObjectType {}
 
 // ============================================================================
 // Window and Name Types (NBasicTypes.h:76-87)
@@ -619,15 +585,6 @@ mod tests {
         assert_eq!(ObjectType::BeamSet as u16, 11);
         assert_eq!(ObjectType::Slur as u16, 17);
         assert_eq!(ObjectType::Obj as u16, 24);
-    }
-
-    #[test]
-    fn test_object_type_from_u16() {
-        assert_eq!(ObjectType::from_u16(0), Some(ObjectType::Header));
-        assert_eq!(ObjectType::from_u16(2), Some(ObjectType::Sync));
-        assert_eq!(ObjectType::from_u16(17), Some(ObjectType::Slur));
-        assert_eq!(ObjectType::from_u16(24), Some(ObjectType::Obj));
-        assert_eq!(ObjectType::from_u16(99), None);
     }
 
     #[test]

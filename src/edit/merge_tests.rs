@@ -53,7 +53,7 @@ fn same(
 }
 
 /// Some measures of a score, with one staff cleared, and what is on another.
-fn cases() -> Vec<(String, InterpretedScore, Link, i8, i8)> {
+pub(super) fn cases() -> Vec<(String, InterpretedScore, Link, i8, i8)> {
     let mut found = Vec::new();
     for (name, score) in opened() {
         let staves = crate::draw::helpers::count_staves(&score) as i8;

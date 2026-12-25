@@ -242,11 +242,11 @@ fn page_setup() {
     }
 }
 
-fn at(x: f32, y: f32) -> PagePoint {
+pub(super) fn at(x: f32, y: f32) -> PagePoint {
     PagePoint { page: 0, x, y }
 }
 
-fn mouse(down: PagePoint, up: PagePoint) -> MouseDrag {
+pub(super) fn mouse(down: PagePoint, up: PagePoint) -> MouseDrag {
     MouseDrag {
         down,
         up,
@@ -257,7 +257,7 @@ fn mouse(down: PagePoint, up: PagePoint) -> MouseDrag {
     }
 }
 
-fn arrow() -> &'static crate::ui::tools::Tool {
+pub(super) fn arrow() -> &'static crate::ui::tools::Tool {
     let tools = crate::ui::tools::palette().into_iter().filter_map(|c| c.0);
     tools
         .into_iter()
@@ -265,7 +265,7 @@ fn arrow() -> &'static crate::ui::tools::Tool {
         .unwrap()
 }
 
-fn middle(r: &PageRect) -> PagePoint {
+pub(super) fn middle(r: &PageRect) -> PagePoint {
     at((r.left + r.right) / 2.0, (r.top + r.bottom) / 2.0)
 }
 

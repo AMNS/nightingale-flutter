@@ -1,6 +1,6 @@
 # Nightingale Modernization — Progress & Roadmap
 
-**Last Updated**: December 24, 2026
+**Last Updated**: December 25, 2026
 
 ---
 
@@ -108,8 +108,14 @@ doc/DetailedVersionHistory_2012ToPresent.txt and a comparison of its resources w
       starts with. OG loses it when that goes on in the same system as what is before; here
       Reformat and Move Measures put the change there. Notes that Remove Gaps moves past a clef
       keep their pitches
-- Left out: Combine Parts (by request); NoteScan and Finale ETF files, MIDI Map, the Test menu;
-  Paste as Cue and artificial harmonics, which OG never finished
+- [ ] MIDI Map: a text file that says which MIDI notes stand for which when playing. With Combine
+      Parts, all that is missing of what is in OG's menus (`parity_tests.rs` checks that)
+- [ ] Combine Parts
+- [ ] Try a file that 6.0 saved, and open one of ours in 6.0
+- [ ] "2027" in the copyright, from January on (`about.dart`, `Runner.rc`, `AppInfo.xcconfig`)
+- [ ] A window icon on Linux
+- Left out: NoteScan and Finale ETF files, the Test menu; Paste as Cue and artificial harmonics,
+  which OG never finished
 
 ### Priority 2: MusicXML
 **Status**: Done, but for trying it with Sibelius and Dorico
@@ -143,16 +149,6 @@ doc/DetailedVersionHistory_2012ToPresent.txt and a comparison of its resources w
 - [ ] A way to bring them up to N105, perhaps as a tool of its own. They open here, though not in OG
       6.0, but settings in their headers are lost when they are saved, and those with dynamics
       can't be saved once edited
-
-### Priority 3: Score Formatting Engine
-**Status**: NOT STARTED
-**Goal**: Auto-layout from scratch (SFormat.cp / SFormatHighLevel.cp port)
-- Currently we only preserve OG layout from NGL files
-
-### Deferred
-- **MIDI Export** — Works (`src/midi/export.rs`), with the pitches, velocities and tempi that
-  are played, and a track for each staff.
-- **Cross-Platform** — Linux/Windows builds (Phase C)
 
 ---
 
@@ -205,7 +201,6 @@ doc/DetailedVersionHistory_2012ToPresent.txt and a comparison of its resources w
 - flutter_rust_bridge setup (v2.11.1, flat DTO bridge)
 - FlutterRenderer backend (command-based → CustomPaint, 32 command types)
 - Score view widget with multi-page rendering, zoom, file browser
-- QA Compare screen (before/after visual diffs)
 - OG Comparison screen (modern vs OG reference PDFs)
 - Main score view uses BitmapRenderer
 
@@ -218,19 +213,6 @@ See Priority 2 above.
 - All 24 object types with LINK backpatching
 - 26/26 fixtures pass round-trip validation (read → write → read)
 - Pixel-perfect roundtrip rendering verified
-
----
-
-## Stats
-
-| Metric | Value |
-|--------|-------|
-| Rust source files | 56 (.rs files under src/) |
-| Rust source lines | ~51,900 |
-| Rust test lines | ~7,800 (under tests/) |
-| Test count | 408 (399 passed + 9 ignored) |
-| Test fixture files | 26 .ngl + 41 .nl + 55 .musicxml |
-| Insta snapshots | 87 |
 
 ---
 

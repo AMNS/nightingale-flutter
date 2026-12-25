@@ -330,15 +330,6 @@ impl BitmapRenderer {
         }
     }
 
-    /// Load the Sonata font from a file path.
-    pub fn load_sonata_font_file(&mut self, path: &Path) -> bool {
-        if let Ok(data) = std::fs::read(path) {
-            self.load_sonata_font(data)
-        } else {
-            false
-        }
-    }
-
     /// Load a text font for a given role (e.g. "sans", "serif-bold-italic").
     ///
     /// Role keys: "sans", "sans-bold", "sans-italic", "sans-bold-italic",

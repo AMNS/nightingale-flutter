@@ -667,13 +667,6 @@ pub fn grace_size(size: i16) -> i16 {
     7 * size / 10
 }
 
-/// Size for metronome marks
-/// Source: style.h:17
-#[inline]
-pub fn metro_size(size: i16) -> i16 {
-    8 * size / 10
-}
-
 /// Length of ledger line on notehead's side of stem
 /// Source: style.h:53
 #[inline]
@@ -681,53 +674,11 @@ pub fn ledger_len(ln_sp: i16) -> i16 {
     12 * ln_sp / 8
 }
 
-/// Length of ledger line on side away from notehead
-/// Source: style.h:54
-#[inline]
-pub fn ledger_other_len(ln_sp: i16) -> i16 {
-    3 * ln_sp / 8
-}
-
 /// Fractional beam length
 /// Source: style.h:131
 #[inline]
 pub fn frac_beam_width(ln_sp: i16) -> i16 {
     ln_sp
-}
-
-/// PostScript thickness of tuplet bracket lines
-/// Source: style.h:116
-#[inline]
-pub fn tuple_brackthick(ln_sp: i16) -> i16 {
-    6 * ln_sp / 50
-}
-
-/// PostScript thickness of dotted lines in ottavas
-/// Source: style.h:111
-#[inline]
-pub fn ottava_thick(ln_sp: i16) -> i16 {
-    6 * ln_sp / 50
-}
-
-/// Length of vertical cutoff line in ottavas
-/// Source: style.h:112
-#[inline]
-pub fn ottava_cutofflen(ln_sp: i16) -> i16 {
-    ln_sp
-}
-
-/// PostScript thickness of lines in endings
-/// Source: style.h:121
-#[inline]
-pub fn ending_thick(ln_sp: i16) -> i16 {
-    6 * ln_sp / 50
-}
-
-/// Length of ending's vertical cutoff line
-/// Source: style.h:122
-#[inline]
-pub fn ending_cutofflen(ln_sp: i16) -> i16 {
-    2 * ln_sp
 }
 
 // ============================================================================

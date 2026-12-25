@@ -454,17 +454,6 @@ impl InterpretedScore {
         self.notes.get(&first_sub).cloned().unwrap_or_default()
     }
 
-    /// Get notebeam subobjects for a BeamSet (sequential, not chained).
-    ///
-    /// BeamSets use **sequential storage**: subobjects are stored consecutively
-    /// starting at `first_sub`, NOT linked by next-pointers.
-    pub fn get_notebeam_subs(&self, first_sub: Link, count: u8) -> Vec<ANoteBeam> {
-        self.notebeams
-            .get(&first_sub)
-            .map(|beams| beams.iter().take(count as usize).cloned().collect())
-            .unwrap_or_default()
-    }
-
     /// Get slur subobjects for a Slur (sequential, not chained).
     ///
     /// Slurs use **sequential storage**: subobjects are stored consecutively

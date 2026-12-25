@@ -1,6 +1,6 @@
 #!/bin/bash
 # Says how much of the code the tests run, from LCOV files: the whole, and each file, those
-# with the most lines that are never run first.
+# with the most lines that are never run first. Then which lines those are.
 #
 #   scripts/coverage-summary.sh "Rust" coverage/rust.info [more.info...]
 #
@@ -34,6 +34,30 @@ summary=$(cat "$@" | awk -F: -v title="$title" '
     close(sort)
   }')
 echo "$summary"
+echo
+cat "$@" | awk -F: '
+  $1 == "SF" {
+    file = substr($0, 4)
+    sub(/^.*\/nightingale-flutter\//, "", file)
+    skip = file ~ /(^|\/)(tests|test|bin|integration_test)\/|tests?\.rs$|frb_generated|lib\/src\/rust\//
+  }
+  $1 == "DA" && !skip {
+    split($2, line, ",")
+    n = line[1] + 0
+    if (n > last[file]) last[file] = n
+    if (!((file, n) in run) || line[2] > run[file, n]) run[file, n] = line[2] + 0
+  }
+  END {
+    for (f in last) {
+      out = ""; from = 0
+      for (n = 1; n <= last[f] + 1; n++) {
+        if (!((f, n) in run) && n <= last[f]) continue
+        if ((f, n) in run && run[f, n] == 0) { if (!from) from = n; to = n }
+        else if (from) { out = out " " (from == to ? from : from "-" to); from = 0 }
+      }
+      if (out != "") print "never run: " f ":" out
+    }
+  }' | sort
 if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
   # The first 40 files, after the title and the head of the table
   echo "$summary" | head -46 >>"$GITHUB_STEP_SUMMARY"

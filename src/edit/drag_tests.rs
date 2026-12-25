@@ -14,7 +14,7 @@ use std::collections::BTreeMap;
 
 const OPEN_SYMBOL: i32 = 10001;
 
-fn moved(p: PagePoint, dx: f32, dy: f32) -> PagePoint {
+pub(super) fn moved(p: PagePoint, dx: f32, dy: f32) -> PagePoint {
     PagePoint {
         x: p.x + dx,
         y: p.y + dy,
@@ -105,7 +105,7 @@ fn things(e: &Editor, page: usize) -> Vec<(PagePoint, Thing)> {
 }
 
 /// Those on the first pages
-fn all_things(e: &Editor) -> Vec<(PagePoint, Thing)> {
+pub(super) fn all_things(e: &Editor) -> Vec<(PagePoint, Thing)> {
     let pages = 0..e.page_count().min(3);
     pages.flat_map(|page| things(e, page)).collect()
 }

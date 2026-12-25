@@ -70,11 +70,4 @@ impl LayoutConfig {
         let count = usable_height / self.inter_system.max(system_height + 200);
         (count as usize).max(1)
     }
-
-    /// Standard staff metrics for AStaff records.
-    /// Returns (ledger_width, note_head_width, frac_beam_width, flag_leading).
-    pub fn staff_metrics(&self) -> (Ddist, Ddist, Ddist, Ddist) {
-        let ls = self.d_line_sp();
-        (ls, ls, ls / 2, 0)
-    }
 }
