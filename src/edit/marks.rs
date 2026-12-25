@@ -5,16 +5,17 @@
 //! and `InitDynamic` and `SetupHairpin` (CFilesBoth/Objects.cp).
 
 use super::attached::carry_dynamic;
-use super::notes::voice_role;
+use super::notes::{fix_sync_voice, qd2d, voice_role};
 use super::{insert_object, note_at, unlink, EditError, NoteRef};
 use crate::basic_types::{Ddist, Link, NILINK};
 use crate::context::get_context_at;
 use crate::defs::{DYNAMIC_TYPE, FIRSTHAIRPIN_DYNAM};
 use crate::ngl::interpret::{InterpretedScore, ObjData};
-use crate::obj_types::{ADynamic, AModNr, Dynamic, SubObjHeader, XSTD_OFFSET};
+use crate::obj_types::{ADynamic, AModNr, ANote, Dynamic, SubObjHeader, XSTD_OFFSET};
 use crate::objects::VoiceRole;
 use crate::pitch_utils::clef_middle_c_half_ln;
 use crate::time_stamps::end_meas_search;
+use crate::utility::nflags;
 
 /// `config.hairpinMouthWidth` in the 5.6 application's CNFG resource, in
 /// quarter-spaces.
@@ -130,6 +131,81 @@ pub fn remove_dynamic(score: &mut InterpretedScore, link: Link) {
     score.dynamics.remove(&key);
 }
 
+/// Where `n` tremolo slashes sit on a note's stem, and how long the stem has to be for
+/// them to be clear of the heads and flags, in quarter-spaces. Not in OG, which leaves the
+/// stem alone, so that the slashes can run into the heads or the flags; Don's issue #56.
+fn tremolo_room(n: u8, flags: i16, stem_down: bool) -> (i16, i16) {
+    // Slashes start a space from the stem's end and are 3/4 of a space apart. Each
+    // slants up half a space, which with a downward stem is further from the head.
+    let slashes = 4 + 3 * (n as i16 - 1) + if stem_down { 2 } else { 0 };
+    // They start below the flags.
+    let shift = if flags > 0 { 6 + 3 * (flags - 1) } else { 0 };
+    // Half a head and as much again of space.
+    (shift, slashes + shift + 4)
+}
+
+/// The stem of a voice in a sync, if it has one and is not beamed: the note it belongs
+/// to, its length from the nearest head, and whether it goes down.
+fn free_stem(notes: &[ANote], voice: i8) -> Option<(usize, Ddist, bool)> {
+    let in_voice = || notes.iter().enumerate().filter(|(_, n)| n.voice == voice);
+    let (main, note) = in_voice().find(|(_, n)| n.ystem != n.yd)?;
+    if note.rest || note.beamed {
+        return None;
+    }
+    let down = note.ystem > note.yd;
+    let length = in_voice().map(|(_, n)| (note.ystem - n.yd).abs()).min()?;
+    Some((main, length, down))
+}
+
+/// Lengthen a stem for `n` tremolo slashes. Returns how far the slashes move towards
+/// the head, in quarter-spaces.
+fn make_tremolo_room(
+    score: &mut InterpretedScore,
+    at: NoteRef,
+    key: Link,
+    voice: i8,
+    n: u8,
+) -> i16 {
+    let Some(notes) = score.notes.get(&key) else {
+        return 0;
+    };
+    let Some((main, length, down)) = free_stem(notes, voice) else {
+        return 0;
+    };
+    let staffn = notes[main].header.staffn;
+    let flags = nflags(notes[main].header.sub_type);
+    let ctx = get_context_at(score, at.sync, staffn);
+    let (shift, needed) = tremolo_room(n, flags, down);
+    let more = qd2d(needed, &ctx) - length;
+    if let Some(note) = score.notes.get_mut(&key).and_then(|v| v.get_mut(main)) {
+        if more > 0 {
+            note.ystem += if down { more } else { -more };
+        }
+    }
+    if down {
+        -shift
+    } else {
+        shift
+    }
+}
+
+/// Give a stem that was lengthened for `n` slashes its usual length again. A stem of
+/// any other length is left as it is.
+fn take_tremolo_room(score: &mut InterpretedScore, sync: Link, key: Link, voice: i8, n: u8) {
+    let Some(notes) = score.notes.get(&key) else {
+        return;
+    };
+    let Some((main, length, down)) = free_stem(notes, voice) else {
+        return;
+    };
+    let note = &notes[main];
+    let ctx = get_context_at(score, sync, note.header.staffn);
+    let (_, needed) = tremolo_room(n, nflags(note.header.sub_type), down);
+    if length == qd2d(needed, &ctx) {
+        fix_sync_voice(score, sync, voice);
+    }
+}
+
 /// Attach a modifier to a note or rest. `q_level` is its height in quarter-lines from
 /// the top of the staff; without it, it goes where OG's `ModNRPitchLev` puts it.
 /// Tremolo slashes go on the stem of the note's chord.
@@ -143,7 +219,9 @@ pub fn add_modifier(
     let voice = note_at(score, at)?.voice;
     let is_tremolo = (MOD_TREMOLO1..=MOD_TREMOLO6).contains(&code);
     let (index, level) = if is_tremolo {
-        (main_note(score, key, voice).unwrap_or(at.index), 0)
+        let n = code - MOD_TREMOLO1 + 1;
+        let shift = make_tremolo_room(score, at, key, voice, n);
+        (main_note(score, key, voice).unwrap_or(at.index), shift)
     } else {
         let level = q_level.unwrap_or_else(|| modifier_level(score, at, code));
         (at.index, level)
@@ -177,13 +255,21 @@ pub fn remove_modifier(
     at: NoteRef,
     index: usize,
 ) -> Result<(), EditError> {
-    let first = note_at(score, at)?.first_mod;
+    let note = note_at(score, at)?;
+    let (first, voice) = (note.first_mod, note.voice);
     let gone = EditError::NoSuchNote(at);
     let mods = score.modnrs.get_mut(&first).ok_or(gone)?;
     if index >= mods.len() {
         return Err(gone);
     }
-    mods.remove(index);
+    let code = mods.remove(index).mod_code;
+    if (MOD_TREMOLO1..=MOD_TREMOLO6).contains(&code) {
+        let key = super::sync_key(score, at.sync)?;
+        take_tremolo_room(score, at.sync, key, voice, code - MOD_TREMOLO1 + 1);
+    }
+    let Some(mods) = score.modnrs.get_mut(&first) else {
+        return Ok(());
+    };
     if mods.is_empty() {
         score.modnrs.remove(&first);
         let key = super::sync_key(score, at.sync)?;

@@ -183,3 +183,30 @@ fn marks_are_saved() {
     ));
     assert_eq!(subs(session.score()), subs(&again));
 }
+
+/// Slashes that need room lengthen the stem, and taking them off shortens it again
+/// (Don's issue #56).
+#[test]
+fn tremolo_slashes_make_room_on_the_stem() {
+    let mut lengthened = 0;
+    for (name, score) in some_samples() {
+        for (at, _) in every_note(&score).into_iter().step_by(7) {
+            let note = note_at(&score, at).unwrap();
+            if note.rest || note.beamed || note.ystem == note.yd || note.first_mod != NILINK {
+                continue;
+            }
+            let mut marked = score.clone();
+            marks::add_modifier(&mut marked, at, marks::MOD_TREMOLO1 + 3, None).unwrap();
+            let after = note_at(&marked, at).unwrap().ystem;
+            let length = |end: i16| (end - note.yd).abs();
+            assert!(length(after) >= length(note.ystem), "{name} {at:?}");
+            if after != note.ystem {
+                lengthened += 1;
+                marks::remove_modifier(&mut marked, at, 0).unwrap();
+                let back = note_at(&marked, at).unwrap().ystem;
+                assert!(length(back) < length(after), "{name} {at:?}");
+            }
+        }
+    }
+    assert!(lengthened > 20, "{lengthened}");
+}
