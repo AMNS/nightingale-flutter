@@ -482,18 +482,7 @@ pub fn control_points(
     up: bool,
     least: i32,
 ) -> (DPoint, DPoint) {
-    // One rule for short spans, another for long, and a blend between.
-    let mut x = (2 * line).min(span / 3);
-    let curvature = if tie { TIE_CURVATURE } else { SLUR_CURVATURE };
-    let mut y = curvature * line / 100;
-    let (long_x, long_y, medium) = (span / 4, span / 16, 6 * line);
-    if span > 2 * medium {
-        (x, y) = (long_x, long_y);
-    } else if span > medium {
-        let t = (span - medium) as f64 / medium as f64;
-        x = (x as f64 + t * (long_x - x) as f64) as i32;
-        y = (y as f64 + t * (long_y - y) as f64) as i32;
-    }
+    let (x, y) = usual_control_point(span, line, tie);
     let y = y.max(least);
     let y = if up { -y } else { y };
 
@@ -509,6 +498,23 @@ pub fn control_points(
         v: (x as f64 * sin + y as f64 * cos) as Ddist,
     };
     (turn(x, y), turn(-x, y))
+}
+
+/// How far the control points of a curve are in from its ends, and how far from the line
+/// between them: one rule for short spans, another for long, and a blend between.
+fn usual_control_point(span: i32, line: i32, tie: bool) -> (i32, i32) {
+    let mut x = (2 * line).min(span / 3);
+    let curvature = if tie { TIE_CURVATURE } else { SLUR_CURVATURE };
+    let mut y = curvature * line / 100;
+    let (long_x, long_y, medium) = (span / 4, span / 16, 6 * line);
+    if span > 2 * medium {
+        (x, y) = (long_x, long_y);
+    } else if span > medium {
+        let t = (span - medium) as f64 / medium as f64;
+        x = (x as f64 + t * (long_x - x) as f64) as i32;
+        y = (y as f64 + t * (long_y - y) as f64) as i32;
+    }
+    (x, y)
 }
 
 /// `CheckCrossness` and `SwapEndpoints`: say which staves a slur goes between. Its own staff is
@@ -569,7 +575,8 @@ pub(super) fn voice_side(
 /// Give a tie or slur its standard shape: `GetSlurContext`, `GetTiesCurveDir` or
 /// `GetSlurTieCurveDir`, and `SetSlurCtlPoints`. OG goes by the first note's stem only. Here,
 /// what is in one of two voices on a staff is on the side of that voice, from stem to stem, and
-/// goes around the notes in between.
+/// goes around the notes in between. Another slur is as OG has it, but if there are notes in its
+/// way, it also goes from stem to stem and around them.
 pub fn shape_slur(score: &mut InterpretedScore, slur: Link) {
     shape(score, slur, Side::Usual);
 }
@@ -590,9 +597,24 @@ enum Side {
 
 fn shape(score: &mut InterpretedScore, slur: Link, to: Side) {
     set_staves(score, slur);
-    let Some(obj) = score.get(slur) else { return };
+    let blocked = shape_on(score, slur, to, false);
+    if blocked {
+        shape_on(score, slur, to, true);
+    }
+}
+
+/// Shape a slur on one side; `clear` for it to go from stem to stem and around the notes in
+/// between, as those in one of two voices do in any case. Says whether there are notes in its way
+/// that it doesn't go around.
+fn shape_on(score: &mut InterpretedScore, slur: Link, to: Side, clear: bool) -> bool {
+    let mut blocked = false;
+    let Some(obj) = score.get(slur) else {
+        return false;
+    };
     let key = obj.header.first_sub_obj;
-    let ObjData::Slur(s) = &obj.data else { return };
+    let ObjData::Slur(s) = &obj.data else {
+        return false;
+    };
     let (voice, staffn, tie) = (s.voice, s.ext_header.staffn, s.tie);
     let (first, last) = (s.first_sync_l, s.last_sync_l);
     let is_sync = |l| matches!(score.get(l).map(|o| &o.data), Some(ObjData::Sync(_)));
@@ -647,9 +669,10 @@ fn shape(score: &mut InterpretedScore, slur: Link, to: Side) {
         0 => voice_side(score, voice, staffn, first_place, last),
         _ => None,
     };
+    let clear = clear || side.is_some();
     // Between the ends: where the notes of this voice are, with their stems
     let mut between = Vec::new();
-    if side.is_some() && !tie {
+    if !tie {
         let mut link = score.get(first_place).map_or(NILINK, |o| o.header.right);
         while let Some(o) = score.get(link).filter(|_| link != last) {
             if matches!(o.data, ObjData::System(_)) {
@@ -660,7 +683,9 @@ fn shape(score: &mut InterpretedScore, slur: Link, to: Side) {
                 let notes = notes.filter(|(_, n)| !n.rest && n.header.staffn == staffn);
                 between.extend(notes.map(|(_, n)| {
                     let ((x, y), stem) = (at(link, n), (n.ystem - n.yd) as i32);
-                    (x, y + stem.min(0), y + stem.max(0))
+                    // The middle, top and bottom, of the head too
+                    let half = line / 2;
+                    (x + half, y + stem.min(-half), y + stem.max(half))
                 }));
             }
             link = o.header.right;
@@ -721,7 +746,7 @@ fn shape(score: &mut InterpretedScore, slur: Link, to: Side) {
         let away = |n: &Option<ANote>| {
             let n = n.as_ref()?;
             let stem = (n.ystem - n.yd) as i32;
-            let there = side.is_some() && !tie && !n.rest && out(stem) > 0;
+            let there = clear && !tie && !n.rest && out(stem) > 0;
             Some(if there {
                 stem + out(line / 2)
             } else {
@@ -748,6 +773,8 @@ fn shape(score: &mut InterpretedScore, slur: Link, to: Side) {
                 ((past + line as f32 / 2.0) / (3.0 * t * (1.0 - t))) as i32
             });
         let needed = needed.max().unwrap_or(0).min(6 * line);
+        blocked |= !clear && needed > usual_control_point(span, line, tie).1;
+        let needed = if clear { needed } else { 0 };
         let (c0, c1) = control_points(span, rise, line, tie, up, needed);
         let seg = SplineSeg {
             knot: DPoint {
@@ -774,10 +801,11 @@ fn shape(score: &mut InterpretedScore, slur: Link, to: Side) {
         sub.start_pt = start;
         sub.end_pt = end;
     }
+    blocked
 }
 
-/// Turn over a slur in one of two voices that is as `shape_slur` makes it. Others keep the shape
-/// that somebody gave them.
+/// Turn over a slur that is as `shape_slur` makes it, so that it goes around the notes on the other
+/// side. Others keep the shape that somebody gave them.
 fn turn_over(score: &mut InterpretedScore, slur: Link, index: usize) -> bool {
     let Some(o) = score.get(slur) else {
         return false;
@@ -785,9 +813,7 @@ fn turn_over(score: &mut InterpretedScore, slur: Link, index: usize) -> bool {
     let ObjData::Slur(s) = &o.data else {
         return false;
     };
-    let (from, to) = (s.first_sync_l, s.last_sync_l);
-    let side = voice_side(score, s.voice, s.ext_header.staffn, from, to);
-    if s.tie || s.cross_staff != 0 || side.is_none() {
+    if s.tie || s.cross_staff != 0 {
         return false;
     }
     let key = o.header.first_sub_obj;

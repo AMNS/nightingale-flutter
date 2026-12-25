@@ -160,7 +160,10 @@ Wrong here too:
 - [x] Partial beams always point left where they can go both ways. New ones go as in section 4.4.2 of
       Byrd's dissertation, that OG's `FillSlantBeam` calls much better (`Meter::fraction_goes_left`),
       and away from rests
-- [ ] Slurs of a voice that is alone on its staff pay no attention to notes between their ends (#75)
+- [x] Slurs of a voice that is alone on its staff pay no attention to notes between their ends (#75).
+      Those of OG's shape that would run into notes (204 of 1386 in the samples) go from stem to stem
+      and around them now. They stay on OG's side: all rules we tried for turning them over agreed
+      less with what people did in the sample scores
 - [ ] A septuplet of 16ths takes 476 ticks, not 480 (#149). Files of OG's have such times
 
 To try here:
