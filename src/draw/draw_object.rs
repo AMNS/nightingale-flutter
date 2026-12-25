@@ -6,6 +6,7 @@
 //! Reference: Nightingale/src/CFilesBoth/DrawObject.cp
 
 use crate::context::ContextState;
+use crate::music_font::{fit, numerals};
 use crate::ngl::interpret::{InterpretedObject, InterpretedScore};
 use crate::obj_types::PartInfo;
 use crate::render::types::{ddist_to_render, BarLineType, MusicGlyph, Point, TextFont};
@@ -994,35 +995,17 @@ pub fn draw_timesig(
                         let denom_y =
                             ddist_to_render(timesig_ctx.staff_top) + (6.0 * lnspace / 2.0);
 
-                        // Draw numerator digits
-                        let num_str = atimesig.numerator.to_string();
-                        let mut x_offset = 0.0;
-                        for digit_char in num_str.chars() {
-                            if let Some(digit) = digit_char.to_digit(10) {
-                                let glyph = 0xE080 + digit; // SMuFL timeSig0-9
-                                renderer.music_char(
-                                    base_x + x_offset,
-                                    num_y,
-                                    MusicGlyph::smufl(glyph),
-                                    100.0,
-                                );
-                                x_offset += lnspace * 0.8; // Space between digits
-                            }
-                        }
-
-                        // Draw denominator digits
-                        x_offset = 0.0;
-                        let denom_str = atimesig.denominator.to_string();
-                        for digit_char in denom_str.chars() {
-                            if let Some(digit) = digit_char.to_digit(10) {
-                                let glyph = 0xE080 + digit;
-                                renderer.music_char(
-                                    base_x + x_offset,
-                                    denom_y,
-                                    MusicGlyph::smufl(glyph),
-                                    100.0,
-                                );
-                                x_offset += lnspace * 0.8;
+                        // Each in the middle of the width of the wider one
+                        let num = numerals(atimesig.numerator as u32, false);
+                        let denom = numerals(atimesig.denominator as u32, false);
+                        let width = |n: &[(u32, f32)]| n.iter().map(|d| d.1).sum::<f32>();
+                        let wider = width(&num).max(width(&denom));
+                        for (digits, y) in [(num, num_y), (denom, denom_y)] {
+                            let mut x = base_x + (wider - width(&digits)) / 2.0 * lnspace;
+                            for (code, wide) in digits {
+                                let size = 100.0 * fit(code).size;
+                                renderer.music_char(x, y, MusicGlyph::smufl(code), size);
+                                x += wide * lnspace;
                             }
                         }
                     }
@@ -3339,16 +3322,16 @@ pub fn draw_ottava(
     // octaveNumSize: config.octaveNumSize, default 110%
     let oct_num_size: f32 = 110.0;
 
-    // NumToSonataStr: italic digits, as for tuplets. SMuFL's stand on the baseline too.
-    let num_str = number.to_string();
-    let digit_width = ln_space as f32 / 16.0 * oct_num_size / 100.0 * ITALIC_DIGIT_WIDTH;
-    for (i, digit) in num_str.bytes().enumerate() {
-        let glyph = MusicGlyph::Smufl(0xE880 + (digit - b'0') as u32);
-        let x = num_x + i as f32 * digit_width;
-        renderer.music_char(x, num_y, glyph, oct_num_size);
+    let digits = numerals(number as u32, true);
+    let scale = ln_space as f32 / 16.0 * oct_num_size / 100.0;
+    let mut x = num_x;
+    for (code, wide) in digits {
+        let size = oct_num_size * fit(code).size;
+        renderer.music_char(x, num_y, MusicGlyph::smufl(code), size);
+        x += wide * scale;
     }
 
-    let num_width_ddist = (num_str.len() as f32 * digit_width * 16.0) as i32;
+    let num_width_ddist = ((x - num_x) * 16.0) as i32;
     // XFUDGE = 4 points = 64 DDIST
     let x_fudge = 64i32;
 
@@ -3410,9 +3393,6 @@ fn get_oct_type_info(oct_sign_type: u8) -> (i32, bool) {
         _ => (0, false),
     }
 }
-
-/// Width of an italic digit of OG's music font, in staff spaces.
-const ITALIC_DIGIT_WIDTH: f32 = 0.76;
 
 /// Get the ending label string for an ending number code.
 ///

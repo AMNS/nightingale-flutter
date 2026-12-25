@@ -5,6 +5,7 @@
 //! Reference: Nightingale/src/CFilesBoth/Tuplet.cp
 
 use crate::context::ContextState;
+use crate::music_font::{fit, numerals};
 use crate::ngl::interpret::{InterpretedObject, InterpretedScore, ObjData};
 use crate::render::types::MusicGlyph;
 use crate::render::MusicRenderer;
@@ -69,29 +70,20 @@ pub fn draw_tuplet(
     let (mid_x, mid_y) = ((first_x + last_x) / 2, (first_y + last_y) / 2);
 
     // The numerator, and maybe a colon and the denominator
-    let digits = |n: u8| {
-        n.to_string()
-            .bytes()
-            .map(|b| 0xE880 + (b - b'0') as u32)
-            .collect()
-    };
-    let mut glyphs: Vec<u32> = digits(tup.acc_num);
+    let mut glyphs = numerals(tup.acc_num as u32, true);
     if tup.denom_vis != 0 {
-        glyphs.push(COLON);
-        glyphs.extend::<Vec<u32>>(digits(tup.acc_denom));
+        glyphs.push((COLON, 0.4));
+        glyphs.extend(numerals(tup.acc_denom as u32, true));
     }
-    // The width of a numeral of OG's music font, and of the colon
-    let glyph_width = |&g: &u32| match g {
-        COLON => 0.4 * line_space as f32,
-        _ => 0.76 * line_space as f32,
-    };
-    let width: f32 = glyphs.iter().map(glyph_width).sum();
+    let space = line_space as f32;
+    let width = glyphs.iter().map(|g| g.1).sum::<f32>() * space;
     let pt = |d: f32| d / 16.0;
     if tup.num_vis != 0 {
         let mut x = mid_x as f32 - width / 2.0;
-        for g in &glyphs {
-            renderer.music_char(pt(x), pt(mid_y as f32), MusicGlyph::smufl(*g), 100.0);
-            x += glyph_width(g);
+        for (code, wide) in glyphs {
+            let size = TUPLET_NUM_SIZE * fit(code).size;
+            renderer.music_char(pt(x), pt(mid_y as f32), MusicGlyph::smufl(code), size);
+            x += wide * space * TUPLET_NUM_SIZE / 100.0;
         }
     }
     if tup.brack_vis == 0 {
@@ -139,6 +131,8 @@ pub fn draw_tuplet(
     line(x1, y1, x1, y1 + cutoff(last_up) as f32);
 }
 
+/// `config.tupletNumSize`
+const TUPLET_NUM_SIZE: f32 = 110.0;
 /// `tupletColon`.
 const COLON: u32 = 0xE88A;
 

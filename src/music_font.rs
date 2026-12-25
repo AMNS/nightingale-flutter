@@ -27,6 +27,49 @@ pub fn stem_space_width_ddist(ln_space: Ddist) -> Ddist {
 /// Stem space width for Bravura font, as a percentage of interline space.
 pub const STEM_SPACE_WIDTH_PCT: i32 = 118;
 
+/// What makes a character of Bravura as big as the one that OG draws, and puts it in the same
+/// place. OG's positions are for Sonata, and so for Briard, whose characters have the same
+/// measurements. `MCOf` in OG's resources says this for the other fonts that OG knows.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Fit {
+    /// How much larger to draw it
+    pub size: f32,
+    /// How far to move it down, in spaces
+    pub down: f32,
+}
+
+/// See [`Fit`]. `code` is SMuFL's.
+pub fn fit(code: u32) -> Fit {
+    let (size, down) = match code {
+        // The numerals of time signatures are 1.74 spaces high in Sonata, here 2,
+        0xE080..=0xE089 => (0.87, 0.0),
+        // and those of tuplets 1.25, here 1.53.
+        0xE880..=0xE889 => (0.82, 0.0),
+        // Rests, from an eighth to a 128th: SMuFL's belong on the middle line.
+        0xE4E6 => (1.0, 0.5),
+        0xE4E7 | 0xE4E8 => (1.0, -0.5),
+        0xE4E9 | 0xE4EA => (1.0, -1.5),
+        _ => (1.0, 0.0),
+    };
+    Fit { size, down }
+}
+
+/// Sonata's widths of the numerals of time signatures, from 0 on, in spaces
+const DIGITS: [f32; 10] = [1.44, 1.0, 1.36, 1.3, 1.32, 1.2, 1.34, 1.36, 1.31, 1.34];
+/// The same for the small ones that `MCH_idigits` lists, of tuplets and octave signs
+const SMALL_DIGITS: [f32; 10] = [0.93, 0.79, 1.0, 0.98, 0.99, 0.92, 0.82, 0.93, 1.05, 0.86];
+
+/// The numerals of `n` as SMuFL's codes, with their widths in spaces: `NumToSonataStr`
+pub fn numerals(n: u32, small: bool) -> Vec<(u32, f32)> {
+    let digits = n.to_string().into_bytes().into_iter().map(|b| b - b'0');
+    digits
+        .map(|d| match small {
+            true => (0xE880 + d as u32, SMALL_DIGITS[d as usize]),
+            false => (0xE080 + d as u32, DIGITS[d as usize]),
+        })
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

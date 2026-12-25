@@ -6,6 +6,7 @@ use nightingale_core::draw::draw_high_level::render_score;
 use nightingale_core::draw::draw_utils::sonata_char_to_smufl;
 use nightingale_core::edit::{EditOp, EditSession, NoteRef};
 use nightingale_core::midi::export::export_to_midi;
+use nightingale_core::music_font::fit;
 use nightingale_core::ngl::interpret::{InterpretedScore, ObjData};
 use nightingale_core::ngl::writer::NglWriter;
 use nightingale_core::ngl::{interpret_heap, NglFile};
@@ -32,6 +33,8 @@ struct Mark {
     page: usize,
     kind: Kind,
     at: Vec<f32>,
+    /// The size of the font, in points
+    size: f32,
 }
 
 /// The numbers and the string at the end of `line`, before its operator.
@@ -71,7 +74,17 @@ const STEM_UP: f32 = 85.5;
 fn og_glyph(ch: u8) -> Option<u32> {
     match ch {
         b'0'..=b'9' => Some(0xE080 + (ch - b'0') as u32),
+        // MCH_idigits, the small numerals of tuplets
+        0xBC => Some(0xE880),
+        0xC1 => Some(0xE881),
+        0xAA => Some(0xE882),
         0xA3 => Some(0xE883),
+        0xA2 => Some(0xE884),
+        0xB0 => Some(0xE885),
+        0xA4 => Some(0xE886),
+        0xA6 => Some(0xE887),
+        0xA5 => Some(0xE888),
+        0xBB => Some(0xE889),
         _ => sonata_char_to_smufl(ch),
     }
 }
@@ -80,7 +93,7 @@ fn read_postscript(text: &str) -> Vec<Mark> {
     let mut marks: Vec<Mark> = Vec::new();
     let mut page = 0;
     let mut started = false;
-    let mut music = false;
+    let (mut music, mut size) = (false, 0.0);
     let mut slur = Vec::new();
     for line in text.lines() {
         if line.starts_with("%%Page:") {
@@ -97,7 +110,18 @@ fn read_postscript(text: &str) -> Vec<Mark> {
             _ if line.ends_with("SQW") => music = true,
             _ => {}
         }
-        let mut add = |kind, at: Vec<f32>| marks.push(Mark { page, kind, at });
+        let before = line.split_whitespace().take_while(|t| *t != "MF").last();
+        if line.contains(" MF") {
+            size = before.and_then(|t| t.parse().ok()).unwrap_or(size);
+        }
+        let mut add = |kind, at: Vec<f32>| {
+            marks.push(Mark {
+                page,
+                kind,
+                at,
+                size,
+            })
+        };
         if line.starts_with('(') {
             let Some((chars, rest)) = string(line) else {
                 continue;
@@ -125,6 +149,7 @@ fn read_postscript(text: &str) -> Vec<Mark> {
                     page,
                     kind: Kind::Stem,
                     at: vec![head[0] + STEM_UP, n[1], head[1] + n[2]],
+                    size,
                 });
             }
             ("BL", 4) => add(Kind::Barline, vec![n[0], n[1].min(n[3]), n[1].max(n[3])]),
@@ -156,23 +181,40 @@ fn drawn(score: &InterpretedScore) -> Vec<Mark> {
     let mut started = false;
     let d = |v: &f32| v * 16.0;
     let half_space = half_space(score);
+    let mut font = 0.0;
     for c in renderer.commands() {
-        let mut add = |kind, at: &[f32]| {
+        let mut add = |kind, at: &[f32], size| {
             let at = at.iter().map(d).collect();
-            marks.push(Mark { page, kind, at })
+            marks.push(Mark {
+                page,
+                kind,
+                at,
+                size,
+            })
         };
         match c {
+            RenderCommand::SetMusicSize(points) => font = *points,
             RenderCommand::BeginPage(_) => {
                 page += started as usize;
                 started = true;
             }
-            RenderCommand::MusicChar { x, y, glyph, .. } => {
+            RenderCommand::MusicChar {
+                x,
+                y,
+                glyph,
+                size_percent,
+            } => {
+                let size = font * size_percent / 100.0;
                 let code = match glyph {
                     MusicGlyph::Smufl(code) => Some(*code),
                     MusicGlyph::Sonata(ch) => sonata_char_to_smufl(*ch),
                 };
                 if let Some(code) = code {
-                    add(Kind::Glyph(code), &[*x, *y]);
+                    add(
+                        Kind::Glyph(code),
+                        &[*x, y - fit(code).down * size / 4.0],
+                        size,
+                    );
                 }
             }
             RenderCommand::NoteStem {
@@ -180,6 +222,7 @@ fn drawn(score: &InterpretedScore) -> Vec<Mark> {
             } => add(
                 Kind::Stem,
                 &[*x, y_top.min(*y_bottom), y_top.max(*y_bottom)],
+                0.0,
             ),
             RenderCommand::BarLine {
                 top,
@@ -196,11 +239,11 @@ fn drawn(score: &InterpretedScore) -> Vec<Mark> {
                     _ => &[0.0],
                 };
                 for dx in thin {
-                    add(Kind::Barline, &[x + dx, *top, *bottom])
+                    add(Kind::Barline, &[x + dx, *top, *bottom], 0.0)
                 }
             }
 
-            RenderCommand::StaffLine { y, x0, x1 } => add(Kind::StaffLine, &[*x0, *y, *x1]),
+            RenderCommand::StaffLine { y, x0, x1 } => add(Kind::StaffLine, &[*x0, *y, *x1], 0.0),
             RenderCommand::Staff {
                 y,
                 x0,
@@ -209,7 +252,11 @@ fn drawn(score: &InterpretedScore) -> Vec<Mark> {
                 line_spacing,
             } => {
                 for i in 0..*n_lines {
-                    add(Kind::StaffLine, &[*x0, y + i as f32 * line_spacing, *x1]);
+                    add(
+                        Kind::StaffLine,
+                        &[*x0, y + i as f32 * line_spacing, *x1],
+                        0.0,
+                    );
                 }
             }
             RenderCommand::LedgerLine {
@@ -219,6 +266,7 @@ fn drawn(score: &InterpretedScore) -> Vec<Mark> {
             } => add(
                 Kind::LedgerLine,
                 &[x_center - half_width, *y, x_center + half_width],
+                0.0,
             ),
             RenderCommand::Beam {
                 x0,
@@ -227,10 +275,11 @@ fn drawn(score: &InterpretedScore) -> Vec<Mark> {
                 y1,
                 thickness,
                 ..
-            } => add(Kind::Beam, &[*x0, *y0, *x1, *y1, *thickness]),
+            } => add(Kind::Beam, &[*x0, *y0, *x1, *y1, *thickness], 0.0),
             RenderCommand::Slur { p0, c1, c2, p3, .. } => add(
                 Kind::Slur,
                 &[c1.x, c1.y, c2.x, c2.y, p3.x, p3.y, p0.x, p0.y],
+                0.0,
             ),
             _ => {}
         }
@@ -416,4 +465,77 @@ fn notes_dragged_there_and_back_are_as_og_drew_them() {
         all > 6000 && different * 40 <= all,
         "{different} of {all} differ"
     );
+}
+
+/// How big OG printed each symbol, and how big we do: the height of what there is to see, in
+/// points. OG printed in Briard here, which has the measurements of Sonata.
+#[test]
+fn symbols_are_as_big_as_og_drew_them() {
+    let boxes = std::fs::read_to_string("tests/og_reference/sonata_boxes.txt").unwrap();
+    let boxes = boxes.lines().filter(|l| !l.starts_with('#')).map(numbers);
+    let mut sonata: BTreeMap<u32, [f32; 2]> = BTreeMap::new();
+    for b in boxes {
+        if let Some(code) = og_glyph(b[0] as u8) {
+            sonata.insert(code, [b[3] / 1000.0, b[5] / 1000.0]);
+        }
+    }
+    let bravura = std::fs::read("assets/fonts/Bravura.otf").unwrap();
+    let bravura = ttf_parser::Face::parse(&bravura, 0).unwrap();
+    let ours_box = |code: u32| {
+        let glyph = bravura.glyph_index(char::from_u32(code)?)?;
+        let b = bravura.glyph_bounding_box(glyph)?;
+        Some([b.y_min as f32 / 1000.0, b.y_max as f32 / 1000.0])
+    };
+    let mut ratios: BTreeMap<u32, Vec<[f32; 3]>> = BTreeMap::new();
+    for name in names().iter().filter(|n| *n != "wedding_01_mothers") {
+        let text = std::fs::read(format!("tests/fixtures/reference_ps/{name}.ps")).unwrap();
+        let og = read_postscript(&String::from_utf8_lossy(&text));
+        let ours = drawn(&open(name));
+        for mark in &og {
+            let Kind::Glyph(code) = mark.kind else {
+                continue;
+            };
+            let far = |m: &Mark| (m.at[0] - mark.at[0]).abs() + (m.at[1] - mark.at[1]).abs();
+            let same = ours
+                .iter()
+                .filter(|m| m.page == mark.page && m.kind == mark.kind);
+            let Some(near) = same.min_by(|a, b| far(a).total_cmp(&far(b))) else {
+                continue;
+            };
+            let (Some(theirs), Some(own)) = (sonata.get(&code), ours_box(code)) else {
+                continue;
+            };
+            if far(near) > 30.0 {
+                continue;
+            }
+            let (og, us) = (theirs.map(|y| y * mark.size), own.map(|y| y * near.size));
+            let space = mark.size / 4.0;
+            let us = us.map(|y| y - fit(code).down * near.size / 4.0);
+            let ratio = (us[1] - us[0]) / (og[1] - og[0]);
+            let off = [(us[0] - og[0]) / space, (us[1] - og[1]) / space];
+            ratios
+                .entry(code)
+                .or_default()
+                .push([ratio, off[0], off[1]]);
+        }
+    }
+    assert!(ratios.len() > 25, "{}", ratios.len());
+    let mut failed = Vec::new();
+    for (code, all) in &mut ratios {
+        all.sort_by(|a, b| a[0].total_cmp(&b[0]));
+        let [size, bottom, top] = all[all.len() / 2];
+        let line = format!(
+            "{code:X}, {} times: {size:.2} as high, {:+.2} spaces at the bottom, {:+.2} at the top",
+            all.len(),
+            bottom,
+            top
+        );
+        println!("{line}");
+        // A tenuto is a line, which is thicker in Bravura, as is a half rest.
+        let thin = [0xE4A4, 0xE4E4].contains(code);
+        if !(0.9..1.1).contains(&size) && !thin || bottom.abs().max(top.abs()) > 0.25 {
+            failed.push(line);
+        }
+    }
+    assert!(failed.is_empty(), "{}", failed.join("\n"));
 }

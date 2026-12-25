@@ -117,6 +117,23 @@ doc/DetailedVersionHistory_2012ToPresent.txt and a comparison of its resources w
 - Left out: NoteScan and Finale ETF files, the Test menu; Paste as Cue and artificial harmonics,
   which OG never finished
 
+### Engraving: as OG first, then better
+What OG drew is known from its PostScript (`tests/og_postscript.rs`), and Sonata's measurements
+from its resources (`tests/og_reference/sonata_boxes.txt`). Briard, which the samples were printed
+in, has the same ones.
+- [x] Every symbol that is in the 32 samples is where OG has it, and as big within 10%
+      (`music_font::fit` corrects Bravura)
+- [ ] The same for text: size, width and place
+- [ ] Scores made for this, with every symbol, modifier, clef and kind of tuplet once, untouched
+      by hand: printed by OG 5.3 with Briard and with Sonata, and by 6.0, to tell its versions apart
+- [ ] The defaults for what is put in anew, compared with those scores: OG's own files have what
+      people moved by hand
+- [ ] Other music fonts than Bravura, by a table for each as in OG's `BBX#`, `MCMp`, `MCOf` and
+      `MFEx`: other SMuFL fonts, and Sonata's kind (Briard and Sonata) from a file of the user's
+- [ ] Sizes of tuplet and octave numerals and so on in Preferences
+- [ ] Better defaults, and placing things out of each other's way; compare with Dorico, Sibelius,
+      LilyPond's and VexFlow's test collections
+
 ### Priority 2: MusicXML
 **Status**: Done, but for trying it with Sibelius and Dorico
 - [x] Export MusicXML File (`src/musicxml/export.rs`): everything but chord frames, and
