@@ -14,10 +14,22 @@ void main() {
     expect(pubspec, contains('\nversion: $appVersion+'));
   });
 
-  test('the credits are the original\'s', () {
+  test('the credits are ours, then the original\'s', () {
     final credits = parseCredits(File('assets/credits.txt').readAsStringSync());
     expect(credits.first, (text: '', bold: false, pauses: true));
-    expect(credits[7], (text: 'Donald Byrd', bold: true, pauses: false));
+    final names = [for (final c in credits) if (c.bold) c.text];
+    expect(names.take(5), [
+      'Nightingale for Flutter and Rust',
+      'Geoff Chirgwin',
+      'with Claude, by Anthropic',
+      'Donald Byrd',
+      'Geoff Chirgwin',
+    ]);
+    expect(names.skip(5).take(3), [
+      'Avian Music Notation Foundation',
+      'Donald Byrd',
+      'Charles Rose',
+    ]);
     expect(credits.any((c) => c.text.contains(RegExp('[π∫]'))), isFalse);
   });
 
@@ -46,13 +58,17 @@ void main() {
 
   testWidgets('the credits go by, and Return closes it', (tester) async {
     final credits = parseCredits(File('assets/credits.txt').readAsStringSync());
+    final opened = <String>[];
     await tester.pumpWidget(
       MaterialApp(
         home: Builder(
           builder: (context) => TextButton(
             onPressed: () => showDialog<void>(
               context: context,
-              builder: (_) => AboutBox(credits: credits),
+              builder: (_) => AboutBox(
+                credits: credits,
+                open: (url) async => opened.add(url),
+              ),
             ),
             child: const Text('Show'),
           ),
@@ -63,13 +79,19 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 300));
     expect(find.text('v. $appVersion'), findsOneWidget);
-    expect(find.text('Program by'), findsOneWidget);
-    // Not while it pauses at the top. Then it goes on until the names after his are there.
+    expect(find.text('Nightingale for Flutter and Rust'), findsOneWidget);
+    // Not while it pauses at the top. Then it goes on until those lines are gone.
     expect(find.text('Dave Winzler'), findsNothing);
     for (var i = 0; i < 300; i++) {
       await tester.pump(const Duration(milliseconds: 70));
     }
-    expect(find.text('Program by'), findsNothing);
+    expect(find.text('Nightingale for Flutter and Rust'), findsNothing);
+    await tester.tap(find.text('This version on GitHub'));
+    await tester.tap(find.text('The original on GitHub'));
+    expect(opened, [
+      'https://github.com/AMNS/nightingale-flutter',
+      'https://github.com/AMNS/Nightingale',
+    ]);
     await tester.sendKeyEvent(LogicalKeyboardKey.enter);
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 300));

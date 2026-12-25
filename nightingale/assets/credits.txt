@@ -1,5 +1,28 @@
 π
 
+∫Nightingale for Flutter and Rust
+github.com/AMNS/nightingale-flutter
+
+
+πThis version by
+∫Geoff Chirgwin
+∫with Claude, by Anthropic
+
+
+πThe original, on GitHub since 2012
+github.com/AMNS/Nightingale
+
+
+Developed there by
+∫Donald Byrd
+∫Geoff Chirgwin
+
+
+And its own credits, as they were:
+
+
+π
+
 ∫Avian Music Notation Foundation
 https://github.com/AMNS/Nightingale
 
