@@ -126,6 +126,8 @@ from its resources (`src/sonata_boxes.txt`). Briard, which the samples were prin
 in, has the same ones.
 - [x] Every symbol that is in the 32 samples is where OG has it, and as big within 10%
       (`music_font::fit` corrects Bravura)
+- [x] Nothing that OG drew is missing (`nothing_is_missing`), and what is further away is counted
+      exactly. Slurs go by the system of their notes, also if they are before it in the list
 - [x] The same for text: all 2,200 that OG printed with 31 of them have its size and place
 - [x] Metronome marks as 5.3 prints them, not smaller as in the source of 6.0
 - [x] Scores made for this, with every symbol, modifier, clef and kind of tuplet once, untouched

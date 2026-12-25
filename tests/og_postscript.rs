@@ -322,33 +322,34 @@ fn names() -> Vec<String> {
 /// Which of OG's symbols are drawn by us at the same place, and how far others are.
 #[test]
 fn symbols_are_where_og_drew_them() {
-    // Kinds, how many units off they may be, and the percentage that must be no further.
+    // Kinds, how many units off they may be, and exactly how many are further. Don't raise those:
+    // when this was a percentage, all rests of several measures were missing unseen.
     // Stems up and the ends of beams depend on the width of the font's noteheads.
     let expected = [
-        (Kind::StaffLine, 0.0, 100.0),
-        (Kind::Barline, 0.0, 100.0),
-        (Kind::LedgerLine, 2.0, 99.8),
-        (Kind::Stem, 24.0, 100.0),
-        (Kind::Beam, 4.0, 99.5),
-        (Kind::Slur, 9.0, 99.0),
-        (Kind::Glyph(0xE0A2), 0.0, 100.0),  // whole notes
-        (Kind::Glyph(0xE0A3), 0.0, 100.0),  // half notes
-        (Kind::Glyph(0xE0A4), 0.0, 100.0),  // black noteheads
-        (Kind::Glyph(0xE1E7), 0.0, 98.0),   // dots; the rest are in metronome marks and tuplets
-        (Kind::Glyph(0xE260), 0.0, 98.0),   // flats; the rest are in keys, rounded to points
-        (Kind::Glyph(0xE261), 0.0, 100.0),  // naturals
-        (Kind::Glyph(0xE262), 0.0, 99.0),   // sharps
-        (Kind::Glyph(0xE4E4), 0.0, 100.0),  // half rests
-        (Kind::Glyph(0xE4E5), 0.0, 100.0),  // quarter rests
-        (Kind::Glyph(0xE4E6), 0.0, 100.0),  // eighth rests
-        (Kind::Glyph(0xE520), 0.0, 100.0),  // p
-        (Kind::Glyph(0xE522), 0.0, 100.0),  // f
-        (Kind::Glyph(0xE52A), 0.0, 100.0),  // ppp
-        (Kind::Glyph(0xE52B), 0.0, 100.0),  // pp
-        (Kind::Glyph(0xE52C), 0.0, 100.0),  // mp
-        (Kind::Glyph(0xE52D), 0.0, 100.0),  // mf
-        (Kind::Glyph(0xE52F), 0.0, 100.0),  // ff
-        (Kind::Glyph(0xE883), 12.0, 100.0), // tuplet numbers
+        (Kind::StaffLine, 0.0, 0),
+        (Kind::Barline, 0.0, 0),
+        (Kind::LedgerLine, 2.0, 5),
+        (Kind::Stem, 24.0, 0),
+        (Kind::Beam, 4.0, 3),
+        (Kind::Slur, 9.0, 1),
+        (Kind::Glyph(0xE0A2), 0.0, 0),  // whole notes
+        (Kind::Glyph(0xE0A3), 0.0, 0),  // half notes
+        (Kind::Glyph(0xE0A4), 0.0, 0),  // black noteheads
+        (Kind::Glyph(0xE1E7), 0.0, 29), // dots; the rest are in metronome marks and tuplets
+        (Kind::Glyph(0xE260), 0.0, 13), // flats; the rest are in keys, rounded to points
+        (Kind::Glyph(0xE261), 0.0, 0),  // naturals
+        (Kind::Glyph(0xE262), 0.0, 9),  // sharps
+        (Kind::Glyph(0xE4E4), 0.0, 0),  // half rests
+        (Kind::Glyph(0xE4E5), 0.0, 0),  // quarter rests
+        (Kind::Glyph(0xE4E6), 0.0, 0),  // eighth rests
+        (Kind::Glyph(0xE520), 0.0, 0),  // p
+        (Kind::Glyph(0xE522), 0.0, 0),  // f
+        (Kind::Glyph(0xE52A), 0.0, 0),  // ppp
+        (Kind::Glyph(0xE52B), 0.0, 0),  // pp
+        (Kind::Glyph(0xE52C), 0.0, 0),  // mp
+        (Kind::Glyph(0xE52D), 0.0, 0),  // mf
+        (Kind::Glyph(0xE52F), 0.0, 0),  // ff
+        (Kind::Glyph(0xE883), 12.0, 0), // tuplet numbers
     ];
     let mut distances: BTreeMap<Kind, Vec<f32>> = BTreeMap::new();
     for name in names() {
@@ -378,18 +379,53 @@ fn symbols_are_where_og_drew_them() {
         }
     }
     let mut failed = Vec::new();
-    for (kind, allowed, percent) in expected {
+    for (kind, allowed, further) in expected {
         let all = &distances[&kind];
         // Both are whole numbers, but ours come from points.
         let near = all.iter().filter(|&&d| d <= allowed + 0.6).count();
-        let share = 100.0 * near as f32 / all.len() as f32;
         let line = format!("{kind:X?}: {near} of {} within {allowed}", all.len());
         println!("{line}");
-        if share < percent {
+        if all.len() - near != further {
             failed.push(line);
         }
     }
     assert!(failed.is_empty(), "{}", failed.join("\n"));
+}
+
+/// Nothing that OG drew is missing, whatever kind it is.
+#[test]
+fn nothing_is_missing() {
+    // We say whether accents and tenutos are above or below; OG's font has one of each.
+    let same = |kind| match kind {
+        Kind::Glyph(c @ (0xE4A0 | 0xE4A4)) => Kind::Glyph(c + 1),
+        kind => kind,
+    };
+    let is_known = |name: &str, kind| match kind {
+        // Repeat dots come with our barlines.
+        Kind::Glyph(0xE043) => true,
+        // OG puts together the flags of 32nds and shorter notes from several.
+        Kind::Glyph(0xE240 | 0xE241 | 0xE250 | 0xE251) => name == "og_01_notes",
+        // It draws those of notes twice in a chord twice, and this slur has overflown numbers.
+        Kind::LedgerLine => name.starts_with("wedding_11_penjinskya"),
+        Kind::Slur => name == "wedding_12_swiss_ann_cello",
+        _ => false,
+    };
+    let mut missing = Vec::new();
+    for name in names() {
+        let text = std::fs::read(format!("tests/fixtures/reference_ps/{name}.ps")).unwrap();
+        let mut count: BTreeMap<(usize, Kind), i32> = BTreeMap::new();
+        for m in read_postscript(&String::from_utf8_lossy(&text)) {
+            *count.entry((m.page, same(m.kind))).or_default() += 1;
+        }
+        for m in drawn(&open(&name)) {
+            *count.entry((m.page, same(m.kind))).or_default() -= 1;
+        }
+        let less = count
+            .into_iter()
+            .filter(|((_, kind), n)| *n > 0 && !is_known(&name, *kind));
+        missing.extend(less.map(|((page, kind), n)| format!("{name} page {page}: {n} {kind:X?}")));
+    }
+    assert!(missing.is_empty(), "{}", missing.join("\n"));
 }
 
 /// Rests of several measures: the thick bar, the lines at its ends, and the number, where OG drew

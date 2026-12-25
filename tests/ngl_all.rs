@@ -723,7 +723,7 @@ fn test_all_ngl_command_stream_hashes() {
         ("wedding_11_penjinskya_viola", 4860174816626221085),
         ("wedding_11_penjinskya_violin_i", 13479561717608826760),
         ("wedding_11_penjinskya_violin_ii", 5308600693650888239),
-        ("wedding_12_swiss_ann", 6447122998517568733),
+        ("wedding_12_swiss_ann", 14945373545304764921),
         ("wedding_12_swiss_ann_cello", 16660225715506634206),
         ("wedding_12_swiss_ann_viola", 14344917974643877938),
         ("wedding_12_swiss_ann_violin_i", 2746935544509424806),

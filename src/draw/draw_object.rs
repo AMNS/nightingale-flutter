@@ -5,7 +5,7 @@
 //!
 //! Reference: Nightingale/src/CFilesBoth/DrawObject.cp
 
-use crate::context::ContextState;
+use crate::context::{get_context_at, ContextState};
 use crate::music_font::{fit, numerals};
 use crate::ngl::interpret::{InterpretedObject, InterpretedScore};
 use crate::obj_types::PartInfo;
@@ -1016,11 +1016,24 @@ pub fn slur_curves(
     let mut curves = Vec::new();
     if let ObjData::Slur(slur) = &obj.data {
         let staffn = slur.ext_header.staffn;
-        let staff_ctx = match ctx.get(staffn) {
-            Some(c) => c,
-            None => return curves,
-        };
         let voice = slur.voice;
+        // It can be in the list before the start of the system that its notes are in.
+        let mut link = obj.header.right;
+        let mut systems = 0;
+        while let Some(o) = score
+            .get(link)
+            .filter(|_| link != slur.first_sync_l && systems < 2)
+        {
+            systems += matches!(o.data, ObjData::System(_)) as i32;
+            link = o.header.right;
+        }
+        let context = |staffn: i8| match systems == 1 && link == slur.first_sync_l {
+            true => Some(get_context_at(score, link, staffn)),
+            false => ctx.get(staffn).cloned(),
+        };
+        let Some(staff_ctx) = context(staffn) else {
+            return curves;
+        };
 
         // Check cross-system cases (Slurs.cp:881-889):
         // firstSyncL may be a MEASURE (2nd piece of cross-system slur)
@@ -1040,7 +1053,7 @@ pub fn slur_curves(
                 false => last_staff += 1,
             }
         }
-        let (Some(first_ctx), Some(last_ctx)) = (ctx.get(first_staff), ctx.get(last_staff)) else {
+        let (Some(first_ctx), Some(last_ctx)) = (context(first_staff), context(last_staff)) else {
             return curves;
         };
         let left = |link| staff_ctx.staff_left as i32 + score.sys_rel_xd(link);
@@ -1081,8 +1094,8 @@ pub fn slur_curves(
                 // As far as the end of the staff
                 None => system_right - 64,
             };
-            let mut y_first = y(first_ctx, first.as_ref().unwrap_or(any));
-            let mut y_last = y(last_ctx, last.as_ref().unwrap_or(any));
+            let mut y_first = y(&first_ctx, first.as_ref().unwrap_or(any));
+            let mut y_last = y(&last_ctx, last.as_ref().unwrap_or(any));
             // To or from a rest, it is horizontal.
             if let (Some(a), Some(b)) = (&first, &last) {
                 if a.rest {
