@@ -10,9 +10,6 @@ use crate::ngl::interpret::ObjData;
 use crate::ui::menu_bar::{bar, other_menus, Item};
 use std::collections::BTreeSet;
 
-/// Left out: Combine Parts
-const MISSING: [i32; 1] = [503];
-
 /// Only offered in circumstances that the tests of these set up: Search Again, Fancy Tuplet and
 /// Show All Staves
 const ELSEWHERE: [i32; 3] = [324, 1107, 1302];
@@ -77,5 +74,5 @@ fn every_command_can_be_given() {
     let missing: Vec<_> = all.filter(|(code, _)| !can.contains(code)).collect();
     println!("{missing:?}");
     let codes: Vec<i32> = missing.iter().map(|m| m.0).collect();
-    assert_eq!(codes, MISSING, "{missing:?}");
+    assert!(codes.is_empty(), "{missing:?}");
 }

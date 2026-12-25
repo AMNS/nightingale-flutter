@@ -7,6 +7,7 @@ use crate::draw::render_score;
 use crate::edit::form::{Answers, Form};
 use crate::edit::master::Master;
 use crate::edit::reformat::Reformat;
+use crate::edit::select;
 use crate::edit::texts::TextPlace;
 use crate::edit::EditOp;
 use crate::edit::{master, parts};
@@ -259,6 +260,77 @@ impl Editor {
                 &["Save immediately", "Leave open"],
                 self.path.is_none() as usize,
             )
+    }
+
+    /// `CombinePartsDlog`. OG shows the names of the first and last part that something is
+    /// selected in, and has them combined in place. It has "Extract to score" in a dialog that it
+    /// doesn't use yet.
+    pub(super) fn combine_form(&self) -> Option<Form> {
+        let score = self.score();
+        let names = self.part_names();
+        let staffs = select::items(score, None).into_iter();
+        let selected = staffs.filter(|i| i.staffn > 0 && self.selected.contains(&i.what));
+        let parts: Vec<usize> = selected
+            .map(|i| crate::edit::clipboard::part_of(score, i.staffn))
+            .collect();
+        let at = self
+            .chosen_part()
+            .clamp(1, names.len().checked_sub(1)?.max(1));
+        let (top, bottom) = match (parts.iter().min(), parts.iter().max()) {
+            (Some(&a), Some(&b)) if a != b => (a, b),
+            _ => (at, at + 1),
+        };
+        let percent = crate::edit::reformat::space_percent(score) as i32;
+        Some(
+            Form::new("Combine Parts")
+                .menu("Top part:", names.clone(), top - 1)
+                .menu("Bottom part:", names, bottom - 1)
+                .radio("", &["Combine in place", "Extract to score"], 0)
+                .check("Respace and reformat extracted parts", true)
+                .number("Respace at", percent, 10, 500)
+                .after("% of normal"),
+        )
+    }
+
+    /// `DoCombineParts`. A score that is extracted is left open.
+    pub(super) fn combine_parts(&mut self, mut asked: Answers) -> Result<Done, PasteProblem> {
+        let alert = |text: String| PasteProblem::Alert(text);
+        let (top, bottom) = (asked.choice() + 1, asked.choice() + 1);
+        let (top, bottom) = (top.min(bottom), top.max(bottom));
+        let extract = asked.choice() == 1;
+        let reformat = asked.is_on();
+        let percent = asked.number().clamp(10, 500) as i16;
+        let parts = &self.score().part_infos;
+        let (Some(a), Some(b)) = (parts.get(top), parts.get(bottom)) else {
+            return Err(alert("There is no such part.".into()));
+        };
+        let staves = a.first_staff..=b.last_staff;
+        let mut master = Master::of(self.score()).map_err(|e| alert(self.alert(e)))?;
+        master.selected = staves.collect();
+        if extract && top != bottom {
+            // Groups that others are in too stay behind.
+            master.ungroup();
+        }
+        master.combine_parts().map_err(alert)?;
+        let new = master.apply();
+        if !extract {
+            // Parts have other numbers now.
+            self.muted = None;
+            self.replace(new, 0)?;
+            return Ok(Done {
+                page: Some(0),
+                note: String::new(),
+            });
+        }
+        let percent = reformat.then_some(percent);
+        let new = parts::extract(&new, top, percent).map_err(|e| alert(self.alert(e)))?;
+        let stem = self.path.as_ref().and_then(|p| p.file_stem());
+        let stem = stem.map_or("Untitled".into(), |s| s.to_string_lossy().into_owned());
+        let name = format!("{stem}-{}", self.short_part_name(top));
+        let mut open = Editor::of(new);
+        open.saved_at = None;
+        self.extracted = vec![(name, open)];
+        Ok(Done::default())
     }
 
     /// The parts that were extracted and are to be left open, with their names

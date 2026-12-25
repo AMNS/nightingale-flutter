@@ -110,8 +110,9 @@ doc/DetailedVersionHistory_2012ToPresent.txt and a comparison of its resources w
       keep their pitches
 - [x] MIDI Map (`src/midi/map.rs`): a text file that says which notes to play for which in parts
       with one patch. OG keeps its place in the score's resource fork, we in the preferences
-- [ ] Combine Parts, all that is missing of what is in OG's menus (`parity_tests.rs` checks that).
-      OG only finished it for a combined part in the same score
+- [x] Combine Parts, the last that was missing of what is in OG's menus (`parity_tests.rs` checks
+      that). OG only finished it for a combined part in the same score; here it can also go to a
+      score of its own
 - [ ] Try a file that 6.0 saved, and open one of ours in 6.0
 - [ ] "2027" in the copyright, from January on (`about.dart`, `Runner.rc`, `AppInfo.xcconfig`)
 - [x] A window icon on Linux
