@@ -247,6 +247,25 @@ fn set_clef_context(score: &mut InterpretedScore, link: Link, staffn: i8, clef: 
     }
 }
 
+/// The first system after `from` that `differs` for, which gets the clef or key signature
+/// it starts with. What announced a change there can have been cleared, so a sign put in
+/// before it doesn't go on past it. OG goes on, and then the notes there are wrong.
+fn changes_at_system(
+    score: &InterpretedScore,
+    from: Link,
+    differs: impl Fn(&crate::ngl::interpret::InterpretedObject) -> bool,
+) -> Link {
+    let mut system = NILINK;
+    for obj in score.walk().skip_while(|o| o.index != from).skip(1) {
+        if matches!(obj.data, ObjData::System(_)) {
+            system = obj.index;
+        } else if system != NILINK && differs(obj) {
+            return system;
+        }
+    }
+    NILINK
+}
+
 /// `FixContextForClef`: carry a new clef on as far as the next one on the staff.
 /// Notes move so as to keep their pitches. Returns the beams that were made again,
 /// for `slant_beam`.
@@ -262,9 +281,15 @@ pub(super) fn clef_changed(
     }
     // EFixContForClef
     let half_lines = clef_middle_c_half_ln(new as u8) - clef_middle_c_half_ln(old as u8);
+    let other = changes_at_system(score, from, |o| {
+        let opening = matches!(&o.data, ObjData::Clef(c) if !c.in_measure);
+        let subs = score.clefs.get(&o.header.first_sub_obj).filter(|_| opening);
+        let mut subs = subs.into_iter().flatten();
+        subs.any(|c| c.header.staffn == staffn && c.header.sub_type != old)
+    });
     let mut range = Vec::new();
     let mut cur = right_of(score, from);
-    while let Some(obj) = score.get(cur).filter(|_| cur != end) {
+    while let Some(obj) = score.get(cur).filter(|_| cur != end && cur != other) {
         let (right, key) = (obj.header.right, obj.header.first_sub_obj);
         if let ObjData::Clef(c) = &obj.data {
             let in_measure = c.in_measure;
@@ -638,7 +663,13 @@ pub(super) fn key_changed(
     let start = right_of(score, from);
     let mut cur = start;
     let mut last = from;
-    while let Some(obj) = score.get(cur) {
+    let other = changes_at_system(score, from, |o| {
+        let opening = matches!(&o.data, ObjData::KeySig(k) if !k.in_measure);
+        let subs = score.keysigs.get(&o.header.first_sub_obj);
+        let mut subs = subs.filter(|_| opening).into_iter().flatten();
+        subs.any(|k| k.header.staffn == staffn && !same_key(&k.ks_info, old))
+    });
+    while let Some(obj) = score.get(cur).filter(|_| cur != other) {
         let (right, key) = (obj.header.right, obj.header.first_sub_obj);
         if let ObjData::KeySig(k) = &obj.data {
             let in_measure = k.in_measure;
