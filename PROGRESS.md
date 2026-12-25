@@ -202,7 +202,8 @@ New:
 - [ ] Staves of two sizes (#52)
 - [ ] Hiding an accidental, for unisons of two voices (#45)
 - [ ] An end for texts, with a line that goes to it (#49)
-- [ ] Score Info: instruments that come in after a long rest without a dynamic (#60)
+- [x] Score Info: instruments that come in after a long rest without a dynamic (#60); how many
+      rests Fill Empty Measures added
 - [ ] The last system only as long as its music (#127)
 - [ ] Split Part when a staff's voice is on another one (#103)
 - [ ] MIDI Modifier Effects that change the notes, not only how they are played (#106)
