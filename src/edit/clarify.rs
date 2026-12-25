@@ -94,7 +94,7 @@ impl Meter {
         let shortest = simple_l_dur(MAX_L_DUR, 0) as usize;
         for least in least..=DOWNBEAT {
             let strong = |t: &i32| self.strength(*t) >= least;
-            let earlier = (0..own).step_by(shortest).filter(strong).next_back();
+            let earlier = (0..own).step_by(shortest).rfind(strong);
             let later = (0..=whole).step_by(shortest);
             let mut later = later.filter(|t| *t >= own && strong(t));
             let points = [earlier, later.next(), later.next()];
