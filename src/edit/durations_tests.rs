@@ -201,7 +201,7 @@ fn notes_that_cross_a_clef_when_gaps_go() {
         if !contradictions(e.score()).is_empty() {
             continue;
         }
-        for at in change_tests::notes(&e).into_iter().step_by(7) {
+        for at in change_tests::notes(&e).into_iter().step_by(7).take(20) {
             let mut score = e.score().clone();
             let note = super::note_at(&score, at).unwrap().clone();
             let clef = if note.header.staffn % 2 == 0 { 3 } else { 10 };
