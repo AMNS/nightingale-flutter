@@ -1413,9 +1413,10 @@ fn insert_part(score: &mut InterpretedScore, after: i8, n: i8, staff_height: i32
     });
 }
 
-/// `SetStaffSize`: make all that depends on the size of staves larger or smaller.
+/// `SetStaffSize`: make all that depends on the size of staves larger or smaller. OG leaves
+/// fractions out, so that notes move up a little with every change.
 fn scale_staves(score: &mut InterpretedScore, ratio: f64) {
-    let scale = |d: &mut Ddist| *d = (*d as f64 * ratio) as Ddist;
+    let scale = |d: &mut Ddist| *d = (*d as f64 * ratio).round() as Ddist;
     macro_rules! scale_all {
         ($map:ident: $($field:ident),*) => {
             for s in score.$map.values_mut().flatten() {

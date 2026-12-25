@@ -185,6 +185,27 @@ fn groups_and_sizes() {
     assert!(grouped > 30 && split > 4, "{grouped} {split}");
 }
 
+/// However often the size changes, the notes stay on their lines and spaces.
+#[test]
+fn sizes_come_and_go() {
+    let mut tried = 0;
+    for (name, e) in some_editors() {
+        if !contradictions(e.score()).is_empty() {
+            continue;
+        }
+        let mut m = Master::of(e.score()).unwrap();
+        // From every size to every other
+        for (a, b) in (0..81).map(|n| (n / 9, n % 9)) {
+            m.set_staff_size(a, false);
+            m.set_staff_size(b, false);
+        }
+        let wrong = contradictions(&m.apply());
+        assert!(wrong.is_empty(), "{name}: {:?}", &wrong[..1]);
+        tried += 1;
+    }
+    assert!(tried > 5, "{tried}");
+}
+
 /// A new score has a Master Page too, and so does one from a Notelist.
 #[test]
 fn new_scores_get_parts() {
