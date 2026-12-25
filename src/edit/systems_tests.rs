@@ -256,3 +256,36 @@ fn empty_measures_are_filled_once() {
         .submit(code::FILL_EMPTY, &["1".into(), "99".into()])
         .is_err());
 }
+
+/// A new system or page has the clefs, keys and meters that are in effect there, wherever it goes.
+#[test]
+fn what_is_added_has_the_signs_in_effect() {
+    let mut wrong = Vec::new();
+    for (name, e) in super::view_tests::some_editors() {
+        let old = super::sign_tests::contradictions(e.score());
+        let bars: Vec<_> = e
+            .score()
+            .walk()
+            .filter(|o| matches!(o.data, ObjData::Measure(_) | ObjData::System(_)))
+            .map(|o| o.index)
+            .collect();
+        // In this file, the first measures say 3/4 after a sign for 4/4. A new first system is
+        // like them.
+        let flawed = name == "wedding_16_prelude_a";
+        for at in bars.into_iter().skip(if flawed { 2 } else { 0 }) {
+            for page in [false, true] {
+                let mut score = e.score().clone();
+                let done = match page {
+                    false => add_system(&mut score, Some(at), Some(Overflow::Score)).is_ok(),
+                    true => add_page(&mut score, Some(at)).is_ok(),
+                };
+                let new = super::sign_tests::contradictions(&score);
+                if done && new.len() > old.len() {
+                    let fresh: Vec<_> = new.iter().filter(|n| !old.contains(n)).take(2).collect();
+                    wrong.push(format!("{name} L{at} page {page}: {fresh:?}"));
+                }
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{}\n{}", wrong.len(), wrong.join("\n"));
+}

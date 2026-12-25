@@ -38,6 +38,44 @@ fn middle(e: &Editor, at: NoteRef) -> PagePoint {
     }
 }
 
+/// `SSVCheck`: notes can only go to a voice that has nothing there.
+#[test]
+fn voices_that_are_taken() {
+    let mut refused = 0;
+    for (name, mut e) in some_editors() {
+        for at in notes(&e) {
+            let key = e.score().get(at.sync).unwrap().header.first_sub_obj;
+            let here = e.score().get_notes(key);
+            let own = here[at.index].voice;
+            let free = |v: i8| {
+                let mut there = here.iter().filter(|n| n.voice == v);
+                !there.any(|n| {
+                    n.beamed || n.in_tuplet || n.tied_l || n.tied_r || n.slurred_l || n.slurred_r
+                })
+            };
+            // From the first voice of the first staff to the next voice
+            let taken = own == 1 && free(1) && here.iter().any(|n| n.voice == 2);
+            let one_part = e.score().part_infos[1].last_staff > 1;
+            if !taken || !one_part {
+                continue;
+            }
+            e.set_selected(vec![Selected::Note(at)]);
+            let form = e.form(code::QUICK_CHANGE).unwrap();
+            let Kind::Menu(names) = &form.fields[0].kind else {
+                panic!()
+            };
+            let which = names.iter().position(|n| n.contains("voice")).unwrap();
+            e.submit(code::QUICK_CHANGE, &[which.to_string()]).unwrap();
+            e.take_next();
+            let result = format!("{:?}", e.submit(code::QUICK_VALUE, &["2".into()]));
+            assert!(result.contains("already used"), "{name}: {result}");
+            refused += 1;
+            break;
+        }
+    }
+    assert!(refused > 0);
+}
+
 /// All that QuickChange offers with everything selected can be done, and is there again after
 /// saving.
 #[test]

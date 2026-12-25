@@ -1173,6 +1173,9 @@ fn reformat_pages(
         return Ok(false);
     }
 
+    // What is in effect at each system, while they are still in order: new pages are made after
+    // all that hasn't been moved yet.
+    let signs: Vec<Vec<Context>> = systems.iter().map(|s| contexts_at(score, s.link)).collect();
     let mut number = 0;
     for i in 0..systems.len() {
         let system = systems[i].link;
@@ -1182,7 +1185,14 @@ fn reformat_pages(
         if systems[i].new_page != number {
             number = systems[i].new_page;
             let old_bar = find_right(score, system, is_measure).ok_or(CantReformat::NoLayout)?;
-            let made = create_page(score, layout, end, layout.system_top(), old_bar, None);
+            let made = create_page(
+                score,
+                layout,
+                end,
+                layout.system_top(),
+                old_bar,
+                Some(&signs[i]),
+            );
             let (page, bar) = made.ok_or(CantReformat::NoLayout)?;
             if to == end {
                 to = page;

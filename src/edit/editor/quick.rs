@@ -404,7 +404,7 @@ impl Editor {
     fn change_voice(&mut self, notes: &[NoteRef], number: i32) -> Result<Done, PasteProblem> {
         let alert = |text: &str| Err(PasteProblem::Alert(text.to_string()));
         if !(1..=31).contains(&number) {
-            return alert("Voice number must be 1 to 31.");
+            return alert("Voice number must be from 1 to 31.");
         }
         let mut score = self.score().clone();
         let mut moves: std::collections::BTreeMap<(Link, i8), i8> = Default::default();
@@ -427,22 +427,29 @@ impl Editor {
             };
             if ours().any(tied) {
                 return alert(
-                    "Nightingale can't change the voice of notes that are beamed, in a tuplet, or \
-                     tied or slurred.",
+                    "QuickChange can't change the voice of beamed, slurred, tied, or tupleted notes.",
                 );
             }
-            // Unless that voice's notes leave at the same time
-            let leaves = moves.contains_key(&(sync, to));
-            let there = || all.iter().filter(|n| n.voice == to && !leaves);
-            let fits = |a: &crate::obj_types::ANote, b: &crate::obj_types::ANote| {
-                let same = a.header.staffn == b.header.staffn;
-                same && !a.rest && !b.rest && a.yqpit != b.yqpit
-            };
-            if ours().any(|a| there().any(|b| !fits(a, b))) {
+            if all.iter().any(|n| n.voice == to) {
                 return alert(
-                    "That voice already has something there that these notes can't be in a chord \
-                     with.",
+                    "QuickChange can't move notes into a voice that's already used in the same Sync.",
                 );
+            }
+            // Those that come from other voices: `SSVCheck`
+            let others = || {
+                let goes_there = |n: &&crate::obj_types::ANote| {
+                    n.voice != from && moves.get(&(sync, n.voice)) == Some(&to)
+                };
+                all.iter().filter(goes_there)
+            };
+            if others().any(|b| b.rest || ours().any(|a| a.rest)) {
+                return alert("You can't have a chord containing a rest.");
+            }
+            let differ = |a: &crate::obj_types::ANote| {
+                others().any(|b| (a.header.sub_type, a.ndots) != (b.header.sub_type, b.ndots))
+            };
+            if ours().any(differ) {
+                return alert("You can't move notes of different durations into a chord.");
             }
         }
         if moves.is_empty() {
