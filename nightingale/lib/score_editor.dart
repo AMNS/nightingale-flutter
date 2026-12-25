@@ -1869,7 +1869,14 @@ class ScoreEditorState extends State<ScoreEditor>
       child: widget.developer
           ? Row(
               crossAxisAlignment: CrossAxisAlignment.start,
-              children: [Expanded(child: score), _sidePanel()],
+              children: [
+                Expanded(child: score),
+                if (_paletteShown)
+                  SingleChildScrollView(
+                    padding: const EdgeInsets.all(8),
+                    child: _palette(),
+                  ),
+              ],
             )
           : Stack(
               children: [
@@ -1940,10 +1947,6 @@ class ScoreEditorState extends State<ScoreEditor>
     );
   }
 
-  /// What a command is called now, if that isn't what the menu says
-  String? _nameOf(int code) =>
-      _state.names.where((n) => n.code == code).firstOrNull?.text;
-
   Widget _palette() {
     return ToolPalette(
       tools: _tools,
@@ -1962,100 +1965,6 @@ class ScoreEditorState extends State<ScoreEditor>
         _tellIfWrong(swapTools(one: one, other: other));
         _tools = paletteTools();
       }),
-    );
-  }
-
-  Widget _sidePanel() {
-    return SingleChildScrollView(
-      padding: const EdgeInsets.all(8),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              IconButton(
-                tooltip: _nameOf(Command.undo) ?? 'Undo',
-                icon: const Icon(Icons.undo),
-                onPressed: _state.canUndo && !_isRecording
-                    ? () => _act(editorUndo)
-                    : null,
-              ),
-              IconButton(
-                tooltip: _nameOf(Command.redo) ?? 'Redo',
-                icon: const Icon(Icons.redo),
-                onPressed: _state.canRedo && !_isRecording
-                    ? () => _act(editorRedo)
-                    : null,
-              ),
-              IconButton(
-                tooltip: 'Cut (⌘X)',
-                icon: const Icon(Icons.content_cut),
-                onPressed: _state.selection.isEmpty
-                    ? null
-                    : () => _act(editorCut),
-              ),
-              IconButton(
-                tooltip: 'Copy (⌘C)',
-                icon: const Icon(Icons.content_copy),
-                onPressed: _state.selection.isEmpty
-                    ? null
-                    : () => _act(editorCopy),
-              ),
-              IconButton(
-                tooltip: 'Paste (⌘V)',
-                icon: const Icon(Icons.content_paste),
-                onPressed: _state.canPaste && !_isRecording ? _paste : null,
-              ),
-            ],
-          ),
-          Row(
-            children: [
-              IconButton(
-                tooltip: 'Beam or unbeam (⌘B)',
-                icon: const Icon(Icons.music_note),
-                onPressed: _state.selection.isEmpty
-                    ? null
-                    : () => _act(editorBeam),
-              ),
-              IconButton(
-                tooltip: 'Make or remove a tuplet (⌘3)',
-                icon: const Icon(Icons.looks_3_outlined),
-                onPressed: _state.selection.isEmpty
-                    ? null
-                    : () => _act(editorTuplet),
-              ),
-              IconButton(
-                tooltip: 'Save (⌘S)',
-                icon: const Icon(Icons.save_outlined),
-                onPressed: _isRecording ? null : save,
-              ),
-              IconButton(
-                tooltip: _playing == null ? 'Play from here (⌘2)' : 'Stop (⌘.)',
-                icon: Icon(_playing == null ? Icons.play_arrow : Icons.stop),
-                onPressed: _isRecording
-                    ? null
-                    : _playing == null
-                    ? () => _play(2)
-                    : _stop,
-              ),
-            ],
-          ),
-          if (_paletteShown)
-            _palette(),
-          const SizedBox(height: 8),
-          Row(
-            children: [
-              Checkbox(
-                value: _byPosition,
-                onChanged: _isRecording
-                    ? null
-                    : (value) => _setByPosition(value ?? false),
-              ),
-              const Text('Insert By Position', style: TextStyle(fontSize: 12)),
-            ],
-          ),
-        ],
-      ),
     );
   }
 

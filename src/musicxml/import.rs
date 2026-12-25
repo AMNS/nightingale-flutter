@@ -77,6 +77,7 @@ struct TupletStart {
     bracket: bool,
     num_vis: bool,
     denom_vis: bool,
+    above: Option<bool>,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -158,6 +159,8 @@ struct Mark {
     /// Half-lines below the top of the staff
     half_ln: Option<i16>,
     above: Option<bool>,
+    /// How far to the right of its usual place, in heights of a staff
+    right: f32,
     kind: MarkKind,
 }
 
@@ -228,6 +231,8 @@ struct Page {
     groups: Vec<(i8, i8, u8, bool)>,
     /// From the bottom of the staff above to the top of each staff, in heights of a staff
     distances: BTreeMap<i8, Vec<f32>>,
+    /// The same for staves of which that isn't said
+    distance: Option<f32>,
 }
 
 impl Music {
@@ -681,8 +686,17 @@ impl Music {
             staffn: part.first + staff.clamp(1, part.staves) - 1,
             half_ln,
             above,
+            right: 0.0,
             kind,
         });
+    }
+
+    /// `relative-x` of what was just added
+    fn move_marks(&mut self, first: usize, xml: &El) {
+        let right = parsed::<f32>(xml.get("relative-x")).unwrap_or(0.0) / 40.0;
+        for m in &mut self.marks[first..] {
+            m.right = right.clamp(-3.0, 3.0);
+        }
     }
 
     fn read_direction(&mut self, at: &Reading, xml: &El) {
@@ -717,6 +731,7 @@ impl Music {
         for t in types {
             let number = t.get("number").unwrap_or("1").to_owned();
             let half_ln = half_line(t);
+            let first = self.marks.len();
             let kind = match t.name() {
                 "words" if !is_tempo => {
                     let text = t.text().trim().to_owned();
@@ -746,6 +761,7 @@ impl Music {
                                 };
                                 let italic = Look {
                                     italic: true,
+                                    bold: true,
                                     ..Look::default()
                                 };
                                 let name = name.trim().to_owned();
@@ -754,6 +770,7 @@ impl Music {
                         };
                         self.add_mark(&at, staff, half_ln, above, kind);
                     }
+                    self.move_marks(first, t);
                     continue;
                 }
                 "wedge" => match t.get("type") {
@@ -1073,6 +1090,7 @@ impl Music {
                     bracket: first.beams.is_empty(),
                     num_vis: true,
                     denom_vis: false,
+                    above: None,
                 };
                 first.tuplet_starts.get_or_insert(usual);
             }
@@ -1151,6 +1169,9 @@ impl Music {
             return;
         };
         self.page.staff = Some(tenth * 40.0);
+        let distance = defaults.first("staff-layout");
+        let distance = distance.and_then(|l| number(l, "staff-distance"));
+        self.page.distance = distance.map(|d| d / 40.0);
         let Some(layout) = defaults.first("page-layout") else {
             return;
         };
@@ -1170,7 +1191,8 @@ impl Music {
             let page = parsed::<i32>(credit.get("page")).unwrap_or(1);
             let kind = credit.text_of("credit-type").unwrap_or_default().trim();
             // OG has its own page numbers.
-            if page != 1 || kind == "page number" {
+            let is_number = |e: &El| e.text().trim_matches([' ', '-', '\n']) == "1";
+            if page != 1 || kind == "page number" || credit.all("credit-words").all(is_number) {
                 continue;
             }
             let mut words = credit.all("credit-words").peekable();
@@ -1639,7 +1661,8 @@ impl Music {
                 .cloned()
                 .unwrap_or_default();
             told.sort_by(f32::total_cmp);
-            let gap = told.get(told.len() / 2).copied().unwrap_or(usual);
+            let gap = told.get(told.len() / 2).copied().or(self.page.distance);
+            let gap = gap.unwrap_or(usual);
             let gap = gap.clamp(0.5, 6.0).max(lyrics(staffn - 1));
             tops.push(tops[i - 1] + ((1.0 + gap) * staff) as i32);
         }
@@ -1720,6 +1743,7 @@ impl Music {
         self.set_looks(score, &refs);
         self.set_time_signs(score);
         self.add_beams(score, &places, &refs);
+        self.place_tuplets(score, &refs);
         self.add_slurs(score, &refs, &mut lose);
         for (n, at) in self.notes.iter().zip(&refs) {
             let Some(at) = *at else { continue };
@@ -1875,6 +1899,54 @@ impl Music {
         }
     }
 
+    /// Put the numbers and brackets of tuplets on the side that the file has them on, just
+    /// outside of the staff and the stems, which have only now got their lengths.
+    fn place_tuplets(&self, score: &mut InterpretedScore, refs: &[Option<NoteRef>]) {
+        let tuplets = score.walk().filter_map(|o| match &o.data {
+            ObjData::Tuplet(t) => {
+                let notes = score.tuplets.get(&o.header.first_sub_obj)?;
+                let syncs: Vec<Link> = notes.iter().map(|n| n.tp_sync).collect();
+                Some(((*syncs.first()?, t.voice), (o.index, syncs)))
+            }
+            _ => None,
+        });
+        let tuplets: HashMap<(Link, i8), (Link, Vec<Link>)> = tuplets.collect();
+        for (n, at) in self.notes.iter().zip(refs) {
+            let (Some(at), Some(start)) = (*at, n.tuplet_starts) else {
+                continue;
+            };
+            let voice = crate::edit::place::notes_of(score, at.sync).get(at.index);
+            let Some(voice) = voice.map(|n| n.voice) else {
+                continue;
+            };
+            let Some((tuplet, syncs)) = tuplets.get(&(at.sync, voice)) else {
+                continue;
+            };
+            let staff = crate::context::get_context_at(score, at.sync, n.staffn);
+            let height = staff.staff_height;
+            let space = height / (staff.staff_lines as Ddist - 1).max(1);
+            let (mut top, mut bottom, mut ups, mut stems) = (0, height, 0, 0);
+            for &sync in syncs {
+                let notes = crate::edit::place::notes_of(score, sync).iter();
+                for n in notes.filter(|n| n.voice == voice && !n.rest) {
+                    top = top.min(n.yd - space / 2).min(n.ystem);
+                    bottom = bottom.max(n.yd + space / 2).max(n.ystem);
+                    if n.ystem != n.yd {
+                        stems += 1;
+                        ups += (n.ystem < n.yd) as i32;
+                    }
+                }
+            }
+            let y = match start.above.unwrap_or(2 * ups >= stems) {
+                true => top - space / 2,
+                false => bottom + 3 * space / 2,
+            };
+            if let Some(ObjData::Tuplet(t)) = score.get_mut(*tuplet).map(|o| &mut o.data) {
+                (t.yd_first, t.yd_last) = (y, y);
+            }
+        }
+    }
+
     fn add_slurs(
         &self,
         score: &mut InterpretedScore,
@@ -1932,7 +2004,9 @@ impl Music {
                 };
                 m.half_ln.unwrap_or(usual)
             };
-            let x = score.sys_rel_xd(sync) as Ddist;
+            let height = crate::context::get_context_at(score, sync, m.staffn).staff_height;
+            let right = (m.right * height as f32) as Ddist;
+            let x = score.sys_rel_xd(sync) as Ddist + right;
             // What ends something, from here on
             let end_of = |is_end: &dyn Fn(&MarkKind) -> bool| {
                 let mut later = self.marks.iter().enumerate();
@@ -1988,7 +2062,15 @@ impl Music {
                     };
                     let new = new_text(score, *kind, text, look);
                     let new = new.ok_or("texts");
-                    new.and_then(|new| texts::insert_text(score, place, &new).map_err(|_| "texts"))
+                    new.and_then(|new| {
+                        texts::insert_text(score, place, &new).map_err(|_| "texts")?;
+                        // It is right before what it belongs to.
+                        let text = score.get(sync).map_or(NILINK, |o| o.header.left);
+                        if let Some(o) = score.get_mut(text) {
+                            o.header.xd += right;
+                        }
+                        Ok(())
+                    })
                 }
                 MarkKind::Pedal(down) => {
                     let place = TextPlace::Object {
@@ -2242,6 +2324,7 @@ fn read_notations(note: &mut Note, xml: &El) {
                         bracket: bracket.unwrap_or(note.beams.is_empty()),
                         num_vis: show != "none",
                         denom_vis: show == "both",
+                        above: e.get("placement").map(|p| p == "above"),
                     });
                 }
                 Some("stop") => note.tuplet_stops = true,

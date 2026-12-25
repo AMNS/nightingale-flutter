@@ -1665,7 +1665,7 @@ mod dyn_glyphs {
     pub const DYNAMIC_FZ: u32 = 0xE535;
     pub const DYNAMIC_SF: u32 = 0xE536;
     pub const DYNAMIC_SFP: u32 = 0xE537;
-    pub const DYNAMIC_SFZ: u32 = 0xE53B;
+    pub const DYNAMIC_SFZ: u32 = 0xE539; // E53B is sffz
     pub const DYNAMIC_RF: u32 = 0xE53C;
     pub const DYNAMIC_RFZ: u32 = 0xE53D;
 }
