@@ -18,14 +18,15 @@ void main() {
     final credits = parseCredits(File('assets/credits.txt').readAsStringSync());
     expect(credits.first, (text: '', bold: false, pauses: true));
     final names = [for (final c in credits) if (c.bold) c.text];
-    expect(names.take(5), [
+    expect(names.take(6), [
       'Nightingale for Flutter and Rust',
       'Geoff Chirgwin',
       'with Claude, by Anthropic',
+      'Fox Mahoney',
       'Donald Byrd',
       'Geoff Chirgwin',
     ]);
-    expect(names.skip(5).take(3), [
+    expect(names.skip(6).take(3), [
       'Avian Music Notation Foundation',
       'Donald Byrd',
       'Charles Rose',
