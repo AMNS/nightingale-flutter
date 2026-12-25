@@ -191,7 +191,7 @@ Also asked for over the years:
 
 New:
 - [ ] A staff size for extracted parts (#44)
-- [ ] Fermatas over rests in extracted parts (#153)
+- [x] Fermatas over rests in extracted parts (#153): such a measure isn't in a multibar rest
 - [ ] Tempo equations, quarter = quarter (#47)
 - [ ] Staves of two sizes (#52)
 - [ ] Hiding an accidental, for unisons of two voices (#45)

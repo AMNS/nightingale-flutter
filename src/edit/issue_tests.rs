@@ -239,3 +239,45 @@ fn broken_slurs_keep_their_side() {
         }
     }
 }
+
+/// #153: "fermatas over rests in parts": a measure rest with one doesn't get into a long rest.
+#[test]
+fn rests_with_fermatas_stay_on_their_own() {
+    const FERMATA: u8 = 10;
+    let mut text = String::new();
+    for i in 0..6 {
+        let time = 1920 * i;
+        text += &format!("R t={time} v=1 npt=1 stf=1 dur=-1 dots=0 ...... appear=1\n");
+        text += &note(time, 2, 2);
+        if i < 5 {
+            text += &format!("/ t={} type=1\n", time + 1920);
+        }
+    }
+    let mut score = open(&text).score().clone();
+    // The rests as they are in the first part: below 0 is a number of measures.
+    let rests = |score: &InterpretedScore| {
+        let new = super::parts::extract(score, 1, None).unwrap();
+        let syncs = new.walk().filter(|o| matches!(o.data, ObjData::Sync(_)));
+        let notes = syncs.flat_map(|o| new.get_notes(o.header.first_sub_obj).to_vec());
+        let rests = notes.map(|n| {
+            let mods = new.modnrs.get(&n.first_mod).into_iter().flatten();
+            (n.header.sub_type, mods.map(|m| m.mod_code).collect())
+        });
+        rests.collect::<Vec<(i8, Vec<u8>)>>()
+    };
+    assert_eq!(rests(&score), [(-6, vec![])]);
+
+    let syncs = score.walk().filter(|o| matches!(o.data, ObjData::Sync(_)));
+    let sync = syncs.map(|o| o.index).nth(3).unwrap();
+    let key = score.get(sync).unwrap().header.first_sub_obj;
+    let index = score.notes[&key].iter().position(|n| n.header.staffn == 1);
+    let at = NoteRef {
+        sync,
+        index: index.unwrap(),
+    };
+    super::marks::add_modifier(&mut score, at, FERMATA, None).unwrap();
+    assert_eq!(
+        rests(&score),
+        [(-3, vec![]), (-1, vec![FERMATA]), (-2, vec![])]
+    );
+}
