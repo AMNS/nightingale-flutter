@@ -167,13 +167,22 @@ fn slurs_are_on_the_side_of_their_voice() {
     }
     // Alone on its staff, a slur goes by the stem, as in OG.
     let e = eighths(1, false);
-    let score = slur_on(&e, 0, 4, 1);
+    let mut score = slur_on(&e, 0, 4, 1);
     let first = score
         .walk()
         .find_map(|o| score.notes.get(&o.header.first_sub_obj));
     let stem_down = first.unwrap()[0].ystem > first.unwrap()[0].yd;
     let [a, b, _] = curves(&score)[0];
     assert_eq!(b.1 < a.1, stem_down);
+    // But it doesn't cut through notes either, on this side or the other.
+    check(&score, 1, stem_down, curves(&score)[0]);
+    let slur = score
+        .walk()
+        .find(|o| matches!(o.data, ObjData::Slur(_)))
+        .unwrap()
+        .index;
+    slurs::flip(&mut score, slur, 0);
+    check(&score, 1, !stem_down, curves(&score)[0]);
 }
 
 fn check(score: &InterpretedScore, voice: i8, above: bool, [a, b, c]: [(f32, f32); 3]) {
