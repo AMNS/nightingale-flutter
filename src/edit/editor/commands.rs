@@ -87,6 +87,7 @@ pub mod code {
     pub const MULTIVOICE: i32 = 620;
     pub const FANCY_TUPLET: i32 = 1107;
     pub const EXTRACT: i32 = 210;
+    pub const COMBINE: i32 = 503;
     pub const QUICK_CHANGE: i32 = 319;
     pub const GET_INFO: i32 = 320;
     pub const MODIFIER_INFO: i32 = 321;
@@ -198,6 +199,7 @@ impl Editor {
             (code::MULTIVOICE, notes),
             (code::FANCY_TUPLET, self.fancy_tuplet().is_some()),
             (code::EXTRACT, self.can_extract()),
+            (code::COMBINE, self.can_extract()),
             (code::QUICK_CHANGE, self.can_quick_change()),
             (code::GET_INFO, self.has_info()),
             (code::MODIFIER_INFO, self.has_modifier()),
@@ -254,6 +256,7 @@ impl Editor {
             code::GO_TO => Some(self.go_to_form()),
             code::LOOK_AT => self.look_form(),
             code::EXTRACT => Some(self.extract_form()),
+            code::COMBINE => self.combine_form(),
             code::QUICK_CHANGE => self.quick_form(),
             code::GET_INFO => self.info_form(),
             code::MODIFIER_INFO => self.modifier_form(),
@@ -309,6 +312,7 @@ impl Editor {
             code::GO_TO => self.go_to(asked),
             code::LOOK_AT => self.look_at(asked),
             code::EXTRACT => self.extract_parts(asked),
+            code::COMBINE => self.combine_parts(asked),
             code::QUICK_CHANGE => self.choose_quick(asked),
             code::GET_INFO => self.set_info(asked),
             code::MODIFIER_INFO => self.set_modifier(asked),

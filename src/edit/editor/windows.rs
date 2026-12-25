@@ -113,6 +113,7 @@ pub(super) fn is_for_scores(command: i32) -> bool {
         master::code::MASTER_PAGE,
         format::code::PAGE_FORMAT,
         code::EXTRACT,
+        code::COMBINE,
         code::SEARCH_AGAIN,
     ]
     .contains(&command)
