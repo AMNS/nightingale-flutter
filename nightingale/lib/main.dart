@@ -14,6 +14,7 @@ import 'dialog_keys.dart';
 import 'edition.dart';
 import 'file_dialogs.dart';
 import 'form_dialog.dart';
+import 'help.dart';
 import 'mac_window.dart';
 import 'menus.dart';
 import 'open_scores.dart';
@@ -176,6 +177,7 @@ class _ScoreBrowserState extends State<ScoreBrowser> {
     );
     final all = {
       Command.about: MenuCommand(() => unawaited(showAbout(context))),
+      Command.help: MenuCommand(() => unawaited(showHelp(context))),
       Command.newScore: MenuCommand(_newScore),
       Command.open: MenuCommand(_openFile),
       Command.openReadOnly: MenuCommand(() => _openFile(readOnly: true)),
@@ -225,6 +227,10 @@ class _ScoreBrowserState extends State<ScoreBrowser> {
       return KeyEventResult.ignored;
     }
     final commands = _allCommands(_commands.value);
+    if (isHelpKey(event)) {
+      commands[Command.help]!.run!();
+      return KeyEventResult.handled;
+    }
     final code = commandForKey(
       _menusNow(_commands.value),
       commands,

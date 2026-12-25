@@ -18,6 +18,7 @@ import 'package:integration_test/integration_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:nightingale/about.dart';
 import 'package:nightingale/file_dialogs.dart';
+import 'package:nightingale/help.dart';
 import 'package:nightingale/main.dart';
 import 'package:nightingale/menus.dart';
 import 'package:nightingale/open_scores.dart';
@@ -301,6 +302,40 @@ void main() {
     await t.until(() => !t.message.contains('CMD-.'), 'the end of it');
     expect(await t.read(Command.undo), startsWith('Undo Flow'));
     await t.picture('words');
+  });
+
+  testWidgets('help, and lines to what a symbol is attached to', (t) async {
+    await t.start();
+    expect(await t.choose(Command.help), 'Nightingale Help…');
+    await t.until(() => find.byType(HelpBox).evaluate().isNotEmpty, 'the help');
+    await t.tap(find.text('Next'));
+    await t.until(
+      () => find.text('Quarter note').evaluate().isNotEmpty,
+      'the tools',
+    );
+    await t.picture('help');
+    await t.tap(find.text('Done'));
+    await t.pump(const Duration(milliseconds: 500));
+
+    await t.choose(Command.newScore);
+    await t.until(() => t.front.title.startsWith('Untitled'), 'a new score');
+    await t.until(() => t.page.caret != null, 'an insertion point');
+    final at = t.page.caret!.center;
+    await t.type(LogicalKeyboardKey.keyQ, 'q');
+    await t.click(at);
+    await t.until(() => t.front.unsaved, 'a note');
+    await t.type(LogicalKeyboardKey.keyF, 'f');
+    final mouse = await t.startGesture(
+      t.onScreen(at),
+      kind: PointerDeviceKind.mouse,
+    );
+    await mouse.moveBy(const Offset(0, 60));
+    await t.pump(const Duration(milliseconds: 100));
+    expect(t.page.attached, hasLength(1));
+    await t.picture('attached');
+    await mouse.up();
+    await t.pump(const Duration(milliseconds: 500));
+    expect(t.page.attached, isEmpty);
   });
 
   testWidgets('MusicXML is exported and opened', (t) async {

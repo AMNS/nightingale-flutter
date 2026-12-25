@@ -1,6 +1,7 @@
 //! The palette's tools for chord slashes, pedals, MIDI patches and threading.
 
 use super::clipboard_tests::faults;
+use super::editor::attachments::AttachLine;
 use super::editor::{Editor, MouseDrag, PlayWhat};
 use super::place::PagePoint;
 use super::record_tests::four_notes;
@@ -10,7 +11,7 @@ use crate::midi::export::{MidiEvent, MidiExporter};
 use crate::midi::performance::Control;
 use crate::ngl::interpret::ObjData;
 use crate::render::{MusicGlyph, RenderCommand};
-use crate::ui::tools::{tool_for_code, Tool};
+use crate::ui::tools::{tool_for_code, Tool, ToolKind};
 
 fn tool(key: u8) -> &'static Tool {
     tool_for_code(key).unwrap()
@@ -154,12 +155,64 @@ fn patches() {
 fn threading() {
     let mut e = four_notes();
     let n = notes(&e);
-    e.thread(&[n[0], n[1]], false);
+    e.thread(&[n[0], n[1]], false, false);
     assert_eq!(e.selection().len(), 2);
-    e.thread(&[n[2]], true);
+    e.thread(&[n[2]], true, false);
     assert_eq!(e.selection().len(), 3);
-    e.thread(&[n[3]], false);
+    e.thread(&[n[3]], false, false);
     assert_eq!(e.selection().len(), 1);
+    // What it comes to again is no longer selected.
+    e.thread(&[n[0], n[1], n[0]], false, false);
+    assert_eq!(e.selection().len(), 1);
+    e.thread(&[n[1]], true, false);
+    assert_eq!(e.selection().len(), 0);
+    // Only texts
+    e.thread(&[n[0], n[3]], false, true);
+    assert_eq!(e.selection().len(), 0);
+}
+
+/// The dotted lines go through the note that a symbol is entered at, and are there again when
+/// it is double-clicked.
+#[test]
+fn lines_show_what_a_symbol_is_attached_to() {
+    let mut e = four_notes();
+    let n = notes(&e);
+    let near = |line: &AttachLine, p: PagePoint| (line.x - p.x).abs() < 6.0;
+    let one = |all: Vec<AttachLine>| {
+        assert_eq!(all.len(), 1);
+        all[0]
+    };
+    let fermata = ToolKind::Modifier(10);
+    let line = one(e.attached_with(fermata, n[1], n[1]));
+    assert!(near(&line, n[1]), "{line:?} {:?}", n[1]);
+    let (top, bottom) = line.staff.unwrap();
+    assert!(top < n[1].y && n[1].y < bottom);
+    assert!(line.top <= n[1].y && n[1].y <= line.bottom);
+    let ends = e.attached_with(ToolKind::Slur, n[0], n[2]);
+    assert!(near(&ends[0], n[0]) && near(&ends[1], n[2]), "{ends:?}");
+    // A new note goes with one that is there, or with nothing.
+    let quarter = ToolKind::Note(4);
+    assert!(near(&one(e.attached_with(quarter, n[0], n[0])), n[0]));
+    let between = PagePoint {
+        x: (n[0].x + n[1].x) / 2.0,
+        ..n[0]
+    };
+    assert_eq!(e.attached_with(quarter, between, between), []);
+    assert_eq!(e.attached_with(ToolKind::Arrow, n[0], n[0]), []);
+
+    e.click(tool(b'f'), below(n[2])).unwrap();
+    let items = select::items(e.score(), None);
+    let is_dynamic =
+        |i: &&select::Item| matches!(i.what, Selected::Mark(super::MarkRef::Dynamic(_)));
+    let at = items.iter().find(is_dynamic).unwrap().rect;
+    let on_it = PagePoint {
+        page: 0,
+        x: (at.left + at.right) / 2.0,
+        y: (at.top + at.bottom) / 2.0,
+    };
+    let n = notes(&e);
+    assert!(near(&one(e.attachments_at(on_it)), n[2]));
+    assert!(near(&one(e.attachments_at(n[3])), n[3]));
 }
 
 fn below(p: PagePoint) -> MouseDrag {

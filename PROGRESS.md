@@ -97,6 +97,10 @@ doc/DetailedVersionHistory_2012ToPresent.txt and a comparison of its resources w
       (`SyncGraphicWidthLR`), and ledger lines of notes in a row don't touch (`ConsiderLedgerLines`)
 - [x] A question before a tie over a barline changes the pitch of what it goes to, and what is in a
       MIDI file ("Info…" when importing it)
+- [x] Nightingale Help, from OG's own help file. Checked against what it says: dotted lines show what
+      a symbol is or will be attached to, while the mouse button is down (`attachments.rs`), and the
+      threader takes notes and rests, or texts with Caps Lock and Shift, and lets go of what it
+      touches again
 - [x] Flow In Text as in OG: a click on a note for each syllable, Tab, Backspace, the Option and
       Shift keys. Unisons in chords, which 6.0 lets in
 - Left out: Combine Parts (by request); NoteScan and Finale ETF files, MIDI Map, the Test menu;

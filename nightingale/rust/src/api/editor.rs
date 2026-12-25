@@ -5,6 +5,7 @@
 
 use nightingale_core::draw::draw_object::ENDING_LABELS;
 use nightingale_core::edit::durations::{NewDuration, SetDuration};
+use nightingale_core::edit::editor::attachments::AttachLine;
 use nightingale_core::edit::editor::{
     save_file, write_file, Done, Editor, MouseDrag, PasteProblem, Picture, PlayWhat, Pulled, Shared,
 };
@@ -416,6 +417,57 @@ pub fn editor_beam() -> EditorStateDto {
 /// Make a tuplet of the selected notes, or if any is in one, plain notes.
 pub fn editor_tuplet() -> EditorStateDto {
     act(|e| e.tuple_selection())
+}
+
+/// A dotted line that shows what a symbol is attached to, in points on the page
+#[derive(Debug, Clone)]
+pub struct AttachLineDto {
+    pub page: i32,
+    pub x: f64,
+    pub top: f64,
+    pub bottom: f64,
+    /// Where it is thicker, or the same twice
+    pub staff_top: f64,
+    pub staff_bottom: f64,
+}
+
+fn attach_lines(all: Vec<AttachLine>) -> Vec<AttachLineDto> {
+    let dto = |l: AttachLine| {
+        let (staff_top, staff_bottom) = l.staff.unwrap_or((l.top, l.top));
+        AttachLineDto {
+            page: l.page as i32,
+            x: l.x as f64,
+            top: l.top as f64,
+            bottom: l.bottom as f64,
+            staff_top: staff_top as f64,
+            staff_bottom: staff_bottom as f64,
+        }
+    };
+    all.into_iter().map(dto).collect()
+}
+
+/// What a symbol would be attached to if it were entered from one point to another
+#[flutter_rust_bridge::frb(sync)]
+pub fn editor_attached_with(
+    tool: i32,
+    page: i32,
+    x: f64,
+    y: f64,
+    to_x: f64,
+    to_y: f64,
+) -> Vec<AttachLineDto> {
+    let guard = editor();
+    let (from, to) = (point(page, x, y), point(page, to_x, to_y));
+    let found = guard.as_ref().zip(tool_for(tool));
+    attach_lines(found.map_or(Vec::new(), |(e, t)| e.attached_with(t.kind, from, to)))
+}
+
+/// What the symbol at a point is attached to
+#[flutter_rust_bridge::frb(sync)]
+pub fn editor_attachments_at(page: i32, x: f64, y: f64) -> Vec<AttachLineDto> {
+    let guard = editor();
+    let found = guard.as_ref();
+    attach_lines(found.map_or(Vec::new(), |e| e.attachments_at(point(page, x, y))))
 }
 
 /// What to show inverted while the arrow is dragged from one point to another, to
@@ -1190,11 +1242,17 @@ pub fn editor_ask_patch(mouse: MouseDto, pan: bool) -> AskedDto {
 }
 
 /// Select everything that a path passes over. With `extend`, what was selected stays so.
-pub fn editor_thread(page: i32, xs: Vec<f64>, ys: Vec<f64>, extend: bool) -> EditorStateDto {
+pub fn editor_thread(
+    page: i32,
+    xs: Vec<f64>,
+    ys: Vec<f64>,
+    extend: bool,
+    texts: bool,
+) -> EditorStateDto {
     let path = xs.iter().zip(&ys).map(|(&x, &y)| point(page, x, y));
     let path: Vec<PagePoint> = path.collect();
     act(|e| {
-        e.thread(&path, extend);
+        e.thread(&path, extend, texts);
         Ok(None)
     })
 }
@@ -1702,6 +1760,16 @@ pub fn set_palette_place(left: i32, top: i32) -> String {
 pub fn swap_tools(one: i32, other: i32) -> String {
     let done = tools::swap_tools(one.max(0) as usize, other.max(0) as usize);
     done.err().unwrap_or_default()
+}
+
+/// The character that picks a tool. Those beyond ASCII are typed with the Option key.
+#[flutter_rust_bridge::frb(sync)]
+pub fn tool_key(code: i32) -> String {
+    use encoding::all::MAC_ROMAN;
+    use encoding::{DecoderTrap, Encoding};
+    let code = u8::try_from(code).into_iter().collect::<Vec<_>>();
+    let key = MAC_ROMAN.decode(&code, DecoderTrap::Replace);
+    key.unwrap_or_default()
 }
 
 /// Code of the tool that typing `character` picks, or -1.

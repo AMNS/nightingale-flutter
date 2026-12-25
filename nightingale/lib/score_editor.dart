@@ -103,6 +103,13 @@ class _Drag {
   /// Whether the Shift key was down at first.
   final bool extend = HardwareKeyboard.instance.isShiftPressed;
 
+  /// For the threader: whether Caps Lock was on too, which makes it select texts
+  late final bool texts =
+      extend &&
+      HardwareKeyboard.instance.lockModesEnabled.contains(
+        KeyboardLockMode.capsLock,
+      );
+
   /// Whether the Command key was.
   final bool add =
       HardwareKeyboard.instance.isMetaPressed ||
@@ -1416,6 +1423,7 @@ class ScoreEditorState extends State<ScoreEditor>
   void _flowClick() {
     final mouse = _flowDown;
     _flowDown = null;
+    setState(() => _attached = const {});
     if (mouse == null) return;
     final (:page, :down, :at) = mouse;
     final dragged = (at.dy - down.dy).abs() * widget.zoom > 2;
@@ -1484,6 +1492,7 @@ class ScoreEditorState extends State<ScoreEditor>
     }
     if (_state.flowing) {
       _flowDown = (page: page, down: at, at: at);
+      setState(() => _attached = _attachedWith(_tool, page, at, at));
       return;
     }
     // As in the original, dragging with the Option key moves things.
@@ -1497,7 +1506,11 @@ class ScoreEditorState extends State<ScoreEditor>
           (last.$3 - at).distance * widget.zoom < 4 &&
           now.difference(last.$1) < const Duration(milliseconds: 400)) {
         _lastDown = null;
-        unawaited(_openSymbol(page, at));
+        // What it is attached to is shown until the button comes up.
+        _opening = (page: page, at: at, since: now);
+        setState(() => _attached = _attachMarks(
+          editorAttachmentsAt(page: page, x: at.dx, y: at.dy),
+        ));
         return;
       }
       if (editorGrab(page: page, x: at.dx, y: at.dy, option: option)) {
@@ -1513,9 +1526,59 @@ class ScoreEditorState extends State<ScoreEditor>
     setState(() {
       _drag = drag;
       _mark = _feedback(drag)?.mark;
+      _attached = _attachedWith(drag.tool, page, at, at);
     });
     _startScrolling();
     _sound(drag);
+  }
+
+  /// What was double-clicked, until the button comes up
+  ({int page, Offset at, DateTime since})? _opening;
+
+  /// By their pages, the lines that show what something is attached to
+  Map<int, List<AttachMark>> _attached = const {};
+
+  static Map<int, List<AttachMark>> _attachMarks(List<AttachLineDto> all) {
+    final marks = <int, List<AttachMark>>{};
+    for (final l in all) {
+      marks.putIfAbsent(l.page, () => []).add((
+        x: l.x,
+        top: l.top,
+        bottom: l.bottom,
+        staffTop: l.staffTop,
+        staffBottom: l.staffBottom,
+      ));
+    }
+    return marks;
+  }
+
+  Map<int, List<AttachMark>> _attachedWith(
+    int tool,
+    int page,
+    Offset down,
+    Offset at,
+  ) => _attachMarks(
+    editorAttachedWith(
+      tool: tool,
+      page: page,
+      x: down.dx,
+      y: down.dy,
+      toX: at.dx,
+      toY: at.dy,
+    ),
+  );
+
+  /// `HILITE_TICKS`: the lines are there for a fifth of a second at least.
+  Future<void> _openWhenSeen(({int page, Offset at, DateTime since}) it) async {
+    if (_attached.isNotEmpty) {
+      final left =
+          const Duration(milliseconds: 200) -
+          DateTime.now().difference(it.since);
+      if (left > Duration.zero) await Future<void>.delayed(left);
+      if (!mounted) return;
+      setState(() => _attached = const {});
+    }
+    await _openSymbol(it.page, it.at);
   }
 
   /// Double-clicking shows the handles of a slur, hairpin, line or beam, and asks how to
@@ -1632,11 +1695,19 @@ class ScoreEditorState extends State<ScoreEditor>
       if (drag.tool != dragTool) drag.tool = _tool;
     }
     final mark = _feedback(drag)?.mark;
-    setState(() => _mark = mark);
+    setState(() {
+      _mark = mark;
+      _attached = _attachedWith(drag.tool, drag.page, drag.down, at);
+    });
     _sound(drag);
   }
 
   void _onUp(Offset at) {
+    if (_opening case final opening?) {
+      _opening = null;
+      unawaited(_openWhenSeen(opening));
+      return;
+    }
     if (_flowDown != null) return _flowClick();
     final drag = _drag;
     if (drag == null) return;
@@ -1661,6 +1732,7 @@ class ScoreEditorState extends State<ScoreEditor>
           xs: Float64List.fromList([for (final p in drag.path) p.dx]),
           ys: Float64List.fromList([for (final p in drag.path) p.dy]),
           extend: drag.extend,
+          texts: drag.texts,
         ),
       );
       return;
@@ -1880,6 +1952,9 @@ class ScoreEditorState extends State<ScoreEditor>
     setState(() {
       _drag = null;
       _mark = null;
+      _opening = null;
+      _flowDown = null;
+      _attached = const {};
     });
   }
 
@@ -2125,6 +2200,7 @@ class ScoreEditorState extends State<ScoreEditor>
         for (final h in _pulledHandles ?? _state.handles)
           if (h.page == index) Offset(h.x, h.y),
       ],
+      attached: _attached[index] ?? const [],
       cursor: _state.flowing ? null : _cursor(_drag?.tool ?? _tool),
       onDown: (at) => _onDown(index, at),
       onMove: _onMove,

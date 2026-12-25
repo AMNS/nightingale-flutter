@@ -3,6 +3,7 @@
 //! The front end passes mouse positions here and shows what comes back. As in OG,
 //! an edit that cannot be done shows an alert and changes nothing.
 
+pub mod attachments;
 pub(crate) mod commands;
 mod drag;
 use crate::edit::form::Form;
@@ -801,22 +802,16 @@ impl Editor {
 
     /// `threadCursor`: select everything a path passes over, and with `extend`, keep what was
     /// selected before.
-    pub fn thread(&mut self, path: &[PagePoint], extend: bool) {
+    pub fn thread(&mut self, path: &[PagePoint], extend: bool, texts: bool) {
         let Some(first) = path.first().filter(|_| self.mode() == 0) else {
             return;
         };
-        let items = select::items(self.score(), Some(first.page));
-        let found = select::thread(&items, path);
-        let found = found.into_iter().filter(|s| self.is_looked_at(s));
-        let found: Vec<Selected> = found.collect();
+        let mut items = select::items(self.score(), Some(first.page));
+        items.retain(|i| self.is_looked_at(&i.what));
         if !extend {
             self.selected.clear();
         }
-        for what in found {
-            if !self.selected.contains(&what) {
-                self.selected.push(what);
-            }
-        }
+        select::thread(&items, path, texts, &mut self.selected);
     }
 
     /// Without Auto Respace, a new sync goes where the click was.
