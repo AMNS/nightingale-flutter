@@ -9,6 +9,7 @@
 use crate::basic_types::Ddist;
 use crate::defs::{
     grace_size, BAR_DOUBLE, BAR_FINALDBL, BAR_RPT_L, BAR_RPT_LR, BAR_RPT_R, BAR_SINGLE, RESFACTOR,
+    WHOLEMR_L_DUR,
 };
 use crate::utility::{nflags, DFLT_XMOVEACC, STD_ACCWIDTH};
 
@@ -275,6 +276,12 @@ fn dots_after_graph(note: &NoteWidthInfo) -> i16 {
     chord + HALF_SPACE + wide + moved + graph_width(note.l_dur) - 9
 }
 
+/// `GetMBRestBar`: how long the bar of a rest of several measures is, in quarter-spaces. The
+/// numbers are the shipped `config.mbRestBaseLen` and `mbRestAddLen`, as in what 5.3 printed.
+pub fn multibar_rest_length(measures: i8) -> i16 {
+    12 + 2 * (measures as i16 - 2)
+}
+
 /// Compute right-side width of a Sync (note/rest) in STDIST.
 ///
 /// Port of SymWidthRight SYNCtype case from SpaceTime.cp:245-330.
@@ -297,6 +304,10 @@ pub fn sync_width_right(notes: &[NoteWidthInfo], to_head: bool) -> i16 {
         }
         if note.graph {
             ns_width = graph_width(note.l_dur);
+        }
+        if note.rest && note.l_dur < WHOLEMR_L_DUR {
+            tot_width = tot_width.max(multibar_rest_length(-note.l_dur) * STD_LINEHT / 4);
+            continue;
         }
 
         // Augmentation dots determine width when present

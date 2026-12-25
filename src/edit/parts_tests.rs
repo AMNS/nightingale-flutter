@@ -2,13 +2,18 @@
 
 use super::clipboard_tests::faults;
 use super::master::Master;
-use super::parts::extract;
+use super::parts::{extract, Layout};
 use super::reformat_tests::bad_structure;
 use super::sign_tests::contradictions;
 use super::view_tests::editors;
 use crate::ngl::interpret::{interpret_heap, InterpretedScore, ObjData};
 use crate::ngl::writer::NglWriter;
 use crate::ngl::NglFile;
+
+const USUAL: Layout = Layout {
+    percent: 100,
+    staff_size: None,
+};
 
 /// Measure numbers, durations, pitches and staves of what there is, rests too.
 fn music(score: &InterpretedScore) -> Vec<(i16, i8, u8, i8, bool)> {
@@ -39,8 +44,16 @@ fn parts_have_their_music() {
                 score.part_infos[part].last_staff,
             );
             let what = format!("{name} {part}");
-            for percent in [None, Some(85)] {
-                let new = extract(score, part, percent).unwrap_or_else(|e| panic!("{what}: {e:?}"));
+            let small = Layout {
+                percent: 85,
+                staff_size: None,
+            };
+            let large = Layout {
+                staff_size: Some(1),
+                ..small
+            };
+            for layout in [None, Some(small), Some(large)] {
+                let new = extract(score, part, layout).unwrap_or_else(|e| panic!("{what}: {e:?}"));
                 let notes = |s: &InterpretedScore, down: i8| -> Vec<_> {
                     let all = music(s).into_iter().filter(|n| !n.4);
                     all.map(|n| (n.1, n.2, n.3 - down)).collect()
@@ -82,7 +95,7 @@ fn the_same_parts_as_og() {
             .enumerate()
         {
             let og = music(get(&format!("{score}_{part}")));
-            let ours = extract(get(score), i + 1, Some(100)).unwrap();
+            let ours = extract(get(score), i + 1, Some(USUAL)).unwrap();
             assert_eq!(music(&ours), og, "{score} {part}");
         }
     }
@@ -106,7 +119,7 @@ fn combined_parts_have_the_notes_of_ogs() {
             m.selected = (a..=b).collect();
             m.ungroup();
             m.combine_parts().unwrap();
-            let combined = extract(&m.apply(), a as usize, Some(100)).unwrap();
+            let combined = extract(&m.apply(), a as usize, Some(USUAL)).unwrap();
             assert_eq!(combined.part_infos.len(), 2);
             for staffn in a..=b {
                 let part = parts[staffn as usize - 1];

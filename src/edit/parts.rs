@@ -1,13 +1,16 @@
 //! Extract Parts (OG CFilesEditor/Extract.cp and ExtractHighLevel.cp): a score with the staves
 //! of one part alone, and rests of several measures where it has nothing to play.
 
-use super::reformat::{self, delete_range, find_left, fix_structure, is_system, range, Reformat};
+use super::master::Master;
+use super::reformat::{
+    self, delete_range, find_left, fix_structure, is_system, move_before, range, Reformat,
+};
 use super::settings::change_headers;
 use super::{barlines, set_n_entries, unlink, EditError};
 use crate::basic_types::{Ddist, Link, NILINK};
 use crate::ngl::interpret::{InterpretedScore, ObjData};
 use crate::obj_types::GraphicType;
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, HashSet};
 
 /// `WHOLEMR_L_DUR`
 const WHOLE_MEASURE: i8 = -1;
@@ -21,12 +24,20 @@ const N_STAVES: usize = 8;
 pub(super) const VOICE_TAB: usize = 1636;
 pub(super) const MAX_VOICES: usize = 100;
 
-/// `CreatePartDoc`, for a part by its place in `part_infos`. With `percent`, it is respaced so
-/// and reformatted, as `ReformatPart` does.
+/// How to lay out a part: spacing in percent, and the number of a staff size, if it isn't to be
+/// that of the score. OG has only the first.
+#[derive(Debug, Clone, Copy)]
+pub struct Layout {
+    pub percent: i16,
+    pub staff_size: Option<i16>,
+}
+
+/// `CreatePartDoc`, for a part by its place in `part_infos`. With a layout, it is respaced and
+/// reformatted, as `ReformatPart` does.
 pub fn extract(
     score: &InterpretedScore,
     part: usize,
-    percent: Option<i16>,
+    layout: Option<Layout>,
 ) -> Result<InterpretedScore, EditError> {
     let mut new = score.clone();
     let score = &mut new;
@@ -61,7 +72,13 @@ pub fn extract(
         crate::time_stamps::fix_time_stamps(score, m);
     }
 
-    if let Some(percent) = percent {
+    if let Some(size) = layout.and_then(|l| l.staff_size) {
+        let mut master = Master::of(score)?;
+        if size != master.staff_size() && master.set_staff_size(size, true) {
+            *score = master.apply();
+        }
+    }
+    if let Some(Layout { percent, .. }) = layout {
         let systems = score.walk().filter(|o| is_system(&o.data));
         let systems: Vec<Link> = systems.map(|o| o.index).collect();
         super::clipboard::keep_slurs_flat(score, |score| {
@@ -73,7 +90,9 @@ pub fn extract(
         reformat::set_space_percent(score, percent);
         let links: Vec<Link> = score.walk().map(|o| o.index).collect();
         let how = Reformat {
-            title_margin: TITLE_MARGIN,
+            // OG always has its usual margin, even if the score has room for a longer title.
+            title_margin: reformat::title_margin(score)
+                .map_or(TITLE_MARGIN, |m| m.max(TITLE_MARGIN)),
             ..Reformat::usual(score)
         };
         if let (Some(&from), Some(&to)) = (links.first(), links.last()) {
@@ -88,6 +107,104 @@ fn all_measures(score: &InterpretedScore) -> Vec<Link> {
     all.map(|o| o.index).collect()
 }
 
+/// Tempo marks and rehearsal marks go into every part. OG says that it tries to do that, but it
+/// loses those on notes that the part doesn't have.
+fn is_for_all(data: &ObjData) -> bool {
+    match data {
+        ObjData::Tempo(_) => true,
+        ObjData::Graphic(g) => g.graphic_type == GraphicType::GrRehearsal as i8,
+        _ => false,
+    }
+}
+
+/// The same mark can be over several staves: which to leave out so that a part gets one, its own
+/// if there are any. They are attached to the same thing, or one after the other in the list.
+fn repeated_marks(score: &InterpretedScore, on: impl Fn(i8) -> bool) -> HashSet<Link> {
+    struct Series {
+        tempo: bool,
+        attached_to: Vec<Link>,
+        /// And whether they are ours
+        marks: Vec<(Link, bool)>,
+    }
+    let mut series: Vec<Series> = Vec::new();
+    let mut is_after_one = false;
+    for o in score.walk() {
+        if !is_for_all(&o.data) {
+            is_after_one = false;
+            continue;
+        }
+        let mut data = o.data.clone();
+        let to = reformat::attached_to(&mut data).map_or(NILINK, |l| *l);
+        let is_ours = staff_of(&mut data).is_some_and(|s| on(*s));
+        let is_tempo = matches!(data, ObjData::Tempo(_));
+        let last = is_after_one && series.last().is_some_and(|s| s.tempo == is_tempo);
+        let same = |s: &Series| s.tempo == is_tempo && s.attached_to.contains(&to);
+        let same = series.iter().rposition(same);
+        match same.or(last.then(|| series.len() - 1)) {
+            Some(i) => {
+                series[i].attached_to.push(to);
+                series[i].marks.push((o.index, is_ours));
+            }
+            None => series.push(Series {
+                tempo: is_tempo,
+                attached_to: vec![to],
+                marks: vec![(o.index, is_ours)],
+            }),
+        }
+        is_after_one = true;
+    }
+    let mut repeated = HashSet::new();
+    for Series { marks, .. } in series {
+        let any_ours = marks.iter().any(|m| m.1);
+        let others = marks.iter().enumerate().filter(|(i, m)| match any_ours {
+            true => !m.1,
+            false => *i > 0,
+        });
+        repeated.extend(others.map(|(_, m)| m.0));
+    }
+    repeated
+}
+
+/// Attach marks that are for all parts to something else if what they are attached to is
+/// `gone`: the next notes or rests in the measure, or else those before, or else its barline.
+fn keep_marks(score: &mut InterpretedScore, gone: &HashSet<Link>) {
+    let mut moves = Vec::new();
+    for o in score.walk().filter(|o| is_for_all(&o.data)) {
+        let mut data = o.data.clone();
+        let Some(to) = reformat::attached_to(&mut data).copied() else {
+            continue;
+        };
+        if gone.contains(&o.index) || !gone.contains(&to) {
+            continue;
+        }
+        let find = |next: fn(&InterpretedScore, Link) -> Link| {
+            let mut link = next(score, to);
+            while let Some(o) = score.get(link) {
+                match &o.data {
+                    ObjData::Sync(_) if !gone.contains(&link) => return Some(link),
+                    ObjData::Measure(_) | ObjData::System(_) => return None,
+                    _ => link = next(score, link),
+                }
+            }
+            None
+        };
+        let bar = || find_left(score, to, reformat::is_measure);
+        let new = find(reformat::right)
+            .or_else(|| find(reformat::left))
+            .or_else(bar);
+        moves.extend(new.map(|new| (o.index, new)));
+    }
+    for (mark, new) in moves {
+        if let Some(to) = score
+            .get_mut(mark)
+            .and_then(|o| reformat::attached_to(&mut o.data))
+        {
+            *to = new;
+        }
+        move_before(score, mark, new);
+    }
+}
+
 /// `SelectPart` and `ExtMapStaves`, or `DeletePart`: leave out what is on staves that `on`
 /// doesn't want, and give the others their new numbers. This is also for the Master Page.
 pub(super) fn drop_staves(
@@ -96,22 +213,11 @@ pub(super) fn drop_staves(
     new: impl Fn(i8) -> i8,
     extracting: bool,
 ) {
-    // Rehearsal marks and tempo marks go into every part, if what they are attached to does.
-    let order: HashMap<Link, usize> = score
-        .walk()
-        .enumerate()
-        .map(|(i, o)| (o.index, i))
-        .collect();
-    let first_bar = all_measures(score).first().copied().unwrap_or(NILINK);
-    let first_bar = order.get(&first_bar).copied().unwrap_or(0);
-    let is_anchor = |link: Link| {
-        order.get(&link).is_some_and(|&i| i < first_bar)
-            || score
-                .get(link)
-                .is_some_and(|o| reformat::is_measure(&o.data))
-    };
     let is_page = |link: Link| score.get(link).is_some_and(|o| reformat::is_page(&o.data));
-    let mut in_tempos = false;
+    let repeated = match extracting {
+        true => repeated_marks(score, &on),
+        false => HashSet::new(),
+    };
     let mut gone = HashSet::new();
     for o in score.walk() {
         let keep = match &o.data {
@@ -123,22 +229,11 @@ pub(super) fn drop_staves(
             ObjData::Slur(x) => on(x.ext_header.staffn),
             ObjData::Graphic(x) => {
                 let everywhere = extracting && x.graphic_type == GraphicType::GrRehearsal as i8;
-                on(x.ext_header.staffn)
-                    || is_page(x.first_obj)
-                    || everywhere && is_anchor(x.first_obj)
+                on(x.ext_header.staffn) || is_page(x.first_obj) || everywhere
             }
-            ObjData::Tempo(x) => {
-                // Several in a row are the same mark, over several staves.
-                let keep = !(extracting && in_tempos)
-                    && (on(x.ext_header.staffn) || extracting && is_anchor(x.first_obj_l));
-                in_tempos |= keep;
-                keep
-            }
-            _ => {
-                in_tempos = false;
-                true
-            }
-        };
+            ObjData::Tempo(x) => extracting || on(x.ext_header.staffn),
+            _ => true,
+        } && !repeated.contains(&o.index);
         if !keep {
             gone.insert(o.index);
         }
@@ -218,6 +313,9 @@ pub(super) fn drop_staves(
                 *staffn = if on(*staffn) { new(*staffn) } else { 1 };
             }
         }
+    }
+    if extracting {
+        keep_marks(score, &gone);
     }
     // What is attached to something that isn't there goes too.
     for o in score.walk() {

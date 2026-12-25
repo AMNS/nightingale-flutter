@@ -281,3 +281,60 @@ fn rests_with_fermatas_stay_on_their_own() {
         [(-3, vec![]), (-1, vec![FERMATA]), (-2, vec![])]
     );
 }
+
+/// From Don Byrd's list of annoyances: "Tempo marks don't always make it into extracted parts",
+/// and "it'd be very helpful to be able to set a staff size for extracted parts" (#44).
+#[test]
+fn parts_have_all_tempo_marks_and_their_own_staff_size() {
+    // The first part has four quarters in each measure, and the second rests.
+    let mut text = String::new();
+    for bar in 0..4 {
+        for beat in 0..4 {
+            let time = 1920 * bar + 480 * beat;
+            // In OG, only the first part gets the second mark.
+            if (bar, beat) == (0, 0) {
+                text += "M stf=1 'Allegro' q=120\nM stf=2 'Allegro' q=120\n";
+            }
+            if (bar, beat) == (2, 1) {
+                text += "M stf=1 'Lento' q=50\n";
+            }
+            text += &note(time, 1, 4);
+            if beat == 0 {
+                text += &format!("R t={time} v=1 npt=2 stf=2 dur=-1 dots=0 ...... appear=1\n");
+            }
+        }
+        if bar < 3 {
+            text += &format!("/ t={} type=1\n", 1920 * (bar + 1));
+        }
+    }
+    let score = open(&text).score().clone();
+    let big = super::parts::Layout {
+        percent: 100,
+        staff_size: Some(0),
+    };
+    for part in [1, 2] {
+        let new = super::parts::extract(&score, part, Some(big)).unwrap();
+        let mut measure = 0;
+        let mut marks = Vec::new();
+        for o in new.walk() {
+            match &o.data {
+                ObjData::Measure(_) => {
+                    measure = new.measures[&o.header.first_sub_obj][0].measure_num;
+                }
+                ObjData::Tempo(t) => {
+                    let to = new.get(t.first_obj_l).unwrap();
+                    assert!(matches!(to.data, ObjData::Sync(_)), "{part}");
+                    marks.push((measure, new.tempo_strings[&o.index].0.clone()));
+                }
+                _ => {}
+            }
+        }
+        // Counted from 0
+        let wanted = [(0, "Allegro".to_string()), (2, "Lento".to_string())];
+        assert_eq!(marks, wanted, "{part}");
+        // 28 points
+        let mut staves = new.staffs.values().flatten();
+        assert!(staves.all(|s| s.staff_height == 28 * 16), "{part}");
+        assert!(faults(&new).is_empty(), "{:?}", faults(&new));
+    }
+}

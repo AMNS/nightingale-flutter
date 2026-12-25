@@ -190,7 +190,11 @@ Also asked for over the years:
 - [ ] Notes that don't fill the measure stay as they are, on purpose: no rests put in unasked
 
 New:
-- [ ] A staff size for extracted parts (#44)
+- [x] A staff size for extracted parts (#44), in the dialog of Extract Parts
+- [x] Tempo marks and rehearsal marks in every part, also those on notes that the part doesn't have:
+      they go to the nearest note or rest of the measure
+- [x] Rests of several measures as a bar with a number (`DrawMBRest`), as wide as they are. We drew
+      them like a rest of one measure
 - [x] Fermatas over rests in extracted parts (#153): such a measure isn't in a multibar rest
 - [ ] Tempo equations, quarter = quarter (#47)
 - [ ] Staves of two sizes (#52)

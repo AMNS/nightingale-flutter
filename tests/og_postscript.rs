@@ -392,6 +392,95 @@ fn symbols_are_where_og_drew_them() {
     assert!(failed.is_empty(), "{}", failed.join("\n"));
 }
 
+/// Rests of several measures: the thick bar, the lines at its ends, and the number, where OG drew
+/// them. There are nine in the parts of one score.
+#[test]
+fn multibar_rests_are_as_og_drew_them() {
+    let mut found = 0;
+    for name in names() {
+        let text = std::fs::read(format!("tests/fixtures/reference_ps/{name}.ps")).unwrap();
+        let text = String::from_utf8_lossy(&text).replace('\r', "\n");
+        let lines: Vec<&str> = text.lines().collect();
+        let mut og = Vec::new();
+        for (i, line) in lines.iter().enumerate().filter(|(_, l)| l.ends_with(" BM")) {
+            let ends = &lines[i + 1..(i + 3).min(lines.len())];
+            if ends.len() < 2 || !ends.iter().all(|l| l.ends_with(" ML")) {
+                continue;
+            }
+            // Later the number, after the size of the font
+            let number = lines[i + 3..].iter().find(|l| l.starts_with('('));
+            let (digits, place) = string(number.unwrap()).unwrap();
+            if !digits.iter().all(u8::is_ascii_digit) {
+                continue;
+            }
+            let mut all = numbers(line);
+            for end in ends {
+                let n = numbers(end);
+                all.extend([n[0], n[3], n[1]]);
+            }
+            all.extend(&numbers(place)[..2]);
+            og.push((String::from_utf8(digits).unwrap(), all));
+        }
+
+        let mut renderer = CommandRenderer::new();
+        render_score(&open(&name), &mut renderer);
+        let commands = renderer.commands();
+        let mut ours = Vec::new();
+        for (i, c) in commands.iter().enumerate() {
+            let RenderCommand::Beam {
+                x0,
+                y0,
+                x1,
+                y1,
+                thickness,
+                ..
+            } = c
+            else {
+                continue;
+            };
+            let mut all = vec![*x0, *y0, *x1, *y1, *thickness];
+            for c in &commands[i + 1..(i + 3).min(commands.len())] {
+                if let RenderCommand::NoteStem {
+                    x, y_top, y_bottom, ..
+                } = c
+                {
+                    all.extend([*x, *y_top, *y_bottom]);
+                }
+            }
+            let mut number = String::new();
+            for c in commands.iter().skip(i + 3) {
+                let RenderCommand::MusicChar { x, y, glyph, .. } = c else {
+                    break;
+                };
+                let MusicGlyph::Smufl(code @ 0xE080..=0xE089) = glyph else {
+                    break;
+                };
+                if number.is_empty() {
+                    all.extend([*x, *y]);
+                }
+                number += &(code - 0xE080).to_string();
+            }
+            if all.len() == 13 {
+                ours.push((number, all.iter().map(|v| v * 16.0).collect::<Vec<f32>>()));
+            }
+        }
+        assert_eq!(og.len(), ours.len(), "{name}");
+        for ((number, at), (our_number, our_at)) in og.iter().zip(&ours) {
+            assert_eq!(number, our_number, "{name}");
+            for (i, (a, b)) in at.iter().zip(our_at).enumerate() {
+                // OG centers the number by its width in whole points.
+                let allowed = if i == 11 { 8.0 } else { 0.6 };
+                assert!(
+                    (a - b).abs() <= allowed,
+                    "{name} {number}: {at:?} {our_at:?}"
+                );
+            }
+        }
+        found += og.len();
+    }
+    assert_eq!(found, 9);
+}
+
 /// What we save is the same score: everything is drawn where it was, which the test above
 /// compares with OG, and it sounds the same. Saving that again changes nothing.
 #[test]

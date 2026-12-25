@@ -368,12 +368,12 @@ fn saving_parts() {
         .unwrap()
         .1;
     let mut answers = e.form(code::EXTRACT).unwrap().answers();
-    assert_eq!(answers[3], "1", "there is no folder to save them in");
+    assert_eq!(answers[4], "1", "there is no folder to save them in");
     e.submit(code::EXTRACT, &answers).unwrap();
     let open = e.take_extracted();
     assert_eq!(open.len(), e.score().part_infos.len() - 1);
     assert!(open.iter().all(|(_, part)| part.is_changed()));
-    answers[3] = "0".into();
+    answers[4] = "0".into();
     assert!(e.submit(code::EXTRACT, &answers).is_err());
     e.set_path(Some(dir.join("Penjinskya.ngl")));
     e.submit(code::EXTRACT, &answers).unwrap();
