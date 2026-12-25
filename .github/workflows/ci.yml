@@ -17,8 +17,8 @@ env:
   RUST_BACKTRACE: 1
 
 jobs:
-  rust:
-    name: Rust tests
+  lint:
+    name: Rust style, lints and licenses
     runs-on: ubuntu-latest
 
     steps:
@@ -31,15 +31,9 @@ jobs:
           toolchain: 1.101.0
           components: rustfmt, clippy
 
-      - name: Cache Cargo registry + build
-        uses: actions/cache@v4
-        with:
-          path: |
-            ~/.cargo/registry
-            ~/.cargo/git
-            target
-          key: ${{ runner.os }}-cargo-${{ hashFiles('**/Cargo.lock') }}
-          restore-keys: ${{ runner.os }}-cargo-
+      # Only the libraries: what is built here changes with every push.
+      - name: Cache the libraries
+        uses: Swatinem/rust-cache@v2
 
       - name: cargo fmt --check
         run: cargo fmt --all -- --check
@@ -64,6 +58,23 @@ jobs:
           rustup target add wasm32-unknown-unknown
           cargo check --lib --target wasm32-unknown-unknown
 
+  rust:
+    name: Rust tests
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      # Not "stable": a new version can have lints that the code doesn't pass yet.
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: 1.101.0
+
+      # Only the libraries: what is built here changes with every push.
+      - name: Cache the libraries
+        uses: Swatinem/rust-cache@v2
+
       - name: Install pdftoppm, to turn PDFs into bitmaps
         run: sudo apt-get update -q && sudo apt-get install -y poppler-utils
 
@@ -80,10 +91,11 @@ jobs:
           retention-days: 30
           if-no-files-found: warn
 
-  # ─── Rust core: the thorough tests, and how much of the code they run ───────
-  # With every score, and measuring, they take much longer. Pull requests don't wait for that.
-  coverage:
-    name: Rust tests with all scores, and coverage
+  # ─── Rust core: the thorough tests ─────────────────────────────────────────
+  # Pull requests don't wait for every score, or for measuring how much of the code the
+  # tests run. Not both at once: measuring makes the tests several times as slow.
+  all-scores:
+    name: Rust tests with all scores
     if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     env:
@@ -96,17 +108,34 @@ jobs:
         uses: dtolnay/rust-toolchain@master
         with:
           toolchain: 1.101.0
+
+      # Only the libraries: what is built here changes with every push.
+      - name: Cache the libraries
+        uses: Swatinem/rust-cache@v2
+
+      - name: Install pdftoppm, to turn PDFs into bitmaps
+        run: sudo apt-get update -q && sudo apt-get install -y poppler-utils
+
+      - name: cargo test
+        run: cargo test --all
+
+  coverage:
+    name: Rust coverage
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: 1.101.0
           components: llvm-tools
 
-      - name: Cache Cargo registry + build
-        uses: actions/cache@v4
-        with:
-          path: |
-            ~/.cargo/registry
-            ~/.cargo/git
-            target
-          key: ${{ runner.os }}-coverage-${{ hashFiles('**/Cargo.lock') }}
-          restore-keys: ${{ runner.os }}-coverage-
+      # Only the libraries: what is built here changes with every push.
+      - name: Cache the libraries
+        uses: Swatinem/rust-cache@v2
 
       - name: Install pdftoppm, to turn PDFs into bitmaps
         run: sudo apt-get update -q && sudo apt-get install -y poppler-utils
