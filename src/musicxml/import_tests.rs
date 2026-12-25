@@ -628,3 +628,35 @@ fn fractional_beams_point_as_the_meter_has_it() {
     });
     assert_eq!(goes_left.collect::<Vec<_>>(), [[0, 1], [0, 1]]);
 }
+
+/// The line of a staff that has just one is E4 in MusicXML, and the middle one of five in OG.
+#[test]
+fn percussion_on_one_line() {
+    let hit = |step: &str| {
+        format!(
+            "<note><unpitched><display-step>{step}</display-step><display-octave>4\
+             </display-octave></unpitched><duration>480</duration><voice>1</voice>\
+             <type>quarter</type></note>"
+        )
+    };
+    let xml = one_part(&["E", "E", "F", "D"].map(hit).concat());
+    let xml = xml.replace("<sign>G</sign><line>2</line>", "<sign>percussion</sign>");
+    let one = "</clef><staff-details><staff-lines>1</staff-lines></staff-details>";
+    let xml = xml.replace("</clef>", one);
+    let (editor, _) = open(&xml);
+    let score = editor.score();
+    assert!(score.staffs.values().flatten().all(|s| s.show_lines == 1));
+    let notes = score.walk().filter_map(|o| match o.data {
+        ObjData::Sync(_) => score.notes.get(&o.header.first_sub_obj),
+        _ => None,
+    });
+    let height = score.staffs.values().flatten().next().unwrap().staff_height;
+    let places: Vec<_> = notes.flatten().map(|n| n.yd).collect();
+    let (middle, half_line) = (height / 2, height / 8);
+    let wanted = [middle, middle, middle - half_line, middle + half_line];
+    assert_eq!(places, wanted);
+    let again = export_musicxml(score);
+    let steps = again.matches("<display-step>E</display-step>").count();
+    assert_eq!(steps, 2);
+    assert!(again.contains("<staff-lines>1</staff-lines>"));
+}
