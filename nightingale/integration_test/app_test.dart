@@ -131,7 +131,7 @@ extension on WidgetTester {
 
   /// Say OK to whatever is asked, or Cancel, until nothing is. Empty fields get a letter.
   Future<void> answer({bool ok = true}) async {
-    for (var i = 0; i < 8; i++) {
+    for (var i = 0; i < 12; i++) {
       await pump(const Duration(milliseconds: 250));
       final dialog = find.byType(AlertDialog);
       if (dialog.evaluate().isEmpty) return;
@@ -149,6 +149,8 @@ extension on WidgetTester {
           (w) => w is ButtonStyleButton && w is! OutlinedButton && w.onPressed != null,
         ),
       );
+      // It can be on its way out, or waiting for the engine.
+      if (buttons.evaluate().isEmpty) continue;
       final cancel = find.descendant(of: dialog, matching: find.text('Cancel'));
       final button = ok && i < 4 || cancel.evaluate().isEmpty ? buttons.last : cancel;
       await tap(button, warnIfMissed: false);
