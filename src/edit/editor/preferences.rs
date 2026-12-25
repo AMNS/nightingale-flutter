@@ -124,6 +124,10 @@ impl Editor {
                 0,
                 31,
             )
+            .note("Sizes of numbers (% of the music font's size)")
+            .number("Tuplets", g.tuplet_numbers, 1, 127)
+            .number("Colon between them", g.tuplet_colon, 1, 127)
+            .number("Octave signs", g.octave_numbers, 1, 127)
             .note("This score")
             .check(
                 "Create beams with contemporary-style rests",
@@ -168,6 +172,9 @@ impl Editor {
             beam_slope: asked.number().max(0),
             space_after_bar: asked.number().max(0),
             accidental_offset: asked.number().clamp(0, 31),
+            tuplet_numbers: asked.number().clamp(1, 127),
+            tuplet_colon: asked.number().clamp(1, 127),
+            octave_numbers: asked.number().clamp(1, 127),
         };
         let stems = [
             engraving.stem,

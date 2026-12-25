@@ -113,6 +113,11 @@ pub struct Engraving {
     pub space_after_bar: i32,
     /// `config.hAccStep`: how far accidentals of a chord are moved to avoid each other
     pub accidental_offset: i32,
+    /// `config.tupletNumSize`, `config.tupletColonSize` and `config.octaveNumSize`, in percent of
+    /// the music font's size
+    pub tuplet_numbers: i32,
+    pub tuplet_colon: i32,
+    pub octave_numbers: i32,
 }
 
 impl Default for Engraving {
@@ -125,6 +130,9 @@ impl Default for Engraving {
             beam_slope: 25,
             space_after_bar: 12,
             accidental_offset: 4,
+            tuplet_numbers: 110,
+            tuplet_colon: 60,
+            octave_numbers: 120,
         }
     }
 }
