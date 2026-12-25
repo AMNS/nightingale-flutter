@@ -6,7 +6,7 @@ use super::place;
 use super::reformat::Reformat;
 use super::reformat_tests::{bad_structure, reformat_all, systems};
 use super::sign_tests::contradictions;
-use super::signs::{insert_clef, insert_key_sig, SignPlace};
+use super::signs::{insert_clef, insert_key_sig, insert_time_sig, SignPlace};
 use super::systems::{
     add_page, add_system, clear_pages, clear_system, copy_pages, copy_system, pages_to_edit, paste,
     Overflow,
@@ -323,13 +323,19 @@ fn changes_stay_when_the_system_they_were_in_is_cleared() {
             let clef = crate::context::get_context_at(&new, sync, 1).clef_type;
             let other = if clef == 10 { 3 } else { 10 };
             let put = insert_clef(&mut new, place, 1, other).is_ok()
-                && insert_key_sig(&mut new, place, None, 5).is_ok();
+                && insert_key_sig(&mut new, place, None, 5).is_ok()
+                && insert_time_sig(&mut new, place, None, 1, 7, 8).is_ok();
             if !put || !contradictions(&new).is_empty() {
                 continue;
             }
             if clear_system(&mut new, system).is_err() || !contradictions(&new).is_empty() {
                 continue;
             }
+            assert_eq!(
+                bad_structure(&new),
+                Vec::<String>::new(),
+                "{name} L{system}"
+            );
             let had = signs(&new);
             // As many measures as fit, so that systems are joined
             let how = Reformat {

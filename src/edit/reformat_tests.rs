@@ -55,7 +55,16 @@ pub(super) fn drawing(score: &InterpretedScore) -> Vec<String> {
 pub(super) fn bad_structure(score: &InterpretedScore) -> Vec<String> {
     let mut wrong = Vec::new();
     let (mut page, mut system, mut measure) = (NILINK, NILINK, NILINK);
+    let mut after_page = false;
     for o in score.walk() {
+        match &o.data {
+            ObjData::Page(_) => after_page = true,
+            ObjData::System(_) => after_page = false,
+            ObjData::Clef(_) | ObjData::KeySig(_) | ObjData::TimeSig(_) if after_page => {
+                wrong.push(format!("L{} is in no system", o.index));
+            }
+            _ => {}
+        }
         let ok = match &o.data {
             ObjData::Page(p) => std::mem::replace(&mut page, o.index) == p.l_page,
             ObjData::System(s) => {

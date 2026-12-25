@@ -715,6 +715,13 @@ fn fix_context(
         return Ok(());
     };
     let bar = first_bar(score, next)?;
+    // The end of the system before is before a new page, too.
+    let page = left(score, before);
+    let before = if is(score, page, is_page) {
+        page
+    } else {
+        before
+    };
     let was = contexts_at(score, before);
     let new = contexts_at(score, right(score, bar));
     let both = || (1i8..).zip(was.iter().zip(&new));
