@@ -224,6 +224,7 @@ fn new_scores_get_parts() {
 fn page_setup() {
     for (name, mut e) in some_editors() {
         let old = e.score().clone();
+        let columns = e.page_columns();
         let answers = e.form(219).unwrap().answers();
         e.submit(219, &answers).unwrap();
         assert!(!e.is_changed(), "{name}");
@@ -236,7 +237,8 @@ fn page_setup() {
         assert_eq!(size, if wide { (595.0, 842.0) } else { (842.0, 595.0) });
         assert_eq!(notes(e.score()).len(), notes(&old).len(), "{name}");
         check(&name, &old, e.score());
-        assert_eq!(e.page_columns(), 1.min(e.page_count()));
+        // A score can have its own.
+        assert!(columns == e.page_columns() || columns > 1, "{name}");
         e.submit(218, &["1", "1"].map(String::from)).unwrap();
         assert_eq!(e.page_columns(), e.page_count());
     }

@@ -3,8 +3,7 @@
 use super::clipboard_tests::faults;
 use super::editor::{Editor, PasteProblem};
 use super::reformat::{
-    is_empty, measures_in, move_measures, move_system, reformat, CantReformat, Reformat,
-    Reformatted, Way,
+    measures_in, move_measures, move_system, reformat, CantReformat, Reformat, Reformatted, Way,
 };
 use super::sign_tests::{contradictions, pitches, read, samples, some_samples};
 use super::{EditOp, EditSession, NoteRef};
@@ -474,9 +473,10 @@ fn measures_move_to_the_systems_around() {
                 move_measures(&mut new, measures[0], measures[0], Way::Up).expect(&name);
                 check_moved(&name, &score, &mut new);
                 let now = used(&new);
-                // Without a barline at the end of the system before, it goes on there.
+                // Without a barline at the end of the system before, it goes on there, after a
+                // cautionary time signature if there is one.
                 let before = *measures_in(&score, all[i - 1]).last().unwrap();
-                let more = is_empty(&score, before) as usize;
+                let more = is_quiet(&score, before) as usize;
                 let wanted = (had[i - 1] + more, had[i] - 1);
                 assert_eq!((now[i - 1], now[i]), wanted, "{name}");
                 assert_eq!(pages(&new).len(), pages(&score).len(), "{name}");
