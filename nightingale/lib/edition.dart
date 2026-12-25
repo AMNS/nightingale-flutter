@@ -1,7 +1,4 @@
-import 'dart:ui' as ui;
-
 import 'package:flutter/foundation.dart' show kReleaseMode;
-import 'package:flutter/services.dart' show Uint8List;
 import 'package:material_ui/material_ui.dart';
 
 /// Whether there are samples, comparisons with the original and shortcuts beside the palette.
@@ -65,74 +62,42 @@ ThemeData plainTheme() {
   );
 }
 
-/// What is behind the paper: `paperBack`, the first of the original's patterns, in the blue of
-/// QuickDraw.
-class PaperBack extends StatefulWidget {
+/// What is behind the paper. The original's `paperBack` has dots 8 apart in the blue of
+/// QuickDraw; these are fine lines in their places.
+class PaperBack extends StatelessWidget {
   final Widget child;
 
   const PaperBack({super.key, required this.child});
 
   @override
-  State<PaperBack> createState() => _PaperBackState();
+  Widget build(BuildContext context) => CustomPaint(
+    painter: _GridPainter(1 / MediaQuery.devicePixelRatioOf(context)),
+    child: child,
+  );
 }
 
-class _PaperBackState extends State<PaperBack> {
-  /// 'PAT#' 128
-  static const _rows = [0xAA, 0, 0x80, 0, 0x80, 0, 0x80, 0];
-  static const _blue = [0, 0, 0xD4];
-  ui.Image? _cell;
+class _GridPainter extends CustomPainter {
+  static const _apart = 8.0;
 
-  @override
-  void initState() {
-    super.initState();
-    final pixels = Uint8List.fromList([
-      for (final row in _rows)
-        for (var bit = 7; bit >= 0; bit--) ...[
-          if (row >> bit & 1 == 1) ..._blue else ...[255, 255, 255],
-          255,
-        ],
-    ]);
-    ui.decodeImageFromPixels(pixels, 8, 8, ui.PixelFormat.rgba8888, (cell) {
-      if (mounted) {
-        setState(() => _cell = cell);
-      } else {
-        cell.dispose();
-      }
-    });
-  }
+  /// The width of a line: one of the screen's pixels
+  final double width;
 
-  @override
-  void dispose() {
-    _cell?.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) =>
-      CustomPaint(painter: _PatternPainter(_cell), child: widget.child);
-}
-
-class _PatternPainter extends CustomPainter {
-  final ui.Image? cell;
-
-  const _PatternPainter(this.cell);
+  const _GridPainter(this.width);
 
   @override
   void paint(Canvas canvas, Size size) {
-    final cell = this.cell;
-    final paint = Paint()..color = Colors.white;
-    if (cell != null) {
-      paint.shader = ImageShader(
-        cell,
-        TileMode.repeated,
-        TileMode.repeated,
-        Matrix4.identity().storage,
-        filterQuality: FilterQuality.none,
-      );
+    canvas.drawRect(Offset.zero & size, Paint()..color = Colors.white);
+    final line = Paint()
+      ..color = const Color(0xFFB2B2F2)
+      ..isAntiAlias = false;
+    for (var x = 0.0; x < size.width; x += _apart) {
+      canvas.drawRect(Rect.fromLTWH(x, 0, width, size.height), line);
     }
-    canvas.drawRect(Offset.zero & size, paint);
+    for (var y = 0.0; y < size.height; y += _apart) {
+      canvas.drawRect(Rect.fromLTWH(0, y, size.width, width), line);
+    }
   }
 
   @override
-  bool shouldRepaint(_PatternPainter old) => cell != old.cell;
+  bool shouldRepaint(_GridPainter old) => width != old.width;
 }

@@ -74,7 +74,8 @@ class ToolPalette extends StatefulWidget {
   static const int maxAcross = 8;
   static const int maxDown = 12;
 
-  // Cells in tool_palette.png, including the line on their right and below.
+  // Cells in the original's palette, including the line on their right and below. In
+  // tool_palette.png, made from tool_palette.svg, they are 8 times as large.
   static const double _cellWidth = 17;
   static const double _cellHeight = 25;
   static const double _imageWidth = 135;
@@ -179,7 +180,7 @@ class _ToolPaletteState extends State<ToolPalette> {
                       width: ToolPalette._imageWidth * ToolPalette._scale,
                       height: ToolPalette._imageHeight * ToolPalette._scale,
                       fit: BoxFit.fill,
-                      filterQuality: FilterQuality.none,
+                      filterQuality: FilterQuality.medium,
                     ),
                     for (final tool in widget.tools)
                       if (tool.row < down && tool.column < across) _cell(tool),
@@ -397,7 +398,7 @@ class _Picture extends StatelessWidget {
           child: Image.asset(
             'assets/tool_palette.png',
             fit: BoxFit.fill,
-            filterQuality: FilterQuality.none,
+            filterQuality: FilterQuality.medium,
           ),
         ),
       ],
