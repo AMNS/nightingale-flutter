@@ -3314,13 +3314,12 @@ pub fn draw_ottava(
 
     // Draw the number string using music_char (Sonata italic digits)
     // OG: NumToSonataStr converts number to Sonata italic digits
-    //     PS_MusString draws them at octaveNumSize (default 110%)
+    //     PS_MusString draws them at octaveNumSize
     // Reference: Ottava.cp:617-619, MusicFont.cp:352-366
     let num_x = ddist_wide_to_render(octxd_first);
     let num_y = ddist_wide_to_render(octyd_first);
 
-    // octaveNumSize: config.octaveNumSize, default 110%
-    let oct_num_size: f32 = 110.0;
+    let oct_num_size = crate::prefs::with(|p| p.engraving.octave_numbers) as f32;
 
     let digits = numerals(number as u32, true);
     let scale = ln_space as f32 / 16.0 * oct_num_size / 100.0;

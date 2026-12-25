@@ -114,7 +114,7 @@ doc/DetailedVersionHistory_2012ToPresent.txt and a comparison of its resources w
       OG only finished it for a combined part in the same score
 - [ ] Try a file that 6.0 saved, and open one of ours in 6.0
 - [ ] "2027" in the copyright, from January on (`about.dart`, `Runner.rc`, `AppInfo.xcconfig`)
-- [ ] A window icon on Linux
+- [x] A window icon on Linux
 - Left out: NoteScan and Finale ETF files, the Test menu; Paste as Cue and artificial harmonics,
   which OG never finished
 
@@ -131,7 +131,10 @@ in, has the same ones.
       people moved by hand
 - [ ] Other music fonts than Bravura, by a table for each as in OG's `BBX#`, `MCMp`, `MCOf` and
       `MFEx`: other SMuFL fonts, and Sonata's kind (Briard and Sonata) from a file of the user's
-- [ ] Sizes of tuplet and octave numerals and so on in Preferences
+- [x] Sizes of tuplet and octave numerals in Preferences. OG draws the octave ones at 120% (its
+      `CNFG` resource), not the 110% that its code falls back on
+- [ ] The rest of `CNFG`'s sizes in Preferences: hairpins, dashes, endings, courtesy accidentals,
+      curvature of new slurs and ties
 - [ ] Better defaults, and placing things out of each other's way; compare with Dorico, Sibelius,
       LilyPond's and VexFlow's test collections
 
@@ -158,6 +161,16 @@ Engraving:
       widths of multibar rests (#148); courtesy accidentals too far or too near (#169); Space
       objects that add more than their width (#61)
 - [ ] Two voices far apart on a staff don't need room for each other (#46)
+
+Also asked for over the years:
+- [ ] Grace notes at the end of a tuplet are better outside its bracket, and don't change its slope
+- [ ] Stemlets on rests under beams: OG has a setting (`config.drawStemlets`), but only for its screen
+- [ ] Tremolos between two notes, with note heads of the whole duration; a whole note's head to
+      choose in Get Info and Quick Change
+- [ ] Triangles in chord symbols, which OG didn't always print
+- [ ] A cue command that makes heads, stems, beams and dynamics small at once
+- [ ] Spacing by dragging on a timeline over the music
+- [ ] Notes that don't fill the measure stay as they are, on purpose: no rests put in unasked
 
 New:
 - [ ] A staff size for extracted parts (#44)

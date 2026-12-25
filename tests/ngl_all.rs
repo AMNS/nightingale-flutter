@@ -716,8 +716,8 @@ fn test_all_ngl_command_stream_hashes() {
         ("tc_old_alpherqt_16", 17840188877297310571),
         ("tc_old_debussy_images_play", 18161601231061489143),
         ("tc_old_kinderszenen_13_6", 9677350761038873501),
-        ("tc_old_ravel_scarbo_10", 10296568796290588018),
-        ("tc_old_babbitt_guit_8", 1998885488302700847),
+        ("tc_old_ravel_scarbo_10", 12537196455279730934),
+        ("tc_old_babbitt_guit_8", 6124983372891376317),
         ("tc_old_berlioz_valse_proteus", 584269988886089469),
         ("tc_old_berlioz_valse_qt", 584269988886089469),
         ("tc_old_berlioz_valse_trem", 14781620405293965616),
@@ -728,7 +728,7 @@ fn test_all_ngl_command_stream_hashes() {
         ("tc_old_km_play_scellpoporch", 8641217165150244790),
         ("tc_old_komm_heiliger_geist", 3989493381087670805),
         ("tc_old_komm_heiliger_geist_qt", 11014861793145235837),
-        ("tc_old_babbitt_guitar_piece", 1998885488302700847),
+        ("tc_old_babbitt_guitar_piece", 6124983372891376317),
         ("tc_old_pm_calypso", 18002932913596206964),
     ]
     .into_iter()

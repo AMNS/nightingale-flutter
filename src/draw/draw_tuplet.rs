@@ -72,18 +72,34 @@ pub fn draw_tuplet(
     // The numerator, and maybe a colon and the denominator
     let mut glyphs = numerals(tup.acc_num as u32, true);
     if tup.denom_vis != 0 {
-        glyphs.push((COLON, 0.4));
+        glyphs.push((DOT, 0.4));
         glyphs.extend(numerals(tup.acc_denom as u32, true));
     }
     let space = line_space as f32;
     let width = glyphs.iter().map(|g| g.1).sum::<f32>() * space;
     let pt = |d: f32| d / 16.0;
+    let (num_size, colon_size) = crate::prefs::with(|p| {
+        let g = p.engraving;
+        (g.tuplet_numbers as f32, g.tuplet_colon as f32)
+    });
     if tup.num_vis != 0 {
         let mut x = mid_x as f32 - width / 2.0;
         for (code, wide) in glyphs {
-            let size = TUPLET_NUM_SIZE * fit(code).size;
-            renderer.music_char(pt(x), pt(mid_y as f32), MusicGlyph::smufl(code), size);
-            x += wide * space * TUPLET_NUM_SIZE / 100.0;
+            let mut draw = |x: f32, y: f32, percent: f32| {
+                let size = percent * fit(code).size;
+                renderer.music_char(pt(x), pt(y), MusicGlyph::smufl(code), size);
+            };
+            if code == DOT {
+                // PS_MusColon: Sonata has no colon, so it is two dots, and slants. They are
+                // after the numerator, as on OG's screen; its PostScript has them in the
+                // middle, which is on top of a number with two digits.
+                let y = mid_y as f32 - staff_height as f32 / 20.0;
+                draw(x, y, colon_size);
+                draw(x + space / 6.0, y - space / 2.0, colon_size);
+            } else {
+                draw(x, mid_y as f32, num_size);
+            }
+            x += wide * space * num_size / 100.0;
         }
     }
     if tup.brack_vis == 0 {
@@ -131,10 +147,8 @@ pub fn draw_tuplet(
     line(x1, y1, x1, y1 + cutoff(last_up) as f32);
 }
 
-/// `config.tupletNumSize`
-const TUPLET_NUM_SIZE: f32 = 110.0;
-/// `tupletColon`.
-const COLON: u32 = 0xE88A;
+/// `augmentationDot`
+const DOT: u32 = 0xE1E7;
 
 fn notes_at<'a>(
     score: &'a InterpretedScore,

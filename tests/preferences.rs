@@ -58,13 +58,17 @@ fn preferences_are_kept_and_used() {
         let mut answers = e.form(PREFERENCES).unwrap().answers();
         assert_eq!(
             answers[9..],
-            ["30", "14", "10", "12", "11", "25", "12", "4", "0", "1"]
+            ["30", "14", "10", "12", "11", "25", "12", "4", "110", "60", "120", "0", "1"]
         );
         answers[10] = "0".into();
         assert!(e.submit(PREFERENCES, &answers).is_err());
         answers[10] = "20".into();
-        answers[18] = "3".into();
+        answers[17..20].clone_from_slice(&["90", "50", "100"].map(String::from));
+        answers[21] = "3".into();
         e.submit(PREFERENCES, &answers).unwrap();
+        let g = prefs::get().engraving;
+        let sizes = (g.tuplet_numbers, g.tuplet_colon, g.octave_numbers);
+        assert_eq!(sizes, (90, 50, 100));
         assert!(e.is_changed() && e.can_undo());
         let bytes = e.to_bytes().unwrap();
         let again = Editor::open(&bytes).unwrap();
