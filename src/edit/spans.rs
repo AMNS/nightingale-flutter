@@ -8,17 +8,19 @@
 //!
 //! A beam that goes on in the next system is two objects, each with the notes of one system.
 
+use super::clarify::Meter;
 use super::notes::{fix_sync_voice, set_beamed_ystem, voice_role};
 use super::{insert_object, unlink, EditError};
 use crate::basic_types::{Ddist, Link, NILINK};
 use crate::context::get_context_at;
 use crate::defs::BEAMSET_TYPE;
 use crate::draw::draw_beam::{analyze, flag_leading};
+use crate::duration::simple_l_dur;
 use crate::ngl::interpret::{InterpretedScore, ObjData};
 use crate::obj_types::{ANote, ANoteBeam, ANoteOttava, BeamSet, Context, ExtObjHeader};
 use crate::objects::VoiceRole;
 use crate::prefs;
-use crate::time_stamps::measure_of;
+use crate::time_stamps::{measure_of, time_sig_at};
 use crate::utility::{calc_ystem, nflags};
 use std::collections::HashSet;
 
@@ -226,6 +228,37 @@ pub fn beam_again(
     Ok(beams)
 }
 
+/// Which way the fractional beam of the second of these notes points, between the first and
+/// the third: away from a rest, or else as the meter has it. OG has it always go left.
+fn fraction_goes_left(score: &InterpretedScore, syncs: &[Link], notes: &[&ANote]) -> bool {
+    let (&[a, b, c, ..], &[before, own, after, ..]) = (syncs, notes) else {
+        return true;
+    };
+    // Strengths don't mean anything in tuplets.
+    if before.in_tuplet || own.in_tuplet || after.in_tuplet {
+        return true;
+    }
+    let time = |sync: Link| match score.get(sync).map(|o| &o.data) {
+        Some(ObjData::Sync(s)) => s.time_stamp as i32,
+        _ => 0,
+    };
+    let times = [a, b, c].map(time);
+    let is_next = |note: &ANote, from: i32, to: i32| {
+        !note.rest && from + simple_l_dur(note.header.sub_type, note.ndots) >= to
+    };
+    // A note in another measure is as far as a rest.
+    let joins_left = !before.rest && times[0] < times[1] && is_next(before, times[0], times[1]);
+    let joins_right = !after.rest && times[1] < times[2] && is_next(own, times[1], times[2]);
+    if joins_left != joins_right {
+        return joins_left;
+    }
+    let Some((num, denom)) = time_sig_at(score, b, own.header.staffn) else {
+        return true;
+    };
+    let (num, denom) = (num as i32, denom as i32);
+    !joins_right || Meter { num, denom }.fraction_goes_left(times)
+}
+
 /// `AddNewBeam`, and the part of `FillSlantBeam` that says where secondary and
 /// fractional beams start and end.
 pub(super) fn create_beam(
@@ -264,7 +297,11 @@ pub(super) fn create_beam(
         } else if right > 0 {
             (-right, true)
         } else {
-            (0, i > 0)
+            (
+                0,
+                i > 0
+                    && (fracs == 0 || fraction_goes_left(score, &syncs[i - 1..], &notes[i - 1..])),
+            )
         };
         ANoteBeam {
             next: NILINK,

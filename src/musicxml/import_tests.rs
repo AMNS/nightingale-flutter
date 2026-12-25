@@ -609,3 +609,22 @@ fn grace_notes_of_two_staves_are_above_each_other() {
         "{meter:?} {at:?}"
     );
 }
+
+/// Fig. 10e of Don Byrd's dissertation: the first of two fractional beams points to what
+/// follows, since the meter has a stronger place there than before it.
+#[test]
+fn fractional_beams_point_as_the_meter_has_it() {
+    let sixteenth = note("C5", 120, "16th", "");
+    let eighth = note("C5", 240, "eighth", "");
+    let group = format!("{eighth}{sixteenth}{eighth}{sixteenth}");
+    let xml = one_part(&group.repeat(2));
+    let xml = xml.replace("<beats>4</beats>", "<beats>6</beats>");
+    let xml = xml.replace("<beat-type>4</beat-type>", "<beat-type>8</beat-type>");
+    let (editor, _) = open(&xml);
+    let score = editor.score();
+    let goes_left = score.notebeams.values().map(|subs| {
+        let of_fractions = subs.iter().filter(|s| s.fracs > 0);
+        of_fractions.map(|s| s.frac_go_left).collect::<Vec<_>>()
+    });
+    assert_eq!(goes_left.collect::<Vec<_>>(), [[0, 1], [0, 1]]);
+}
