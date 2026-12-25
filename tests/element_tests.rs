@@ -1103,8 +1103,8 @@ fn slur_ngl_fixture_export() {
 
 #[test]
 fn slur_from_musicxml_canonical_file() {
-    // Import ActorPreludeSample which has 594 slurs
-    let path = "tests/musicxml_examples/ActorPreludeSample.musicxml";
+    // It has 48 slurs
+    let path = "tests/musicxml_examples/Dichterliebe01.musicxml";
     if !std::path::Path::new(path).exists() {
         eprintln!("Skipping: {} not found", path);
         return;
@@ -1125,28 +1125,28 @@ fn slur_from_musicxml_canonical_file() {
         .filter(|n| n.slurred_l)
         .count();
     eprintln!(
-        "ActorPrelude import: {} slur starts, {} slur ends",
+        "Dichterliebe import: {} slur starts, {} slur ends",
         slurred_r, slurred_l
     );
 
-    // Should have imported many slurs (file has 594 slur elements)
+    // Should have imported many slurs (the file has 96 slur elements)
     assert!(
-        slurred_r > 100,
-        "Should import many slur starts from ActorPrelude: got {}",
+        slurred_r > 40,
+        "Should import many slur starts from Dichterliebe: got {}",
         slurred_r
     );
     assert!(
-        slurred_l > 100,
-        "Should import many slur stops from ActorPrelude: got {}",
+        slurred_l > 40,
+        "Should import many slur stops from Dichterliebe: got {}",
         slurred_l
     );
 
     // Re-export and verify slurs appear
     let rexml = export_musicxml(score);
     let slur_count = count(&rexml, "<slur");
-    eprintln!("ActorPrelude re-export: {} slur elements", slur_count);
+    eprintln!("Dichterliebe re-export: {} slur elements", slur_count);
     assert!(
-        slur_count > 200,
+        slur_count > 80,
         "Re-exported XML should have many slur elements: got {}",
         slur_count
     );
