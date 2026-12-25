@@ -4,18 +4,18 @@ expression: summary
 ---
 === COMMAND COUNTS ===
 BarLine: 211
-Beam: 118
+Beam: 120
 BeginPage: 2
 EndPage: 2
 LedgerLine: 86
 MusicChar: 939
-NoteStem: 591
+NoteStem: 595
 SetMusicSize: 18
 SetWidths: 1
 Slur: 76
 Staff: 18
 TextString: 229
-TOTAL: 2291
+TOTAL: 2297
 
 === STAVES ===
 y=58.2 x=[93.0..583.0] lines=5 spacing=4.50
@@ -39,15 +39,15 @@ y=652.2 x=[29.0..583.0] lines=5 spacing=4.50
 
 === BARLINES: 211 total ===
 
-=== BEAMS: 118 total ===
+=== BEAMS: 120 total ===
 
-=== STEMS: 591 total ===
+=== STEMS: 595 total ===
 
 === SLURS: 76 total ===
 
 === GLYPHS ===
 Smufl(57442): 18
-Smufl(57474): 3
+Smufl(57474): 5
 Smufl(57475): 3
 Smufl(57476): 6
 Smufl(57507): 70
@@ -59,7 +59,7 @@ Smufl(57921): 21
 Smufl(57952): 11
 Smufl(57954): 109
 Smufl(58560): 5
-Smufl(58595): 6
+Smufl(58595): 4
 Smufl(58596): 1
 Smufl(58598): 3
 Smufl(58658): 1

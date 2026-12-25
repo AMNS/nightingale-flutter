@@ -539,7 +539,8 @@ fn reconstruct_score_header_from_interpreted(score: &InterpretedScore) -> ScoreH
         look_voice: 0,
         filler_hp: 0,
         filler_lp: 0,
-        ledger_y_sp: 2,
+        // 2 * config.defaultLedgers + 2, as in what OG makes of a Notelist
+        ledger_y_sp: 12,
         deflam_time: 0,
 
         // Boolean flags

@@ -14,7 +14,7 @@ use crate::edit::{master, parts};
 use crate::midi::import::{Control, MidiFile};
 use crate::midi::map::NoteMap;
 use crate::musicxml::import::Music;
-use crate::ngl::interpret::ObjData;
+use crate::ngl::interpret::{InterpretedScore, ObjData};
 use crate::ngl::writer::NglWriter;
 use crate::prefs;
 use crate::render::PdfRenderer;
@@ -43,6 +43,14 @@ pub fn save_file(path: &Path, bytes: &[u8]) -> Result<(), String> {
             .map_err(|err| format!("The backup copy couldn't be made: {err}"))?;
     }
     write_file(path, bytes)
+}
+
+/// The staff sizes to choose from, and which one the score has
+fn staff_sizes(score: &InterpretedScore) -> (Vec<String>, usize) {
+    let sizes = master::STAFF_SIZES.iter().enumerate();
+    let sizes = sizes.map(|(i, pts)| format!("{i} ({pts} points)"));
+    let now = Master::of(score).map_or(0, |m| m.staff_size().clamp(0, 8));
+    (sizes.collect(), now as usize)
 }
 
 impl Editor {
@@ -250,11 +258,13 @@ impl Editor {
         let percent = crate::edit::reformat::space_percent(score);
         let percent = ((percent + 100) / 2).clamp(10, 100);
         let only = format!("Extract only {}", self.short_part_name(self.chosen_part()));
+        let (sizes, size) = staff_sizes(score);
         Form::new("Extract Parts")
             .radio("", &["Extract all parts", &only], 0)
             .check("Respace and reformat extracted parts", true)
             .number("Respace at", percent as i32, 10, 500)
             .after("% of normal")
+            .menu("Staff size number", sizes, size)
             .radio(
                 "Save the parts in the folder of the score, or leave them open?",
                 &["Save immediately", "Leave open"],
@@ -281,6 +291,7 @@ impl Editor {
             _ => (at, at + 1),
         };
         let percent = crate::edit::reformat::space_percent(score) as i32;
+        let (sizes, size) = staff_sizes(score);
         Some(
             Form::new("Combine Parts")
                 .menu("Top part:", names.clone(), top - 1)
@@ -288,7 +299,8 @@ impl Editor {
                 .radio("", &["Combine in place", "Extract to score"], 0)
                 .check("Respace and reformat extracted parts", true)
                 .number("Respace at", percent, 10, 500)
-                .after("% of normal"),
+                .after("% of normal")
+                .menu("Staff size number", sizes, size),
         )
     }
 
@@ -300,6 +312,7 @@ impl Editor {
         let extract = asked.choice() == 1;
         let reformat = asked.is_on();
         let percent = asked.number().clamp(10, 500) as i16;
+        let staff_size = Some(asked.choice() as i16);
         let parts = &self.score().part_infos;
         let (Some(a), Some(b)) = (parts.get(top), parts.get(bottom)) else {
             return Err(alert("There is no such part.".into()));
@@ -322,8 +335,11 @@ impl Editor {
                 note: String::new(),
             });
         }
-        let percent = reformat.then_some(percent);
-        let new = parts::extract(&new, top, percent).map_err(|e| alert(self.alert(e)))?;
+        let layout = reformat.then_some(parts::Layout {
+            percent,
+            staff_size,
+        });
+        let new = parts::extract(&new, top, layout).map_err(|e| alert(self.alert(e)))?;
         let stem = self.path.as_ref().and_then(|p| p.file_stem());
         let stem = stem.map_or("Untitled".into(), |s| s.to_string_lossy().into_owned());
         let name = format!("{stem}-{}", self.short_part_name(top));
@@ -344,7 +360,10 @@ impl Editor {
         let only = (asked.choice() == 1).then(|| self.chosen_part());
         let reformat = asked.is_on();
         let at = asked.number().clamp(10, 500) as i16;
-        let percent = reformat.then_some(at);
+        let layout = reformat.then_some(parts::Layout {
+            percent: at,
+            staff_size: Some(asked.choice() as i16),
+        });
         let leave_open = asked.choice() == 1;
         let path = match &self.path {
             Some(path) => path.clone(),
@@ -381,7 +400,7 @@ impl Editor {
             if saved.contains(&file) {
                 file = format!("{stem}-{name} {i}.ngl");
             }
-            let new = parts::extract(score, i, percent).map_err(|e| alert(self.alert(e)))?;
+            let new = parts::extract(score, i, layout).map_err(|e| alert(self.alert(e)))?;
             if leave_open {
                 let name = file.trim_end_matches(".ngl").to_string();
                 let mut part = Editor::of(new);

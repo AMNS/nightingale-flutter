@@ -7,11 +7,13 @@
 
 use crate::context::ContextState;
 use crate::defs::*;
+use crate::music_font::{fit, numerals};
 use crate::ngl::interpret::{InterpretedObject, InterpretedScore};
 use crate::obj_types::{ANote, Context, XSTD_OFFSET};
 use crate::pitch_utils::clef_middle_c_half_ln;
 use crate::render::types::{ddist_to_render, ddist_wide_to_render, MusicGlyph};
 use crate::render::{Color, MusicRenderer};
+use crate::space_time::multibar_rest_length;
 use crate::utility::{acc_x_offset, std2d};
 
 use super::draw_utils::{
@@ -141,6 +143,14 @@ pub fn draw_sync(
                             (color, &ctx.view),
                             renderer,
                         );
+                    } else if l_dur < WHOLEMR_L_DUR {
+                        // OG has no modifiers and dots with these.
+                        let top = ddist_to_render(note_ctx.staff_top);
+                        draw_multibar_rest(-l_dur, note_x, note_y, top, lnspace, renderer);
+                        if color != Color::BLACK {
+                            renderer.set_color(Color::BLACK);
+                        }
+                        continue;
                     } else {
                         // === RESTS ===
                         draw_rest(
@@ -604,6 +614,38 @@ fn size_of(note: &ANote) -> f32 {
         75.0
     } else {
         100.0
+    }
+}
+
+/// `DrawMBRest`: a thick bar with a thin line at both ends, and the number of measures above
+/// the staff.
+fn draw_multibar_rest(
+    measures: i8,
+    x: f32,
+    y: f32,
+    staff_top: f32,
+    lnspace: f32,
+    renderer: &mut dyn MusicRenderer,
+) {
+    /// `config.mbRestHeight`, in quarter-spaces
+    const HEIGHT: f32 = 2.0;
+    /// `config.mbRestEndLW`, in spaces
+    const END_WIDTH: f32 = 0.12;
+    let quarter_space = lnspace / 4.0;
+    let right = x + multibar_rest_length(measures) as f32 * quarter_space;
+    let thick = HEIGHT * quarter_space;
+    let top = y - thick / 2.0;
+    renderer.beam(x, top, right, top, thick, false, false);
+    for end in [x, right] {
+        renderer.note_stem(end, y - lnspace, y + lnspace, END_WIDTH * lnspace);
+    }
+    let digits = numerals(measures as u32, false);
+    let width: f32 = digits.iter().map(|d| d.1).sum();
+    let mut at = (x + right - width * lnspace) / 2.0;
+    for (code, wide) in digits {
+        let size = 100.0 * fit(code).size;
+        renderer.music_char(at, staff_top - 1.5 * lnspace, MusicGlyph::smufl(code), size);
+        at += wide * lnspace;
     }
 }
 
