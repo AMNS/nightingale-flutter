@@ -1,6 +1,6 @@
 %%Notelist-V2 file='9 accidentals and chords'  partstaves=1 0 startmeas=1
 C stf=1 type=3
-K stf=1 KS=0
+K stf=1 KS=0 #
 T stf=1 num=4 denom=4
 N t=0 v=1 npt=1 stf=1 dur=4 dots=0 nn=69 acc=1 eAcc=1 pDur=456 vel=75 ...... appear=1
 N t=480 v=1 npt=1 stf=1 dur=4 dots=0 nn=70 acc=2 eAcc=2 pDur=456 vel=75 ...... appear=1

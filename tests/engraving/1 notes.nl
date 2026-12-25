@@ -1,6 +1,6 @@
 %%Notelist-V2 file='1 notes'  partstaves=1 0 startmeas=1
 C stf=1 type=3
-K stf=1 KS=0
+K stf=1 KS=0 #
 T stf=1 num=4 denom=4
 N t=0 v=1 npt=1 stf=1 dur=2 dots=0 nn=65 acc=0 eAcc=3 pDur=1824 vel=75 ...... appear=1
 / t=1920 type=1

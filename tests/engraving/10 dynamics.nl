@@ -1,6 +1,6 @@
 %%Notelist-V2 file='10 dynamics'  partstaves=1 0 startmeas=1
 C stf=1 type=3
-K stf=1 KS=0
+K stf=1 KS=0 #
 T stf=1 num=4 denom=4
 D stf=1 dType=1
 N t=0 v=1 npt=1 stf=1 dur=3 dots=0 nn=65 acc=0 eAcc=3 pDur=912 vel=75 ...... appear=1
