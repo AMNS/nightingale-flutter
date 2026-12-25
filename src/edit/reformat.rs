@@ -889,8 +889,8 @@ fn move_opening_marks(
     }
 }
 
-/// `MoveMeasJDObjs`: attach what is attached to the barline `old`, which is going away, to
-/// the barline `new`. It comes before the barline in the list.
+/// `MoveMeasJDObjs`: attach what is attached to the barline or time signature `old`, which is
+/// going away, to `new`. It comes before that in the list.
 fn move_barline_marks(score: &mut InterpretedScore, old: Link, new: Link) {
     let links: Vec<Link> = score.walk().map(|o| o.index).collect();
     for link in links {
@@ -905,6 +905,42 @@ fn move_barline_marks(score: &mut InterpretedScore, old: Link, new: Link) {
             }
         }
     }
+}
+
+/// `DelRedTimeSigs`: of two time signatures in a row that are the same, delete the first. One is
+/// a cautionary one whose system went on, for which OG does this only in extracted parts; its
+/// issue #91 asks for it here. Like OG, stop where staves have different ones.
+fn delete_redundant_meters(score: &mut InterpretedScore) -> bool {
+    let staves = crate::draw::helpers::count_staves(score) as i8;
+    let mut twice = Vec::new();
+    let mut previous = None;
+    for o in score.walk().skip_while(|o| !is_measure(&o.data)) {
+        match &o.data {
+            ObjData::TimeSig(_) => {
+                let subs = score.timesigs.get(&o.header.first_sub_obj);
+                let subs = subs.map_or(&[][..], |s| s);
+                let time = |t: &ATimeSig| (t.header.sub_type, t.numerator, t.denominator);
+                let first = subs.first().map(time);
+                let same = subs.iter().all(|t| Some(time(t)) == first);
+                if !same || subs.len() != staves as usize {
+                    break;
+                }
+                if let Some((link, _)) = previous.filter(|(_, time)| *time == first) {
+                    twice.push((link, o.index));
+                }
+                previous = Some((o.index, first));
+            }
+            ObjData::Sync(_) | ObjData::Measure(_) => previous = None,
+            _ => {}
+        }
+    }
+    let on: Vec<i8> = (1..=staves).collect();
+    let mut any = false;
+    for (old, new) in twice {
+        move_barline_marks(score, old, new);
+        any |= super::signs::remove(score, old, &on).is_ok();
+    }
+    any
 }
 
 /// `RfmtSystems`: move the measures of the systems from `start` to the object `end` to new
@@ -1590,6 +1626,7 @@ pub fn reformat(
     let truncated = &mut result.truncated;
     result.changed |= reformat_pages(score, &layout, how, start, page_after, truncated)?;
     result.changed |= new_title;
+    result.changed |= delete_redundant_meters(score);
     if !result.changed {
         return Ok(result);
     }

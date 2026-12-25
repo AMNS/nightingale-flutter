@@ -367,7 +367,9 @@ pub(super) fn shade_measure(
             }
         }
         DurationProblem::Staves(staves) => {
-            for (top, bottom) in staves.into_iter().filter_map(edges) {
+            // OG shades staves that are hidden too (issue #179).
+            let shown = |s: &i8| ctx.get(*s).is_some_and(|c| c.staff_visible);
+            for (top, bottom) in staves.into_iter().filter(shown).filter_map(edges) {
                 shade(top, bottom);
             }
         }

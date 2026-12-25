@@ -23,6 +23,8 @@ pub mod form;
 pub mod format;
 mod from_notelist;
 pub mod grace;
+#[cfg(test)]
+mod issue_tests;
 pub mod marks;
 pub mod master;
 pub mod merge;

@@ -135,6 +135,42 @@ in, has the same ones.
 - [ ] Better defaults, and placing things out of each other's way; compare with Dorico, Sibelius,
       LilyPond's and VexFlow's test collections
 
+### What Don Byrd still wanted
+From the 89 open issues of AMNS/Nightingale and `NgaleXUserProblems+Annoyances.txt`. What isn't
+here is done, can't happen here (redrawing, Carbon, printing), or is about OG's code.
+
+Wrong here too:
+- [x] Redundant time signatures pile up when reformatting (#91); hidden staves are shaded for
+      duration problems (#179)
+- [ ] Slurs and ties curve the wrong way in two-voice notation, and pay no attention to notes
+      between their ends (#75, #141)
+- [ ] A septuplet of 16ths takes 476 ticks, not 480 (#149). Files of OG's have such times
+
+To try here:
+- [ ] A whole rest put in a second voice (#126); Paste Merge into a new system (#178); a text pasted
+      with its Space object (#147); unisons and the other side of the stem (#64); too much space
+      where a system starts (#183); measures changing width when respaced (#164); the repeat
+      measure symbol (#133); where one is after the Master Page (#81); notes that swap voices,
+      played (#159); selected notes on top of each other (#107)
+
+Engraving:
+- [ ] Tremolo slashes too near noteheads and flags (#56); octave signs' length and height (#88);
+      widths of multibar rests (#148); courtesy accidentals too far or too near (#169); Space
+      objects that add more than their width (#61)
+- [ ] Two voices far apart on a staff don't need room for each other (#46)
+
+New:
+- [ ] A staff size for extracted parts (#44)
+- [ ] Fermatas over rests in extracted parts (#153)
+- [ ] Tempo equations, quarter = quarter (#47)
+- [ ] Staves of two sizes (#52)
+- [ ] Hiding an accidental, for unisons of two voices (#45)
+- [ ] An end for texts, with a line that goes to it (#49)
+- [ ] Score Info: instruments that come in after a long rest without a dynamic (#60)
+- [ ] The last system only as long as its music (#127)
+- [ ] Split Part when a staff's voice is on another one (#103)
+- [ ] MIDI Modifier Effects that change the notes, not only how they are played (#106)
+
 ### Priority 2: MusicXML
 **Status**: Done, but for trying it with Sibelius and Dorico
 - [x] Export MusicXML File (`src/musicxml/export.rs`): everything but chord frames, and
