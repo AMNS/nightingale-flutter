@@ -162,7 +162,11 @@ class _HelpBoxState extends State<HelpBox> {
                 : null,
             child: const Text('Next'),
           ),
-          FilledButton(onPressed: close, child: const Text('Done')),
+          FilledButton(
+            autofocus: true,
+            onPressed: close,
+            child: const Text('Done'),
+          ),
         ],
       ),
     );
