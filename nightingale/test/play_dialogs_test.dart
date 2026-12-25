@@ -82,4 +82,28 @@ void main() {
       isNull,
     );
   });
+
+  testWidgets('a MIDI Map is installed and cleared', (tester) async {
+    var map = 'none';
+    await answer<void>(
+      tester,
+      (c) => showMidiMap(
+        c,
+        text: () => map,
+        install: () async => map = 'drums',
+        clear: () async => map = 'none',
+      ),
+      () async {
+        expect(find.text('none'), findsOneWidget);
+        await tester.tap(find.text('Install…'));
+        await tester.pump();
+        expect(find.text('drums'), findsOneWidget);
+        await tester.tap(find.text('Clear'));
+        await tester.pump();
+        expect(find.text('none'), findsOneWidget);
+        await tester.tap(find.text('OK'));
+      },
+    );
+    expect(find.byType(AlertDialog), findsNothing);
+  });
 }

@@ -89,6 +89,9 @@ pub struct InterpretedScore {
     /// Note: obj_data includes slot 0 (first obj_size bytes), which reader prepends.
     pub heaps_raw: Option<Vec<RawHeapData>>,
 
+    /// `doc->midiMap`. It isn't in the file.
+    pub note_map: Option<std::sync::Arc<crate::midi::map::NoteMap>>,
+
     /// Link to the score HEADER object (start of score linked list).
     /// For NGL files, this comes from ScoreHeader.head_l (same as OG doc->headL).
     /// For Notelist-generated scores, this is the first HEADER link.
@@ -390,6 +393,7 @@ impl InterpretedScore {
             score_header_raw: None,
             string_pool_raw: None,
             heaps_raw: None,
+            note_map: None,
         }
     }
 

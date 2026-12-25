@@ -25,6 +25,59 @@ Future<int?> askPlaybackSpeed(BuildContext context, {required int now}) {
   );
 }
 
+/// `MidiMapInfo`: the file that says what to play for which notes. [install] asks for another.
+Future<void> showMidiMap(
+  BuildContext context, {
+  required String Function() text,
+  required Future<void> Function() install,
+  required Future<void> Function() clear,
+}) {
+  return showDialog<void>(
+    context: context,
+    builder: (context) => StatefulBuilder(
+      builder: (context, setState) {
+        void close() => Navigator.of(context).pop();
+        Future<void> then(Future<void> Function() action) async {
+          await action();
+          if (context.mounted) setState(() {});
+        }
+
+        return DialogKeys(
+          onOk: close,
+          child: AlertDialog(
+            title: const Text('MIDI Map Information'),
+            content: SingleChildScrollView(
+              child: Text(
+                text(),
+                style: const TextStyle(
+                  fontFamily: 'Menlo',
+                  fontFamilyFallback: ['Consolas', 'monospace'],
+                  fontSize: 11,
+                ),
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => then(install),
+                child: const Text('Install…'),
+              ),
+              TextButton(
+                onPressed: () => then(clear),
+                child: const Text('Clear'),
+              ),
+              TextButton(
+                autofocus: true,
+                onPressed: close,
+                child: const Text('OK'),
+              ),
+            ],
+          ),
+        );
+      },
+    ),
+  );
+}
+
 class _MutePartDialog extends StatefulWidget {
   final int part;
   final String name;

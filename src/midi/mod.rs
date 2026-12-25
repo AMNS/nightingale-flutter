@@ -6,6 +6,7 @@
 
 pub mod export;
 pub mod import;
+pub mod map;
 pub mod performance;
 pub mod player;
 pub mod synth;

@@ -262,6 +262,8 @@ impl Editor {
             .change_quietly(|s| crate::respace::set_automatic(s, on));
         let graph = self.view.graph;
         self.session.change_quietly(|s| graph.keep(s));
+        let map = self.note_map.clone();
+        self.session.change_quietly(|s| s.note_map = map);
         if let Some(look) = &mut self.look {
             let (part, number) = (look.part, look.number);
             look.voice = self

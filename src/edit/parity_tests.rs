@@ -10,8 +10,8 @@ use crate::ngl::interpret::ObjData;
 use crate::ui::menu_bar::{bar, other_menus, Item};
 use std::collections::BTreeSet;
 
-/// Left out: MIDI Map, and Combine Parts
-const MISSING: [i32; 2] = [216, 503];
+/// Left out: Combine Parts
+const MISSING: [i32; 1] = [503];
 
 /// Only offered in circumstances that the tests of these set up: Search Again, Fancy Tuplet and
 /// Show All Staves

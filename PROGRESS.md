@@ -108,9 +108,10 @@ doc/DetailedVersionHistory_2012ToPresent.txt and a comparison of its resources w
       starts with. OG loses it when that goes on in the same system as what is before; here
       Reformat and Move Measures put the change there. Notes that Remove Gaps moves past a clef
       keep their pitches
-- [ ] MIDI Map: a text file that says which MIDI notes stand for which when playing. With Combine
-      Parts, all that is missing of what is in OG's menus (`parity_tests.rs` checks that)
-- [ ] Combine Parts
+- [x] MIDI Map (`src/midi/map.rs`): a text file that says which notes to play for which in parts
+      with one patch. OG keeps its place in the score's resource fork, we in the preferences
+- [ ] Combine Parts, all that is missing of what is in OG's menus (`parity_tests.rs` checks that).
+      OG only finished it for a combined part in the same score
 - [ ] Try a file that 6.0 saved, and open one of ours in 6.0
 - [ ] "2027" in the copyright, from January on (`about.dart`, `Runner.rc`, `AppInfo.xcconfig`)
 - [ ] A window icon on Linux

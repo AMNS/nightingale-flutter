@@ -11,11 +11,14 @@ use crate::edit::texts::TextPlace;
 use crate::edit::EditOp;
 use crate::edit::{master, parts};
 use crate::midi::import::{Control, MidiFile};
+use crate::midi::map::NoteMap;
 use crate::musicxml::import::Music;
 use crate::ngl::interpret::ObjData;
 use crate::ngl::writer::NglWriter;
+use crate::prefs;
 use crate::render::PdfRenderer;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 /// Write a file. It is written beside its place first, so a failure can't leave half of it.
 pub fn write_file(path: &Path, bytes: &[u8]) -> Result<(), String> {
@@ -181,6 +184,58 @@ impl Editor {
     /// The file the score is in, if it has one.
     pub fn set_path(&mut self, path: Option<PathBuf>) {
         self.path = path;
+    }
+
+    /// `InstallMidiMap` and `ClearMidiMap`. As in OG, that can't be undone.
+    pub fn set_midi_map(&mut self, path: Option<&Path>) -> Result<(), String> {
+        let new = path.map(NoteMap::read).transpose()?;
+        if new.as_ref() != self.note_map.as_deref() {
+            self.note_map = new.map(Arc::new);
+            self.keep_settings();
+            self.saved_at = None;
+        }
+        Ok(())
+    }
+
+    /// `MidiMapInfo`
+    pub fn midi_map_text(&self) -> String {
+        let map = self.note_map.as_ref();
+        map.map_or("No MIDI Map for this score.".into(), |m| m.text())
+    }
+
+    /// Say what file the score is from, and have the MIDI Map that it was saved with, if that
+    /// can still be read: `GetMidiMap`.
+    pub fn opened_from(&mut self, path: Option<PathBuf>) {
+        if path == self.path {
+            return;
+        }
+        self.path = path;
+        let Some(score) = self.path.as_ref().map(|p| p.to_string_lossy()) else {
+            return;
+        };
+        let map = prefs::with(|p| p.midi_maps.get(&*score).cloned());
+        if let Some(map) = map.and_then(|m| NoteMap::read(Path::new(&m)).ok()) {
+            self.note_map = Some(Arc::new(map));
+            self.keep_settings();
+        }
+    }
+
+    /// `SaveMidiMap`
+    pub fn save_midi_map(&self) -> Result<(), String> {
+        let Some(score) = self.path.as_ref().map(|p| p.to_string_lossy().into_owned()) else {
+            return Ok(());
+        };
+        let mut new = prefs::get();
+        match &self.note_map {
+            Some(map) => new
+                .midi_maps
+                .insert(score, map.path.to_string_lossy().into_owned()),
+            None => new.midi_maps.remove(&score),
+        };
+        if new == prefs::get() {
+            return Ok(());
+        }
+        prefs::set(new)
     }
 
     pub(super) fn can_extract(&self) -> bool {

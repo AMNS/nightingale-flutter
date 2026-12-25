@@ -273,8 +273,6 @@ pub enum EditError {
     VoiceHasRest(i8),
     /// The voice has something in this sync on another staff.
     VoiceOnStaff { voice: i8, staffn: i8 },
-    /// The place or note is in this beam, but it isn't there.
-    InSpan(Link),
     /// A beam would be on staves that aren't next to each other.
     BeamStaves,
     /// This object, attached to the note, stands in the way.
@@ -755,14 +753,10 @@ fn finish_with_beam(
     Ok(())
 }
 
-/// The beam a note is in.
-fn beam_of(score: &InterpretedScore, at: NoteRef, note: &ANote) -> Result<Option<Link>, EditError> {
-    if !note.beamed {
-        return Ok(None);
-    }
+/// The beam a note is in. Some old files have notes that are said to be beamed, but aren't.
+fn beam_of(score: &InterpretedScore, at: NoteRef, note: &ANote) -> Option<Link> {
     let around = spans::spans_at(score, at.sync, note.voice, note.header.staffn, true);
-    let beam = around.beam.ok_or(EditError::InSpan(at.sync))?;
-    Ok(Some(beam))
+    around.beam.filter(|_| note.beamed)
 }
 
 /// `InsertNode`: put a new object before `before`, with `n_entries` subobjects
@@ -934,7 +928,7 @@ fn set_note_pitch(
         return Err(EditError::IsRest);
     }
     let key = sync_key(score, at.sync)?;
-    let beam = beam_of(score, at, note)?;
+    let beam = beam_of(score, at, note);
     // SetForNewPitch: a tied note that moves is no longer tied.
     if note.tied_l || note.tied_r {
         let voice = note.voice;
@@ -987,7 +981,7 @@ fn set_note_duration(
     let beam = if only_dots {
         None
     } else {
-        beam_of(score, at, &note)?
+        beam_of(score, at, &note)
     };
     let key = sync_key(score, at.sync)?;
     let play_dur = notes::calc_play_dur(score, at.sync, staffn, l_dur, ndots);
@@ -1011,7 +1005,7 @@ fn remove_note(score: &mut InterpretedScore, at: NoteRef) -> Result<(), EditErro
     let note = note_at(score, at)?.clone();
     let key = sync_key(score, at.sync)?;
     let (voice, staffn) = (note.voice, note.header.staffn);
-    let beam = beam_of(score, at, &note)?;
+    let beam = beam_of(score, at, &note);
     let is_last = score.notes.get(&key).map_or(0, |v| v.len()) == 1;
     if let Some(repeat) = is_last.then(|| repeat_at(score, at.sync)).flatten() {
         return Err(EditError::Attached(repeat));

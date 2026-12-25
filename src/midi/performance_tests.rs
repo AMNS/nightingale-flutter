@@ -353,3 +353,40 @@ fn no_part_of_a_tie_that_is_not_selected_is_played() {
         assert!(own > 0 && only.notes[0].end < whole, "{name}");
     }
 }
+
+/// A MIDI Map changes what is played for the parts with its patch, in MIDI files too, and
+/// stays when other things are undone.
+#[test]
+fn notes_are_mapped() {
+    let file = std::env::temp_dir().join(format!("ngale-map-{}.txt", std::process::id()));
+    let mut mapped = 0;
+    for (name, mut e) in all_scores().into_iter().step_by(3) {
+        let plain = e.perform(PlayWhat::Entire).notes;
+        let midi = e.to_midi();
+        let Some(first) = plain.first() else { continue };
+        let part = &e.score().part_infos[first.part as usize];
+        let (patch, key) = (part.patch_num, first.key);
+        let to = if key == 35 { 36 } else { 35 };
+        std::fs::write(&file, format!("patch {patch}\n{key} {to}\n")).unwrap();
+        e.set_midi_map(Some(&file)).unwrap();
+        assert!(e.is_changed(), "{name}");
+        let patches: Vec<u8> = e.score().part_infos.iter().map(|p| p.patch_num).collect();
+        let now = e.perform(PlayWhat::Entire).notes;
+        for (a, b) in plain.iter().zip(&now) {
+            let ours = a.key == key && patches[a.part as usize] == patch;
+            assert_eq!(b.key, if ours { to } else { a.key }, "{name}");
+            mapped += ours as i32;
+        }
+        assert_ne!(e.to_midi(), midi, "{name}");
+        e.select_all();
+        e.delete_selection().unwrap();
+        e.undo();
+        assert_eq!(e.perform(PlayWhat::Entire).notes, now, "{name}");
+        e.set_midi_map(None).unwrap();
+        assert_eq!(e.perform(PlayWhat::Entire).notes, plain, "{name}");
+        std::fs::write(&file, "nothing").unwrap();
+        assert!(e.set_midi_map(Some(&file)).is_err());
+    }
+    std::fs::remove_file(&file).unwrap();
+    assert!(mapped > 20, "{mapped}");
+}
