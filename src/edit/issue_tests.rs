@@ -4,7 +4,11 @@ use super::clipboard_tests::faults;
 use super::editor::commands::code;
 use super::editor::{Editor, PlayWhat};
 use super::reformat::Reformat;
-use crate::ngl::interpret::{InterpretedScore, ObjData};
+use super::{slurs, NoteRef};
+use crate::draw::render_score;
+use crate::ngl::interpret::{InterpretedObject, InterpretedScore, ObjData};
+use crate::ngl::writer::NglWriter;
+use crate::render::{CommandRenderer, RenderCommand};
 
 /// Two parts of a staff each, in 4/4
 fn open(body: &str) -> Editor {
@@ -100,4 +104,129 @@ fn notelists_can_have_quotes_in_strings() {
     tempi.sort_unstable();
     assert_eq!(tempi, ["L'istesso tempo", "accelerando"]);
     assert!(e.score().graphic_strings.values().any(|s| s == "Don't"));
+}
+
+/// The curves of all slurs and ties on the first page: the start, the middle and the end
+fn curves(score: &InterpretedScore) -> Vec<[(f32, f32); 3]> {
+    let mut drawing = CommandRenderer::new();
+    render_score(score, &mut drawing);
+    let all = drawing.commands().iter().filter_map(|c| match c {
+        RenderCommand::Slur { p0, c1, c2, p3, .. } => {
+            let mid = |a: f32, b: f32, c: f32, d: f32| (a + 3.0 * (b + c) + d) / 8.0;
+            let middle = (mid(p0.x, c1.x, c2.x, p3.x), mid(p0.y, c1.y, c2.y, p3.y));
+            Some([(p0.x, p0.y), middle, (p3.x, p3.y)])
+        }
+        _ => None,
+    });
+    all.collect()
+}
+
+fn slur_on(e: &Editor, from: usize, to: usize, voice: i8) -> InterpretedScore {
+    let mut score = e.score().clone();
+    let syncs = score.walk().filter(|o| matches!(o.data, ObjData::Sync(_)));
+    let syncs: Vec<_> = syncs.map(|o| (o.index, o.header.first_sub_obj)).collect();
+    let (sync, key) = syncs[from];
+    let index = score.notes[&key].iter().position(|n| n.voice == voice);
+    let index = index.unwrap();
+    slurs::add_slur(&mut score, NoteRef { sync, index }, syncs[to].0).unwrap();
+    score
+}
+
+/// Eighths in the upper voice, high ones in between, and maybe quarters in a lower one
+fn eighths(measures: i32, two: bool) -> Editor {
+    let mut text = String::new();
+    let is = |voice, time, dur, nn| {
+        note(time, 1, dur)
+            .replace("v=1", &format!("v={voice}"))
+            .replace("nn=65", &format!("nn={nn}"))
+    };
+    for i in 0..8 * measures {
+        // In 4/4, an eighth is 240 ticks.
+        let pitch = if i % 4 == 2 { 77 } else { 71 };
+        text += &is(1, 240 * i, 5, pitch);
+        if two && i % 2 == 0 {
+            text += &is(2, 240 * i, 4, 60);
+        }
+        if i % 8 == 7 && i + 1 < 8 * measures {
+            text += &format!("/ t={} type=1\n", 240 * (i + 1));
+        }
+    }
+    open(&text)
+}
+
+/// #75: "slur positions ignore voice roles (upper/lower/etc.)", and cut through notes
+#[test]
+fn slurs_are_on_the_side_of_their_voice() {
+    let e = eighths(1, true);
+    // Voice 2 is the usual one of the second staff.
+    for (voice, above) in [(1, true), (3, false)] {
+        let score = slur_on(&e, 0, 4, voice);
+        let all = curves(&score);
+        assert_eq!(all.len(), 1);
+        check(&score, voice, above, all[0]);
+    }
+    // Alone on its staff, a slur goes by the stem, as in OG.
+    let e = eighths(1, false);
+    let score = slur_on(&e, 0, 4, 1);
+    let first = score
+        .walk()
+        .find_map(|o| score.notes.get(&o.header.first_sub_obj));
+    let stem_down = first.unwrap()[0].ystem > first.unwrap()[0].yd;
+    let [a, b, _] = curves(&score)[0];
+    assert_eq!(b.1 < a.1, stem_down);
+}
+
+fn check(score: &InterpretedScore, voice: i8, above: bool, [a, b, c]: [(f32, f32); 3]) {
+    let mut drawing = CommandRenderer::new();
+    render_score(score, &mut drawing);
+    // The stems of that voice, by their direction
+    let stems = drawing.commands().iter().filter_map(|c| match c {
+        RenderCommand::NoteStem {
+            x, y_top, y_bottom, ..
+        } => Some((*x, *y_top, *y_bottom)),
+        _ => None,
+    });
+    let here = stems.filter(|s| s.0 >= a.0 - 9.0 && s.0 <= c.0 + 9.0);
+    let ends: Vec<f32> = here.map(|s| if above { s.1 } else { s.2 }).collect();
+    let past = |y: f32, limit: f32| if above { y < limit } else { y > limit };
+    let far = match above {
+        true => ends.iter().copied().fold(f32::MAX, f32::min),
+        false => ends.iter().copied().fold(f32::MIN, f32::max),
+    };
+    assert!(
+        past(b.1, a.1.min(c.1)) || past(b.1, a.1.max(c.1)),
+        "{voice}"
+    );
+    assert!(past(b.1, far), "{voice}: {a:?} {b:?} {c:?}, stems to {far}");
+}
+
+/// #141: the two pieces of a slur that is broken at the end of a system, and the whole when they
+/// are joined again, curve the way that it did.
+#[test]
+fn broken_slurs_keep_their_side() {
+    for up in [true, false] {
+        let e = eighths(4, true);
+        let mut score = slur_on(&e, 12, 20, 1);
+        let is_slur = |o: &&InterpretedObject| matches!(o.data, ObjData::Slur(_));
+        let slur = score.walk().find(is_slur).unwrap().index;
+        if !up {
+            slurs::flip(&mut score, slur, 0);
+        }
+        let mut e = Editor::open(&NglWriter::new().write_to_bytes(&score).unwrap()).unwrap();
+        let sides = |e: &Editor| {
+            let all = curves(e.score()).into_iter();
+            all.map(|[a, b, c]| b.1 < (a.1 + c.1) / 2.0)
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(sides(&e), [up]);
+        for (measures, pieces) in [(2, 2), (4, 1), (2, 2)] {
+            e.select_all();
+            let how = Reformat {
+                measures: Some(measures),
+                ..Reformat::usual(e.score())
+            };
+            e.reformat(&how, true).unwrap();
+            assert_eq!(sides(&e), vec![up; pieces], "{measures}");
+        }
+    }
 }
