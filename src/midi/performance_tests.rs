@@ -45,7 +45,12 @@ fn every_note_is_played_once_and_in_order() {
         }
         let played = perform(score, first(score), None, None);
         assert_eq!(played.notes.len(), expected, "{name}");
-        assert!(expected > 0, "{name}");
+        // These have only rests.
+        let silent = ["og_02_rests", "og_06_clefs", "og_07_keys"].contains(&&*name);
+        assert!((expected > 0) != silent, "{name}");
+        if silent {
+            continue;
+        }
         assert_eq!(played.syncs[0].start, 0.0, "{name}");
         let in_order = played.syncs.windows(2).all(|w| w[0].start <= w[1].start);
         assert!(in_order, "{name}");

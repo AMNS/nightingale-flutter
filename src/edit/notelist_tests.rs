@@ -278,8 +278,11 @@ fn every_short_note_has_a_flag() {
     let mut text = text.to_owned();
     for (i, dur) in (5..=9).enumerate() {
         let t = i * 960;
+        // Alone in its measure, so that it isn't beamed
         text += &format!(
-            "N t={t} v=1 npt=1 stf=1 dur={dur} dots=0 nn=65 acc=0 eAcc=3 pDur=10 vel=75 ...... appear=1\n"
+            "N t={t} v=1 npt=1 stf=1 dur={dur} dots=0 nn=65 acc=0 eAcc=3 pDur=10 vel=75 ...... appear=1\n\
+             / t={} type=1\n",
+            t + 960
         );
     }
     let editor = Editor::open_notelist(text.as_bytes()).unwrap();

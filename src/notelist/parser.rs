@@ -188,7 +188,9 @@ pub fn parse_notelist<R: Read>(reader: R) -> Result<Notelist, ParseError> {
     let mut bytes = Vec::new();
     let mut reader = reader;
     reader.read_to_end(&mut bytes)?;
-    let content = String::from_utf8_lossy(&bytes);
+    // IIReadLine: lines can end as on old Macs, Windows or Unix.
+    let content = String::from_utf8_lossy(&bytes).replace("\r\n", "\n");
+    let content = content.replace('\r', "\n");
 
     let lines: Vec<&str> = content.lines().collect();
     if lines.is_empty() {

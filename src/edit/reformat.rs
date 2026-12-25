@@ -47,6 +47,8 @@ pub struct Reformat {
     pub measures: Option<i16>,
     /// Put just that many measures in a system, even if they are too wide for it.
     pub exactly: bool,
+    /// Make the systems anew even if they have the same measures as before.
+    pub anew: bool,
     pub justify: bool,
     /// Most systems for a page, or `None` for as many as fit.
     pub systems_per_page: Option<i16>,
@@ -62,6 +64,7 @@ impl Reformat {
             systems: true,
             measures: None,
             exactly: false,
+            anew: false,
             justify: false,
             systems_per_page: None,
             title_margin: title_margin(score).unwrap_or(0).clamp(0, 127),
@@ -955,7 +958,7 @@ fn reformat_systems(
     truncated: &mut Truncated,
 ) -> Result<Option<Link>, CantReformat> {
     let mut moving = measures_to_move(score, start, end);
-    if !number_systems(score, layout, how, &mut moving, start)? {
+    if !number_systems(score, layout, how, &mut moving, start)? && !how.anew {
         return Ok(None);
     }
     let made = rebuild_systems(score, layout, &moving, start, end, truncated)?;

@@ -223,30 +223,14 @@ fn collect_strings_and_offsets(score: &InterpretedScore) -> StringPoolResult {
 // ScoreHeader Reconstruction (Phase 6 - Full Header Reconstruction)
 // =============================================================================
 
-/// Counts unique STAFF and SYSTEM objects in the object heap.
-///
-/// Returns (nstaves, nsystems) tuple needed for ScoreHeader fields.
-///
-/// Algorithm:
-/// 1. Walk through all objects in the heap
-/// 2. Count objects of type STAFF (type_idx == 4) to get nstaves
-/// 3. Count objects of type SYSTEM (type_idx == 1) to get nsystems
+/// How many staves a system has, and how many systems there are, for the score header
 fn count_staves_and_systems(score: &InterpretedScore) -> (i16, i16) {
-    let mut nstaves = 0i16;
-    let mut nsystems = 0i16;
-
-    for obj in &score.objects {
-        // Type values from NObjTypesN105.h:
-        // 1 = SYSTEM, 4 = STAFF
-        match obj.header.obj_type {
-            1 => nsystems += 1, // SYSTEM_5
-            4 => nstaves += 1,  // STAFF_5
-            _ => {}
-        }
-    }
-
-    // Ensure at least 1 of each (should always be true for valid scores)
-    (nstaves.max(1), nsystems.max(1))
+    let staves = score.staffs.values().flatten().map(|s| s.staffn as i16);
+    let systems = score
+        .walk()
+        .filter(|o| matches!(o.data, crate::ngl::interpret::ObjData::System(_)))
+        .count();
+    (staves.max().unwrap_or(1), systems.max(1) as i16)
 }
 
 /// Reconstructs a full ScoreHeader from InterpretedScore fields.
@@ -342,7 +326,7 @@ fn reconstruct_score_header_from_interpreted(score: &InterpretedScore) -> ScoreH
 
     // Build 15 TextStyle records (fonts for different purposes)
     // All use reasonable default values
-    let default_font_name = b"Helvetica\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0";
+    let default_font_name = b"\x09Helvetica\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0";
 
     ScoreHeader {
         // Links (from InterpretedScore)

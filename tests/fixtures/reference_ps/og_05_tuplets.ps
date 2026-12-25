@@ -1,0 +1,590 @@
+%!PS-Adobe-2.0 EPSF-1.2
+%%Title: 5 tuplets.ps
+%%Creator: Nightingale 5.3.0b5
+%%CreationDate: Tue, Sep 15, 2009 [9:44:57 PM]
+%%Pages: 1
+%%BoundingBox: 0 0 612 792
+%%DocumentFonts: (atend)
+%%EndComments
+
+/NightTopSave save def
+
+userdict /NightingaleDict 80 dict put
+NightingaleDict begin
+
+/BD {bind def}bind def
+/XD {exch def} BD
+/BP {/SV save def} BD
+/EP {SV restore} BD
+/MS {moveto show} BD
+/MSI {moveto stringwidth rmoveto} BD
+/XF {transform 0.25 sub round 0.25 add exch 0.25 sub round 0.25 add exch itransform} BD
+/DXF {0 dtransform round exch round exch idtransform pop} BD
+/MC {newpath moveto curveto} BD
+/SL {curveto closepath fill} BD
+/ML {setlinewidth XF moveto XF lineto stroke} BD
+/stw 5 def
+/blw 6 def
+/ldw 8 def
+/sfw 5 def
+/STW {stw setlinewidth} BD
+/BL {blw ML} BD
+/SFL {sfw ML} BD
+/LL {ldw ML} BD
+/SDO {exch stw 2 div add exch XF} BD
+/SUO {exch stw 2 div sub exch XF} BD
+/SQW {/qw (\317)stringwidth pop def} def
+% /SUNOMORE {STW currentpoint qw 10 div sub SUO moveto exch qw add exch SUO lineto stroke} BD
+/SU {STW currentpoint qw 10 div sub 3 -1 roll add SUO moveto exch qw add exch SUO lineto stroke} BD
+/Sd {STW SDO moveto dup 0 lt {pop pop XF moveto} {SDO lineto stroke XF moveto} ifelse} BD
+/SD {Sd show} BD
+/SDI {Sd qw 0 rmoveto} BD
+/BM {/th XD newpath 2 copy XF moveto th add XF lineto 2 copy th add XF lineto
+     XF lineto closepath fill} BD
+/LHT {/th XD newpath 2 copy XF moveto exch th add exch XF lineto 2 copy exch th add exch XF
+     lineto XF lineto closepath fill} BD
+/BMU {BM} BD
+/BMD {BM} BD
+/BK {XF/y XD/x XD/h XD/bkw(\302)stringwidth pop .36275 mul def
+     (\302)x y MS x y moveto x y h add lineto		% 302 = Â
+     x bkw add y h add lineto x bkw add y lineto closepath fill
+     (L)x y h add MS} BD
+/CH {				%	char  --  top bottom
+	gsave
+		false charpath pathbbox			%  leaves   llx lly urx ury   on stack
+		exch pop 3 -1 roll pop exch		%  leaves   ury lly	   on stack
+	grestore
+} BD
+
+/braceOrigX 211 def
+/braceOrigY 346 def
+/braceHalfHt 559 braceOrigY sub def
+/bracePWidth 20 def		% ourBrace is for music font size of this many points
+
+/pT {braceOrigY sub exch braceOrigX sub exch} BD   % Offset stacked points to an origin
+
+/ourBrace {						% Coords sucked out of a FH 3.1 EPS drawing of half brace
+  newpath
+  278 559 pT moveto
+  242 543 pT 178 485 pT 232 408 pT curveto
+  248.769 384.0886 pT 255 355 pT braceOrigX braceOrigY pT curveto
+  269 350 pT 290.47 384.8833 pT 267 424 pT curveto
+  246 459 pT 225 510 pT 278 559 pT curveto
+  closepath
+ } BD
+
+/BR {
+   /ht XD/yTop XD/xLeft XD
+   gsave
+   xLeft yTop ht add translate
+   0 0 moveto
+   (\247)CH/cBot XD/cTop XD
+   cBot cTop eq      % if equal, no PostScript font around, so homebrew it
+   {
+      MFS bracePWidth div ht braceHalfHt div scale  % Stretch brace H for staff size, V to ht
+      ourBrace fill
+      1.0 -1.0 scale                    % Flip vertically to do other half
+      ourBrace fill
+   }
+   {
+      /cht cTop cBot sub abs def         % Use PostScript font
+      1.0 ht cht div scale
+      gsave
+      0 cBot abs neg rmoveto(\247)show
+      grestore
+      (\352)CH/cBot XD/cTop XD
+      /cht cTop cBot sub abs def
+      0 cTop abs rmoveto(\352)show
+   }
+   ifelse
+
+   grestore
+} BD
+
+% Create encoding vector for Mac Fonts
+/MacEncoding 256 array def
+
+% Copy first 128 entries of Times-Roman (standard ASCII) encoding into MacEncoding
+MacEncoding 0
+     /Times-Roman findfont /Encoding get
+    0 128 getinterval
+    putinterval
+
+% Fix up a few strays in lower 128
+MacEncoding 16#27 /quotesingle put
+MacEncoding 16#60 /grave put
+
+% Now define the encoding for the upper 128 chars
+/Adieresis /Aring /Ccedilla /Eacute /Ntilde /Odieresis /Udieresis /aacute
+/agrave /acircumflex /adieresis /atilde /aring /ccedilla /eacute /egrave
+/ecircumflex /edieresis /iacute /igrave /icircumflex /idieresis /ntilde /oacute
+/ograve /ocircumflex /odieresis /otilde /uacute /ugrave /ucircumflex /udieresis
+/dagger /degree /cent /sterling /section /bullet /paragraph /germandbls
+/registersans /copyrightsans /trademarksans /acute /dieresis /notequal /AE /Oslash
+/infinity /plusminus /lessequal /greaterequal /yen /mu /partialdiff /summation
+/product /pi /integral /ordfeminine /ordmasculine /Omega /ae /oslash
+/questiondown /exclamdown /logicalnot /radical /florin /approxequal /Delta /guillemotleft
+/guillemotright /ellipsis /space /Agrave /Atilde /Otilde /OE /oe
+/endash /emdash
+% 210 - 213 decimal == D2 - D5 hex
+/quotedblleft /quotedblright /quoteleft /quoteright
+/divide /lozenge
+/ydieresis /Ydieresis /fraction /currency /guilsinglleft /guilsinglright /fi /fl
+/daggerdbl /periodcentered /quotesinglbase /quotedblbase /perthousand
+/Acircumflex /Ecircumflex /Aacute
+/Edieresis /Egrave /Iacute /Icircumflex /Idieresis /Igrave /Oacute /Ocircumflex
+/apple /Ograve /Uacute /Ucircumflex /Ugrave /dotlessi /circumflex /tilde
+/macron /breve /dotaccent /ring /cedilla /hungarumlaut /ogonek /caron
+MacEncoding 128 128 getinterval
+astore pop
+
+% Build new font names for re-encoded fonts
+/tmpname 72 string def
+/concatname {		% prefixStr /oldname -- /newname
+	1 index length /prelen exch def		% Store length of prefix string
+	dup length prelen add tmpname exch 0 exch getinterval
+	dup prelen 4 -1 roll dup length string cvs putinterval
+	dup 0 4 -1 roll putinterval
+	cvn
+	} bind def
+
+% Re-encode fonts we use for Mac character set
+/RE {
+	dup (|______) exch concatname /newname exch def
+	FontDirectory newname known
+		{pop FontDirectory newname get}
+		{
+			findfont begin
+				currentdict dup length dict begin
+					{1 index /FID eq {pop pop} {def} ifelse} forall
+					/FontName newname def
+					/Encoding MacEncoding def
+					newname currentdict definefont
+					end
+				end
+		} ifelse
+	} bind def
+
+/MFS 24 def
+/DCF 16 def
+/SDCF 16 100 100 div mul def
+/MX [1 SDCF div 0 0 -1 SDCF div 0 792] def
+/FM MX matrix copy def
+/IDMX matrix def
+/FMX {[DCF 0 0 DCF neg 0 0] MFS dup IDMX scale FM concatmatrix} BD
+/NF {exch RE exch DCF mul dup neg FMX scale makefont setfont} BD
+/MF {/Briard findfont exch DCF mul dup neg FMX scale makefont setfont} BD
+
+end         % NightingaleDict
+
+%%EndProlog
+%%Page: ? 1
+NightingaleDict begin
+BP
+MX concat
+
+/MFS 20 def
+20 MF SQW
+/stw 6 def
+/blw 8 def
+/ldw 11 def
+/sfw 6 def
+9216 1056 1516 1056 SFL
+9216 1136 1516 1136 SFL
+9216 1216 1516 1216 SFL
+9216 1296 1516 1296 SFL
+9216 1376 1516 1376 SFL
+(&)1596 1376 MS
+(4)1876 1136 MS
+(4)1876 1296 MS
+22 MF SQW
+(\243)2569 956 MS
+2326 1056 2972 1056 40 BM
+20 MF SQW
+(\317)2238 1336 MS
+2238 1064 0 SU
+(\317)2554 1336 MS
+2554 1064 0 SU
+(\317)2880 1336 MS
+2880 1064 0 SU
+22 MF SQW
+(\243)3532 956 MS
+3284 966 3941 936 40 BM
+20 MF SQW
+(\317)3196 1336 MS
+3196 974 0 SU
+(\317)3523 1296 MS
+3523 959 0 SU
+(\317)3849 1216 MS
+3849 944 0 SU
+22 MF SQW
+(\243)4496 1596 MS
+4165 1256 4808 1256 40 BM
+20 MF SQW
+(\317)4165 1016 4165 1028 4165 1296 SD
+(\317)4492 1016 4492 1028 4492 1296 SD
+(\317)4808 1016 4808 1028 4808 1296 SD
+22 MF SQW
+(\243)5465 1596 MS
+5134 1376 5777 1416 40 BM
+20 MF SQW
+(\317)5134 1016 5134 1028 5134 1416 SD
+(\317)5460 1096 5460 1108 5460 1436 SD
+(\317)5777 1176 5777 1188 5777 1456 SD
+6103 1376 6103 1056 BL
+22 MF SQW
+(\243)6729 956 MS
+6225 916 6225 956 9 ML
+6689 916 6225 916 9 ML
+7314 916 6849 916 9 ML
+7314 956 7314 916 9 ML
+20 MF SQW
+(\317)6225 1336 MS
+6225 1056 0 SU
+(\317)6714 1336 MS
+6714 1056 0 SU
+(\317)7214 1336 MS
+7214 1056 0 SU
+22 MF SQW
+(\243)8223 1596 MS
+7714 1556 7714 1516 9 ML
+8183 1556 7714 1556 9 ML
+8813 1556 8343 1556 9 ML
+8813 1516 8813 1556 9 ML
+20 MF SQW
+(\317)7714 1016 7714 1028 7714 1296 SD
+(\317)8213 1016 8213 1028 8213 1296 SD
+(\317)8713 1016 8713 1028 8713 1296 SD
+9215 1376 9215 1056 BL
+9216 2336 576 2336 SFL
+9216 2416 576 2416 SFL
+9216 2496 576 2496 SFL
+9216 2576 576 2576 SFL
+9216 2656 576 2656 SFL
+(&)656 2656 MS
+/Times-Roman 13 NF
+(3)576 2136 MS
+22 MF SQW
+(\243)1365 2236 MS
+1072 2196 1072 2236 9 ML
+1325 2196 1072 2196 9 ML
+1738 2196 1485 2196 9 ML
+1738 2236 1738 2196 9 ML
+20 MF SQW
+(\317)1072 2616 MS
+1072 2336 0 SU
+(\317)1548 2616 MS
+1548 2336 0 SU
+(j)1548 2616 MS
+22 MF SQW
+(\243)2215 2236 MS
+1854 2196 1854 2236 9 ML
+2175 2196 1854 2196 9 ML
+2656 2196 2335 2196 9 ML
+2656 2236 2656 2196 9 ML
+20 MF SQW
+(\317)1854 2616 MS
+1854 2336 0 SU
+(j)1854 2616 MS
+(\344)2160 2456 MS
+(\317)2466 2616 MS
+2466 2336 0 SU
+(j)2466 2616 MS
+22 MF SQW
+(\243)3026 2876 MS
+2773 2836 2773 2796 9 ML
+2986 2836 2773 2836 9 ML
+3360 2836 3146 2836 9 ML
+3360 2796 3360 2836 9 ML
+20 MF SQW
+(\317)2773 2296 2773 2308 2773 2576 SD
+(\317)3260 2296 3260 2308 3260 2576 SD
+(J)3260 2296 MS
+22 MF SQW
+(\243)3882 2876 MS
+3566 2836 3566 2796 9 ML
+3842 2836 3566 2836 9 ML
+4279 2836 4002 2836 9 ML
+4279 2796 4279 2836 9 ML
+20 MF SQW
+(\317)3566 2296 3566 2308 3566 2576 SD
+(J)3566 2296 MS
+(\344)3873 2456 MS
+(\317)4179 2296 4179 2308 4179 2576 SD
+(J)4179 2296 MS
+4485 2656 4485 2336 BL
+22 MF SQW
+(\260)5078 2236 MS
+4709 2336 5608 2336 40 BM
+4709 2396 5608 2396 40 BM
+20 MF SQW
+(\317)4621 2616 MS
+4621 2344 0 SU
+(\317)4836 2616 MS
+4836 2344 0 SU
+(\317)5063 2616 MS
+5063 2344 0 SU
+(\317)5290 2616 MS
+5290 2344 0 SU
+(\317)5516 2616 MS
+5516 2344 0 SU
+22 MF SQW
+(\244)6248 2236 MS
+5831 2336 6810 2336 40 BM
+5831 2396 6810 2396 40 BM
+20 MF SQW
+(\317)5743 2616 MS
+5743 2344 0 SU
+(\317)5936 2616 MS
+5936 2344 0 SU
+(\317)6129 2616 MS
+6129 2344 0 SU
+(\317)6322 2616 MS
+6322 2344 0 SU
+(\317)6526 2616 MS
+6526 2344 0 SU
+(\317)6718 2616 MS
+6718 2344 0 SU
+22 MF SQW
+(\260)7374 2876 MS
+6911 2536 7818 2536 40 BM
+6911 2476 7818 2476 40 BM
+20 MF SQW
+(\317)6911 2296 6911 2308 6911 2576 SD
+(\317)7138 2296 7138 2308 7138 2576 SD
+(\317)7365 2296 7365 2308 7365 2576 SD
+(\317)7592 2296 7592 2308 7592 2576 SD
+(\317)7818 2296 7818 2308 7818 2576 SD
+22 MF SQW
+(\244)8545 2876 MS
+8034 2536 9021 2536 40 BM
+8034 2476 9021 2476 40 BM
+20 MF SQW
+(\317)8034 2296 8034 2308 8034 2576 SD
+(\317)8238 2296 8238 2308 8238 2576 SD
+(\317)8431 2296 8431 2308 8431 2576 SD
+(\317)8624 2296 8624 2308 8624 2576 SD
+(\317)8828 2296 8828 2308 8828 2576 SD
+(\317)9021 2296 9021 2308 9021 2576 SD
+9215 2656 9215 2336 BL
+9216 3616 576 3616 SFL
+9216 3696 576 3696 SFL
+9216 3776 576 3776 SFL
+9216 3856 576 3856 SFL
+9216 3936 576 3936 SFL
+(&)656 3936 MS
+/Times-Roman 13 NF
+(5)576 3416 MS
+22 MF SQW
+(\246)2099 3516 MS
+1168 3616 3526 3616 40 BM
+1168 3676 3190 3676 40 BM
+20 MF SQW
+(\317)1080 3896 MS
+1080 3624 0 SU
+(\317)1416 3896 MS
+1416 3624 0 SU
+(\317)1752 3896 MS
+1752 3624 0 SU
+(\317)2089 3896 MS
+2089 3624 0 SU
+(\317)2425 3896 MS
+2425 3624 0 SU
+(\317)2762 3896 MS
+2762 3624 0 SU
+(\317)3098 3896 MS
+3098 3624 0 SU
+22 MF SQW
+(\243 \252)3951 3516 MS
+12 MF SQW
+(.)4055 3500 MS
+(.)4068 3460 MS
+3434 3476 3434 3516 9 ML
+3911 3476 3434 3476 9 ML
+4676 3476 4199 3476 9 ML
+4676 3516 4676 3476 9 ML
+20 MF SQW
+(\317)3434 3896 MS
+3434 3624 0 SU
+3999 4176 5140 4096 40 BM
+5140 4036 5060 4041 40 BM
+(\317)3999 3896 3999 3908 3999 4216 SD
+(\317)4576 3896 4576 3908 4576 4176 SD
+22 MF SQW
+(\246)6159 4156 MS
+20 MF SQW
+(\317)5140 3576 5140 3588 5140 4136 SD
+5477 3816 7495 3816 40 BM
+5477 3756 7159 3756 40 BM
+(\317)5477 3576 5477 3588 5477 3856 SD
+(\317)5813 3576 5813 3588 5813 3856 SD
+(\317)6150 3576 6150 3588 6150 3856 SD
+(\317)6486 3576 6486 3588 6486 3856 SD
+(\317)6822 3576 6822 3588 6822 3856 SD
+(\317)7159 3576 7159 3588 7159 3856 SD
+22 MF SQW
+(\243 \252)8011 4156 MS
+12 MF SQW
+(.)8115 4140 MS
+(.)8128 4100 MS
+7495 4116 7495 4076 9 ML
+7971 4116 7495 4116 9 ML
+8736 4116 8259 4116 9 ML
+8736 4076 8736 4116 9 ML
+20 MF SQW
+(\317)7495 3576 7495 3588 7495 3856 SD
+8072 3816 8636 3816 40 BM
+(\317)8072 3576 8072 3588 8072 3856 SD
+(\317)8636 3576 8636 3588 8636 3856 SD
+9215 3936 9215 3616 BL
+9216 4896 576 4896 SFL
+9216 4976 576 4976 SFL
+9216 5056 576 5056 SFL
+9216 5136 576 5136 SFL
+9216 5216 576 5216 SFL
+(&)656 5216 MS
+/Times-Roman 13 NF
+(6)576 4696 MS
+22 MF SQW
+(\301\252)2150 4796 MS
+1214 4816 3311 4816 40 BM
+1214 4876 3311 4876 40 BM
+1214 4936 3311 4936 40 BM
+20 MF SQW
+(\317)1126 5176 MS
+1126 4824 0 SU
+(\317)1316 5176 MS
+1316 4824 0 SU
+(\317)1506 5176 MS
+1506 4824 0 SU
+(\317)1697 5176 MS
+1697 4824 0 SU
+(\317)1887 5176 MS
+1887 4824 0 SU
+(\317)2077 5176 MS
+2077 4824 0 SU
+(\317)2268 5176 MS
+2268 4824 0 SU
+(\317)2458 5176 MS
+2458 4824 0 SU
+(\317)2648 5176 MS
+2648 4824 0 SU
+(\317)2838 5176 MS
+2838 4824 0 SU
+(\317)3029 5176 MS
+3029 4824 0 SU
+(\317)3219 5176 MS
+3219 4824 0 SU
+22 MF SQW
+(\260 \242)4053 4796 MS
+12 MF SQW
+(.)4157 4780 MS
+(.)4170 4740 MS
+3409 4756 3409 4796 9 ML
+4013 4756 3409 4756 9 ML
+4905 4756 4301 4756 9 ML
+4905 4796 4905 4756 9 ML
+3497 4896 4897 4896 40 BM
+3497 4956 4897 4956 40 BM
+20 MF SQW
+(\317)3409 5176 MS
+3409 4904 0 SU
+(\317)3758 5176 MS
+3758 4904 0 SU
+(\317)4107 5176 MS
+4107 4904 0 SU
+(\317)4456 5176 MS
+4456 4904 0 SU
+(\317)4805 5176 MS
+4805 4904 0 SU
+22 MF SQW
+(\301\252)6194 5436 MS
+5170 5176 7263 5176 40 BM
+5170 5116 7263 5116 40 BM
+5170 5056 7263 5056 40 BM
+20 MF SQW
+(\317)5170 4856 5170 4868 5170 5216 SD
+(\317)5360 4856 5360 4868 5360 5216 SD
+(\317)5550 4856 5550 4868 5550 5216 SD
+(\317)5740 4856 5740 4868 5740 5216 SD
+(\317)5931 4856 5931 4868 5931 5216 SD
+(\317)6121 4856 6121 4868 6121 5216 SD
+(\317)6311 4856 6311 4868 6311 5216 SD
+(\317)6502 4856 6502 4868 6502 5216 SD
+(\317)6692 4856 6692 4868 6692 5216 SD
+(\317)6882 4856 6882 4868 6882 5216 SD
+(\317)7073 4856 7073 4868 7073 5216 SD
+(\317)7263 4856 7263 4868 7263 5216 SD
+22 MF SQW
+(\260 \242)8097 5436 MS
+12 MF SQW
+(.)8201 5420 MS
+(.)8214 5380 MS
+7453 5396 7453 5356 9 ML
+8057 5396 7453 5396 9 ML
+8949 5396 8345 5396 9 ML
+8949 5356 8949 5396 9 ML
+7453 5096 8849 5096 40 BM
+7453 5036 8849 5036 40 BM
+20 MF SQW
+(\317)7453 4856 7453 4868 7453 5136 SD
+(\317)7802 4856 7802 4868 7802 5136 SD
+(\317)8151 4856 8151 4868 8151 5136 SD
+(\317)8500 4856 8500 4868 8500 5136 SD
+(\317)8849 4856 8849 4868 8849 5136 SD
+9215 5216 9215 4896 BL
+9216 6176 576 6176 SFL
+9216 6256 576 6256 SFL
+9216 6336 576 6336 SFL
+9216 6416 576 6416 SFL
+9216 6496 576 6496 SFL
+(&)656 6496 MS
+/Times-Roman 13 NF
+(7)576 5976 MS
+22 MF SQW
+(\243)1406 6076 MS
+1056 6036 1056 6076 9 ML
+1366 6036 1056 6036 9 ML
+1836 6036 1526 6036 9 ML
+1836 6076 1836 6036 9 ML
+1176 6576 1026 6576 LL
+1176 6656 1026 6656 LL
+20 MF SQW
+(\317)1056 6656 MS
+1056 6336 0 SU
+1516 6576 1366 6576 LL
+1516 6656 1366 6656 LL
+(\317)1396 6656 MS
+1396 6336 0 SU
+1856 6576 1706 6576 LL
+1856 6656 1706 6656 LL
+(\317)1736 6656 MS
+1736 6336 0 SU
+22 MF SQW
+(\243)2426 6716 MS
+2076 6676 2076 6636 9 ML
+2386 6676 2076 6676 9 ML
+2856 6676 2546 6676 9 ML
+2856 6636 2856 6676 9 ML
+2196 6096 2046 6096 LL
+2196 6016 2046 6016 LL
+20 MF SQW
+(\317)2076 5976 2076 5988 2076 6336 SD
+2536 6096 2386 6096 LL
+2536 6016 2386 6016 LL
+(\317)2416 5976 2416 5988 2416 6336 SD
+2876 6096 2726 6096 LL
+2876 6016 2726 6016 LL
+(\317)2756 5976 2756 5988 2756 6336 SD
+
+showpage
+EP
+end        % NightingaleDict
+
+%%Trailer
+
+NightTopSave restore
+
+%%Pages: 1
+%%DocumentFonts: Briard
+%%+Times-Roman

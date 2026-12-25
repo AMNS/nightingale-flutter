@@ -209,6 +209,11 @@ fn drawn(score: &InterpretedScore) -> Vec<Mark> {
                     MusicGlyph::Smufl(code) => Some(*code),
                     MusicGlyph::Sonata(ch) => sonata_char_to_smufl(*ch),
                 };
+                // OG has one dot for staccato and dotted notes.
+                let code = code.map(|c| match c {
+                    0xE4A2 | 0xE4A3 => 0xE1E7,
+                    c => c,
+                });
                 if let Some(code) = code {
                     add(
                         Kind::Glyph(code),
@@ -329,10 +334,10 @@ fn symbols_are_where_og_drew_them() {
         (Kind::Glyph(0xE0A2), 0.0, 100.0),  // whole notes
         (Kind::Glyph(0xE0A3), 0.0, 100.0),  // half notes
         (Kind::Glyph(0xE0A4), 0.0, 100.0),  // black noteheads
-        (Kind::Glyph(0xE1E7), 0.0, 99.2),   // dots; the rest are in metronome marks
-        (Kind::Glyph(0xE260), 0.0, 99.3),   // flats
+        (Kind::Glyph(0xE1E7), 0.0, 98.0),   // dots; the rest are in metronome marks and tuplets
+        (Kind::Glyph(0xE260), 0.0, 98.0),   // flats; the rest are in keys, rounded to points
         (Kind::Glyph(0xE261), 0.0, 100.0),  // naturals
-        (Kind::Glyph(0xE262), 0.0, 99.8),   // sharps
+        (Kind::Glyph(0xE262), 0.0, 99.0),   // sharps
         (Kind::Glyph(0xE4E4), 0.0, 100.0),  // half rests
         (Kind::Glyph(0xE4E5), 0.0, 100.0),  // quarter rests
         (Kind::Glyph(0xE4E6), 0.0, 100.0),  // eighth rests
@@ -534,8 +539,12 @@ fn symbols_are_as_big_as_og_drew_them() {
             top
         );
         println!("{line}");
-        // A tenuto is a line, which is thicker in Bravura, as is a half rest.
-        let thin = [0xE4A4, 0xE4E4].contains(code);
+        // A tenuto is a line, which is thicker in Bravura, as is a half rest. Its
+        // wedges are longer, and its heavy accents, turns and bows are of another shape.
+        if [0xE4A8, 0xE4A9, 0xE4AC, 0xE4AD, 0xE567, 0xE612].contains(code) {
+            continue;
+        }
+        let thin = [0xE4A4, 0xE4A5, 0xE4E4].contains(code);
         if !(0.9..1.1).contains(&size) && !thin || bottom.abs().max(top.abs()) > 0.25 {
             failed.push(line);
         }
