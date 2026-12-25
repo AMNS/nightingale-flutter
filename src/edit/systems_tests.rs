@@ -3,8 +3,10 @@
 use super::clipboard_tests::faults;
 use super::pitches_tests::opened;
 use super::place;
-use super::reformat_tests::{bad_structure, systems};
+use super::reformat::Reformat;
+use super::reformat_tests::{bad_structure, reformat_all, systems};
 use super::sign_tests::contradictions;
+use super::signs::{insert_clef, insert_key_sig, SignPlace};
 use super::systems::{
     add_page, add_system, clear_pages, clear_system, copy_pages, copy_system, pages_to_edit, paste,
     Overflow,
@@ -255,4 +257,127 @@ fn empty_measures_are_filled_once() {
     assert!(e
         .submit(code::FILL_EMPTY, &["1".into(), "99".into()])
         .is_err());
+}
+
+/// A new system or page has the clefs, keys and meters that are in effect there, wherever it goes.
+#[test]
+fn what_is_added_has_the_signs_in_effect() {
+    let mut wrong = Vec::new();
+    for (name, e) in super::view_tests::some_editors() {
+        let old = super::sign_tests::contradictions(e.score());
+        let bars: Vec<_> = e
+            .score()
+            .walk()
+            .filter(|o| matches!(o.data, ObjData::Measure(_) | ObjData::System(_)))
+            .map(|o| o.index)
+            .collect();
+        // In this file, the first measures say 3/4 after a sign for 4/4. A new first system is
+        // like them.
+        let flawed = name == "wedding_16_prelude_a";
+        for at in bars.into_iter().skip(if flawed { 2 } else { 0 }) {
+            for page in [false, true] {
+                let mut score = e.score().clone();
+                let done = match page {
+                    false => add_system(&mut score, Some(at), Some(Overflow::Score)).is_ok(),
+                    true => add_page(&mut score, Some(at)).is_ok(),
+                };
+                let new = super::sign_tests::contradictions(&score);
+                if done && new.len() > old.len() {
+                    let fresh: Vec<_> = new.iter().filter(|n| !old.contains(n)).take(2).collect();
+                    wrong.push(format!("{name} L{at} page {page}: {fresh:?}"));
+                }
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{}\n{}", wrong.len(), wrong.join("\n"));
+}
+
+/// Without the system that a clef, key or meter changes in, the next one still has the new
+/// ones. They stay when it goes on in the same system as what is before.
+#[test]
+fn changes_stay_when_the_system_they_were_in_is_cleared() {
+    let mut changed = 0;
+    for (name, e) in super::view_tests::some_editors() {
+        let score = e.score();
+        if !contradictions(score).is_empty() {
+            continue;
+        }
+        let signs = |score: &InterpretedScore| {
+            let is_sign = |o: &&crate::ngl::interpret::InterpretedObject| match &o.data {
+                ObjData::Clef(c) => c.in_measure,
+                ObjData::KeySig(k) => k.in_measure,
+                ObjData::TimeSig(t) => t.in_measure,
+                _ => false,
+            };
+            score.walk().filter(is_sign).count()
+        };
+        for &system in systems(score).iter().skip(1) {
+            let mut new = score.clone();
+            // A clef and a key that go on in the next system
+            let mut inside = score.walk().skip_while(|o| o.index != system);
+            let sync = inside.find(|o| matches!(o.data, ObjData::Sync(_)));
+            let Some(sync) = sync.map(|o| o.index) else {
+                continue;
+            };
+            let place = SignPlace::Before(sync);
+            let clef = crate::context::get_context_at(&new, sync, 1).clef_type;
+            let other = if clef == 10 { 3 } else { 10 };
+            let put = insert_clef(&mut new, place, 1, other).is_ok()
+                && insert_key_sig(&mut new, place, None, 5).is_ok();
+            if !put || !contradictions(&new).is_empty() {
+                continue;
+            }
+            if clear_system(&mut new, system).is_err() || !contradictions(&new).is_empty() {
+                continue;
+            }
+            let had = signs(&new);
+            // As many measures as fit, so that systems are joined
+            let how = Reformat {
+                measures: Some(12),
+                exactly: true,
+                ..Reformat::usual(&new)
+            };
+            if reformat_all(&mut new, &how).is_err() {
+                continue;
+            }
+            let wrong = contradictions(&new);
+            assert!(
+                wrong.is_empty(),
+                "{name} L{system}: {:?}",
+                &wrong[..wrong.len().min(3)]
+            );
+            assert_eq!(
+                bad_structure(&new),
+                Vec::<String>::new(),
+                "{name} L{system}"
+            );
+            changed += (signs(&new) > had) as usize;
+        }
+    }
+    assert!(changed > 2, "{changed}");
+}
+
+/// Undoing or changing the paper can take away what the insertion point is before.
+#[test]
+fn the_insertion_point_stays_in_the_score() {
+    use super::editor::commands::code;
+    let there = |e: &super::editor::Editor| {
+        let start = e.start().unwrap();
+        assert!(e.score().walk().any(|o| o.index == start), "{start}");
+    };
+    for (_, mut e) in super::view_tests::some_editors() {
+        let at = systems(e.score()).last().map(|&s| bar(e.score(), s));
+        e.put_caret(e.score().get(at.unwrap()).unwrap().header.right, 1);
+        // Looking at a voice leaves it alone.
+        let start = e.start();
+        e.submit(code::LOOK_AT, &["1".into()]).unwrap();
+        assert_eq!(e.start(), start);
+        if e.submit(code::ADD_SYSTEM, &["1".into()]).is_ok() {
+            there(&e);
+            e.undo();
+            there(&e);
+            e.redo();
+            there(&e);
+        }
+    }
 }

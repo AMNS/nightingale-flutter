@@ -1777,6 +1777,21 @@ impl Editor {
         self.undo_names.push(std::mem::take(&mut self.doing));
         self.redo_names.clear();
         self.shaping = None;
+        self.keep_caret();
+    }
+
+    /// If what the insertion point was before is gone, it goes to the end of the score, where
+    /// OG leaves it after Reformat.
+    fn keep_caret(&mut self) {
+        let Some(caret) = self.caret else { return };
+        let mut end = None;
+        for o in self.session.score().walk() {
+            if o.index == caret.before {
+                return;
+            }
+            end = Some(o.index);
+        }
+        self.caret = end.map(|before| Caret { before, ..caret });
     }
 
     /// Undo the last change. Returns the page that changed.
@@ -1786,6 +1801,7 @@ impl Editor {
         self.redo_names.extend(self.undo_names.pop());
         self.shaping = None;
         self.selected.clear();
+        self.keep_caret();
         self.keep_settings();
         Some(page)
     }
@@ -1797,6 +1813,7 @@ impl Editor {
         self.undo_names.extend(self.redo_names.pop());
         self.shaping = None;
         self.selected.clear();
+        self.keep_caret();
         self.keep_settings();
         Some(page)
     }

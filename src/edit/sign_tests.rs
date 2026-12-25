@@ -86,8 +86,13 @@ pub(super) fn contradictions(score: &InterpretedScore) -> Vec<String> {
                 for n in notes.iter().filter(|n| !n.rest) {
                     let ctx = context.get(n.header.staffn).unwrap();
                     let half_ln = qd2half_ln(n.yqpit) + clef_middle_c_half_ln(ctx.clef_type as u8);
-                    if n.yd != half_ln * (ctx.staff_height / 8) {
-                        wrong.push(format!("L{} note at {}, not {half_ln}", obj.index, n.yd));
+                    let halves = 2 * (ctx.staff_lines as i16 - 1).max(1);
+                    if n.yd != (half_ln as i32 * ctx.staff_height as i32 / halves as i32) as i16 {
+                        let (height, lines) = (ctx.staff_height, ctx.staff_lines);
+                        wrong.push(format!(
+                            "L{} note at {}, not {half_ln} on {lines} lines, {height} high",
+                            obj.index, n.yd
+                        ));
                     }
                 }
             }

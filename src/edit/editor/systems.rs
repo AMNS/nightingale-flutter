@@ -16,7 +16,7 @@ use std::collections::HashSet;
 
 impl Editor {
     /// `doc->selStartL`: the first object selected, or the one after the insertion point.
-    pub(super) fn start(&self) -> Option<Link> {
+    pub(in crate::edit) fn start(&self) -> Option<Link> {
         match self.selected.is_empty() {
             true => self.caret.map(|c| c.before),
             false => self.selected_range().map(|r| r.0),

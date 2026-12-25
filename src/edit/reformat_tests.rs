@@ -113,7 +113,10 @@ fn all_ways(score: &InterpretedScore) -> Vec<(&'static str, Reformat)> {
     ]
 }
 
-fn reformat_all(score: &mut InterpretedScore, how: &Reformat) -> Result<Reformatted, CantReformat> {
+pub(super) fn reformat_all(
+    score: &mut InterpretedScore,
+    how: &Reformat,
+) -> Result<Reformatted, CantReformat> {
     let all = systems(score);
     reformat(score, all[0], all[all.len() - 1], how)
 }
@@ -536,4 +539,37 @@ fn systems_move_to_the_pages_around() {
     }
     println!("{tried:?}");
     assert!(tried[0] > 10 && tried[1] > 10, "{tried:?}");
+}
+
+/// Wherever measures are moved to, they have the clefs, keys and meters they had.
+#[test]
+fn moved_measures_keep_the_signs_in_effect() {
+    use super::sign_tests::contradictions;
+    let mut wrong = Vec::new();
+    for (name, score) in some_samples() {
+        let old = contradictions(&score);
+        // What is wrong in a file can be copied.
+        if !old.is_empty() {
+            continue;
+        }
+        for system in systems(&score) {
+            let measures = measures_in(&score, system);
+            for &m in &measures {
+                let ways = [
+                    (measures[0], m, Way::Up),
+                    (m, measures[measures.len() - 1], Way::Down),
+                ];
+                for (first, last, way) in ways {
+                    let mut new = score.clone();
+                    if move_measures(&mut new, first, last, way).is_err() {
+                        continue;
+                    }
+                    if let Some(found) = contradictions(&new).first() {
+                        wrong.push(format!("{name} L{first}-L{last} {way:?}: {found}"));
+                    }
+                }
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{}\n{}", wrong.len(), wrong.join("\n"));
 }

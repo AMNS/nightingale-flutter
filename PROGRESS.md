@@ -103,6 +103,11 @@ doc/DetailedVersionHistory_2012ToPresent.txt and a comparison of its resources w
       touches again
 - [x] Flow In Text as in OG: a click on a note for each syllable, Tab, Backspace, the Option and
       Shift keys. Unisons in chords, which 6.0 lets in
+- [x] A test that does random things to the sample scores (`monkey_tests.rs`), and what it found
+- [x] What Clear System takes away can hold the clef, key or meter change that the next system
+      starts with. OG loses it when that goes on in the same system as what is before; here
+      Reformat and Move Measures put the change there. Notes that Remove Gaps moves past a clef
+      keep their pitches
 - Left out: Combine Parts (by request); NoteScan and Finale ETF files, MIDI Map, the Test menu;
   Paste as Cue and artificial harmonics, which OG never finished
 
@@ -128,6 +133,11 @@ doc/DetailedVersionHistory_2012ToPresent.txt and a comparison of its resources w
 ### Later: Swift Package Manager on the Mac
 - [ ] Flutter warns that the plugin `rust_lib_nightingale` (`nightingale/rust_builder/macos`) has only a
       podspec, and will refuse that in a future version. It needs a `Package.swift`
+
+### Later: other languages
+- [ ] Translations of the app (internationalization). The words are in three places: OG's menus and
+      dialogs (`assets/og-ui/og-ui.toml`), forms and alerts in Rust, and Dart. Rust would have to
+      give keys instead of sentences; Flutter has `gen-l10n`
 
 ### Someday, very low priority: upgrading N101 and N102 files
 - [ ] A way to bring them up to N105, perhaps as a tool of its own. They open here, though not in OG

@@ -238,16 +238,10 @@ impl Editor {
         let number = asked.number().clamp(1, MOST_VOICES as i32) as i8;
         let done = self.redraw();
         // DeselAll
-        if let Some((_, last)) = self.selected_range() {
-            let staffn = self
-                .score()
-                .part_infos
-                .get(part)
-                .map_or(1, |p| p.first_staff);
-            self.caret = Some(Caret {
-                before: last,
-                staffn,
-            });
+        if let Some((_, before)) = self.selected_range().filter(|_| !self.selected.is_empty()) {
+            let part = self.score().part_infos.get(part);
+            let staffn = part.map_or(1, |p| p.first_staff);
+            self.caret = Some(Caret { before, staffn });
         }
         self.selected.clear();
         let voice = self

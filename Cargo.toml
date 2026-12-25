@@ -40,6 +40,8 @@ image = "0.25"
 # The tests draw and edit hundreds of pages.
 [profile.dev]
 opt-level = 1
+# Enough for backtraces. Building takes half as long as with everything.
+debug = "line-tables-only"
 
 [profile.dev.package.rustysynth-ext]
 opt-level = 3
