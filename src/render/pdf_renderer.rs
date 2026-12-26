@@ -958,7 +958,8 @@ impl MusicRenderer for PdfRenderer {
         self.content.fill_nonzero();
     }
 
-    /// Draw a brace connecting staves using the OG Nightingale homebrew Bezier path.
+    /// Draw a brace: the music font's own, stretched to the staves, or if it has none, OG's
+    /// \"homebrew\" path.
     ///
     /// Ported from the PostScript prolog in OG EPSF output (03b.ng.EPSF).
     /// The path was "sucked out of a FH 3.1 EPS drawing of half brace" and
@@ -977,6 +978,37 @@ impl MusicRenderer for PdfRenderer {
         }
 
         self.page_has_content = true;
+        let size = self.music_size;
+        let halves = self.music_font(Kind::Sonata).and_then(|font| {
+            let halves = music_font::brace_halves(&font.data, y_top, y_bottom)?;
+            let glyphs = halves.iter().map(|h| font.glyph_id(h.code as u32));
+            let glyphs = glyphs.collect::<Option<Vec<_>>>()?;
+            for glyph in &glyphs {
+                font.used.entry(*glyph).or_insert(0xE000);
+            }
+            Some((halves, glyphs))
+        });
+        if let Some((halves, glyphs)) = halves {
+            self.sync_fill_color();
+            for (half, glyph) in halves.iter().zip(glyphs) {
+                let (tx, ty) = (self.tx(x), self.ty(half.y));
+                self.content.begin_text();
+                self.content.set_text_matrix([
+                    size * self.state.scale_x,
+                    0.0,
+                    0.0,
+                    -half.height * self.state.scale_y,
+                    tx,
+                    ty,
+                ]);
+                self.content.set_font(Self::resource(Kind::Sonata), 1.0);
+                self.content.show(Str(&glyph.to_be_bytes()));
+                self.content.end_text();
+            }
+            return;
+        }
+
+        // The font has none.
         let half_height = height / 2.0;
         let center_y = (y_top + y_bottom) / 2.0;
 

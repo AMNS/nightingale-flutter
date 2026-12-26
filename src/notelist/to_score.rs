@@ -1404,12 +1404,14 @@ pub fn notelist_to_score_with_config(
             first_part: NILINK,
             last_part: NILINK,
         };
+        // ConnectDWidth
+        let brace_width = 7 * (config.layout.staff_height / 4) / 4;
         let mut connect_subs = vec![connect(0, 1, NOONE, NOONE, 0)];
         let mut first = 1;
         for &n in notelist.part_staves.iter().take_while(|&&n| n > 0) {
             let last = first + n as i8 - 1;
             if last > first {
-                connect_subs.push(connect(7, 3, first, last, -48));
+                connect_subs.push(connect(7, 3, first, last, -brace_width));
             }
             first = last + 1;
         }

@@ -415,3 +415,43 @@ fn a_tempo_equation_shows_note_values_on_both_sides() {
     assert_eq!(strings, [(String::new(), "q.".to_string())]);
     assert_eq!(speed(back.score()), Some((true, 0)));
 }
+
+/// nightingale-flutter#121: braces are as far from the staves as OG puts them, whatever the
+/// size of the staves and wherever the score is from.
+#[test]
+fn braces_are_as_far_away_as_they_are_wide() {
+    let check = |score: &InterpretedScore, name: &str| {
+        let staffs = score.staffs.values().flatten();
+        let height = staffs.map(|s| s.staff_height).next().unwrap();
+        let all = score.connects.values().flatten();
+        let mut braces = all.filter(|c| c.connect_type == 3).peekable();
+        assert!(braces.peek().is_some(), "{name}");
+        for brace in braces {
+            assert_eq!(brace.xd, -(7 * (height / 4) / 4), "{name}, staff {height}");
+        }
+        height
+    };
+    check(Editor::new_score().unwrap().score(), "a new score");
+    // Original Nightingale's own files
+    for name in [
+        "tc_02",
+        "13_miss_b",
+        "tc_ich_bin_ja",
+        "byrd_set_for_two_violins_3",
+    ] {
+        let file = std::fs::read(format!("tests/fixtures/{name}.ngl")).unwrap();
+        check(Editor::open(&file).unwrap().score(), name);
+    }
+    let folder = std::fs::read_dir("tests/musicxml_examples/xmlsamples").unwrap();
+    let mut heights = std::collections::BTreeSet::new();
+    for file in folder.map(|f| f.unwrap().path()) {
+        let Ok((editor, _)) = Editor::open_musicxml(&std::fs::read(&file).unwrap()) else {
+            continue;
+        };
+        let connects = editor.score().connects.values().flatten();
+        if { connects }.any(|c| c.connect_type == 3) {
+            heights.insert(check(editor.score(), &file.display().to_string()));
+        }
+    }
+    assert!(heights.len() > 1, "{heights:?}");
+}

@@ -959,7 +959,8 @@ impl MusicRenderer for BitmapRenderer {
         }
     }
 
-    /// Draw a brace using the OG Nightingale homebrew Bezier path.
+    /// Draw a brace: the music font's own, stretched to the staves, or if it has none, OG's
+    /// \"homebrew\" path.
     ///
     /// Ported from the PostScript prolog `ourBrace` definition (PS_Stdio.cp).
     /// Path was "sucked out of a FH 3.1 EPS drawing of half brace."
@@ -975,6 +976,36 @@ impl MusicRenderer for BitmapRenderer {
             return;
         }
 
+        let sonata = self.fonts.sonata.as_mut();
+        let halves = sonata.and_then(|font| {
+            let halves = music_font::brace_halves(&font.data, y_top, y_bottom)?;
+            let em = font.units_per_em as f32;
+            let mut path = |h: &music_font::BraceHalf| {
+                let glyph = font.glyph_id(h.code as u32)?;
+                Some((font.get_glyph_path(glyph)?, h.y, h.height / em))
+            };
+            Some(([path(&halves[0])?, path(&halves[1])?], em))
+        });
+        if let Some((halves, em)) = halves {
+            let paint = self.make_paint();
+            let wide = self.pw(self.state.music_size / em);
+            for (path, y, high) in halves {
+                let place = Transform::from_row(
+                    wide,
+                    0.0,
+                    0.0,
+                    -high * self.state.scale_y * self.scale,
+                    self.px(x),
+                    self.py(y),
+                );
+                if let Some(ref mut pixmap) = self.current_pixmap {
+                    pixmap.fill_path(&path, &paint, FillRule::Winding, place, None);
+                }
+            }
+            return;
+        }
+
+        // The font has none.
         let half_height = height / 2.0;
         let center_y = (y_top + y_bottom) / 2.0;
 

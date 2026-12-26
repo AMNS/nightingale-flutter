@@ -247,6 +247,7 @@ New:
       MIDI, messages for what can't be done there, and the app's own test in Chrome (`scripts/test-web.sh`)
 - [ ] In browsers: saving to the file that was opened (only Chrome and Edge can), Search in Files, and
       a UI for touch
+- [ ] PostScript and EPS files, as OG saves (`PS_Stdio.cp`), and SVG
 - [ ] Translations of the app (internationalization). The words are in three places: OG's menus and
       dialogs (`assets/og-ui/og-ui.toml`), forms and alerts in Rust, and Dart. Rust would have to
       give keys instead of sentences; Flutter has `gen-l10n`
