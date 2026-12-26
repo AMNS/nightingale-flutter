@@ -1,9 +1,6 @@
 //! Pictures of PDFs, to compare what OG printed with what we draw: by CoreGraphics on a Mac, as
 //! in Preview, and elsewhere by Poppler's programs, if they are installed.
 
-#[cfg(target_os = "macos")]`).
-//! On other platforms it provides no-op stubs.
-
 #[cfg(target_os = "macos")]
 mod platform {
     use core_foundation::base::TCFType;
@@ -188,7 +185,10 @@ mod platform {
     /// Render a single page (from 1) of a PDF file, or `None` if that can't be done.
     pub fn render_pdf_page(pdf_path: &str, page_num: usize, dpi: f64) -> Option<RenderedPage> {
         let (page, dpi) = (page_num.to_string(), dpi.to_string());
-        let ppm = ask("pdftoppm", &["-r", &dpi, "-f", &page, "-l", &page, pdf_path])?;
+        let ppm = ask(
+            "pdftoppm",
+            &["-r", &dpi, "-f", &page, "-l", &page, pdf_path],
+        )?;
         // "P6", width, height and 255, each with a line end or space after it
         let mut parts = ppm.splitn(5, |b| b.is_ascii_whitespace());
         let mut number = |_| std::str::from_utf8(parts.next()?).ok()?.parse::<u32>().ok();
