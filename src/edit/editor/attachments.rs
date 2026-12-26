@@ -101,6 +101,7 @@ impl Editor {
             ToolKind::Text
             | ToolKind::Rehearsal
             | ToolKind::ChordSymbol
+            | ToolKind::ChordFrame
             | ToolKind::Tempo
             | ToolKind::Pedal(_)
             | ToolKind::Patch

@@ -5,6 +5,7 @@
 //! root.
 
 use super::xml::{el, text, El};
+use crate::chord_frame::{ChordFrame, STRINGS};
 
 /// `CS_DELIMITER`
 const DELIMITER: char = '\u{7f}';
@@ -312,6 +313,70 @@ pub(super) fn symbol(xml: &El) -> Option<String> {
     fields.extend(stacked);
     fields.push(bass.unwrap_or_default());
     Some(fields.join(&DELIMITER.to_string()))
+}
+
+/// A chord frame as the last part of a `<harmony>`
+pub(super) fn frame(frame: &ChordFrame) -> El {
+    let count = frame.strings.len();
+    let mut new = el("frame").with([
+        text("frame-strings", count),
+        text("frame-frets", crate::chord_frame::FRETS),
+    ]);
+    if frame.first_fret() > 1 {
+        new.push(text("first-fret", frame.first_fret()));
+    }
+    // Strings that aren't played are left out, and the highest is the first.
+    for (i, fret) in frame.strings.iter().enumerate() {
+        let Some(fret) = *fret else { continue };
+        let mut note = el("frame-note").with([text("string", count - i), text("fret", fret)]);
+        let barre = frame.barres.contains(&fret).then(|| frame.barre(fret));
+        match barre.flatten() {
+            Some((first, _)) if first == i => note.push(el("barre").attr("type", "start")),
+            Some((_, last)) if last == i => note.push(el("barre").attr("type", "stop")),
+            _ => {}
+        }
+        new.push(note);
+    }
+    new
+}
+
+/// A `<harmony>` that is there for its frame only. It has to have a root.
+pub(super) fn no_harmony() -> El {
+    el("harmony").with([
+        el("root").with([text("root-step", "C").attr("text", "")]),
+        text("kind", "none").attr("text", ""),
+    ])
+}
+
+/// Whether there is no chord symbol to see: `no_harmony`
+pub(super) fn is_silent(harmony: &El) -> bool {
+    let step = harmony.first("root").and_then(|r| r.first("root-step"));
+    step.is_some_and(|s| s.get("text") == Some(""))
+}
+
+/// The frame of a `<harmony>`. `None` if there is none, or one that can't be had here.
+pub(super) fn read_frame(xml: &El) -> Option<ChordFrame> {
+    let number = |of: &El, name: &str| of.text_of(name)?.trim().parse::<u8>().ok();
+    let count = number(xml, "frame-strings").filter(|n| STRINGS.contains(&(*n as usize)))?;
+    let mut strings = vec![None; count as usize];
+    let mut barres = Vec::new();
+    for note in xml.all("frame-note") {
+        let (string, fret) = (number(note, "string")?, number(note, "fret")?);
+        let place = count.checked_sub(string)?;
+        *strings.get_mut(place as usize)? = Some(fret);
+        let barre = note.first("barre").and_then(|b| b.get("type"));
+        barres.extend((barre == Some("start")).then_some(fret));
+    }
+    let same = |barres| {
+        ChordFrame::parse(
+            &ChordFrame {
+                strings: strings.clone(),
+                barres,
+            }
+            .to_string(),
+        )
+    };
+    same(barres).or_else(|_| same(Vec::new())).ok()
 }
 
 #[cfg(test)]

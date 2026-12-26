@@ -6,6 +6,7 @@
 
 use super::{insert_object, note_at, unlink, EditError, NoteRef};
 use crate::basic_types::{Ddist, Link, NILINK};
+use crate::chord_frame::ChordFrame;
 use crate::context::get_context_at;
 use crate::defs::{
     head_width, EIGHTH_L_DUR, ENDING_TYPE, FONT_CS, FONT_R1, FONT_R5, FONT_RM, FONT_THISITEMONLY,
@@ -354,10 +355,31 @@ pub fn insert_text(
     Ok(())
 }
 
+/// `GRStaffHeight`
+const STAFF_HEIGHT: u8 = 9;
+
+/// A chord frame, as large as the staff. `None` if the score has no text styles.
+pub(crate) fn chord_frame(score: &InterpretedScore, frame: &ChordFrame) -> Option<NewText> {
+    // `ChordFrameDialog` takes the font of chord symbols, and nothing else of their style.
+    let look = style_for(score, GraphicType::GrChordSym)?;
+    Some(NewText {
+        kind: GraphicType::GrChordFrame,
+        text: frame.to_string(),
+        style: FONT_THISITEMONLY,
+        look: TextStyle {
+            font_name: look.font_name,
+            rel_f_size: true,
+            font_size: STAFF_HEIGHT,
+            font_style: 0,
+            lyric: false,
+            enclosure: 0,
+        },
+        expanded: false,
+    })
+}
+
 /// The symbol for the sustain pedal, down or up. `None` if the score has no text styles.
 pub(crate) fn pedal(score: &InterpretedScore, down: bool) -> Option<NewText> {
-    /// `GRStaffHeight`
-    const STAFF_HEIGHT: u8 = 9;
     let look = style_for(score, GraphicType::GrRehearsal)?;
     Some(NewText {
         kind: match down {

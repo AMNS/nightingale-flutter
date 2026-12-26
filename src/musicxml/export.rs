@@ -4,14 +4,15 @@
 //! they mean, so this first works out where in which measure everything is (`Bars`), and then
 //! writes each part from that.
 //!
-//! Left out: chord frames, changes of MIDI patch and pan, and how notes are
+//! Left out: changes of MIDI patch and pan, and how notes are
 //! moved from where they would be.
 
-use super::harmony::harmony;
+use super::harmony::{self, harmony};
 use super::import::ONE_LINE_UP;
 use super::xml::{el, text, El};
 use crate::accidentals::effective_acc;
 use crate::basic_types::{Ddist, KsInfo, Link, NILINK};
+use crate::chord_frame::ChordFrame;
 use crate::context::ContextState;
 use crate::defs::*;
 use crate::draw::draw_object::{
@@ -764,10 +765,21 @@ impl<'a> Exporter<'a> {
             _ if string.trim().is_empty() => return None,
             _ if kind(GraphicType::GrChordSym) => {
                 if let Some(harmony) = harmony(string) {
-                    return Some(Kind::Harmony(harmony));
+                    let first = self.symbol_at(g) == Some(link);
+                    let frame = self.frame_at(g).filter(|_| first);
+                    let frame = frame.and_then(|f| self.frame(f));
+                    return Some(Kind::Harmony(harmony.with(frame)));
                 }
                 let words = text("words", normalize_chord_symbol(string)).attr("default-y", y);
                 Self::font(&self.graphic_font(g, GraphicType::GrChordSym), words)
+            }
+            _ if kind(GraphicType::GrChordFrame) => {
+                let frame = self.frame(link)?;
+                // `<harmony>` has room for one. That of a chord symbol is written there.
+                if self.frame_at(g) == Some(link) && self.symbol_at(g).is_some() {
+                    return None;
+                }
+                return Some(Kind::Harmony(harmony::no_harmony().with([frame])));
             }
             _ if kind(GraphicType::GrRehearsal) => {
                 let font = self.graphic_font(g, GraphicType::GrRehearsal);
@@ -806,6 +818,44 @@ impl<'a> Exporter<'a> {
             above,
             sound: None,
         })
+    }
+
+    /// The first GRAPHIC of a kind that is where this one is, if it can be read as one
+    fn first_with(
+        &self,
+        g: &Graphic,
+        kind: GraphicType,
+        reads: impl Fn(&str) -> bool,
+    ) -> Option<Link> {
+        let mut all = self.score.walk();
+        let found = all.find(|o| match &o.data {
+            ObjData::Graphic(other) => {
+                other.graphic_type == kind as i8
+                    && other.first_obj == g.first_obj
+                    && other.ext_header.staffn == g.ext_header.staffn
+                    && (self.score.graphic_strings.get(&o.header.first_sub_obj))
+                        .is_some_and(|s| reads(s))
+            }
+            _ => false,
+        });
+        found.map(|o| o.index)
+    }
+
+    fn symbol_at(&self, g: &Graphic) -> Option<Link> {
+        self.first_with(g, GraphicType::GrChordSym, |s| harmony(s).is_some())
+    }
+
+    fn frame_at(&self, g: &Graphic) -> Option<Link> {
+        self.first_with(g, GraphicType::GrChordFrame, |s| {
+            ChordFrame::parse(s).is_ok()
+        })
+    }
+
+    fn frame(&self, link: Link) -> Option<El> {
+        let header = &self.score.get(link)?.header;
+        let string = self.score.graphic_strings.get(&header.first_sub_obj)?;
+        let frame = harmony::frame(&ChordFrame::parse(string).ok()?);
+        Some(frame.attr("default-y", tidy(self.tenths(header.yd))))
     }
 
     /// Whether this is a lyric with no note to be on

@@ -1073,6 +1073,8 @@ mod beaming_tests;
 #[cfg(test)]
 mod change_tests;
 #[cfg(test)]
+mod chord_frame_tests;
+#[cfg(test)]
 mod clipboard_tests;
 #[cfg(test)]
 mod command_tests;

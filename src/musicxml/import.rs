@@ -11,6 +11,7 @@
 
 use super::xml::El;
 use crate::basic_types::{Ddist, Link, Rect, NILINK};
+use crate::chord_frame::ChordFrame;
 use crate::defs::*;
 use crate::draw::draw_object::ENDING_LABELS;
 use crate::duration::simple_l_dur;
@@ -130,6 +131,8 @@ struct Note {
 
 #[derive(Debug, Clone)]
 enum MarkKind {
+    /// `None` is one that can't be had here.
+    Frame(Option<ChordFrame>),
     Text(GraphicType, String, Look),
     Tempo(NewTempo),
     Dynamic(u8),
@@ -860,12 +863,27 @@ impl Music {
             now: (at.now + offset).max(0.0),
             ..*at
         };
+        /// Where a frame is put, and how high it is with what is above it, in half-lines
+        const USUAL: i16 = -6;
+        const HEIGHT: i16 = 10;
+        let staff = parsed::<i8>(xml.text_of("staff")).unwrap_or(1);
+        let mut half_ln = half_line(xml);
+        if let Some(found) = xml.first("frame") {
+            // One of seven strings, say, can't come along.
+            let frame = super::harmony::read_frame(found);
+            let bottom = half_line(found).unwrap_or(USUAL);
+            let kind = MarkKind::Frame(frame);
+            self.add_mark(&at, staff, Some(bottom), Some(true), kind);
+            half_ln = half_ln.or(Some(bottom - HEIGHT));
+        }
+        if super::harmony::is_silent(xml) {
+            return;
+        }
         let Some(symbol) = super::harmony::symbol(xml) else {
             return;
         };
-        let staff = parsed::<i8>(xml.text_of("staff")).unwrap_or(1);
         let kind = MarkKind::Text(GraphicType::GrChordSym, symbol, Look::default());
-        self.add_mark(&at, staff, half_line(xml), Some(true), kind);
+        self.add_mark(&at, staff, half_ln, Some(true), kind);
     }
 
     fn read_barline(&mut self, at: &Reading, xml: &El) {
@@ -2265,6 +2283,17 @@ impl Music {
                         }
                         Ok(())
                     })
+                }
+                MarkKind::Frame(frame) => {
+                    let place = TextPlace::Object {
+                        link: sync,
+                        staffn: m.staffn,
+                        voice: NOONE,
+                        half_ln: place(true),
+                    };
+                    let new = frame.as_ref().and_then(|f| texts::chord_frame(score, f));
+                    let made = new.map(|new| texts::insert_text(score, place, &new));
+                    made.filter(Result::is_ok).map(|_| ()).ok_or("chord frames")
                 }
                 MarkKind::Pedal(down) => {
                     let place = TextPlace::Object {

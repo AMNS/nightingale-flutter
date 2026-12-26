@@ -47,6 +47,7 @@ pub enum ToolKind {
     Text,
     Rehearsal,
     ChordSymbol,
+    ChordFrame,
     /// An arpeggio sign, or a bracket for no arpeggio.
     Arpeggio(bool),
     /// A line between two notes.
@@ -65,8 +66,6 @@ pub enum ToolKind {
     Space,
     /// Selects all that it is dragged over.
     Threader,
-    /// Nothing happens yet.
-    NotYet,
 }
 
 /// One entry of the symbol table.
@@ -84,7 +83,7 @@ const fn tool(code: u8, name: &'static str, kind: ToolKind) -> Tool {
 
 use ToolKind::{
     Arrow, AugmentationDot, Barline, Clef, DottedBar, Drag, Dynamic, Grace, KeySignature, Modifier,
-    NotYet, Note, Rest, Slur, TimeSignature, Tremolo,
+    Note, Rest, Slur, TimeSignature, Tremolo,
 };
 
 #[rustfmt::skip]
@@ -175,7 +174,7 @@ pub const TOOLS: &[Tool] = &[
     tool(0xB6, "Pedal down", ToolKind::Pedal(true)),
     tool(0xFA, "Pedal up", ToolKind::Pedal(false)),
     tool(0x7C, "MIDI pan", ToolKind::Pan),
-    tool(0xB1, "Chord frame", NotYet),
+    tool(0xB1, "Chord frame", ToolKind::ChordFrame),
     tool(b'M', "Tempo mark", ToolKind::Tempo),
     tool(b'O', "Space", ToolKind::Space),
     tool(b'!', "Ending", ToolKind::Ending),
