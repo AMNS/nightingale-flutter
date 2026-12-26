@@ -720,9 +720,11 @@ pub fn paste(
         signs::fit_following_keys(score, last_new, key_end);
     }
 
-    // PasteFixOttavas
-    for &sync in clip.links.iter().map(|l| &map[l]) {
-        for (&s, &ottava) in &ottavas {
+    // PasteFixOttavas: in the middle of an octave sign, there is only that one.
+    let pasted: Vec<Link> = clip.links.iter().map(|l| map[l]).collect();
+    for (&s, &ottava) in &ottavas {
+        super::ottavas::take_out(score, &pasted, s)?;
+        for &sync in &pasted {
             join_ottava(score, sync, s, ottava);
         }
     }

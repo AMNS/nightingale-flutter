@@ -567,9 +567,7 @@ fn zoo() -> Editor {
     };
     let shift = |kind: &str| mark(&format!("<octave-shift type=\"{kind}\" size=\"8\"/>"));
     let ending = |place: &str, kind: &str| {
-        format!(
-            "<barline location=\"{place}\"><ending number=\"1\" type=\"{kind}\"/></barline>"
-        )
+        format!("<barline location=\"{place}\"><ending number=\"1\" type=\"{kind}\"/></barline>")
     };
     let back = "<backup><duration>4</duration></backup>";
     let low = |more: &str| {
@@ -583,11 +581,21 @@ fn zoo() -> Editor {
                  <clef number=\"2\"><sign>F</sign><line>4</line></clef></attributes>";
     let tempo = "<metronome><beat-unit>half</beat-unit><per-minute>60</per-minute></metronome>";
     let measures = [
-        first.to_owned() + &mark(tempo) + &up(1) + &shift("down") + &up(2) + &shift("stop") + &up(1)
+        first.to_owned()
+            + &mark(tempo)
+            + &up(1)
+            + &shift("down")
+            + &up(2)
+            + &shift("stop")
+            + &up(1)
             + &low(""),
-        ending("left", "start") + &mark("<dynamics><sfz/></dynamics>") + &up(2)
+        ending("left", "start")
+            + &mark("<dynamics><sfz/></dynamics>")
+            + &up(2)
             + "<attributes><clef number=\"1\"><sign>C</sign><line>3</line></clef></attributes>"
-            + &up(2) + &low("") + &ending("right", "stop"),
+            + &up(2)
+            + &low("")
+            + &ending("right", "stop"),
         "<attributes><key><fifths>-3</fifths></key></attributes>".to_owned() + &up(4) + &low(""),
         up(4) + &low(""),
     ];
@@ -642,7 +650,10 @@ fn all_kinds_of_things_are_pasted() {
         let index = place::notes_of(e.score(), sync)
             .iter()
             .position(|n| n.header.staffn == 1);
-        Selected::Note(NoteRef { sync, index: index.unwrap() })
+        Selected::Note(NoteRef {
+            sync,
+            index: index.unwrap(),
+        })
     };
     e.selected = vec![find(&e, under[1].op_sync)];
     e.copy().unwrap();
@@ -729,7 +740,9 @@ fn page_numbers_change_sides() {
 #[test]
 fn accidentals_by_dragging() {
     use crate::edit::place::drag_accidental;
-    let all: Vec<u8> = (-12..=12).map(|dy| drag_accidental(dy as f32 * 3.0)).collect();
+    let all: Vec<u8> = (-12..=12)
+        .map(|dy| drag_accidental(dy as f32 * 3.0))
+        .collect();
     // Up is sharper.
     assert_eq!((all[0], all[12], all[24]), (5, 3, 1));
     assert!(all.is_sorted_by(|a, b| a >= b));
@@ -748,7 +761,10 @@ fn parts_that_cant_be_split_or_deleted() {
     let more = m.selected_parts().unwrap();
     if more.0 != more.1 {
         assert!(m.split_part().unwrap_err().contains("More than one part"));
-        assert!(m.delete_question().unwrap_err().contains("more than 1 part"));
+        assert!(m
+            .delete_question()
+            .unwrap_err()
+            .contains("more than 1 part"));
     }
     m.selected = vec![1].into_iter().collect();
     assert!(m.split_part().unwrap_err().contains("only one staff"));
