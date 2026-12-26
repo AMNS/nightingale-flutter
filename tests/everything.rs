@@ -18,20 +18,24 @@ use nightingale_core::ui::tools::{Tool, TOOLS};
 const SEARCH_FILES: i32 = 226;
 /// Graph mode
 const NOT_UNDONE: [i32; 1] = [715];
-/// Which of `SCORES` gets all answers
-const THOROUGH: usize = 4;
+/// Those of `SCORES` that get all answers
+const THOROUGH: [&str; 2] = ["all_kinds", "wedding_04_short_cue"];
 const MODES: [i32; 3] = [0, 501, 502];
 /// Few pages each, and between them most of what a score can have
 const SCORES: [&str; 6] = [
+    "all_kinds",
     "og_05_tuplets",
     "og_10_dynamics",
     "beamed_grace_notes",
     "tc_schildt",
     "wedding_04_short_cue",
-    "wedding_16_prelude_a",
 ];
 
 fn read(name: &str) -> Vec<u8> {
+    if name == "all_kinds" {
+        let xml = include_bytes!("musicxml_examples/all_kinds.musicxml");
+        return Editor::open_musicxml(xml).unwrap().0.to_bytes().unwrap();
+    }
     let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/");
     std::fs::read(format!("{dir}{name}.ngl")).unwrap()
 }
@@ -231,7 +235,18 @@ fn selections(e: &Editor) -> Vec<Vec<Selected>> {
     // One of each kind of thing
     let mut kinds = std::collections::HashSet::new();
     for i in &all {
-        if kinds.insert(std::mem::discriminant(&i.what)) && !matches!(i.what, Selected::Note(_)) {
+        // By its name, such as "Mark(Dynamic(", and for a sign by what it is
+        let mut kind = format!("{:?}", i.what);
+        kind.retain(|c| !c.is_ascii_digit());
+        if let Selected::Sign(s) = i.what {
+            kind = format!(
+                "{:?}",
+                e.score()
+                    .get(s.link)
+                    .map(|o| std::mem::discriminant(&o.data))
+            );
+        }
+        if kinds.insert(kind) && !matches!(i.what, Selected::Note(_)) {
             found.push(vec![i.what]);
         }
     }
@@ -278,18 +293,16 @@ fn everything() {
 fn commands() -> Vec<String> {
     let codes = codes();
     let mut problems = Vec::new();
-    for (n, name) in SCORES.iter().enumerate() {
+    for name in &SCORES {
         for mode in 0..3 {
             let mut s = Sweep::new(name);
-            // All kinds of selections in one score, and in the others nothing and everything
             let choices = match mode {
-                0 if n == 0 => selections(&s.e),
-                0 => selections(&s.e).into_iter().take(2).collect(),
+                0 => selections(&s.e),
                 _ => vec![Vec::new()],
             };
-            for (i, chosen) in choices.into_iter().enumerate() {
-                // All answers, where everything is selected
-                let thorough = n == THOROUGH && (i == 1 || mode != 0);
+            for chosen in choices {
+                // All answers, where the score is small
+                let thorough = THOROUGH.contains(name);
                 s.mode(MODES[mode as usize]);
                 if chosen.len() > 8 {
                     s.e.select_all();
@@ -356,9 +369,15 @@ fn tools() -> Vec<String> {
         });
         for tool in TOOLS {
             for (n, &at) in places.iter().enumerate() {
-                for (m, (dx, dy)) in [(0.0, 0.0), (0.0, -9.0), (60.0, 4.0), (-70.0, 90.0)]
-                    .into_iter()
-                    .enumerate()
+                for (m, (dx, dy)) in [
+                    (0.0, 0.0),
+                    (0.0, -9.0),
+                    (60.0, 4.0),
+                    (-70.0, 90.0),
+                    (200.0, -30.0),
+                ]
+                .into_iter()
+                .enumerate()
                 {
                     let up = PagePoint {
                         x: at.x + dx,

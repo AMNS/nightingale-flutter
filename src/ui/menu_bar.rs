@@ -3,7 +3,9 @@
 //! Commands are known by their menu's resource ID and place in it, as in OG's
 //! NResourceID.h: 302 is the second item of the Edit menu, and so on.
 
-use super::og_ui::{self, Menu};
+use super::menus::load_menus;
+use super::og_ui::Menu;
+use std::sync::LazyLock;
 
 /// The menus in the bar, in the order that OG adds them (Initialize.cp), but for Apple's
 /// and the Test menu, which is not in the released application.
@@ -91,10 +93,9 @@ pub fn bar() -> Vec<BarMenu> {
 }
 
 fn menus(ids: &[i16]) -> Vec<BarMenu> {
-    let Ok(ui) = og_ui::load() else {
-        return Vec::new();
-    };
-    let find = |id: i16| ui.menu.iter().find(|m| m.id == id);
+    // Reading them takes 10 ms, and what they say is asked for after everything that is done.
+    static ALL: LazyLock<Vec<Menu>> = LazyLock::new(|| load_menus().unwrap_or_default());
+    let find = |id: i16| ALL.iter().find(|m| m.id == id);
     let menus = ids.iter().filter_map(|&id| find(id));
     menus
         .map(|m| BarMenu {
