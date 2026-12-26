@@ -43,15 +43,9 @@ pub struct LinkMap {
     next_index: Link,
 }
 
-impl Default for LinkMap {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
 impl LinkMap {
     /// Create a new LinkMap, starting with index 1 (0 reserved for NILINK).
-    pub fn new() -> Self {
+    pub(crate) fn new() -> Self {
         Self {
             map: HashMap::new(),
             next_index: 1,
@@ -176,11 +170,7 @@ fn pack_objectheader_n105(header: &ObjectHeader, link_map: &LinkMap, buf: &mut [
 /// Each object type has a specific N105 binary layout extending OBJECTHEADER_5.
 ///
 /// Source: OG NObjTypesN105.h SUPEROBJ_5 union (lines 43-210)
-pub fn pack_object_n105(
-    obj: &InterpretedObject,
-    link_map: &LinkMap,
-    tempo_offsets: &HashMap<Link, (i32, i32)>,
-) -> Vec<u8> {
+pub fn pack_object_n105(obj: &InterpretedObject, link_map: &LinkMap) -> Vec<u8> {
     match &obj.data {
         // Core object types with full implementations
         ObjData::Header(_) => pack_header_n105(obj, link_map),
@@ -204,7 +194,7 @@ pub fn pack_object_n105(
         ObjData::Slur(_) => pack_slur_n105(obj, link_map),
         ObjData::Tuplet(_) => pack_tuplet_n105(obj, link_map),
         ObjData::GrSync(_) => pack_grsync_n105(obj, link_map),
-        ObjData::Tempo(_) => pack_tempo_n105(obj, link_map, tempo_offsets),
+        ObjData::Tempo(_) => pack_tempo_n105(obj, link_map),
         ObjData::Spacer(_) => pack_spacer_n105(obj, link_map),
         ObjData::Ending(_) => pack_ending_n105(obj, link_map),
         ObjData::PsMeas(_) => pack_psmeas_n105(obj, link_map),
@@ -1005,11 +995,7 @@ fn pack_grsync_n105(obj: &InterpretedObject, link_map: &LinkMap) -> Vec<u8> {
 /// ```
 ///
 /// Source: NObjTypesN105.h lines 230-239
-fn pack_tempo_n105(
-    obj: &InterpretedObject,
-    link_map: &LinkMap,
-    tempo_offsets: &HashMap<Link, (i32, i32)>,
-) -> Vec<u8> {
+fn pack_tempo_n105(obj: &InterpretedObject, link_map: &LinkMap) -> Vec<u8> {
     let mut buf = vec![0u8; 38];
     pack_objectheader_n105(&obj.header, link_map, &mut buf);
 
@@ -1032,25 +1018,15 @@ fn pack_tempo_n105(
         // Offset 26-27: tempoMM (i16)
         buf[26..28].copy_from_slice(&tempo.tempo_mm.to_be_bytes());
 
-        // Offset 28-31: strOffset (u32) - use backpatched offset if available
-        let str_offset = if let Some(&(verbal_off, _)) = tempo_offsets.get(&obj.index) {
-            verbal_off
-        } else {
-            tempo.str_offset
-        };
-        buf[28..32].copy_from_slice(&str_offset.to_be_bytes());
+        // Offset 28-31: strOffset
+        buf[28..32].copy_from_slice(&tempo.str_offset.to_be_bytes());
 
         // Offset 32-33: firstObjL (LINK)
         let first_obj_idx = link_map.convert(tempo.first_obj_l);
         buf[32..34].copy_from_slice(&first_obj_idx.to_be_bytes());
 
-        // Offset 34-37: metroStrOffset (u32) - use backpatched offset if available
-        let metro_str_offset = if let Some(&(_, metro_off)) = tempo_offsets.get(&obj.index) {
-            metro_off
-        } else {
-            tempo.metro_str_offset
-        };
-        buf[34..38].copy_from_slice(&metro_str_offset.to_be_bytes());
+        // Offset 34-37: metroStrOffset
+        buf[34..38].copy_from_slice(&tempo.metro_str_offset.to_be_bytes());
     }
 
     buf

@@ -15,7 +15,7 @@ use super::reader::NglVersion;
 use crate::basic_types::{Link, NILINK};
 use crate::defs::{GRSYNC_TYPE, HEADER_TYPE, MODNR_TYPE, SYNC_TYPE, TAIL_TYPE};
 use crate::obj_types::ANote;
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 
 /// Offsets of `masterHeadL` and `masterTailL` in the N103/N105 score header.
 const MASTER_HEAD_OFFSET: usize = 304;
@@ -141,13 +141,8 @@ impl SubHeaps {
     }
 }
 
-/// Rebuild all heaps. `graphic_offsets` and `tempo_offsets` give new string pool
-/// offsets, and must be empty when the original string pool is being kept.
-pub(super) fn rebuild_heaps(
-    score: &InterpretedScore,
-    graphic_offsets: &HashMap<Link, i32>,
-    tempo_offsets: &HashMap<Link, (i32, i32)>,
-) -> Result<RebuiltHeaps> {
+/// Rebuild all heaps.
+pub(super) fn rebuild_heaps(score: &InterpretedScore) -> Result<RebuiltHeaps> {
     let mut seen = HashSet::new();
     let head_l = if score.head_l != NILINK {
         score.head_l
@@ -239,13 +234,7 @@ pub(super) fn rebuild_heaps(
                 s.tp_sync = links.convert(s.tp_sync);
                 pack_anotetuple_n105(&s)
             }),
-            ObjData::Graphic(_) => pack!(graphics, |s| {
-                let mut s = s.clone();
-                if let Some(&offset) = graphic_offsets.get(&key) {
-                    s.str_offset = offset;
-                }
-                pack_agraphic_n105(&s)
-            }),
+            ObjData::Graphic(_) => pack!(graphics, pack_agraphic_n105),
             _ => Vec::new(),
         };
 
@@ -263,7 +252,7 @@ pub(super) fn rebuild_heaps(
             obj.header.n_entries
         };
         let first_sub = subs.push(obj_type as usize, packed)?;
-        let mut bytes = pack_object_n105(obj, &links, tempo_offsets);
+        let mut bytes = pack_object_n105(obj, &links);
         bytes[4..6].copy_from_slice(&first_sub.to_be_bytes());
         bytes[22] = n_entries;
         objects.extend_from_slice(&bytes);

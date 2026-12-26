@@ -851,7 +851,7 @@ fn fit_system(
         system = score.get(system).map_or(NILINK, |o| o.header.left);
     }
     let Some(sys_width) = score.get(system).and_then(|o| match &o.data {
-        ObjData::System(s) => Some((s.system_rect.right - s.system_rect.left) as i32),
+        ObjData::System(s) => Some(s.system_rect.right as i32 - s.system_rect.left as i32),
         _ => None,
     }) else {
         return false;

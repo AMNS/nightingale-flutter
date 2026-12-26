@@ -136,10 +136,8 @@ impl Sweep {
     fn restore(&mut self, what: &str) {
         prefs::set(Preferences::default()).unwrap();
         while self.e.undo().is_some() {}
-        if self.e.mode() == 0 {
-            if drawing(&self.e) != self.before {
-                self.problem(format!("{what} isn't undone"));
-            }
+        if self.e.mode() == 0 && drawing(&self.e) != self.before {
+            self.problem(format!("{what} isn't undone"));
         }
     }
 

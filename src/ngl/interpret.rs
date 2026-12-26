@@ -591,6 +591,10 @@ impl InterpretedScore {
         // Start from the first object (should be HEADER)
         let mut current_link = 1;
         while let Some(obj) = self.get(current_link) {
+            // A circle, in a damaged file
+            if result.len() == self.objects.len() {
+                return Vec::new();
+            }
             result.push(obj);
             if obj.header.right == NILINK {
                 break;
@@ -628,6 +632,10 @@ impl InterpretedScore {
         // Walk the master page list
         let mut current_link = start_link;
         while let Some(obj) = self.get(current_link) {
+            // A circle, in a damaged file
+            if result.len() == self.objects.len() {
+                return Vec::new();
+            }
             result.push(obj);
             if obj.header.right == NILINK {
                 break;
@@ -846,8 +854,8 @@ pub(crate) fn apply_document_header(
     score: &mut InterpretedScore,
     hdr: &crate::doc_types::DocumentHeader,
 ) {
-    let w = (hdr.orig_paper_rect.right - hdr.orig_paper_rect.left) as f32;
-    let h = (hdr.orig_paper_rect.bottom - hdr.orig_paper_rect.top) as f32;
+    let w = hdr.orig_paper_rect.right as f32 - hdr.orig_paper_rect.left as f32;
+    let h = hdr.orig_paper_rect.bottom as f32 - hdr.orig_paper_rect.top as f32;
     if w > 0.0 {
         score.page_width_pt = w;
     }
@@ -1714,7 +1722,43 @@ pub fn interpret_heap(ngl: &NglFile) -> Result<InterpretedScore, String> {
     if !ngl.segments.is_empty() {
         super::n106::set_segments(&mut score, ngl);
     }
+    check_list(&mut score)?;
     Ok(score)
+}
+
+/// Whether the symbols of the score follow each other from the header to the tail. Everything
+/// relies on that, and would go around forever if a damaged file had them in a circle. What
+/// comes before each is seen from that too, so it is put right.
+fn check_list(score: &mut InterpretedScore) -> Result<(), String> {
+    let broken = |at: Link| {
+        Err(format!(
+            "This file is damaged: nothing right comes after symbol {at}."
+        ))
+    };
+    let kind = |score: &InterpretedScore, l: Link| score.get(l).map(|o| o.header.obj_type as u8);
+    let mut at = match score.head_l {
+        NILINK => score.objects.first().map_or(NILINK, |o| o.index),
+        head => head,
+    };
+    if kind(score, at) != Some(HEADER_TYPE) {
+        return broken(at);
+    }
+    if let Some(o) = score.get_mut(at) {
+        o.header.left = NILINK;
+    }
+    for _ in 0..score.objects.len() {
+        let next = score.get(at).map_or(NILINK, |o| o.header.right);
+        let Some(o) = score.get_mut(next) else {
+            break;
+        };
+        o.header.left = at;
+        if o.header.obj_type as u8 == TAIL_TYPE {
+            o.header.right = NILINK;
+            return Ok(());
+        }
+        at = next;
+    }
+    broken(at)
 }
 
 // =============================================================================

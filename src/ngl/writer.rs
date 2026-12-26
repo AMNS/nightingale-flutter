@@ -29,10 +29,9 @@
 //! - Variable-length objects (SUPEROBJECT) are written at actual size, not padded
 //! - Fixed-length subobjects are written at full heap obj_size
 
-use std::collections::HashMap;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use crate::basic_types::{Link, Point, Rect, VoiceInfo};
+use crate::basic_types::{Point, Rect, VoiceInfo};
 use crate::doc_types::{DocumentHeader, FontItem, ScoreHeader};
 use crate::limits::{MAXVOICES, MAX_COMMENT_LEN, MAX_SCOREFONTS};
 use crate::ngl::interpret::InterpretedScore;
@@ -96,116 +95,6 @@ fn get_mac_timestamp() -> u32 {
         }
         Err(_) => 0, // Fallback to epoch if time is unavailable
     }
-}
-
-// =============================================================================
-// String Pool Serialization (StringPool.cp + EndianUtils.cp)
-// =============================================================================
-
-/// Serialize a collection of strings into binary format with string pool encoding.
-///
-/// Binary format for each string:
-///   - 1 byte: 0x02 (string marker)
-///   - 1 byte: string length (u8)
-///   - N bytes: UTF-8 encoded string content
-///
-/// The string pool is a sequential concatenation of these encoded strings.
-///
-/// Source: OG StringPool.cp - stores text strings with length-prefixed encoding
-/// Reference: OG EndianUtils.cp EndianFixStringPool() line 364
-#[allow(dead_code)]
-fn serialize_string_pool(strings: &[String]) -> Vec<u8> {
-    let mut pool = Vec::new();
-
-    for s in strings {
-        pool.push(0x02); // String marker byte
-        let len = s.len() as u8;
-        pool.push(len);
-        pool.extend_from_slice(s.as_bytes());
-    }
-
-    pool
-}
-
-/// Extract all strings from an InterpretedScore that need to be in the string pool.
-///
-/// Collects (in order):
-/// 1. Font names from font_names table (deferred to document header phase)
-/// 2. Text content from graphic_strings
-/// 3. Tempo verbal and metronome strings
-///
-/// Returns a deduplicated list of unique strings, preserving insertion order.
-/// Empty strings are skipped.
-///
-/// Source: OG FileSave.cp WriteFile() - collects all strings before serialization
-#[allow(dead_code)]
-/// Type alias for string pool collection result: (strings, graphic_offsets, tempo_offsets)
-type StringPoolResult = (Vec<String>, HashMap<Link, i32>, HashMap<Link, (i32, i32)>);
-
-/// Collect strings from the score and build offset mappings for the string pool.
-///
-/// Returns:
-/// - Vec<String>: ordered list of unique strings to serialize
-/// - HashMap<Link, i32>: mapping from GRAPHIC object link → string pool offset
-/// - HashMap<Link, (i32, i32)>: mapping from TEMPO object link → (verbal_offset, metro_offset)
-///
-/// Offsets are calculated based on the serialized string pool format:
-/// each string is encoded as: 0x02 <length:u8> <bytes>
-fn collect_strings_and_offsets(score: &InterpretedScore) -> StringPoolResult {
-    use std::collections::HashMap as StdHashMap;
-
-    let mut string_to_offset: StdHashMap<String, i32> = StdHashMap::new();
-    let mut strings: Vec<String> = Vec::new();
-    let mut current_offset: i32 = 0;
-
-    // Helper to add a string and return its offset
-    let mut add_string = |s: &str| -> i32 {
-        if let Some(&existing_offset) = string_to_offset.get(s) {
-            existing_offset
-        } else {
-            let offset = current_offset;
-            strings.push(s.to_string());
-            string_to_offset.insert(s.to_string(), offset);
-            // Each string: 1 byte (0x02) + 1 byte (length) + length bytes (data)
-            current_offset += 2 + s.len() as i32;
-            offset
-        }
-    };
-
-    // Build graphic offset map (sort by link for deterministic ordering)
-    let mut graphic_offsets: HashMap<Link, i32> = HashMap::new();
-    let mut graphic_links: Vec<_> = score.graphic_strings.keys().collect();
-    graphic_links.sort();
-    for &link in graphic_links {
-        if let Some(text) = score.graphic_strings.get(&link) {
-            if !text.is_empty() {
-                let offset = add_string(text);
-                graphic_offsets.insert(link, offset);
-            }
-        }
-    }
-
-    // Build tempo offset map (sort by link for deterministic ordering)
-    let mut tempo_offsets: HashMap<Link, (i32, i32)> = HashMap::new();
-    let mut tempo_links: Vec<_> = score.tempo_strings.keys().collect();
-    tempo_links.sort();
-    for &link in tempo_links {
-        if let Some((verbal, metro)) = score.tempo_strings.get(&link) {
-            let verbal_offset = if !verbal.is_empty() {
-                add_string(verbal)
-            } else {
-                0
-            };
-            let metro_offset = if !metro.is_empty() {
-                add_string(metro)
-            } else {
-                0
-            };
-            tempo_offsets.insert(link, (verbal_offset, metro_offset));
-        }
-    }
-
-    (strings, graphic_offsets, tempo_offsets)
 }
 
 // =============================================================================
@@ -569,16 +458,13 @@ fn reconstruct_score_header_from_interpreted(score: &InterpretedScore) -> ScoreH
 /// - Variable-length object sizing
 ///
 /// Current status: SKELETON ONLY - not yet functional
-pub struct NglWriter {
-    _version: NglVersion,
-}
+#[derive(Debug, Default)]
+pub struct NglWriter;
 
 impl NglWriter {
     /// Create a new writer for N105 format
     pub fn new() -> Self {
-        Self {
-            _version: NglVersion::N105,
-        }
+        Self
     }
 
     /// A document header and a score header, with defaults for what the score doesn't say.
@@ -614,15 +500,9 @@ impl NglWriter {
             .filter(|h| h.len() == SCORE_HEADER_SIZE);
         let raw_heaps = score.heaps_raw.as_ref().filter(|_| raw_header.is_some());
 
-        // Keep string offsets as they are when the original pool is written back.
-        let (strings, graphic_offsets, tempo_offsets) = if score.string_pool_raw.is_some() {
-            Default::default()
-        } else {
-            collect_strings_and_offsets(score)
-        };
         let rebuilt = match raw_heaps {
             Some(_) => None,
-            None => Some(rebuild_heaps(score, &graphic_offsets, &tempo_offsets)?),
+            None => Some(rebuild_heaps(score)?),
         };
 
         // 1. Write version tag (4 bytes) — use source version for roundtrip fidelity.
@@ -642,12 +522,9 @@ impl NglWriter {
         buf.extend_from_slice(&timestamp.to_be_bytes());
 
         // 3. Write document header (72 bytes)
-        // For roundtrip fidelity, use preserved raw header if available
-        if let Some(ref raw_doc_header) = score.doc_header_raw {
-            buf.extend_from_slice(raw_doc_header);
-        } else {
-            // Notelist-generated scores or other sources: create defaults
-            buf.extend_from_slice(&default_doc_header());
+        match &score.doc_header_raw {
+            Some(raw) => buf.extend_from_slice(raw),
+            None => buf.extend_from_slice(&default_doc_header()),
         }
 
         // 4. Write score header (2148 bytes for N105)
@@ -667,17 +544,9 @@ impl NglWriter {
         buf.extend_from_slice(&25u16.to_be_bytes());
 
         // 6. Write string pool size + data
-        // For roundtrip fidelity, use preserved raw string pool if available
-        if let Some(ref raw_pool) = score.string_pool_raw {
-            // Use preserved raw string pool for pixel-perfect roundtrip
-            buf.extend_from_slice(&(raw_pool.len() as u32).to_be_bytes());
-            buf.extend_from_slice(raw_pool);
-        } else {
-            // Notelist-generated scores or other sources: reconstruct from graphic_strings/tempo_strings
-            let string_pool = serialize_string_pool(&strings);
-            buf.extend_from_slice(&(string_pool.len() as u32).to_be_bytes());
-            buf.extend_from_slice(&string_pool);
-        }
+        let pool = score.string_pool_raw.as_deref().unwrap_or_default();
+        buf.extend_from_slice(&(pool.len() as u32).to_be_bytes());
+        buf.extend_from_slice(pool);
 
         // 7. Write all subobject heaps (types 0-23)
         // Each heap: 2 bytes nFObjs + 16 bytes HEAP header + heap data
@@ -701,17 +570,7 @@ impl NglWriter {
                 buf.extend_from_slice(&0u16.to_be_bytes()); // lockLevel [14..15]
 
                 // Write heap data, skipping slot 0 (first obj_size bytes)
-                // Reader prepends slot 0, but file format does NOT include it
-                // obj_data format from reader: [slot0 (obj_size zeros) | file data]
-                // EXCEPTION: If obj_size is 0, reader doesn't prepend slot 0
-                if !obj_data.is_empty() {
-                    if *obj_size > 0 {
-                        buf.extend_from_slice(&obj_data[(*obj_size as usize)..]);
-                    } else {
-                        // No slot 0 when obj_size is 0
-                        buf.extend_from_slice(obj_data);
-                    }
-                }
+                buf.extend_from_slice(obj_data.get(*obj_size as usize..).unwrap_or_default());
             }
         } else if let Some(rebuilt) = &rebuilt {
             for (heap_type, (obj_size, data)) in rebuilt.sub_heaps.iter().enumerate() {
@@ -780,12 +639,6 @@ impl NglWriter {
     }
 }
 
-impl Default for NglWriter {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
 #[cfg(test)]
 mod tests {
     #[allow(unused_imports)]
@@ -829,68 +682,6 @@ mod tests {
     // =========================================================================
     // String pool serialization tests
     // =========================================================================
-
-    #[test]
-    fn test_serialize_string_pool_empty() {
-        let pool = serialize_string_pool(&[]);
-        assert!(pool.is_empty());
-    }
-
-    #[test]
-    fn test_serialize_string_pool_single() {
-        let strings = vec!["hello".to_string()];
-        let pool = serialize_string_pool(&strings);
-        // Format: 0x02 <length> <bytes>
-        // Expected: [0x02, 0x05, 'h', 'e', 'l', 'l', 'o']
-        assert_eq!(pool[0], 0x02);
-        assert_eq!(pool[1], 5);
-        assert_eq!(&pool[2..], b"hello");
-    }
-
-    #[test]
-    fn test_serialize_string_pool_multiple() {
-        let strings = vec!["hi".to_string(), "bye".to_string()];
-        let pool = serialize_string_pool(&strings);
-        // Expected: [0x02, 0x02, 'h', 'i', 0x02, 0x03, 'b', 'y', 'e']
-        assert_eq!(pool[0], 0x02);
-        assert_eq!(pool[1], 2);
-        assert_eq!(&pool[2..4], b"hi");
-        assert_eq!(pool[4], 0x02);
-        assert_eq!(pool[5], 3);
-        assert_eq!(&pool[6..9], b"bye");
-    }
-
-    #[test]
-    fn test_serialize_string_pool_long_string() {
-        // Test with a longer string to verify length encoding
-        let text = "This is a longer string";
-        let strings = vec![text.to_string()];
-        let pool = serialize_string_pool(&strings);
-
-        assert_eq!(pool[0], 0x02);
-        assert_eq!(pool[1] as usize, text.len());
-        assert_eq!(&pool[2..2 + text.len()], text.as_bytes());
-    }
-
-    #[test]
-    fn test_serialize_string_pool_preserves_order() {
-        // Verify that string order is preserved in the pool
-        let strings = vec![
-            "first".to_string(),
-            "second".to_string(),
-            "third".to_string(),
-        ];
-        let pool = serialize_string_pool(&strings);
-
-        // Find each string in the pool
-        let mut idx = 0;
-        for s in &strings {
-            assert_eq!(pool[idx], 0x02);
-            assert_eq!(pool[idx + 1] as usize, s.len());
-            assert_eq!(&pool[idx + 2..idx + 2 + s.len()], s.as_bytes());
-            idx += 2 + s.len();
-        }
-    }
 
     // =========================================================================
     // Full implementation tests (deferred, marked as ignore)
