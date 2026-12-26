@@ -1,5 +1,7 @@
-import 'package:flutter/foundation.dart' show kReleaseMode;
+import 'package:flutter/foundation.dart' show kIsWeb, kReleaseMode;
 import 'package:material_ui/material_ui.dart';
+
+import 'system.dart';
 
 /// Whether there are samples, comparisons with the original and shortcuts beside the palette.
 /// Builds for others don't have them, and look as much like the original as they can.
@@ -17,6 +19,7 @@ ThemeData plainTheme() {
   );
   return ThemeData(
     useMaterial3: true,
+    fontFamily: kIsWeb ? webFont : null,
     colorScheme: const ColorScheme.light(
       primary: Color(0xFF202020),
       onPrimary: Colors.white,

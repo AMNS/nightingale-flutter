@@ -16,8 +16,8 @@ use nightingale_core::edit::reformat::Reformat;
 use nightingale_core::edit::texts::{self, NewTempo, NewText, TextPlace};
 use nightingale_core::midi::import::{is_midi, MidiFile};
 use nightingale_core::midi::player::{Request, Sequence};
-use nightingale_core::musicxml::is_musicxml;
 use nightingale_core::music_font;
+use nightingale_core::musicxml::is_musicxml;
 use nightingale_core::ngl::interpret::TextStyle;
 use nightingale_core::obj_types::GraphicType;
 use nightingale_core::prefs;
@@ -909,10 +909,20 @@ pub fn editor_save(path: String) -> EditorStateDto {
     })
 }
 
+/// Whether any open score has changes that haven't been saved
+#[cfg(target_family = "wasm")]
+fn has_changes() -> bool {
+    let front = editor().as_ref().is_some_and(|e| e.is_changed());
+    let others = OTHERS.lock().unwrap_or_else(|e| e.into_inner());
+    front || others.iter().any(|(_, e)| e.is_changed())
+}
+
 /// Read the preferences from the file the user has for them. Returns what went wrong, if
 /// anything.
 #[flutter_rust_bridge::frb(sync)]
 pub fn load_preferences() -> String {
+    #[cfg(target_family = "wasm")]
+    super::files::begin(has_changes);
     let place = prefs::usual_place();
     let done = place.map_or(Ok(()), |path| prefs::load(&path));
     done.err().unwrap_or_default()
@@ -1004,7 +1014,7 @@ fn take_fonts(music_font: &str) -> Option<Fonts> {
 #[derive(Debug, Clone)]
 pub struct EditorPageDto {
     /// Stands for what is on the page, whatever the resolution.
-    pub look: i64,
+    pub look: i32,
     /// Size in pixels, or 0 if there is no such page or it looks as before.
     pub width: i32,
     pub height: i32,
@@ -1018,7 +1028,7 @@ pub fn editor_render_page(
     page: i32,
     font_dir: String,
     dpi: f64,
-    shown: Option<i64>,
+    shown: Option<i32>,
 ) -> EditorPageDto {
     let mut result = EditorPageDto {
         look: 0,
@@ -1056,7 +1066,7 @@ pub fn editor_render_page(
 }
 
 /// Stands for everything on a page, to tell whether it has changed.
-fn look(picture: &Picture, page_num: u32) -> i64 {
+fn look(picture: &Picture, page_num: u32) -> i32 {
     let mut renderer = CommandRenderer::new();
     renderer.set_only_page(page_num);
     picture.draw(&mut renderer);
@@ -1065,7 +1075,7 @@ fn look(picture: &Picture, page_num: u32) -> i64 {
     for command in renderer.commands() {
         format!("{command:?}").hash(&mut hasher);
     }
-    hasher.finish() as i64
+    hasher.finish() as i32
 }
 
 /// Enter a key signature at a point: more than 0 for sharps, less for flats, or 0 to
@@ -1664,6 +1674,8 @@ pub fn editor_take_start() -> String {
                     began = keyboard::now() - ms as f64;
                     break;
                 }
+                // There are no keyboards in a browser, where this can't wait.
+                _ if cfg!(target_family = "wasm") => break,
                 _ => std::thread::sleep(std::time::Duration::from_millis(5)),
             }
         }

@@ -1,9 +1,10 @@
 import 'dart:async' show Timer, unawaited;
-import 'dart:io' show Directory, File;
+import 'dart:io' show Directory;
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 
-import 'package:flutter/foundation.dart' show Float64List, Int32List, kDebugMode;
+import 'package:flutter/foundation.dart'
+    show Float64List, Int32List, kDebugMode, kIsWeb;
 import 'package:flutter/scheduler.dart' show Ticker;
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
@@ -20,6 +21,7 @@ import 'play_dialogs.dart';
 import 'score_page.dart';
 import 'sign_dialogs.dart';
 import 'src/rust/api/editor.dart';
+import 'system.dart';
 import 'text_dialogs.dart';
 import 'tool_palette.dart';
 
@@ -1019,6 +1021,7 @@ class ScoreEditorState extends State<ScoreEditor>
     final time = Stopwatch()..start();
     try {
       final state = await action();
+      await downloadWritten();
       if (state.changedPage >= 0) {
         await _drawPage(state.changedPage);
         if (kDebugMode) {
@@ -1257,7 +1260,7 @@ class ScoreEditorState extends State<ScoreEditor>
     var to = await askSavePath(
       context,
       name: '${widget.title}.ngl',
-      directory: path == null ? null : File(path).parent.path,
+      directory: path == null ? null : folderOf(path),
     );
     if (to == null || !mounted) return false;
     if (!to.toLowerCase().endsWith('.ngl')) to = '$to.ngl';
@@ -1284,7 +1287,7 @@ class ScoreEditorState extends State<ScoreEditor>
     final to = await askSavePath(
       context,
       name: '${widget.title}.$extension',
-      directory: path == null ? null : File(path).parent.path,
+      directory: path == null ? null : folderOf(path),
     );
     if (to == null) return;
     await _act(() => _exportTo(code, to));
@@ -1293,9 +1296,14 @@ class ScoreEditorState extends State<ScoreEditor>
 
   /// Print from the system's PDF viewer, which has the dialogs for it.
   Future<void> _print() async {
+    final name = widget.title.replaceAll(RegExp(r'[/\\:]'), '_');
+    if (kIsWeb) {
+      // It is downloaded.
+      await _act(() => _exportTo(Command.print, '/$name.pdf'));
+      return _focus.requestFocus();
+    }
     await _act(() async {
       final folder = await Directory.systemTemp.createTemp('nightingale');
-      final name = widget.title.replaceAll(RegExp(r'[/\\:]'), '_');
       final file = '${folder.path}/$name.pdf';
       final state = await _exportTo(Command.print, file);
       if (state.alert.isEmpty) await openInViewer(file);

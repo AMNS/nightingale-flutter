@@ -1,10 +1,10 @@
-import 'dart:io' show Platform;
 import 'dart:typed_data' show Int32List;
 
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'src/rust/api/editor.dart';
+import 'system.dart';
 
 const _about = 'About Nightingale…';
 const _help = 'Nightingale Help…';
@@ -102,8 +102,8 @@ bool isHelpKey(KeyEvent event) =>
 
 final _helpKey = SingleActivator(
   LogicalKeyboardKey.slash,
-  meta: Platform.isMacOS,
-  control: !Platform.isMacOS,
+  meta: usesCommandKey,
+  control: !usesCommandKey,
   shift: true,
 );
 
@@ -111,7 +111,7 @@ SingleActivator? shortcutFor(MenuItemDto item) {
   if (item.key.isEmpty) return null;
   // Keys that give a character are known by it.
   final key = LogicalKeyboardKey(item.key.toLowerCase().codeUnitAt(0));
-  final isMac = Platform.isMacOS;
+  final isMac = usesCommandKey;
   return SingleActivator(
     key,
     meta: isMac,

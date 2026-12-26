@@ -3,6 +3,7 @@ import 'dart:io' show Directory, File, Platform;
 import 'dart:typed_data' show Uint8List;
 import 'dart:ui' show AppExitResponse, AppExitType;
 
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart'
     show HardwareKeyboard, KeyEvent, KeyUpEvent, ServicesBinding;
@@ -19,12 +20,15 @@ import 'mac_window.dart';
 import 'menus.dart';
 import 'open_scores.dart';
 import 'score_editor.dart';
+import 'system.dart';
 
 /// `arguments` are files to open.
 Future<void> main([List<String> arguments = const []]) async {
+  WidgetsFlutterBinding.ensureInitialized();
   await RustLib.init();
   final problem = loadPreferences();
   if (problem.isNotEmpty) debugPrint('[Nightingale] $problem');
+  if (kIsWeb) await bringFonts();
   registerLicenses();
   runApp(NightingaleApp(files: arguments));
 }
@@ -48,6 +52,7 @@ class NightingaleApp extends StatelessWidget {
     colorSchemeSeed: Colors.indigo,
     useMaterial3: true,
     brightness: brightness,
+    fontFamily: kIsWeb ? webFont : null,
   );
 
   @override
@@ -69,6 +74,7 @@ class NightingaleApp extends StatelessWidget {
 
 /// Where the fonts or the instruments (`sounds`) are: in the project, or in the app.
 String? findAssets(String name) {
+  if (kIsWeb) return 'assets/$name';
   final root = projectRoot();
   final beside = File(Platform.resolvedExecutable).parent.path;
   final places = [
@@ -143,7 +149,12 @@ class _ScoreBrowserState extends State<ScoreBrowser> {
     MacWindow.onOpened(_openAll);
     await _openAll([...widget.files, ...await MacWindow.files()]);
     if (_scores.isNotEmpty) return;
-    if (widget.developer) {
+    if (kIsWeb) {
+      // Browsers only let the user ask for a file. `?score=` in the address is a sample's.
+      final asked = Uri.base.queryParameters['score'];
+      final sample = samples.indexWhere((s) => s.file == asked);
+      await (sample < 0 ? _newScore() : _loadScore(sample));
+    } else if (widget.developer) {
       await _loadScore(0);
     } else {
       // `DoOpenApplication`
@@ -247,7 +258,17 @@ class _ScoreBrowserState extends State<ScoreBrowser> {
   void _resolveFontDir() {
     _fontDir = findAssets('fonts') ?? '';
     final sounds = findAssets('sounds');
-    if (sounds != null) loadSounds(folder: sounds);
+    if (sounds == null) return;
+    if (kIsWeb) {
+      // The score comes first.
+      unawaited(
+        bringSounds().then((there) {
+          if (there) loadSounds(folder: sounds);
+        }),
+      );
+    } else {
+      loadSounds(folder: sounds);
+    }
   }
 
   /// `DocumentSaved`: ask whether to save changes, and do so. False if not to go on.
@@ -332,7 +353,7 @@ class _ScoreBrowserState extends State<ScoreBrowser> {
   Future<void> _importMidi(String path) async {
     final Uint8List bytes;
     try {
-      bytes = await File(path).readAsBytes();
+      bytes = await readFile(path);
     } catch (e) {
       return _alert('This file can’t be read: $e');
     }
@@ -404,7 +425,7 @@ class _ScoreBrowserState extends State<ScoreBrowser> {
       title: _titleOf(path),
       path: path,
       readOnly: readOnly,
-      read: () => File(path).readAsBytes(),
+      read: () => readFile(path),
     );
   }
 
@@ -443,7 +464,7 @@ class _ScoreBrowserState extends State<ScoreBrowser> {
       instead: score,
       read: () async => path == null
           ? sampleBytes(score.sample)
-          : File(path).readAsBytes(),
+          : readFile(path),
     );
   }
 
@@ -514,7 +535,7 @@ class _ScoreBrowserState extends State<ScoreBrowser> {
   Widget build(BuildContext context) {
     return ValueListenableBuilder(
       valueListenable: _commands,
-      builder: (context, editor, child) => Platform.isMacOS
+      builder: (context, editor, child) => isMacApp
           ? PlatformMenuBar(
               menus: platformMenus(_menusNow(editor), _allCommands(editor)),
               child: child,
@@ -540,7 +561,7 @@ class _ScoreBrowserState extends State<ScoreBrowser> {
 
   /// The Mac's window says which score it is, if there is only one.
   bool get _showsTabs =>
-      widget.developer || _scores.length > 1 || !Platform.isMacOS;
+      widget.developer || _scores.length > 1 || !isMacApp;
 
   Widget _body(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
