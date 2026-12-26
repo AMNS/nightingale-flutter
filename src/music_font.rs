@@ -330,6 +330,45 @@ const DIGITS: [f32; 10] = [1.44, 1.0, 1.36, 1.3, 1.32, 1.2, 1.34, 1.36, 1.31, 1.
 /// The same for the small ones that `MCH_idigits` lists, of tuplets and octave signs
 const SMALL_DIGITS: [f32; 10] = [0.93, 0.79, 1.0, 0.98, 0.99, 0.92, 0.82, 0.93, 1.05, 0.86];
 
+/// Half of a curly brace: a character of Sonata's kind of font that is stretched upright only
+pub struct BraceHalf {
+    pub code: u8,
+    /// Its baseline, and how many points high an em is
+    pub y: f32,
+    pub height: f32,
+}
+
+/// The two halves of a brace, if the font has them: `BR` in OG's PostScript (PS_Stdio.cp,
+/// TEXT 130 and 131). They meet in the middle, whatever their own heights are. How wide they
+/// are goes by the size of the font.
+pub fn brace_halves(font: &[u8], y_top: f32, y_bottom: f32) -> Option<[BraceHalf; 2]> {
+    // MCH_braceup and MCH_bracedown
+    const UP: u8 = 0xA7;
+    const DOWN: u8 = 0xEA;
+    let face = ttf_parser::Face::parse(font, 0).ok()?;
+    let em = face.units_per_em() as f32;
+    let ends = |ch| {
+        let ink = face.glyph_bounding_box(mac_glyph(&face, ch)?)?;
+        Some((ink.y_min as f32 / em, ink.y_max as f32 / em))
+    };
+    let (middle, half) = ((y_top + y_bottom) / 2.0, (y_bottom - y_top) / 2.0);
+    let ((up_low, up_high), (down_low, down_high)) = (ends(UP)?, ends(DOWN)?);
+    let up = half / (up_high - up_low);
+    let down = half / (down_high - down_low);
+    Some([
+        BraceHalf {
+            code: UP,
+            y: middle + up_low * up,
+            height: up,
+        },
+        BraceHalf {
+            code: DOWN,
+            y: middle + down_high * down,
+            height: down,
+        },
+    ])
+}
+
 /// The numerals of `n` as SMuFL's codes, with their widths in spaces: `NumToSonataStr`
 pub fn numerals(n: u32, small: bool) -> Vec<(u32, f32)> {
     let digits = n.to_string().into_bytes().into_iter().map(|b| b - b'0');

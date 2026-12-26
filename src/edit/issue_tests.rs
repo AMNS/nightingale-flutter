@@ -10,6 +10,7 @@ use crate::draw::render_score;
 use crate::ngl::interpret::{InterpretedObject, InterpretedScore, ObjData};
 use crate::ngl::writer::NglWriter;
 use crate::render::{CommandRenderer, RenderCommand};
+use crate::utility::{head_width, staff_to_font_size};
 
 /// Two parts of a staff each, in 4/4
 fn open(body: &str) -> Editor {
@@ -414,4 +415,78 @@ fn a_tempo_equation_shows_note_values_on_both_sides() {
     let strings: Vec<_> = back.score().tempo_strings.values().cloned().collect();
     assert_eq!(strings, [(String::new(), "q.".to_string())]);
     assert_eq!(speed(back.score()), Some((true, 0)));
+}
+
+/// What a staff says of its size is what OG would say, in its own files, in new scores and
+/// after the size is changed. We don't draw with it, but OG does.
+#[test]
+fn staves_say_their_sizes_as_original_nightingale_does() {
+    let check = |score: &InterpretedScore, name: &str| {
+        for s in score
+            .staffs
+            .values()
+            .flatten()
+            .filter(|s| s.staff_lines == 5)
+        {
+            let space = s.staff_height / 4;
+            let now = (s.font_size, s.note_head_width, s.frac_beam_width);
+            let size = staff_to_font_size(s.staff_height);
+            assert_eq!(now, (size, head_width(space), space), "{name}");
+        }
+    };
+    let mut files = 0;
+    for file in std::fs::read_dir("tests/fixtures").unwrap() {
+        let path = file.unwrap().path();
+        let old = path.to_string_lossy().contains("tc_old");
+        if path.extension().is_none_or(|e| e != "ngl") || old {
+            continue;
+        }
+        let editor = Editor::open(&std::fs::read(&path).unwrap()).unwrap();
+        check(editor.score(), &path.display().to_string());
+        files += 1;
+    }
+    assert!(files > 30, "{files}");
+    check(Editor::new_score().unwrap().score(), "a new score");
+    let file = std::fs::read("tests/musicxml_examples/Dichterliebe01.musicxml").unwrap();
+    check(Editor::open_musicxml(&file).unwrap().0.score(), "MusicXML");
+}
+
+/// nightingale-flutter#121: braces are as far from the staves as OG puts them, whatever the
+/// size of the staves and wherever the score is from.
+#[test]
+fn braces_are_as_far_away_as_they_are_wide() {
+    let check = |score: &InterpretedScore, name: &str| {
+        let staffs = score.staffs.values().flatten();
+        let height = staffs.map(|s| s.staff_height).next().unwrap();
+        let all = score.connects.values().flatten();
+        let mut braces = all.filter(|c| c.connect_type == 3).peekable();
+        assert!(braces.peek().is_some(), "{name}");
+        for brace in braces {
+            assert_eq!(brace.xd, -(7 * (height / 4) / 4), "{name}, staff {height}");
+        }
+        height
+    };
+    check(Editor::new_score().unwrap().score(), "a new score");
+    // Original Nightingale's own files
+    for name in [
+        "tc_02",
+        "13_miss_b",
+        "tc_ich_bin_ja",
+        "byrd_set_for_two_violins_3",
+    ] {
+        let file = std::fs::read(format!("tests/fixtures/{name}.ngl")).unwrap();
+        check(Editor::open(&file).unwrap().score(), name);
+    }
+    let folder = std::fs::read_dir("tests/musicxml_examples/xmlsamples").unwrap();
+    let mut heights = std::collections::BTreeSet::new();
+    for file in folder.map(|f| f.unwrap().path()) {
+        let Ok((editor, _)) = Editor::open_musicxml(&std::fs::read(&file).unwrap()) else {
+            continue;
+        };
+        let connects = editor.score().connects.values().flatten();
+        if { connects }.any(|c| c.connect_type == 3) {
+            heights.insert(check(editor.score(), &file.display().to_string()));
+        }
+    }
+    assert!(heights.len() > 1, "{heights:?}");
 }

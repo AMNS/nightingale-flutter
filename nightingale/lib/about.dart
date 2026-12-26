@@ -10,7 +10,7 @@ import 'dialog_keys.dart';
 import 'file_dialogs.dart' show openInViewer;
 
 /// As in pubspec.yaml, which a test checks.
-const appVersion = '0.1.1-alpha';
+const appVersion = '0.2.0-alpha';
 
 const _copyright =
     'Copyright © 1993–2026 Avian Music Notation Foundation.\n'

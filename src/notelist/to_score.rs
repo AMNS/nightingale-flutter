@@ -38,7 +38,8 @@
 use crate::basic_types::*;
 use crate::beam::{compute_beam_slope, BeamNoteInfo};
 use crate::defs::{
-    CLEF_TYPE, EIGHTH_L_DUR, GRSYNC_TYPE, KEYSIG_TYPE, NOONE, TEMPO_TYPE, TIMESIG_TYPE, TUPLET_TYPE,
+    frac_beam_width, CLEF_TYPE, EIGHTH_L_DUR, GRSYNC_TYPE, KEYSIG_TYPE, NOONE, TEMPO_TYPE,
+    TIMESIG_TYPE, TUPLET_TYPE,
 };
 use crate::duration::{beat_l_dur, code_to_l_dur, measure_dur};
 use crate::layout::LayoutConfig;
@@ -54,7 +55,9 @@ use crate::space_time::{
     min_measure_width_stdist, respace_1bar, stdist_to_ddist, sync_width_left, sync_width_right,
     NoteWidthInfo, SpaceTimeInfo, CONFIG_SP_AFTER_BAR, J_IT,
 };
-use crate::utility::{calc_ystem, nflags, shorten_stem, DFLT_XMOVEACC};
+use crate::utility::{
+    calc_ystem, head_width, nflags, shorten_stem, staff_to_font_size, DFLT_XMOVEACC,
+};
 use std::collections::BTreeSet;
 
 // Re-export shared types for backward compatibility with existing callers.
@@ -1339,12 +1342,12 @@ pub fn notelist_to_score_with_config(
                 staff_right: config.content_width(),
                 staff_height: config.layout.staff_height,
                 staff_lines: 5,
-                font_size: 24,
+                font_size: staff_to_font_size(config.layout.staff_height),
                 flag_leading: 0,
                 min_stem_free: 0,
-                ledger_width: 96,
-                note_head_width: 96,
-                frac_beam_width: 48,
+                ledger_width: 0,
+                note_head_width: head_width(config.layout.staff_height / 4),
+                frac_beam_width: frac_beam_width(config.layout.staff_height / 4),
                 space_below: config.layout.inter_staff - config.layout.staff_height,
                 clef_type: clef_types[s] as i8,
                 dynamic_type: 0,
@@ -1404,12 +1407,14 @@ pub fn notelist_to_score_with_config(
             first_part: NILINK,
             last_part: NILINK,
         };
+        // ConnectDWidth
+        let brace_width = 7 * (config.layout.staff_height / 4) / 4;
         let mut connect_subs = vec![connect(0, 1, NOONE, NOONE, 0)];
         let mut first = 1;
         for &n in notelist.part_staves.iter().take_while(|&&n| n > 0) {
             let last = first + n as i8 - 1;
             if last > first {
-                connect_subs.push(connect(7, 3, first, last, -48));
+                connect_subs.push(connect(7, 3, first, last, -brace_width));
             }
             first = last + 1;
         }

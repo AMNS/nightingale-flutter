@@ -14,6 +14,7 @@ use crate::defs::HEADER_TYPE;
 use crate::doc_types::{DocumentHeader, ScoreHeader};
 use crate::ngl::interpret::{InterpretedObject, InterpretedScore, ObjData};
 use crate::obj_types::{AConnect, ConnLevel, ConnectType, PartInfo};
+use crate::utility::staff_to_font_size;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 /// `MAXSTAVES` and `MAXSTPART`
@@ -1501,7 +1502,7 @@ fn scale_staves(score: &mut InterpretedScore, ratio: f64) {
     scale_all!(dynamics: xd, yd, endxd, endyd);
     scale_all!(staffs: staff_height, note_head_width, frac_beam_width);
     for s in score.staffs.values_mut().flatten() {
-        s.font_size = (s.font_size as f64 * ratio).round() as i16;
+        s.font_size = staff_to_font_size(s.staff_height);
     }
     for m in score.measures.values_mut().flatten() {
         scale(&mut m.meas_size_rect.right);
