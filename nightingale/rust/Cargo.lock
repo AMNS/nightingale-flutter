@@ -1380,9 +1380,11 @@ dependencies = [
  "cpal",
  "encoding-next",
  "flutter_rust_bridge",
+ "js-sys",
  "midir",
  "nightingale-core",
  "wasm-bindgen",
+ "wasm-bindgen-futures",
  "web-sys",
 ]
 

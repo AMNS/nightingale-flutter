@@ -1551,6 +1551,15 @@ pub fn editor_select_played(link: i32, selected_only: bool) -> EditorStateDto {
     })
 }
 
+/// In a browser, have it ask whether this may use MIDI keyboards, which must come before
+/// `open_keyboard`. Returns the text of an alert if it may not, or empty.
+pub async fn allow_keyboards() -> String {
+    #[cfg(target_family = "wasm")]
+    return keyboard::allow().await;
+    #[cfg(not(target_family = "wasm"))]
+    String::new()
+}
+
 /// Listen to the MIDI keyboards. Returns the text of an alert if there are none, or empty.
 #[flutter_rust_bridge::frb(sync)]
 pub fn open_keyboard() -> String {
@@ -1653,12 +1662,29 @@ pub fn editor_step_stop() -> AskedDto {
 /// When what is heard while recording began to play, on the keyboards' clock
 static TAKE_BEGAN: Mutex<f64> = Mutex::new(0.0);
 
+fn take_began() -> f64 {
+    // A browser can't wait for it, so it is asked later.
+    #[cfg(target_family = "wasm")]
+    if let (true, Some(began)) = (TAKE_IS_HEARD.with(|h| h.get()), audio::began()) {
+        return began;
+    }
+    *TAKE_BEGAN.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+#[cfg(target_family = "wasm")]
+thread_local! {
+    /// Whether anything is played while recording
+    static TAKE_IS_HEARD: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
 /// Begin Record Insert or Record Merge, after `open_keyboard` and `editor_submit` with the
 /// answers to its form: play the metronome, and what to play along with. Returns the text of
 /// an alert if that can't be, or empty.
 pub fn editor_take_start() -> String {
     let heard = editor().as_ref().map(|e| e.take_sequence());
     let heard = heard.unwrap_or_default();
+    #[cfg(target_family = "wasm")]
+    TAKE_IS_HEARD.with(|h| h.set(!heard.notes.is_empty()));
     let mut began = keyboard::now();
     if !heard.notes.is_empty() {
         if let Err(alert) = audio::play(Sequence::of(&heard)) {
@@ -1674,7 +1700,7 @@ pub fn editor_take_start() -> String {
                     began = keyboard::now() - ms as f64;
                     break;
                 }
-                // There are no keyboards in a browser, where this can't wait.
+                // See `take_began`.
                 _ if cfg!(target_family = "wasm") => break,
                 _ => std::thread::sleep(std::time::Duration::from_millis(5)),
             }
@@ -1690,7 +1716,7 @@ pub fn editor_take_start() -> String {
 #[flutter_rust_bridge::frb(sync)]
 pub fn editor_take_is_full() -> bool {
     let limit = editor().as_ref().and_then(|e| e.take_limit());
-    let began = *TAKE_BEGAN.lock().unwrap_or_else(|e| e.into_inner());
+    let began = take_began();
     limit.is_some_and(|ms| keyboard::now() - began > ms)
 }
 
@@ -1698,7 +1724,7 @@ pub fn editor_take_is_full() -> bool {
 pub fn editor_take_stop() -> AskedDto {
     audio::request(Request::Stop);
     let (now, messages) = keyboard::take();
-    let began = *TAKE_BEGAN.lock().unwrap_or_else(|e| e.into_inner());
+    let began = take_began();
     act_or_ask(|e| e.stop_take(began, now, &messages))
 }
 

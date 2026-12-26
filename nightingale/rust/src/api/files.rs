@@ -60,6 +60,27 @@ pub fn open_tab(address: String) {
     let _ = address;
 }
 
+/// Whether this is a page in a browser's tab, and not in a window of its own, as when it is
+/// installed.
+#[flutter_rust_bridge::frb(sync)]
+pub fn is_in_tab() -> bool {
+    #[cfg(target_family = "wasm")]
+    return web_sys::window()
+        .and_then(|w| w.match_media("(display-mode: browser)").ok()?)
+        .is_some_and(|m| m.matches());
+    #[cfg(not(target_family = "wasm"))]
+    false
+}
+
+/// Whether this browser has Web MIDI
+#[flutter_rust_bridge::frb(sync)]
+pub fn has_midi() -> bool {
+    #[cfg(target_family = "wasm")]
+    return crate::keyboard::is_possible();
+    #[cfg(not(target_family = "wasm"))]
+    true
+}
+
 /// Bring back the preferences that the browser has kept, and have it keep later ones. Also have
 /// it ask before the page is closed with changes that haven't been saved.
 #[cfg(target_family = "wasm")]
@@ -91,6 +112,18 @@ pub(crate) fn begin(has_changes: fn() -> bool) {
         }
     }
     files::on_write(keep);
+
+    // Rust can't go on after this in a browser: nothing would do anything, and not say why.
+    let usual = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        usual(info);
+        if let Some(window) = web_sys::window() {
+            let _ = window.alert_with_message(
+                "Nightingale has made a mistake and can't go on. Load the page again. Changes \
+                 that were not saved are lost, sorry.",
+            );
+        }
+    }));
 
     let ask = Closure::<dyn FnMut(_)>::new(move |event: web_sys::Event| {
         if has_changes() {

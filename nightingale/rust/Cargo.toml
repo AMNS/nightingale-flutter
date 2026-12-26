@@ -22,7 +22,9 @@ midir = "0.11.2"
 
 # In a browser: sound, and keeping the preferences
 [target.'cfg(target_family = "wasm")'.dependencies]
+js-sys = "0.3"
 wasm-bindgen = "0.2"
+wasm-bindgen-futures = "0.4"
 web-sys = { version = "0.3", features = [
     "AudioBuffer",
     "AudioBufferSourceNode",
@@ -32,8 +34,19 @@ web-sys = { version = "0.3", features = [
     "AudioNode",
     "AudioScheduledSourceNode",
     "Event",
+    "MediaQueryList",
+    "MessageEvent",
+    "MidiAccess",
+    "MidiConnectionEvent",
+    "MidiInput",
+    "MidiInputMap",
+    "MidiMessageEvent",
+    "MidiPort",
+    "Navigator",
+    "Performance",
     "Storage",
     "Window",
+    "Worker",
 ] }
 
 # macOS-only: needed for OG comparison (CoreGraphics PDF rendering)
