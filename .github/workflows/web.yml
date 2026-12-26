@@ -72,9 +72,6 @@ jobs:
           name: Nightingale-web
           path: nightingale/build/web
 
-      - name: Try it in Chrome
-        run: PATH="$CHROMEWEBDRIVER:$PATH" timeout 900 scripts/test-web.sh
-
       - name: Put it in its branch
         run: |
           cd nightingale/build/web
@@ -85,3 +82,6 @@ jobs:
             -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
             commit -q -m "The app for browsers, from ${GITHUB_SHA}"
           git push -q --force "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" web-preview
+
+      - name: Try it in Chrome
+        run: PATH="$CHROMEWEBDRIVER:$PATH" timeout 900 scripts/test-web.sh

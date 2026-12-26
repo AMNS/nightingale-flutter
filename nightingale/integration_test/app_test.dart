@@ -25,6 +25,7 @@ import 'package:nightingale/menus.dart';
 import 'package:nightingale/open_scores.dart';
 import 'package:nightingale/score_page.dart';
 import 'package:nightingale/src/rust/frb_generated.dart';
+import 'package:nightingale/system.dart';
 import 'package:nightingale/tool_palette.dart';
 
 import 'files.dart';
@@ -208,6 +209,8 @@ void main() {
   setUpAll(() async {
     registerLicenses();
     await RustLib.init();
+    // As `main` does
+    if (kIsWeb) await bringFonts();
   });
 
   tearDownAll(removeTestFolder);
@@ -535,6 +538,9 @@ void main() {
     print('Given: $given');
     expect(given.length, greaterThan(45));
     await t.picture('after-many-commands');
+
+    // For a browser, a test can't hold one key down while it presses another.
+    if (kIsWeb) return;
 
     // Arrow keys with the Command key nudge, and there is a Redo.
     await t.choose(Command.selectAll);
