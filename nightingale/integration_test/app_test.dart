@@ -768,9 +768,12 @@ void main() {
     }
     expect(find.text('= 1 semitones'), findsOneWidget);
     await t.sendKeyEvent(LogicalKeyboardKey.enter);
+    await t.until(
+      () => find.text('Transpose Chromatic').evaluate().isEmpty,
+      'the end of the dialog',
+    );
     await t.pump(const Duration(seconds: 1));
     await t.picture('10-transposed');
-    expect(find.text('Transpose Chromatic'), findsNothing);
     expect(await t.read(Command.undo), 'Undo Transpose');
   });
 }

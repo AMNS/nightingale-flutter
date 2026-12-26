@@ -1,10 +1,10 @@
 name: Web
 
-# Builds the app for browsers. What `main` and the branch for this give goes to a branch of its
-# own, `web-preview`, that GitHub Pages can serve.
+# Builds the app for browsers, and tries it in Chrome. What `main` gives goes to a branch of its
+# own, `web-preview`, that GitHub Pages serves.
 on:
   push:
-    branches: [main, feat/web-build, feat/web-complete]
+    branches: [main, 'feat/web-*']
   workflow_dispatch:
 
 concurrency:
@@ -72,7 +72,11 @@ jobs:
           name: Nightingale-web
           path: nightingale/build/web
 
+      - name: Try it in Chrome
+        run: PATH="$CHROMEWEBDRIVER:$PATH" timeout 900 scripts/test-web.sh
+
       - name: Put it in its branch
+        if: github.ref == 'refs/heads/main'
         run: |
           cd nightingale/build/web
           touch .nojekyll
@@ -82,6 +86,3 @@ jobs:
             -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
             commit -q -m "The app for browsers, from ${GITHUB_SHA}"
           git push -q --force "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" web-preview
-
-      - name: Try it in Chrome
-        run: PATH="$CHROMEWEBDRIVER:$PATH" timeout 900 scripts/test-web.sh

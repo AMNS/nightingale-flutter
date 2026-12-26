@@ -18,9 +18,8 @@ List<(String, String)> browserNotes({
     (
       'Your scores',
       'Scores stay on this device: nothing is uploaded. Saving, exporting, extracting parts '
-          'and printing download a file each time, because browsers don’t let a page change '
-          'the file that you opened. Changes that you don’t save are lost when the page is '
-          'closed.',
+          'and printing download a new file each time. The one that you opened stays as it '
+          'was. Changes that you don’t save are lost when the page is closed.',
     ),
     if (tab)
       (

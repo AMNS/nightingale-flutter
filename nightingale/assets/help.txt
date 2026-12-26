@@ -13,7 +13,7 @@ This is the help of the original Nightingale, much of it by Donald Byrd and Davi
 
 • Much of what NightCustomizer was for is in the Preferences.
 
-• There is no Combine Parts command yet, and no chord frames, whose font can’t be included.
+• There are no chord frames, whose font can’t be included.
 
 # Palette Quick Reference
 @palette
