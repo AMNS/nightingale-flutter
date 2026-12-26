@@ -129,6 +129,24 @@ pub fn head_width(ln_space: Ddist) -> Ddist {
     (9 * ln_space * 4) / 32
 }
 
+/// `Staff2MFontSize` (MusicFont.cp:439): the size of Sonata's screen font for a staff of this
+/// height. Nothing here draws with it, but OG does when it opens a file.
+pub fn staff_to_font_size(staff_height: Ddist) -> i16 {
+    // `mscrnRSize` and `mscrnFontSize`: how large the screen fonts are, and what they are called
+    const SIZES: [(i16, i16); 7] = [
+        (8, 7),
+        (12, 12),
+        (16, 14),
+        (20, 18),
+        (24, 24),
+        (32, 28),
+        (36, 36),
+    ];
+    let points = (staff_height + 8) >> 4;
+    let below = SIZES.iter().rev().find(|(size, _)| points >= *size);
+    below.map_or(SIZES[0].1, |(size, name)| name + points - size)
+}
+
 /// STD_ACCWIDTH — width of common accidentals in STDIST units.
 ///
 /// From defs.h:318: #define STD_ACCWIDTH (9*STD_LINEHT/8) = 9*8/8 = 9
