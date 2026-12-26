@@ -12,7 +12,7 @@
 //   - Multi-page: Vec<Pixmap>, one per page
 
 use std::collections::HashMap;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use tiny_skia::{
     FillRule, LineCap, LineJoin, Paint, PathBuilder, Pixmap, Stroke as SkStroke, Transform,
@@ -169,7 +169,6 @@ impl LoadedFont {
 #[derive(Clone, Debug)]
 struct RenderState {
     color: Color,
-    line_width: f32,
     staff_lw: f32,
     ledger_lw: f32,
     stem_lw: f32,
@@ -187,7 +186,6 @@ impl Default for RenderState {
     fn default() -> Self {
         Self {
             color: Color::BLACK,
-            line_width: 1.0,
             staff_lw: 0.4,
             ledger_lw: 0.64,
             stem_lw: 0.8,
@@ -244,8 +242,6 @@ pub struct BitmapRenderer {
 
     /// Current graphics state.
     state: RenderState,
-    /// State stack for save/restore.
-    state_stack: Vec<RenderState>,
 
     fonts: Fonts,
 }
@@ -298,7 +294,6 @@ impl BitmapRenderer {
             in_page: false,
             page_has_content: false,
             state: RenderState::default(),
-            state_stack: Vec::new(),
             fonts: Fonts::default(),
         }
     }
@@ -435,22 +430,6 @@ impl BitmapRenderer {
     /// Get pixel dimensions of a page.
     pub fn page_dimensions(&self, page: usize) -> Option<(u32, u32)> {
         self.pages.get(page).map(|p| (p.width(), p.height()))
-    }
-
-    /// Save all pages as PNG files.
-    ///
-    /// Files are named `{prefix}_page{N}.png` (1-indexed).
-    /// Returns the list of written file paths.
-    pub fn save_pages(&self, dir: &Path, prefix: &str) -> std::io::Result<Vec<PathBuf>> {
-        let mut paths = Vec::new();
-        for (i, pixmap) in self.pages.iter().enumerate() {
-            let path = dir.join(format!("{}_page{}.png", prefix, i + 1));
-            pixmap
-                .save_png(&path)
-                .map_err(|e| std::io::Error::other(e.to_string()))?;
-            paths.push(path);
-        }
-        Ok(paths)
     }
 
     // ── Coordinate helpers ──────────────────────────────────────────────
@@ -601,19 +580,6 @@ impl MusicRenderer for BitmapRenderer {
         }
     }
 
-    fn line_vertical_thick(&mut self, x0: f32, y0: f32, x1: f32, y1: f32, width: f32) {
-        let half_w = width / 2.0;
-        let mut pb = PathBuilder::new();
-        pb.move_to(self.px(x0), self.py(y0 - half_w));
-        pb.line_to(self.px(x1), self.py(y1 - half_w));
-        pb.line_to(self.px(x1), self.py(y1 + half_w));
-        pb.line_to(self.px(x0), self.py(y0 + half_w));
-        pb.close();
-        if let Some(path) = pb.finish() {
-            self.fill_path(&path);
-        }
-    }
-
     fn line_horizontal_thick(&mut self, x0: f32, y0: f32, x1: f32, y1: f32, width: f32) {
         let half_w = width / 2.0;
         let mut pb = PathBuilder::new();
@@ -631,22 +597,6 @@ impl MusicRenderer for BitmapRenderer {
         let mut pb = PathBuilder::new();
         pb.move_to(self.px(x0), self.py(y));
         pb.line_to(self.px(x1), self.py(y));
-        if let Some(path) = pb.finish() {
-            let paint = self.make_paint();
-            let pw = self.pw(width);
-            let pd = self.pw(dash_len);
-            let mut stroke = self.make_stroke(pw, LineCap::Butt);
-            stroke.dash = tiny_skia::StrokeDash::new(vec![pd, pd], 0.0);
-            if let Some(ref mut pixmap) = self.current_pixmap {
-                pixmap.stroke_path(&path, &paint, &stroke, Transform::identity(), None);
-            }
-        }
-    }
-
-    fn vdashed_line(&mut self, x: f32, y0: f32, y1: f32, width: f32, dash_len: f32) {
-        let mut pb = PathBuilder::new();
-        pb.move_to(self.px(x), self.py(y0));
-        pb.line_to(self.px(x), self.py(y1));
         if let Some(path) = pb.finish() {
             let paint = self.make_paint();
             let pw = self.pw(width);
@@ -840,11 +790,6 @@ impl MusicRenderer for BitmapRenderer {
         if let Some(path) = pb.finish() {
             self.stroke_path(&path, self.pw(self.state.ledger_lw), LineCap::Butt);
         }
-    }
-
-    fn repeat_dots(&mut self, top_y: f32, bottom_y: f32, x: f32) {
-        let line_space = (bottom_y - top_y) / 4.0;
-        self.draw_repeat_dots(top_y, bottom_y, x, line_space);
     }
 
     // ================== Musical Elements ==================
@@ -1129,13 +1074,6 @@ impl MusicRenderer for BitmapRenderer {
         }
     }
 
-    fn music_string(&mut self, x: f32, y: f32, glyphs: &[MusicGlyph], size_percent: f32) {
-        let spacing = self.state.music_size * 0.6;
-        for (i, glyph) in glyphs.iter().enumerate() {
-            self.music_char(x + i as f32 * spacing, y, *glyph, size_percent);
-        }
-    }
-
     fn text_string(&mut self, x: f32, y: f32, text: &str, font: &TextFont) {
         let role = Self::text_font_role(font);
         let font_size = font.size.max(4.0);
@@ -1186,17 +1124,7 @@ impl MusicRenderer for BitmapRenderer {
         }
     }
 
-    fn music_colon(&mut self, x: f32, y: f32, _size_percent: f32, line_space: f32) {
-        let dot_radius = 1.2;
-        self.draw_circle(x, y - line_space * 0.5, dot_radius);
-        self.draw_circle(x, y + line_space * 0.5, dot_radius);
-    }
-
     // ================== Configuration ==================
-
-    fn set_line_width(&mut self, width: f32) {
-        self.state.line_width = width;
-    }
 
     fn set_widths(&mut self, staff: f32, ledger: f32, stem: f32, bar: f32) {
         self.state.staff_lw = staff;
@@ -1243,7 +1171,6 @@ impl MusicRenderer for BitmapRenderer {
         self.state.translate_y = 0.0;
         self.state.scale_x = 1.0;
         self.state.scale_y = 1.0;
-        self.state_stack.clear();
     }
 
     fn draws_page(&self, page_num: u32) -> bool {
@@ -1261,21 +1188,6 @@ impl MusicRenderer for BitmapRenderer {
     }
 
     // ================== State Management ==================
-
-    fn save_state(&mut self) {
-        self.state_stack.push(self.state.clone());
-    }
-
-    fn restore_state(&mut self) {
-        if let Some(state) = self.state_stack.pop() {
-            self.state = state;
-        }
-    }
-
-    fn translate(&mut self, dx: f32, dy: f32) {
-        self.state.translate_x += dx;
-        self.state.translate_y += dy;
-    }
 
     fn scale(&mut self, sx: f32, sy: f32) {
         self.state.scale_x *= sx;
@@ -1337,57 +1249,5 @@ mod tests {
         r.end_page();
 
         assert_eq!(r.page_count(), 2);
-    }
-
-    #[test]
-    fn test_bitmap_renderer_geometric_primitives() {
-        let mut r = BitmapRenderer::new(72.0);
-        r.set_page_size(200.0, 200.0);
-        r.begin_page(1);
-
-        r.line(10.0, 10.0, 190.0, 10.0, 1.0);
-        r.line_vertical_thick(10.0, 50.0, 190.0, 55.0, 4.0);
-        r.line_horizontal_thick(10.0, 80.0, 190.0, 85.0, 4.0);
-        r.note_stem(50.0, 20.0, 60.0, 0.8);
-        r.beam(60.0, 30.0, 120.0, 35.0, 3.5, true, true);
-        r.bar_line(20.0, 60.0, 150.0, BarLineType::Single, 8.0);
-        r.connector_line(20.0, 60.0, 10.0);
-        r.ledger_line(70.0, 100.0, 5.0);
-
-        r.end_page();
-        assert_eq!(r.page_count(), 1);
-
-        // Verify pixels were actually drawn (not all white)
-        let data = r.page_data(0).unwrap();
-        let non_white = data
-            .chunks(4)
-            .filter(|px| px[0] < 255 || px[1] < 255 || px[2] < 255)
-            .count();
-        assert!(
-            non_white > 100,
-            "Expected visible drawing, got {} non-white pixels",
-            non_white
-        );
-    }
-
-    #[test]
-    fn test_bitmap_renderer_state_management() {
-        let mut r = BitmapRenderer::new(72.0);
-        r.set_page_size(100.0, 100.0);
-        r.begin_page(1);
-
-        r.set_color(Color::rgb(1.0, 0.0, 0.0));
-        r.save_state();
-        r.set_color(Color::rgb(0.0, 1.0, 0.0));
-        r.translate(10.0, 10.0);
-        assert_eq!(r.state.color.g, 1.0);
-        assert_eq!(r.state.translate_x, 10.0);
-
-        r.restore_state();
-        assert_eq!(r.state.color.r, 1.0);
-        assert_eq!(r.state.color.g, 0.0);
-        assert_eq!(r.state.translate_x, 0.0);
-
-        r.end_page();
     }
 }

@@ -2,7 +2,7 @@
 
 use nightingale_core::accidentals::effective_acc;
 use nightingale_core::basic_types::DPoint;
-use nightingale_core::context::{build_context_map, ContextState};
+use nightingale_core::context::ContextState;
 use nightingale_core::defs::HALF_L_DUR;
 use nightingale_core::edit::attached::remove_slurs;
 use nightingale_core::edit::notes::{note_ystem, voice_role};
@@ -135,13 +135,12 @@ fn noteheads_and_stems() {
             .max()
             .unwrap_or(1);
         let (mut h, mut s, mut n_notes) = (0, 0, 0);
-        for (link, state) in build_context_map(&score, n_staves.max(1) as usize) {
-            let Some(obj) = score
-                .get(link)
-                .filter(|o| matches!(o.data, ObjData::Sync(_)))
-            else {
+        let mut state = ContextState::new(n_staves.max(1) as usize);
+        for obj in score.walk() {
+            state.update_from_object(obj, &score);
+            if !matches!(obj.data, ObjData::Sync(_)) {
                 continue;
-            };
+            }
             for n in score.get_notes(obj.header.first_sub_obj) {
                 let Some(ctx) = state.get(n.header.staffn).filter(|_| {
                     // Rhythm slashes are quarter notes with no stem.

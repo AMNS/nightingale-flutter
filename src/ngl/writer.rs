@@ -30,9 +30,6 @@
 //! - Fixed-length subobjects are written at full heap obj_size
 
 use std::collections::HashMap;
-use std::fs::File;
-use std::io::Write;
-use std::path::Path;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use crate::basic_types::{Link, Point, Rect, VoiceInfo};
@@ -65,21 +62,9 @@ fn push_heap_header(buf: &mut Vec<u8>, heap_type: i16, obj_size: u16, count: u16
 // Endian Conversion Helpers (FIX_END pattern from OG EndianUtils.cp)
 // =============================================================================
 
-/// Convert a i16 value to big-endian bytes (same as to_be_bytes)
-#[allow(dead_code)]
-fn fix_i16(val: i16) -> i16 {
-    val.swap_bytes()
-}
-
 /// Convert a u16 value to big-endian bytes
 #[allow(dead_code)]
 fn fix_u16(val: u16) -> u16 {
-    val.swap_bytes()
-}
-
-/// Convert a i32 value to big-endian bytes
-#[allow(dead_code)]
-fn fix_i32(val: i32) -> i32 {
     val.swap_bytes()
 }
 
@@ -594,16 +579,6 @@ impl NglWriter {
         Self {
             _version: NglVersion::N105,
         }
-    }
-
-    /// Write an InterpretedScore to disk as N105 format.
-    ///
-    /// Source: FileSave.cp WriteFile() (line 252)
-    pub fn write_to_file<P: AsRef<Path>>(&self, score: &InterpretedScore, path: P) -> Result<()> {
-        let bytes = self.write_to_bytes(score)?;
-        let mut file = File::create(path)?;
-        file.write_all(&bytes)?;
-        Ok(())
     }
 
     /// A document header and a score header, with defaults for what the score doesn't say.

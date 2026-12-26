@@ -24,15 +24,6 @@ pub enum RenderCommand {
         width: f32,
     },
 
-    /// Draw a line with vertical thickening.
-    LineVerticalThick {
-        x0: f32,
-        y0: f32,
-        x1: f32,
-        y1: f32,
-        width: f32,
-    },
-
     /// Draw a line with horizontal thickening.
     LineHorizontalThick {
         x0: f32,
@@ -47,15 +38,6 @@ pub enum RenderCommand {
         x0: f32,
         y: f32,
         x1: f32,
-        width: f32,
-        dash_len: f32,
-    },
-
-    /// Draw a vertical dashed line.
-    VDashedLine {
-        x: f32,
-        y0: f32,
-        y1: f32,
         width: f32,
         dash_len: f32,
     },
@@ -93,9 +75,6 @@ pub enum RenderCommand {
         x_center: f32,
         half_width: f32,
     },
-
-    /// Draw repeat dots.
-    RepeatDots { top: f32, bottom: f32, x: f32 },
 
     // ================== Musical Elements ==================
     /// Draw a beam segment.
@@ -141,14 +120,6 @@ pub enum RenderCommand {
         size_percent: f32,
     },
 
-    /// Draw a string of music glyphs.
-    MusicString {
-        x: f32,
-        y: f32,
-        glyphs: Vec<MusicGlyph>,
-        size_percent: f32,
-    },
-
     /// Draw a text string.
     TextString {
         x: f32,
@@ -157,18 +128,7 @@ pub enum RenderCommand {
         font: TextFont,
     },
 
-    /// Draw a music colon.
-    MusicColon {
-        x: f32,
-        y: f32,
-        size_percent: f32,
-        line_space: f32,
-    },
-
     // ================== Configuration ==================
-    /// Set the default line width.
-    SetLineWidth(f32),
-
     /// Set various line widths.
     SetWidths {
         staff: f32,
@@ -190,16 +150,6 @@ pub enum RenderCommand {
     /// End the current page.
     EndPage,
 
-    // ================== State Management ==================
-    /// Save the graphics state.
-    SaveState,
-
-    /// Restore the graphics state.
-    RestoreState,
-
-    /// Apply a translation.
-    Translate { dx: f32, dy: f32 },
-
     /// Apply a scale.
     Scale { sx: f32, sy: f32 },
 
@@ -212,35 +162,26 @@ impl RenderCommand {
     pub fn name(&self) -> &'static str {
         match self {
             RenderCommand::Line { .. } => "Line",
-            RenderCommand::LineVerticalThick { .. } => "LineVerticalThick",
             RenderCommand::LineHorizontalThick { .. } => "LineHorizontalThick",
             RenderCommand::HDashedLine { .. } => "HDashedLine",
-            RenderCommand::VDashedLine { .. } => "VDashedLine",
             RenderCommand::FrameRect { .. } => "FrameRect",
             RenderCommand::StaffLine { .. } => "StaffLine",
             RenderCommand::Staff { .. } => "Staff",
             RenderCommand::BarLine { .. } => "BarLine",
             RenderCommand::ConnectorLine { .. } => "ConnectorLine",
             RenderCommand::LedgerLine { .. } => "LedgerLine",
-            RenderCommand::RepeatDots { .. } => "RepeatDots",
             RenderCommand::Beam { .. } => "Beam",
             RenderCommand::Slur { .. } => "Slur",
             RenderCommand::Bracket { .. } => "Bracket",
             RenderCommand::Brace { .. } => "Brace",
             RenderCommand::NoteStem { .. } => "NoteStem",
             RenderCommand::MusicChar { .. } => "MusicChar",
-            RenderCommand::MusicString { .. } => "MusicString",
             RenderCommand::TextString { .. } => "TextString",
-            RenderCommand::MusicColon { .. } => "MusicColon",
-            RenderCommand::SetLineWidth(_) => "SetLineWidth",
             RenderCommand::SetWidths { .. } => "SetWidths",
             RenderCommand::SetMusicSize(_) => "SetMusicSize",
             RenderCommand::SetPageSize { .. } => "SetPageSize",
             RenderCommand::BeginPage(_) => "BeginPage",
             RenderCommand::EndPage => "EndPage",
-            RenderCommand::SaveState => "SaveState",
-            RenderCommand::RestoreState => "RestoreState",
-            RenderCommand::Translate { .. } => "Translate",
             RenderCommand::Scale { .. } => "Scale",
             RenderCommand::SetColor(_) => "SetColor",
         }

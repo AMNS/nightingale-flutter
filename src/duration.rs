@@ -91,40 +91,6 @@ pub fn code_to_l_dur(dur_code: i8, n_dots: u8) -> i32 {
     note_dur
 }
 
-/// Calculate the multiplier for augmentation dots.
-///
-/// Returns the factor by which a note's duration is multiplied when it has `n_dots` dots.
-/// - 0 dots: factor = 1.0
-/// - 1 dot: factor = 1.5 (original + half)
-/// - 2 dots: factor = 1.75 (original + half + quarter)
-/// - 3 dots: factor = 1.875 (original + half + quarter + eighth)
-///
-/// # Arguments
-/// * `n_dots` - Number of augmentation dots
-///
-/// # Returns
-/// Multiplier as a floating-point value
-///
-/// # Examples
-/// ```
-/// use nightingale_core::duration::*;
-///
-/// assert_eq!(calc_play_dur_factor(0), 1.0);
-/// assert_eq!(calc_play_dur_factor(1), 1.5);
-/// assert_eq!(calc_play_dur_factor(2), 1.75);
-/// ```
-pub fn calc_play_dur_factor(n_dots: u8) -> f64 {
-    let mut factor = 1.0;
-    let mut dot_value = 0.5;
-
-    for _ in 0..n_dots {
-        factor += dot_value;
-        dot_value /= 2.0;
-    }
-
-    factor
-}
-
 /// Calculate the total duration in PDUR ticks for a note with the given l_dur and dots.
 ///
 /// This is a wrapper around `code_to_l_dur` with a more descriptive name for external callers.
@@ -203,41 +169,6 @@ pub fn beat_l_dur(denominator: i8) -> i8 {
     WHOLE_L_DUR + halving_count
 }
 
-/// Calculate the duration of one beat in PDUR ticks, given a time signature.
-///
-/// For simple meters (2/4, 3/4, 4/4), one beat = one denominator unit.
-/// For compound meters (6/8, 9/8, 12/8), one beat = three denominator units.
-///
-/// # Arguments
-/// * `denominator` - Time signature denominator
-/// * `compound` - True if compound meter (6/8, 9/8, etc.), false for simple meters
-///
-/// # Returns
-/// Duration of one beat in PDUR ticks
-///
-/// # Examples
-/// ```
-/// use nightingale_core::duration::*;
-///
-/// // 4/4: quarter note beat = 480 ticks
-/// assert_eq!(beats_dur(4, false), 480);
-///
-/// // 6/8: dotted quarter beat = 3 * 240 = 720 ticks
-/// assert_eq!(beats_dur(8, true), 720);
-/// ```
-///
-/// Source: `Nightingale/src/CFilesBoth/RhythmDur.cp:406-414` (CalcBeatDur)
-pub fn beats_dur(denominator: i8, compound: bool) -> i32 {
-    let whole_dur = L2P_DURS[WHOLE_L_DUR as usize];
-    let mut beat_dur = whole_dur / (denominator as i32);
-
-    if compound {
-        beat_dur *= 3;
-    }
-
-    beat_dur
-}
-
 /// Calculate the total duration of a measure in PDUR ticks.
 ///
 /// The formula is: `(numerator * whole_note_duration) / denominator`
@@ -270,39 +201,6 @@ pub fn beats_dur(denominator: i8, compound: bool) -> i32 {
 pub fn measure_dur(numerator: i8, denominator: i8) -> i32 {
     let whole_dur = L2P_DURS[WHOLE_L_DUR as usize];
     (numerator as i32 * whole_dur) / (denominator as i32)
-}
-
-/// Calculate the number of beats in a measure.
-///
-/// For simple meters, this is just the numerator.
-/// For compound meters (6/8, 9/8, 12/8), divide by 3 to get the number of beats.
-///
-/// # Arguments
-/// * `numerator` - Time signature numerator
-/// * `compound` - True if compound meter
-///
-/// # Returns
-/// Number of beats per measure
-///
-/// # Examples
-/// ```
-/// use nightingale_core::duration::*;
-///
-/// // 4/4: 4 beats per measure
-/// assert_eq!(beats_per_measure(4, false), 4);
-///
-/// // 6/8: 2 beats per measure (6 eighths ÷ 3 = 2 dotted quarters)
-/// assert_eq!(beats_per_measure(6, true), 2);
-///
-/// // 9/8: 3 beats per measure
-/// assert_eq!(beats_per_measure(9, true), 3);
-/// ```
-pub fn beats_per_measure(numerator: i8, compound: bool) -> i8 {
-    if compound {
-        numerator / 3
-    } else {
-        numerator
-    }
 }
 
 #[cfg(test)]
@@ -383,14 +281,6 @@ mod tests {
     }
 
     #[test]
-    fn test_calc_play_dur_factor() {
-        assert_eq!(calc_play_dur_factor(0), 1.0);
-        assert_eq!(calc_play_dur_factor(1), 1.5);
-        assert_eq!(calc_play_dur_factor(2), 1.75);
-        assert_eq!(calc_play_dur_factor(3), 1.875);
-    }
-
-    #[test]
     fn test_beat_l_dur() {
         // denominator 2 = half note
         assert_eq!(beat_l_dur(2), HALF_L_DUR);
@@ -403,21 +293,6 @@ mod tests {
 
         // denominator 16 = sixteenth note
         assert_eq!(beat_l_dur(16), SIXTEENTH_L_DUR);
-    }
-
-    #[test]
-    fn test_beats_dur() {
-        // 4/4 time: quarter note beat
-        assert_eq!(beats_dur(4, false), 480);
-
-        // 6/8 time: dotted quarter beat (3 eighths)
-        assert_eq!(beats_dur(8, true), 720);
-
-        // 3/2 time: half note beat
-        assert_eq!(beats_dur(2, false), 960);
-
-        // 9/8 time: dotted quarter beat
-        assert_eq!(beats_dur(8, true), 720);
     }
 
     #[test]
@@ -439,19 +314,6 @@ mod tests {
 
         // 5/4: 5 quarter notes = 2400
         assert_eq!(measure_dur(5, 4), 2400);
-    }
-
-    #[test]
-    fn test_beats_per_measure() {
-        // Simple meters: beats = numerator
-        assert_eq!(beats_per_measure(4, false), 4);
-        assert_eq!(beats_per_measure(3, false), 3);
-        assert_eq!(beats_per_measure(2, false), 2);
-
-        // Compound meters: beats = numerator / 3
-        assert_eq!(beats_per_measure(6, true), 2);
-        assert_eq!(beats_per_measure(9, true), 3);
-        assert_eq!(beats_per_measure(12, true), 4);
     }
 
     #[test]

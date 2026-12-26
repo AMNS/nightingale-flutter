@@ -8,7 +8,7 @@
 // PDF→PNG, then compare against blessed bitmaps.
 
 use nightingale_core::render::pdf_renderer::PdfRenderer;
-use nightingale_core::render::types::{BarLineType, Color, MusicGlyph, Point, RenderRect};
+use nightingale_core::render::types::{BarLineType, Color, MusicGlyph, Point};
 use nightingale_core::render::MusicRenderer;
 use std::fs;
 use std::path::Path;
@@ -408,39 +408,6 @@ fn test_pdf_bracket_and_brace() {
 
 // ========== Line Drawing Tests ==========
 
-#[test]
-fn test_pdf_line_types() {
-    let mut r = PdfRenderer::new(612.0, 792.0);
-
-    // Regular line
-    r.line(72.0, 72.0, 540.0, 72.0, 1.0);
-
-    // Vertical thick line
-    r.line_vertical_thick(72.0, 100.0, 540.0, 100.0, 4.0);
-
-    // Horizontal thick line
-    r.line_horizontal_thick(72.0, 128.0, 540.0, 128.0, 4.0);
-
-    // Horizontal dashed line
-    r.hdashed_line(72.0, 156.0, 540.0, 1.0, 6.0);
-
-    // Vertical dashed line
-    r.vdashed_line(300.0, 180.0, 300.0, 1.0, 4.0);
-
-    // Frame rect
-    r.frame_rect(
-        &RenderRect {
-            x: 72.0,
-            y: 200.0,
-            width: 468.0,
-            height: 40.0,
-        },
-        1.0,
-    );
-
-    write_pdf(r, "pdf_line_types");
-}
-
 // ========== Color & State Tests ==========
 
 #[test]
@@ -479,49 +446,6 @@ fn test_pdf_colors() {
     r.staff(252.0, 72.0, 540.0, 5, 7.0);
 
     write_pdf(r, "pdf_colors");
-}
-
-#[test]
-fn test_pdf_save_restore_state() {
-    let mut r = PdfRenderer::new(612.0, 792.0);
-    r.set_widths(0.5, 0.64, 0.8, 1.0);
-
-    // Draw in black
-    r.set_color(Color::BLACK);
-    r.staff(72.0, 72.0, 540.0, 5, 7.0);
-
-    // Save state, draw red, then restore
-    r.save_state();
-    r.set_color(Color {
-        r: 1.0,
-        g: 0.0,
-        b: 0.0,
-        a: 1.0,
-    });
-    r.staff(132.0, 72.0, 540.0, 5, 7.0);
-    r.restore_state();
-
-    // Should be back to black
-    r.staff(192.0, 72.0, 540.0, 5, 7.0);
-
-    write_pdf(r, "pdf_save_restore");
-}
-
-#[test]
-fn test_pdf_translate() {
-    let mut r = PdfRenderer::new(612.0, 792.0);
-    r.set_widths(0.5, 0.64, 0.8, 1.0);
-
-    // Draw staff at origin-relative position
-    r.staff(72.0, 72.0, 400.0, 5, 7.0);
-
-    // Translate and draw another (should appear shifted)
-    r.save_state();
-    r.translate(100.0, 60.0);
-    r.staff(72.0, 72.0, 400.0, 5, 7.0);
-    r.restore_state();
-
-    write_pdf(r, "pdf_translate");
 }
 
 // ========== Multi-page Test ==========
@@ -664,23 +588,3 @@ fn test_pdf_complete_measure() {
 }
 
 // ========== Repeat Dots Test ==========
-
-#[test]
-fn test_pdf_repeat_dots() {
-    let mut r = PdfRenderer::new(612.0, 792.0);
-    r.set_widths(0.5, 0.64, 0.8, 1.0);
-
-    let staff_y = 72.0;
-    let line_sp = 7.0;
-    let bottom = staff_y + 4.0 * line_sp;
-
-    r.staff(staff_y, 72.0, 540.0, 5, line_sp);
-
-    // Repeat dots at the right side
-    r.repeat_dots(staff_y, bottom, 520.0);
-
-    // Repeat bar line + dots
-    r.bar_line(staff_y, bottom, 530.0, BarLineType::RepeatRight, line_sp);
-
-    write_pdf(r, "pdf_repeat_dots");
-}

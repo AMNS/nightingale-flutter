@@ -22,27 +22,6 @@ pub const IDEAL_SPACE_MAP: [f32; 9] = [0.625, 1.0, 1.625, 2.50, 3.75, 5.50, 8.00
 /// STD_LINEHT as float for spacing calculations.
 pub const STD_LINEHT_F: f32 = 8.0;
 
-/// Convert l_dur to ideal space in STDIST (port of IdealSpace).
-///
-/// Port of IdealSpace from SpaceTime.cp (line 956-964).
-///
-/// l_dur: BREVE=1, WHOLE=2, HALF=3, QTR=4, 8TH=5, 16TH=6, 32ND=7, 64TH=8
-pub fn ideal_space_stdist(l_dur: i8) -> f32 {
-    // Map l_dur to spaceMap index (reverse order)
-    let idx: usize = match l_dur {
-        1 => 8,
-        2 => 7,
-        3 => 6,
-        4 => 5,
-        5 => 4,
-        6 => 3,
-        7 => 2,
-        8 => 1,
-        _ => 0,
-    };
-    IDEAL_SPACE_MAP[idx] * STD_LINEHT_F
-}
-
 /// Fine ideal space from physical duration in PDUR ticks.
 ///
 /// Port of FIdealSpace from SpaceTime.cp:739-774.
@@ -502,16 +481,6 @@ pub fn measure_width_left(subtype: u8) -> i16 {
 // FIdealSpace with spaceProp scaling
 // ============================================================================
 
-/// Fine ideal space with spaceProp scaling factor.
-///
-/// Port of FIdealSpace from SpaceTime.cp:739-774.
-/// spaceProp = RESFACTOR * spacePercent (default 5000 for 100%).
-/// Returns fine STDIST (integer).
-pub fn f_ideal_space_scaled(pdur_ticks: i32, space_prop: i32) -> i32 {
-    let h_scale = space_prop as f32 / (RESFACTOR as f32 * 100.0);
-    (h_scale * f_ideal_space(pdur_ticks)) as i32
-}
-
 // ============================================================================
 // PrevITSym — find previous J_IT object in spacing array
 // Port of SpaceHighLevel.cp:151-162
@@ -699,42 +668,9 @@ mod tests {
     use super::*;
 
     #[test]
-    fn test_ideal_space_quarter() {
-        // Quarter note (l_dur=4) → index 5 → 5.50 * 8.0 = 44.0
-        let space = ideal_space_stdist(4);
-        assert!((space - 44.0).abs() < 0.01);
-    }
-
-    #[test]
-    fn test_ideal_space_eighth() {
-        // Eighth note (l_dur=5) → index 4 → 3.75 * 8.0 = 30.0
-        let space = ideal_space_stdist(5);
-        assert!((space - 30.0).abs() < 0.01);
-    }
-
-    #[test]
-    fn test_ideal_space_whole() {
-        // Whole note (l_dur=2) → index 7 → 11.5 * 8.0 = 92.0
-        let space = ideal_space_stdist(2);
-        assert!((space - 92.0).abs() < 0.01);
-    }
-
-    #[test]
     fn test_stdist_to_ddist() {
         // 8.0 STDIST with staff_height=384 → 384/32 * 8.0 = 96.0 → 96 DDIST
         assert_eq!(stdist_to_ddist(8.0, 384), 96);
-    }
-
-    #[test]
-    fn test_spacing_progression() {
-        // Longer notes should get more space
-        let s8 = ideal_space_stdist(5); // eighth
-        let s4 = ideal_space_stdist(4); // quarter
-        let s2 = ideal_space_stdist(3); // half
-        let s1 = ideal_space_stdist(2); // whole
-        assert!(s8 < s4);
-        assert!(s4 < s2);
-        assert!(s2 < s1);
     }
 
     // === Tests for OG spacing pipeline ===
@@ -859,22 +795,6 @@ mod tests {
     fn test_timesig_width_right_4_4() {
         // Single digits: (1*3*8)/2 = 12
         assert_eq!(timesig_width_right(4, 4), 12);
-    }
-
-    #[test]
-    fn test_f_ideal_space_scaled_default() {
-        // Default spacing (100%): spaceProp = 5000
-        let base = f_ideal_space(480); // quarter note = 480 ticks
-        let scaled = f_ideal_space_scaled(480, 5000);
-        assert!((scaled as f32 - base).abs() < 1.0);
-    }
-
-    #[test]
-    fn test_f_ideal_space_scaled_half() {
-        // 50% spacing: spaceProp = 2500
-        let base = f_ideal_space(480);
-        let scaled = f_ideal_space_scaled(480, 2500);
-        assert!((scaled as f32 - base * 0.5).abs() < 1.0);
     }
 
     #[test]

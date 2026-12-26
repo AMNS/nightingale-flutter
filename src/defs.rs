@@ -653,13 +653,6 @@ pub fn flag_leading(ln_sp: i16) -> i16 {
     3 * ln_sp / 4
 }
 
-/// Size for "small" versions of symbols (notes/rests, clefs, dynamics, etc.)
-/// Source: style.h:16
-#[inline]
-pub fn small_size(size: i16) -> i16 {
-    3 * size / 4
-}
-
 /// Size for grace notes
 /// Source: style.h:15
 #[inline]
@@ -729,6 +722,14 @@ mod tests {
     }
 
     #[test]
+    fn test_justification_types() {
+        assert_eq!(J_IT, 1);
+        assert_eq!(J_IP, 2);
+        assert_eq!(J_D, 3);
+        assert_eq!(J_STRUC, 4);
+    }
+
+    #[test]
     fn test_style_functions() {
         // Test head_width: 9 * ln_sp / 8
         assert_eq!(head_width(16), 18);
@@ -736,18 +737,7 @@ mod tests {
         // Test flag_leading: 3 * ln_sp / 4
         assert_eq!(flag_leading(16), 12);
 
-        // Test small_size: 3 * size / 4
-        assert_eq!(small_size(12), 9);
-
         // Test grace_size: 7 * size / 10
         assert_eq!(grace_size(10), 7);
-    }
-
-    #[test]
-    fn test_justification_types() {
-        assert_eq!(J_IT, 1);
-        assert_eq!(J_IP, 2);
-        assert_eq!(J_D, 3);
-        assert_eq!(J_STRUC, 4);
     }
 }
