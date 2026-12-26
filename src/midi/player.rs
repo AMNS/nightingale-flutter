@@ -87,7 +87,7 @@ impl Request {
         let (kind, rest) = numbers.split_first()?;
         Some(match (*kind as u8, rest) {
             (0, events) => {
-                let event = |n: &[f64]| {
+                let event = |n: &[f64; 5]| {
                     let (channel, one) = (n[2] as u8, n[3] as u8);
                     let control = |control| What::Control { channel, control };
                     let what = match n[1] as u8 {
@@ -104,7 +104,7 @@ impl Request {
                     };
                     Event { ms: n[0], what }
                 };
-                let events = events.chunks_exact(5).map(event).collect();
+                let events = events.as_chunks::<5>().0.iter().map(event).collect();
                 Self::Play(Sequence { events })
             }
             (1, []) => Self::Feedback(None),
