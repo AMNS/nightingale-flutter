@@ -97,6 +97,10 @@ fn fix_u32(val: u32) -> u32 {
 /// OG Nightingale stores file timestamp as seconds since Jan 1, 1904
 #[allow(dead_code)]
 fn get_mac_timestamp() -> u32 {
+    // Rust can't tell the time in a browser.
+    if cfg!(target_family = "wasm") {
+        return 0;
+    }
     match SystemTime::now().duration_since(UNIX_EPOCH) {
         Ok(duration) => {
             // UNIX epoch is Jan 1, 1970

@@ -9,6 +9,7 @@
 use crate::basic_types::Ddist;
 use crate::defs::EIGHTH_L_DUR;
 use crate::draw::draw_utils::{sonata_char_to_smufl, REST_Y_OFFSET};
+use crate::files;
 use crate::prefs;
 use crate::render::types::MusicGlyph;
 use std::path::{Path, PathBuf};
@@ -167,12 +168,12 @@ pub fn choices() -> Vec<String> {
 const OURS: [&str; 2] = ["Briard", "Bravura"];
 
 fn own_fonts() -> Vec<(String, PathBuf)> {
-    let files = prefs::fonts_folder().and_then(|f| std::fs::read_dir(f).ok());
-    let files = files.into_iter().flatten().flatten().map(|f| f.path());
+    let folder = prefs::fonts_folder().into_iter();
+    let files = folder.flat_map(|f| files::in_folder(&f));
     let mut fonts: Vec<_> = files
         .filter_map(|path| {
             let name = path.file_stem()?.to_str()?.to_string();
-            let kind = kind_of(&std::fs::read(&path).ok()?);
+            let kind = kind_of(&files::read(&path).ok()?);
             (kind.is_some() && !OURS.contains(&name.as_str())).then_some((name, path))
         })
         .collect();
@@ -183,7 +184,7 @@ fn own_fonts() -> Vec<(String, PathBuf)> {
 /// The fonts to draw with, for the renderers: the one that is chosen in Preferences, and for what
 /// one of Sonata's kind doesn't have, Bravura. `folder` is where the app's own are.
 pub fn chosen(folder: &Path) -> Vec<Vec<u8>> {
-    let read = |path: &Path| std::fs::read(path).ok();
+    let read = |path: &Path| files::read(path).ok();
     let name = prefs::with(|p| p.music_font.clone());
     let bravura = read(&folder.join("Bravura.otf"));
     let briard = || read(&folder.join("Briard.ttf"));

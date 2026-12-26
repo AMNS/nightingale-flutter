@@ -30,8 +30,8 @@ impl std::fmt::Debug for Sounds {
 
 impl Sounds {
     pub fn load(path: &Path) -> Result<Self, String> {
-        let file = std::fs::File::open(path).map_err(|e| e.to_string())?;
-        let font = SoundFont::new(&mut std::io::BufReader::new(file));
+        let file = crate::files::read(path).map_err(|e| e.to_string())?;
+        let font = SoundFont::new(&mut file.as_slice());
         font.map(|f| Self(Arc::new(f))).map_err(|e| e.to_string())
     }
 }

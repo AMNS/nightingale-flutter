@@ -332,7 +332,7 @@ impl BitmapRenderer {
 
     /// Load a music font from a file path.
     pub fn load_music_font_file(&mut self, path: &Path) -> bool {
-        if let Ok(data) = std::fs::read(path) {
+        if let Ok(data) = crate::files::read(path) {
             self.load_music_font(data)
         } else {
             false
@@ -369,7 +369,7 @@ impl BitmapRenderer {
 
     /// Load a text font from a file path for a given role.
     pub fn load_text_font_file(&mut self, path: &Path, role: &str) -> bool {
-        if let Ok(data) = std::fs::read(path) {
+        if let Ok(data) = crate::files::read(path) {
             self.load_text_font(data, role)
         } else {
             false

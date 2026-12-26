@@ -283,7 +283,7 @@ impl PdfRenderer {
 
     /// Load a music font from a file path.
     pub fn load_music_font_file(&mut self, path: &std::path::Path) -> bool {
-        if let Ok(data) = std::fs::read(path) {
+        if let Ok(data) = crate::files::read(path) {
             self.load_music_font(data)
         } else {
             false
