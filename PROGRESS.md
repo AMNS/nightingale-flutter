@@ -176,8 +176,10 @@ To try here:
       played (#159); selected notes on top of each other (#107)
 
 Engraving:
-- [ ] Tremolo slashes too near noteheads and flags (#56); octave signs' length and height (#88);
-      widths of multibar rests (#148); courtesy accidentals too far or too near (#169); Space
+- [x] Tremolo slashes too near noteheads and flags (#56): new ones lengthen the stem and go below
+      the flags. Beamed notes, and stems laid out again later (a pitch drag, a flip), are not covered
+- [ ] Octave signs' length and height (#88); widths of multibar rests (#148);
+      courtesy accidentals too far or too near (#169); Space
       objects that add more than their width (#61)
 - [ ] Two voices far apart on a staff don't need room for each other (#46)
 
