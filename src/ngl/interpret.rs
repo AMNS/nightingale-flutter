@@ -34,6 +34,7 @@
 //!
 //! Source: NObjTypesN105.h lines 12-27, Ngale5ProgQuickRef-TN1.txt lines 214-229
 
+use super::reader::{HeapData, NglVersion};
 use crate::basic_types::{DRect, Link, Rect, NILINK};
 use crate::obj_types::{
     AClef, AConnect, ADynamic, AGraphic, AKeySig, AMeasure, AModNr, ANote, ANoteBeam, ANoteOttava,
@@ -590,6 +591,10 @@ impl InterpretedScore {
         // Start from the first object (should be HEADER)
         let mut current_link = 1;
         while let Some(obj) = self.get(current_link) {
+            // A circle, in a damaged file
+            if result.len() == self.objects.len() {
+                return Vec::new();
+            }
             result.push(obj);
             if obj.header.right == NILINK {
                 break;
@@ -627,6 +632,10 @@ impl InterpretedScore {
         // Walk the master page list
         let mut current_link = start_link;
         while let Some(obj) = self.get(current_link) {
+            // A circle, in a damaged file
+            if result.len() == self.objects.len() {
+                return Vec::new();
+            }
             result.push(obj);
             if obj.header.right == NILINK {
                 break;
@@ -845,8 +854,8 @@ pub(crate) fn apply_document_header(
     score: &mut InterpretedScore,
     hdr: &crate::doc_types::DocumentHeader,
 ) {
-    let w = (hdr.orig_paper_rect.right - hdr.orig_paper_rect.left) as f32;
-    let h = (hdr.orig_paper_rect.bottom - hdr.orig_paper_rect.top) as f32;
+    let w = hdr.orig_paper_rect.right as f32 - hdr.orig_paper_rect.left as f32;
+    let h = hdr.orig_paper_rect.bottom as f32 - hdr.orig_paper_rect.top as f32;
     if w > 0.0 {
         score.page_width_pt = w;
     }
@@ -906,6 +915,34 @@ pub(crate) fn read_text_styles(raw: &[u8]) -> Vec<TextStyle> {
         }
     }
     styles
+}
+
+/// How long the longest object is in a file: a Measure
+const LONGEST_OBJ: usize = 46;
+
+/// What is in an object, but for what is beyond the end of a damaged file
+fn subobjects<T>(
+    object: &ObjectHeader,
+    heap: &HeapData,
+    unpack: impl Fn(&[u8]) -> std::result::Result<T, String>,
+) -> Vec<T> {
+    let size = heap.obj_size as usize;
+    let first = object.first_sub_obj as usize;
+    let all = (first..first + object.n_entries as usize).map(|i| i * size..(i + 1) * size);
+    all.filter_map(|place| unpack(heap.obj_data.get(place)?).ok())
+        .collect()
+}
+
+fn keep<T>(
+    found: &mut HashMap<Link, Vec<T>>,
+    object: &ObjectHeader,
+    heap: &HeapData,
+    unpack: impl Fn(&[u8]) -> std::result::Result<T, String>,
+) {
+    let all = subobjects(object, heap, unpack);
+    if !all.is_empty() {
+        found.insert(object.first_sub_obj, all);
+    }
 }
 
 /// Interpret all heaps from an NGL file into an InterpretedScore.
@@ -1008,13 +1045,7 @@ pub fn interpret_heap(ngl: &NglFile) -> Result<InterpretedScore, String> {
         let obj_type = obj_data[cursor + 10];
 
         // Look up the actual file size for this object type.
-        // N103 files have slightly different on-disk sizes for HEADER/TAIL/GRSYNC/PSMEAS.
-        let obj_sizes = match ngl.version {
-            crate::ngl::reader::NglVersion::N101
-            | crate::ngl::reader::NglVersion::N102
-            | crate::ngl::reader::NglVersion::N103 => &crate::obj_types::N103_OBJ_SIZES,
-            crate::ngl::reader::NglVersion::N105 => &crate::obj_types::N105_OBJ_SIZES,
-        };
+        let obj_sizes = &crate::obj_types::N105_OBJ_SIZES;
         let file_obj_size = if (obj_type as usize) < obj_sizes.len() {
             obj_sizes[obj_type as usize] as usize
         } else {
@@ -1049,14 +1080,15 @@ pub fn interpret_heap(ngl: &NglFile) -> Result<InterpretedScore, String> {
             break;
         }
 
-        // Pad to uniform obj_size for header unpacking (some unpackers check len >= obj_size)
-        let mut obj_bytes_padded = vec![0u8; obj_size.max(file_obj_size)];
-        obj_bytes_padded[..file_obj_size]
-            .copy_from_slice(&obj_data[cursor..cursor + file_obj_size]);
-        let obj_bytes = &obj_bytes_padded[..];
+        // As long as the longest one, so that all fields of all types are there
+        let mut obj_bytes = [0u8; LONGEST_OBJ];
+        obj_bytes[..file_obj_size].copy_from_slice(&obj_data[cursor..cursor + file_obj_size]);
+        let short = |at: usize| i16::from_be_bytes([obj_bytes[at], obj_bytes[at + 1]]);
+        let link = |at: usize| short(at) as Link;
+        let long = |at: usize| (short(at) as i32) << 16 | short(at + 2) as u16 as i32;
 
         // Unpack the 23-byte object header
-        let header = unpack_object_header_n105(obj_bytes)?;
+        let header = unpack_object_header_n105(&obj_bytes)?;
 
         // Based on obj_type, unpack the type-specific data after byte 23
         let data = match header.obj_type as u8 {
@@ -1072,11 +1104,7 @@ pub fn interpret_heap(ngl: &NglFile) -> Result<InterpretedScore, String> {
                 // + timeStamp (unsigned short, 2 bytes) = 26 bytes total.
                 // timeStamp is at offset 24-25 (not 23-24) due to mac68k alignment
                 // padding before the unsigned short.
-                let time_stamp = if obj_bytes.len() >= 26 {
-                    u16::from_be_bytes([obj_bytes[24], obj_bytes[25]])
-                } else {
-                    0
-                };
+                let time_stamp = link(24);
                 ObjData::Sync(Sync {
                     header: header.clone(),
                     time_stamp,
@@ -1085,61 +1113,24 @@ pub fn interpret_heap(ngl: &NglFile) -> Result<InterpretedScore, String> {
 
             MEASURE_TYPE => {
                 // Measure: 46 bytes total, 23 bytes after header
-                let filler_m = if obj_bytes.len() > 23 {
-                    obj_bytes[23] as i8
-                } else {
-                    0
-                };
-                let l_measure = if obj_bytes.len() >= 26 {
-                    u16::from_be_bytes([obj_bytes[24], obj_bytes[25]])
-                } else {
-                    NILINK
-                };
-                let r_measure = if obj_bytes.len() >= 28 {
-                    u16::from_be_bytes([obj_bytes[26], obj_bytes[27]])
-                } else {
-                    NILINK
-                };
-                let system_l = if obj_bytes.len() >= 30 {
-                    u16::from_be_bytes([obj_bytes[28], obj_bytes[29]])
-                } else {
-                    NILINK
-                };
-                let staff_l = if obj_bytes.len() >= 32 {
-                    u16::from_be_bytes([obj_bytes[30], obj_bytes[31]])
-                } else {
-                    NILINK
-                };
+                let filler_m = obj_bytes[23] as i8;
+                let l_measure = link(24);
+                let r_measure = link(26);
+                let system_l = link(28);
+                let staff_l = link(30);
                 // OG MEASURE_5: fakeMeas:1/spacePercent:15 are ONE packed short at [32,33].
                 // Confirmed from NObjTypesN105.h: "short fakeMeas:1, spacePercent:15"
-                let packed = if obj_bytes.len() >= 34 {
-                    i16::from_be_bytes([obj_bytes[32], obj_bytes[33]])
-                } else {
-                    0
-                };
+                let packed = short(32);
                 let fake_meas = (packed >> 15) & 1;
                 let space_percent = packed & 0x7FFF;
                 // measureBBox at [34..42], lTimeStamp at [42..46] (total: 46 bytes)
-                let measure_b_box = if obj_bytes.len() >= 42 {
-                    Rect {
-                        top: i16::from_be_bytes([obj_bytes[34], obj_bytes[35]]),
-                        left: i16::from_be_bytes([obj_bytes[36], obj_bytes[37]]),
-                        bottom: i16::from_be_bytes([obj_bytes[38], obj_bytes[39]]),
-                        right: i16::from_be_bytes([obj_bytes[40], obj_bytes[41]]),
-                    }
-                } else {
-                    Rect {
-                        top: 0,
-                        left: 0,
-                        bottom: 0,
-                        right: 0,
-                    }
+                let measure_b_box = Rect {
+                    top: short(34),
+                    left: short(36),
+                    bottom: short(38),
+                    right: short(40),
                 };
-                let l_time_stamp = if obj_bytes.len() >= 46 {
-                    i32::from_be_bytes([obj_bytes[42], obj_bytes[43], obj_bytes[44], obj_bytes[45]])
-                } else {
-                    0
-                };
+                let l_time_stamp = long(42);
                 ObjData::Measure(Measure {
                     header: header.clone(),
                     filler_m,
@@ -1155,21 +1146,9 @@ pub fn interpret_heap(ngl: &NglFile) -> Result<InterpretedScore, String> {
             }
 
             STAFF_TYPE => {
-                let l_staff = if obj_bytes.len() >= 26 {
-                    u16::from_be_bytes([obj_bytes[24], obj_bytes[25]])
-                } else {
-                    NILINK
-                };
-                let r_staff = if obj_bytes.len() >= 28 {
-                    u16::from_be_bytes([obj_bytes[26], obj_bytes[27]])
-                } else {
-                    NILINK
-                };
-                let system_l = if obj_bytes.len() >= 30 {
-                    u16::from_be_bytes([obj_bytes[28], obj_bytes[29]])
-                } else {
-                    NILINK
-                };
+                let l_staff = link(24);
+                let r_staff = link(26);
+                let system_l = link(28);
                 ObjData::Staff(Staff {
                     header: header.clone(),
                     l_staff,
@@ -1179,40 +1158,15 @@ pub fn interpret_heap(ngl: &NglFile) -> Result<InterpretedScore, String> {
             }
 
             SYSTEM_TYPE => {
-                let l_system = if obj_bytes.len() >= 26 {
-                    u16::from_be_bytes([obj_bytes[24], obj_bytes[25]])
-                } else {
-                    NILINK
-                };
-                let r_system = if obj_bytes.len() >= 28 {
-                    u16::from_be_bytes([obj_bytes[26], obj_bytes[27]])
-                } else {
-                    NILINK
-                };
-                let page_l = if obj_bytes.len() >= 30 {
-                    u16::from_be_bytes([obj_bytes[28], obj_bytes[29]])
-                } else {
-                    NILINK
-                };
-                let system_num = if obj_bytes.len() >= 32 {
-                    i16::from_be_bytes([obj_bytes[30], obj_bytes[31]])
-                } else {
-                    0
-                };
-                let system_rect = if obj_bytes.len() >= 40 {
-                    DRect {
-                        top: i16::from_be_bytes([obj_bytes[32], obj_bytes[33]]),
-                        left: i16::from_be_bytes([obj_bytes[34], obj_bytes[35]]),
-                        bottom: i16::from_be_bytes([obj_bytes[36], obj_bytes[37]]),
-                        right: i16::from_be_bytes([obj_bytes[38], obj_bytes[39]]),
-                    }
-                } else {
-                    DRect {
-                        top: 0,
-                        left: 0,
-                        bottom: 0,
-                        right: 0,
-                    }
+                let l_system = link(24);
+                let r_system = link(26);
+                let page_l = link(28);
+                let system_num = short(30);
+                let system_rect = DRect {
+                    top: short(32),
+                    left: short(34),
+                    bottom: short(36),
+                    right: short(38),
                 };
                 ObjData::System(System {
                     header: header.clone(),
@@ -1226,31 +1180,11 @@ pub fn interpret_heap(ngl: &NglFile) -> Result<InterpretedScore, String> {
             }
 
             PAGE_TYPE => {
-                let l_page = if obj_bytes.len() >= 26 {
-                    u16::from_be_bytes([obj_bytes[24], obj_bytes[25]])
-                } else {
-                    NILINK
-                };
-                let r_page = if obj_bytes.len() >= 28 {
-                    u16::from_be_bytes([obj_bytes[26], obj_bytes[27]])
-                } else {
-                    NILINK
-                };
-                let sheet_num = if obj_bytes.len() >= 30 {
-                    i16::from_be_bytes([obj_bytes[28], obj_bytes[29]])
-                } else {
-                    0
-                };
-                let header_str_offset = if obj_bytes.len() >= 34 {
-                    i32::from_be_bytes([obj_bytes[30], obj_bytes[31], obj_bytes[32], obj_bytes[33]])
-                } else {
-                    0
-                };
-                let footer_str_offset = if obj_bytes.len() >= 38 {
-                    i32::from_be_bytes([obj_bytes[34], obj_bytes[35], obj_bytes[36], obj_bytes[37]])
-                } else {
-                    0
-                };
+                let l_page = link(24);
+                let r_page = link(26);
+                let sheet_num = short(28);
+                let header_str_offset = long(30);
+                let footer_str_offset = long(34);
                 ObjData::Page(Page {
                     header: header.clone(),
                     l_page,
@@ -1262,11 +1196,7 @@ pub fn interpret_heap(ngl: &NglFile) -> Result<InterpretedScore, String> {
             }
 
             CLEF_TYPE => {
-                let in_measure = if obj_bytes.len() > 23 {
-                    obj_bytes[23] & 0x80 != 0 // inMeasure:1, the rest is padding
-                } else {
-                    false
-                };
+                let in_measure = obj_bytes[23] & 0x80 != 0; // inMeasure:1, the rest is padding
                 ObjData::Clef(Clef {
                     header: header.clone(),
                     in_measure,
@@ -1274,11 +1204,7 @@ pub fn interpret_heap(ngl: &NglFile) -> Result<InterpretedScore, String> {
             }
 
             KEYSIG_TYPE => {
-                let in_measure = if obj_bytes.len() > 23 {
-                    obj_bytes[23] & 0x80 != 0 // inMeasure:1, the rest is padding
-                } else {
-                    false
-                };
+                let in_measure = obj_bytes[23] & 0x80 != 0; // inMeasure:1, the rest is padding
                 ObjData::KeySig(KeySig {
                     header: header.clone(),
                     in_measure,
@@ -1286,11 +1212,7 @@ pub fn interpret_heap(ngl: &NglFile) -> Result<InterpretedScore, String> {
             }
 
             TIMESIG_TYPE => {
-                let in_measure = if obj_bytes.len() > 23 {
-                    obj_bytes[23] & 0x80 != 0 // inMeasure:1, the rest is padding
-                } else {
-                    false
-                };
+                let in_measure = obj_bytes[23] & 0x80 != 0; // inMeasure:1, the rest is padding
                 ObjData::TimeSig(TimeSig {
                     header: header.clone(),
                     in_measure,
@@ -1310,28 +1232,16 @@ pub fn interpret_heap(ngl: &NglFile) -> Result<InterpretedScore, String> {
                         // 25:    bitfield byte: thin:1|beamRests:1|feather:2|grace:1|firstSystem:1|crossStaff:1|crossSystem:1
                         // Source: NObjTypesN105.h lines 307-318
                         let ext_header = crate::obj_types::ExtObjHeader {
-                            staffn: if obj_bytes.len() > 23 {
-                                obj_bytes[23] as i8
-                            } else {
-                                1
-                            },
+                            staffn: obj_bytes[23] as i8,
                         };
 
                         // Extract bitfield byte at offset 25 if present
-                        let bitfield = if obj_bytes.len() > 25 {
-                            obj_bytes[25]
-                        } else {
-                            0
-                        };
+                        let bitfield = obj_bytes[25];
 
                         ObjData::BeamSet(BeamSet {
                             header: header.clone(),
                             ext_header,
-                            voice: if obj_bytes.len() > 24 {
-                                obj_bytes[24] as i8
-                            } else {
-                                1
-                            },
+                            voice: obj_bytes[24] as i8,
                             // Bitfields are packed from the high bit down (68k and PowerPC order).
                             thin: (bitfield >> 7) & 0x01,
                             beam_rests: (bitfield >> 6) & 0x01,
@@ -1352,39 +1262,19 @@ pub fn interpret_heap(ngl: &NglFile) -> Result<InterpretedScore, String> {
                         // 28-29: lastSyncL (LINK)
                         // Source: NObjTypesN105.h lines 472-485
                         let ext_header = crate::obj_types::ExtObjHeader {
-                            staffn: if obj_bytes.len() > 23 {
-                                obj_bytes[23] as i8
-                            } else {
-                                1
-                            },
+                            staffn: obj_bytes[23] as i8,
                         };
-                        let voice = if obj_bytes.len() > 24 {
-                            obj_bytes[24] as i8
-                        } else {
-                            1
-                        };
+                        let voice = obj_bytes[24] as i8;
                         // Byte 25: bitfield (MSB-first on PowerPC)
-                        let b25 = if obj_bytes.len() > 25 {
-                            obj_bytes[25]
-                        } else {
-                            0
-                        };
+                        let b25 = obj_bytes[25];
                         let cross_staff = (b25 >> 5) & 1;
                         let cross_stf_back = (b25 >> 4) & 1;
                         let cross_system = (b25 >> 3) & 1;
                         let temp_flag = (b25 >> 2) & 1 != 0;
                         let used = (b25 >> 1) & 1 != 0;
                         let tie = b25 & 1 != 0;
-                        let first_sync_l = if obj_bytes.len() >= 28 {
-                            u16::from_be_bytes([obj_bytes[26], obj_bytes[27]])
-                        } else {
-                            NILINK
-                        };
-                        let last_sync_l = if obj_bytes.len() >= 30 {
-                            u16::from_be_bytes([obj_bytes[28], obj_bytes[29]])
-                        } else {
-                            NILINK
-                        };
+                        let first_sync_l = link(26);
+                        let last_sync_l = link(28);
                         ObjData::Slur(Slur {
                             header: header.clone(),
                             ext_header,
@@ -1414,32 +1304,12 @@ pub fn interpret_heap(ngl: &NglFile) -> Result<InterpretedScore, String> {
                         // 36-37: xdLast (DDIST)
                         // 38-39: ydLast (DDIST)
                         let ext_header = crate::obj_types::ExtObjHeader {
-                            staffn: if obj_bytes.len() > 23 {
-                                obj_bytes[23] as i8
-                            } else {
-                                1
-                            },
+                            staffn: obj_bytes[23] as i8,
                         };
-                        let acc_num = if obj_bytes.len() > 24 {
-                            obj_bytes[24]
-                        } else {
-                            3
-                        };
-                        let acc_denom = if obj_bytes.len() > 25 {
-                            obj_bytes[25]
-                        } else {
-                            2
-                        };
-                        let voice = if obj_bytes.len() > 26 {
-                            obj_bytes[26] as i8
-                        } else {
-                            1
-                        };
-                        let b27 = obj_bytes.get(27).copied().unwrap_or(0);
-                        let ddist_at = |at: usize| match obj_bytes.get(at..at + 2) {
-                            Some(b) => i16::from_be_bytes([b[0], b[1]]),
-                            None => 0,
-                        };
+                        let acc_num = obj_bytes[24];
+                        let acc_denom = obj_bytes[25];
+                        let voice = obj_bytes[26] as i8;
+                        let b27 = obj_bytes[27];
                         ObjData::Tuplet(crate::obj_types::Tuplet {
                             header: header.clone(),
                             ext_header,
@@ -1451,12 +1321,12 @@ pub fn interpret_heap(ngl: &NglFile) -> Result<InterpretedScore, String> {
                             brack_vis: (b27 >> 5) & 0x01,
                             small: (b27 >> 3) & 0x03,
                             filler: b27 & 0x07,
-                            acnxd: ddist_at(28),
-                            acnyd: ddist_at(30),
-                            xd_first: ddist_at(32),
-                            yd_first: ddist_at(34),
-                            xd_last: ddist_at(36),
-                            yd_last: ddist_at(38),
+                            acnxd: short(28),
+                            acnyd: short(30),
+                            xd_first: short(32),
+                            yd_first: short(34),
+                            xd_last: short(36),
+                            yd_last: short(38),
                         })
                     }
                     GRAPHIC_TYPE => {
@@ -1477,75 +1347,27 @@ pub fn interpret_heap(ngl: &NglFile) -> Result<InterpretedScore, String> {
                         // 42-43: lastObj (LINK)
                         // Source: NObjTypesN105.h lines 401-425
                         let ext_header = crate::obj_types::ExtObjHeader {
-                            staffn: if obj_bytes.len() > 23 {
-                                obj_bytes[23] as i8
-                            } else {
-                                0 // NB: staffn can be 0 for GRAPHICs
-                            },
+                            staffn: obj_bytes[23] as i8,
                         };
-                        let graphic_type = if obj_bytes.len() > 24 {
-                            obj_bytes[24] as i8
-                        } else {
-                            3 // default: GRString
-                        };
-                        let voice = if obj_bytes.len() > 25 {
-                            obj_bytes[25] as i8
-                        } else {
-                            1
-                        };
-                        let b26 = if obj_bytes.len() > 26 {
-                            obj_bytes[26]
-                        } else {
-                            0
-                        };
+                        let graphic_type = obj_bytes[24] as i8;
+                        let voice = obj_bytes[25] as i8;
+                        let b26 = obj_bytes[26];
                         let enclosure = (b26 >> 6) & 0x03;
                         let justify = (b26 >> 3) & 0x07;
                         let v_constrain = (b26 >> 2) & 1 != 0;
                         let h_constrain = (b26 >> 1) & 1 != 0;
                         let multi_line = b26 & 1;
                         // Byte 27 is padding
-                        let info = if obj_bytes.len() > 29 {
-                            i16::from_be_bytes([obj_bytes[28], obj_bytes[29]])
-                        } else {
-                            0
-                        };
-                        let gu_thickness = if obj_bytes.len() > 33 {
-                            i16::from_be_bytes([obj_bytes[30], obj_bytes[31]])
-                        } else {
-                            0
-                        };
-                        let font_ind = if obj_bytes.len() > 34 {
-                            obj_bytes[34] as i8
-                        } else {
-                            0
-                        };
-                        let b35 = if obj_bytes.len() > 35 {
-                            obj_bytes[35]
-                        } else {
-                            0
-                        };
+                        let info = short(28);
+                        let gu_thickness = short(30);
+                        let font_ind = obj_bytes[34] as i8;
+                        let b35 = obj_bytes[35];
                         let rel_f_size = (b35 >> 7) & 1;
                         let font_size = b35 & 0x7F;
-                        let font_style = if obj_bytes.len() > 37 {
-                            i16::from_be_bytes([obj_bytes[36], obj_bytes[37]])
-                        } else {
-                            0
-                        };
-                        let info2 = if obj_bytes.len() > 39 {
-                            i16::from_be_bytes([obj_bytes[38], obj_bytes[39]])
-                        } else {
-                            0
-                        };
-                        let first_obj = if obj_bytes.len() > 41 {
-                            u16::from_be_bytes([obj_bytes[40], obj_bytes[41]])
-                        } else {
-                            NILINK
-                        };
-                        let last_obj = if obj_bytes.len() > 43 {
-                            u16::from_be_bytes([obj_bytes[42], obj_bytes[43]])
-                        } else {
-                            NILINK
-                        };
+                        let font_style = short(36);
+                        let info2 = short(38);
+                        let first_obj = link(40);
+                        let last_obj = link(42);
                         ObjData::Graphic(Graphic {
                             header: header.clone(),
                             ext_header,
@@ -1580,58 +1402,20 @@ pub fn interpret_heap(ngl: &NglFile) -> Result<InterpretedScore, String> {
                         // 34-37: metroStrOffset (STRINGOFFSET/long) — metronome number string
                         // Source: NObjTypesN105.h lines 519-532
                         let ext_header = crate::obj_types::ExtObjHeader {
-                            staffn: if obj_bytes.len() > 23 {
-                                obj_bytes[23] as i8
-                            } else {
-                                1
-                            },
+                            staffn: obj_bytes[23] as i8,
                         };
-                        let sub_type = if obj_bytes.len() > 24 {
-                            obj_bytes[24] as i8
-                        } else {
-                            4 // QTR_L_DUR default
-                        };
-                        let b25 = if obj_bytes.len() > 25 {
-                            obj_bytes[25]
-                        } else {
-                            0
-                        };
+                        let sub_type = obj_bytes[24] as i8;
+                        let b25 = obj_bytes[25];
                         // MSB-first bitfield: expanded:1|noMM:1|filler:4|dotted:1|hideMM:1
                         let expanded = (b25 >> 7) & 1 != 0;
                         let no_mm = (b25 >> 6) & 1 != 0;
                         let filler = (b25 >> 2) & 0x0F;
                         let dotted = (b25 >> 1) & 1 != 0;
                         let hide_mm = b25 & 1 != 0;
-                        let tempo_mm = if obj_bytes.len() > 27 {
-                            i16::from_be_bytes([obj_bytes[26], obj_bytes[27]])
-                        } else {
-                            120
-                        };
-                        let str_offset = if obj_bytes.len() > 31 {
-                            i32::from_be_bytes([
-                                obj_bytes[28],
-                                obj_bytes[29],
-                                obj_bytes[30],
-                                obj_bytes[31],
-                            ])
-                        } else {
-                            0
-                        };
-                        let first_obj_l = if obj_bytes.len() > 33 {
-                            u16::from_be_bytes([obj_bytes[32], obj_bytes[33]])
-                        } else {
-                            NILINK
-                        };
-                        let metro_str_offset = if obj_bytes.len() > 37 {
-                            i32::from_be_bytes([
-                                obj_bytes[34],
-                                obj_bytes[35],
-                                obj_bytes[36],
-                                obj_bytes[37],
-                            ])
-                        } else {
-                            0
-                        };
+                        let tempo_mm = short(26);
+                        let str_offset = long(28);
+                        let first_obj_l = link(32);
+                        let metro_str_offset = long(34);
                         ObjData::Tempo(Tempo {
                             header: header.clone(),
                             ext_header,
@@ -1658,36 +1442,16 @@ pub fn interpret_heap(ngl: &NglFile) -> Result<InterpretedScore, String> {
                         // 30-31: endxd (DDIST) — position offset from lastObjL
                         // Source: NObjTypesN105.h lines 547-556
                         let ext_header = crate::obj_types::ExtObjHeader {
-                            staffn: if obj_bytes.len() > 23 {
-                                obj_bytes[23] as i8
-                            } else {
-                                1
-                            },
+                            staffn: obj_bytes[23] as i8,
                         };
-                        let first_obj_l = if obj_bytes.len() > 25 {
-                            u16::from_be_bytes([obj_bytes[24], obj_bytes[25]])
-                        } else {
-                            NILINK
-                        };
-                        let last_obj_l = if obj_bytes.len() > 27 {
-                            u16::from_be_bytes([obj_bytes[26], obj_bytes[27]])
-                        } else {
-                            NILINK
-                        };
-                        let b28 = if obj_bytes.len() > 28 {
-                            obj_bytes[28]
-                        } else {
-                            0
-                        };
+                        let first_obj_l = link(24);
+                        let last_obj_l = link(26);
+                        let b28 = obj_bytes[28];
                         let no_l_cutoff = (b28 >> 7) & 1;
                         let no_r_cutoff = (b28 >> 6) & 1;
                         let end_num = b28 & 0x3F;
                         // Byte 29 is mac68k padding
-                        let endxd = if obj_bytes.len() > 31 {
-                            i16::from_be_bytes([obj_bytes[30], obj_bytes[31]])
-                        } else {
-                            0
-                        };
+                        let endxd = short(30);
                         ObjData::Ending(Ending {
                             header: header.clone(),
                             ext_header,
@@ -1715,64 +1479,24 @@ pub fn interpret_heap(ngl: &NglFile) -> Result<InterpretedScore, String> {
                         // 38-39: ydLast (DDIST)
                         // Source: NObjTypesN105.h lines 436-451
                         let ext_header = crate::obj_types::ExtObjHeader {
-                            staffn: if obj_bytes.len() > 23 {
-                                obj_bytes[23] as i8
-                            } else {
-                                1
-                            },
+                            staffn: obj_bytes[23] as i8,
                         };
-                        let b24 = if obj_bytes.len() > 24 {
-                            obj_bytes[24]
-                        } else {
-                            0
-                        };
+                        let b24 = obj_bytes[24];
                         let no_cutoff = (b24 >> 7) & 1;
                         let cross_staff = (b24 >> 6) & 1;
                         let cross_system = (b24 >> 5) & 1;
                         let oct_sign_type = b24 & 0x1F;
-                        let filler = if obj_bytes.len() > 25 {
-                            obj_bytes[25] as i8
-                        } else {
-                            0
-                        };
-                        let b26 = if obj_bytes.len() > 26 {
-                            obj_bytes[26]
-                        } else {
-                            0
-                        };
+                        let filler = obj_bytes[25] as i8;
+                        let b26 = obj_bytes[26];
                         let number_vis = (b26 >> 7) & 1 != 0;
                         let brack_vis = (b26 >> 5) & 1 != 0;
                         // Byte 27 is mac68k padding
-                        let nxd = if obj_bytes.len() > 29 {
-                            i16::from_be_bytes([obj_bytes[28], obj_bytes[29]])
-                        } else {
-                            0
-                        };
-                        let nyd = if obj_bytes.len() > 31 {
-                            i16::from_be_bytes([obj_bytes[30], obj_bytes[31]])
-                        } else {
-                            0
-                        };
-                        let xd_first = if obj_bytes.len() > 33 {
-                            i16::from_be_bytes([obj_bytes[32], obj_bytes[33]])
-                        } else {
-                            0
-                        };
-                        let yd_first = if obj_bytes.len() > 35 {
-                            i16::from_be_bytes([obj_bytes[34], obj_bytes[35]])
-                        } else {
-                            0
-                        };
-                        let xd_last = if obj_bytes.len() > 37 {
-                            i16::from_be_bytes([obj_bytes[36], obj_bytes[37]])
-                        } else {
-                            0
-                        };
-                        let yd_last = if obj_bytes.len() > 39 {
-                            i16::from_be_bytes([obj_bytes[38], obj_bytes[39]])
-                        } else {
-                            0
-                        };
+                        let nxd = short(28);
+                        let nyd = short(30);
+                        let xd_first = short(32);
+                        let yd_first = short(34);
+                        let xd_last = short(36);
+                        let yd_last = short(38);
                         ObjData::Ottava(Ottava {
                             header: header.clone(),
                             ext_header,
@@ -1799,7 +1523,7 @@ pub fn interpret_heap(ngl: &NglFile) -> Result<InterpretedScore, String> {
                             staffn: obj_bytes[23] as i8,
                         },
                         bottom_staff: obj_bytes[24] as i8,
-                        sp_width: i16::from_be_bytes([obj_bytes[26], obj_bytes[27]]),
+                        sp_width: short(26),
                     }),
                     _ => unreachable!("outer match lists only the types above"),
                 }
@@ -1823,28 +1547,12 @@ pub fn interpret_heap(ngl: &NglFile) -> Result<InterpretedScore, String> {
                 // 28-29: lastSyncL (LINK) — sync hairpin end is attached to, or NILINK
                 // Total: 30 bytes (N105_OBJ_SIZES[13])
                 // Source: NObjTypesN105.h lines 370-377, DrawObject.cp:1226-1324
-                let dynamic_type = if obj_bytes.len() > 23 {
-                    obj_bytes[23] as i8
-                } else {
-                    0
-                };
-                let b24 = if obj_bytes.len() > 24 {
-                    obj_bytes[24]
-                } else {
-                    0
-                };
+                let dynamic_type = obj_bytes[23] as i8;
+                let b24 = obj_bytes[24];
                 let cross_sys = (b24 & 0x01) != 0;
                 // Byte 25 is mac68k padding (LINK must be at even offset)
-                let first_sync_l = if obj_bytes.len() > 27 {
-                    u16::from_be_bytes([obj_bytes[26], obj_bytes[27]])
-                } else {
-                    NILINK
-                };
-                let last_sync_l = if obj_bytes.len() > 29 {
-                    u16::from_be_bytes([obj_bytes[28], obj_bytes[29]])
-                } else {
-                    NILINK
-                };
+                let first_sync_l = link(26);
+                let last_sync_l = link(28);
                 ObjData::Dynamic(Dynamic {
                     header: header.clone(),
                     dynamic_type,
@@ -1858,10 +1566,8 @@ pub fn interpret_heap(ngl: &NglFile) -> Result<InterpretedScore, String> {
             RPTEND_TYPE => {
                 // RPTEND_5: the first link is at offset 24, after a byte of padding.
                 // firstObj(2) | startRpt(2) | endRpt(2) | subType(1) | count(1)
-                let byte = |at: usize| obj_bytes.get(at).copied().unwrap_or(0);
-                let link = |at: usize| u16::from_be_bytes([byte(at), byte(at + 1)]);
                 let (first_obj, start_rpt, end_rpt) = (link(24), link(26), link(28));
-                let (sub_type, count) = (byte(30) as i8, byte(31));
+                let (sub_type, count) = (obj_bytes[30] as i8, obj_bytes[31]);
                 ObjData::RptEnd(RptEnd {
                     header: header.clone(),
                     first_obj,
@@ -1875,14 +1581,9 @@ pub fn interpret_heap(ngl: &NglFile) -> Result<InterpretedScore, String> {
             CONNECT_TYPE => {
                 // Connect (brace/bracket) — connFiller is after OBJECTHEADER
                 // Source: NObjTypesN105.h lines 351-354
-                let conn_filler = if obj_data.len() >= 2 {
-                    u16::from_be_bytes([obj_data[0], obj_data[1]])
-                } else {
-                    0
-                };
                 ObjData::Connect(Connect {
                     header: header.clone(),
-                    conn_filler,
+                    conn_filler: link(24),
                 })
             }
 
@@ -1922,365 +1623,54 @@ pub fn interpret_heap(ngl: &NglFile) -> Result<InterpretedScore, String> {
         obj_idx += 1;
     }
 
-    // Now unpack subobject heaps for objects that have subobjects
+    // What is in the objects
     for obj in &score.objects {
-        if obj.header.first_sub_obj == NILINK || obj.header.first_sub_obj == 0 {
+        let header = &obj.header;
+        let key = header.first_sub_obj;
+        let heap = &ngl.heaps[header.obj_type as usize];
+        if key == NILINK || heap.obj_count == 0 {
             continue;
         }
-
-        let heap_type = obj.header.obj_type as usize;
-        if heap_type >= ngl.heaps.len() {
-            continue;
-        }
-
-        let subobj_heap = &ngl.heaps[heap_type];
-        if subobj_heap.obj_count == 0 {
-            continue;
-        }
-
-        let sub_size = subobj_heap.obj_size as usize;
-        let sub_data = &subobj_heap.obj_data;
-
-        // Unpack subobjects based on type
-        match obj.header.obj_type as u8 {
-            HEADER_TYPE => {
-                // Unpack PARTINFO subobjects from the HEADER heap.
-                // The first HEADER is the main score, the second is the Master Page.
-                let is_main = score.part_infos.is_empty();
-                let parts = if is_main {
-                    &mut score.part_infos
-                } else {
-                    &mut score.master_part_infos
-                };
-                let n_entries = obj.header.n_entries as usize;
-                for i in 0..n_entries {
-                    let sub_idx = (obj.header.first_sub_obj as usize) + i;
-                    let offset = sub_idx * sub_size;
-                    if offset + sub_size <= sub_data.len() {
-                        if let Ok(pi) = unpack_partinfo(&sub_data[offset..offset + sub_size]) {
-                            parts.push(pi);
-                        }
-                    }
-                }
+        match header.obj_type as u8 {
+            // The first HEADER is the main score, the second is the Master Page.
+            HEADER_TYPE if score.part_infos.is_empty() => {
+                score.part_infos = subobjects(header, heap, unpack_partinfo)
             }
-
-            SYNC_TYPE | GRSYNC_TYPE => {
-                // Unpack ANOTE subobjects
-                let mut notes = Vec::new();
-                let n_entries = obj.header.n_entries as usize;
-                for i in 0..n_entries {
-                    let sub_idx = (obj.header.first_sub_obj as usize) + i;
-                    let offset = sub_idx * sub_size;
-                    if offset + sub_size <= sub_data.len() {
-                        if let Ok(note) = unpack_anote_n105(&sub_data[offset..offset + sub_size]) {
-                            notes.push(note);
-                        }
-                    }
+            HEADER_TYPE => score.master_part_infos = subobjects(header, heap, unpack_partinfo),
+            SYNC_TYPE => keep(&mut score.notes, header, heap, unpack_anote_n105),
+            GRSYNC_TYPE => keep(&mut score.grnotes, header, heap, unpack_anote_n105),
+            STAFF_TYPE => keep(&mut score.staffs, header, heap, |data| {
+                let mut staff = unpack_astaff_n105(data)?;
+                // These versions don't have it, or somewhere else.
+                if matches!(ngl.version, NglVersion::N101 | NglVersion::N102)
+                    && staff.show_lines == 0
+                {
+                    staff.show_lines = crate::obj_types::SHOW_ALL_LINES;
                 }
-                if !notes.is_empty() {
-                    if obj.header.obj_type as u8 == SYNC_TYPE {
-                        score.notes.insert(obj.header.first_sub_obj, notes);
-                    } else {
-                        score.grnotes.insert(obj.header.first_sub_obj, notes);
-                    }
-                }
-            }
-
-            STAFF_TYPE => {
-                // Unpack ASTAFF subobjects
-                let mut staffs = Vec::new();
-                let n_entries = obj.header.n_entries as usize;
-                for i in 0..n_entries {
-                    let sub_idx = (obj.header.first_sub_obj as usize) + i;
-                    let offset = sub_idx * sub_size;
-                    if offset + sub_size <= sub_data.len() {
-                        if let Ok(mut staff) =
-                            unpack_astaff_n105(&sub_data[offset..offset + sub_size])
-                        {
-                            // FIXME: N101/N102 files may have show_lines=0 due to struct layout differences.
-                            // Default to SHOW_ALL_LINES for legacy formats since showLines field might not
-                            // be properly set or might be at a different offset in older file versions.
-                            if (ngl.version == crate::ngl::reader::NglVersion::N101
-                                || ngl.version == crate::ngl::reader::NglVersion::N102)
-                                && staff.show_lines == 0
-                            {
-                                staff.show_lines = crate::obj_types::SHOW_ALL_LINES;
-                            }
-                            staffs.push(staff);
-                        }
-                    }
-                }
-                if !staffs.is_empty() {
-                    score.staffs.insert(obj.header.first_sub_obj, staffs);
-                }
-            }
-
-            MEASURE_TYPE => {
-                // Unpack AMEASURE subobjects
-                let mut measures = Vec::new();
-                let n_entries = obj.header.n_entries as usize;
-                for i in 0..n_entries {
-                    let sub_idx = (obj.header.first_sub_obj as usize) + i;
-                    let offset = sub_idx * sub_size;
-                    if offset + sub_size <= sub_data.len() {
-                        if let Ok(meas) = unpack_ameasure_n105(&sub_data[offset..offset + sub_size])
-                        {
-                            measures.push(meas);
-                        }
-                    }
-                }
-                if !measures.is_empty() {
-                    score.measures.insert(obj.header.first_sub_obj, measures);
-                }
-            }
-
-            CLEF_TYPE => {
-                // Unpack ACLEF subobjects
-                let mut clefs = Vec::new();
-                let n_entries = obj.header.n_entries as usize;
-                for i in 0..n_entries {
-                    let sub_idx = (obj.header.first_sub_obj as usize) + i;
-                    let offset = sub_idx * sub_size;
-                    if offset + sub_size <= sub_data.len() {
-                        if let Ok(clef) = unpack_aclef_n105(&sub_data[offset..offset + sub_size]) {
-                            clefs.push(clef);
-                        }
-                    }
-                }
-                if !clefs.is_empty() {
-                    score.clefs.insert(obj.header.first_sub_obj, clefs);
-                }
-            }
-
-            KEYSIG_TYPE => {
-                // Unpack AKEYSIG subobjects
-                let mut keysigs = Vec::new();
-                let n_entries = obj.header.n_entries as usize;
-                for i in 0..n_entries {
-                    let sub_idx = (obj.header.first_sub_obj as usize) + i;
-                    let offset = sub_idx * sub_size;
-                    if offset + sub_size <= sub_data.len() {
-                        if let Ok(ks) = unpack_akeysig_n105(&sub_data[offset..offset + sub_size]) {
-                            keysigs.push(ks);
-                        }
-                    }
-                }
-                if !keysigs.is_empty() {
-                    score.keysigs.insert(obj.header.first_sub_obj, keysigs);
-                }
-            }
-
-            TIMESIG_TYPE => {
-                // Unpack ATIMESIG subobjects
-                let mut timesigs = Vec::new();
-                let n_entries = obj.header.n_entries as usize;
-                for i in 0..n_entries {
-                    let sub_idx = (obj.header.first_sub_obj as usize) + i;
-                    let offset = sub_idx * sub_size;
-                    if offset + sub_size <= sub_data.len() {
-                        if let Ok(ts) = unpack_atimesig_n105(&sub_data[offset..offset + sub_size]) {
-                            timesigs.push(ts);
-                        }
-                    }
-                }
-                if !timesigs.is_empty() {
-                    score.timesigs.insert(obj.header.first_sub_obj, timesigs);
-                }
-            }
-
-            RPTEND_TYPE => {
-                // Unpack ARPTEND subobjects (8 bytes each)
-                // Source: NObjTypes.h lines 142-147
-                let mut rptends = Vec::new();
-                let n_entries = obj.header.n_entries as usize;
-                for i in 0..n_entries {
-                    let sub_idx = (obj.header.first_sub_obj as usize) + i;
-                    let offset = sub_idx * sub_size;
-                    if offset + sub_size <= sub_data.len() {
-                        if let Ok(rptend) =
-                            unpack_arptend_n105(&sub_data[offset..offset + sub_size])
-                        {
-                            rptends.push(rptend);
-                        }
-                    }
-                }
-                if !rptends.is_empty() {
-                    score.rptend_subs.insert(obj.header.first_sub_obj, rptends);
-                }
-            }
-
-            PSMEAS_TYPE => {
-                // Unpack APSMEAS subobjects (8 bytes each, same layout as ARPTEND)
-                // Source: NObjTypesN105.h APSMEAS_5
-                let mut psmeas_items = Vec::new();
-                let n_entries = obj.header.n_entries as usize;
-                for i in 0..n_entries {
-                    let sub_idx = (obj.header.first_sub_obj as usize) + i;
-                    let offset = sub_idx * sub_size;
-                    if offset + sub_size <= sub_data.len() {
-                        if let Ok(psm) = unpack_apsmeas_n105(&sub_data[offset..offset + sub_size]) {
-                            psmeas_items.push(psm);
-                        }
-                    }
-                }
-                if !psmeas_items.is_empty() {
-                    score
-                        .psmeas_subs
-                        .insert(obj.header.first_sub_obj, psmeas_items);
-                }
-            }
-
-            BEAMSET_TYPE => {
-                // Unpack ANOTEBEAM subobjects
-                let mut notebeams = Vec::new();
-                let n_entries = obj.header.n_entries as usize;
-                for i in 0..n_entries {
-                    let sub_idx = (obj.header.first_sub_obj as usize) + i;
-                    let offset = sub_idx * sub_size;
-                    if offset + sub_size <= sub_data.len() {
-                        if let Ok(beam) =
-                            unpack_anotebeam_n105(&sub_data[offset..offset + sub_size])
-                        {
-                            notebeams.push(beam);
-                        }
-                    }
-                }
-                if !notebeams.is_empty() {
-                    score.notebeams.insert(obj.header.first_sub_obj, notebeams);
-                }
-            }
-
-            SLUR_TYPE => {
-                // Unpack ASLUR subobjects
-                let mut slurs = Vec::new();
-                let n_entries = obj.header.n_entries as usize;
-                for i in 0..n_entries {
-                    let sub_idx = (obj.header.first_sub_obj as usize) + i;
-                    let offset = sub_idx * sub_size;
-                    if offset + sub_size <= sub_data.len() {
-                        if let Ok(slur) = unpack_aslur_n105(&sub_data[offset..offset + sub_size]) {
-                            slurs.push(slur);
-                        }
-                    }
-                }
-                if !slurs.is_empty() {
-                    score.slurs.insert(obj.header.first_sub_obj, slurs);
-                }
-            }
-
-            TUPLET_TYPE => {
-                // Unpack ANOTETUPLE subobjects (4 bytes each: next + tpSync)
-                let mut notetuples = Vec::new();
-                let n_entries = obj.header.n_entries as usize;
-                for i in 0..n_entries {
-                    let sub_idx = (obj.header.first_sub_obj as usize) + i;
-                    let offset = sub_idx * sub_size;
-                    if offset + sub_size <= sub_data.len() {
-                        if let Ok(nt) = unpack_anotetuple_n105(&sub_data[offset..offset + sub_size])
-                        {
-                            notetuples.push(nt);
-                        }
-                    }
-                }
-                if !notetuples.is_empty() {
-                    score.tuplets.insert(obj.header.first_sub_obj, notetuples);
-                }
-            }
-
-            DYNAMIC_TYPE => {
-                // Unpack ADYNAMIC subobjects (14 bytes each)
-                // Source: NObjTypesN105.h lines 359-368
-                let mut dynamics = Vec::new();
-                let n_entries = obj.header.n_entries as usize;
-                for i in 0..n_entries {
-                    let sub_idx = (obj.header.first_sub_obj as usize) + i;
-                    let offset = sub_idx * sub_size;
-                    if offset + sub_size <= sub_data.len() {
-                        if let Ok(dyn_sub) =
-                            unpack_adynamic_n105(&sub_data[offset..offset + sub_size])
-                        {
-                            dynamics.push(dyn_sub);
-                        }
-                    }
-                }
-                if !dynamics.is_empty() {
-                    score.dynamics.insert(obj.header.first_sub_obj, dynamics);
-                }
-            }
-
+                Ok(staff)
+            }),
+            MEASURE_TYPE => keep(&mut score.measures, header, heap, unpack_ameasure_n105),
+            CLEF_TYPE => keep(&mut score.clefs, header, heap, unpack_aclef_n105),
+            KEYSIG_TYPE => keep(&mut score.keysigs, header, heap, unpack_akeysig_n105),
+            TIMESIG_TYPE => keep(&mut score.timesigs, header, heap, unpack_atimesig_n105),
+            RPTEND_TYPE => keep(&mut score.rptend_subs, header, heap, unpack_arptend_n105),
+            PSMEAS_TYPE => keep(&mut score.psmeas_subs, header, heap, unpack_apsmeas_n105),
+            BEAMSET_TYPE => keep(&mut score.notebeams, header, heap, unpack_anotebeam_n105),
+            SLUR_TYPE => keep(&mut score.slurs, header, heap, unpack_aslur_n105),
+            TUPLET_TYPE => keep(&mut score.tuplets, header, heap, unpack_anotetuple_n105),
+            DYNAMIC_TYPE => keep(&mut score.dynamics, header, heap, unpack_adynamic_n105),
+            OTTAVA_TYPE => keep(&mut score.ottavas, header, heap, unpack_anoteottava_n105),
+            CONNECT_TYPE => keep(&mut score.connects, header, heap, unpack_aconnect_n105),
             GRAPHIC_TYPE => {
-                // Unpack AGRAPHIC subobjects (6 bytes each: next + strOffset)
-                // Each GRAPHIC object has exactly 1 subobject.
-                // Source: NObjTypesN105.h lines 396-399
-                let mut graphics = Vec::new();
-                let n_entries = obj.header.n_entries as usize;
-                for i in 0..n_entries {
-                    let sub_idx = (obj.header.first_sub_obj as usize) + i;
-                    let offset = sub_idx * sub_size;
-                    if offset + sub_size <= sub_data.len() {
-                        if let Ok(gr) = unpack_agraphic_n105(&sub_data[offset..offset + sub_size]) {
-                            graphics.push(gr);
-                        }
-                    }
-                }
-                // Resolve string from string pool for the first (and usually only) subobject
-                if let Some(first_gr) = graphics.first() {
-                    if let Some(text) = reader_decode_string(&ngl.string_pool, first_gr.str_offset)
-                    {
-                        if !text.is_empty() {
-                            score.graphic_strings.insert(obj.header.first_sub_obj, text);
-                        }
-                    }
-                }
-                if !graphics.is_empty() {
-                    score.graphics.insert(obj.header.first_sub_obj, graphics);
+                keep(&mut score.graphics, header, heap, unpack_agraphic_n105);
+                // There is only one in each.
+                let first = score.graphics.get(&key).and_then(|g| g.first());
+                let text = first.and_then(|g| reader_decode_string(&ngl.string_pool, g.str_offset));
+                if let Some(text) = text.filter(|t| !t.is_empty()) {
+                    score.graphic_strings.insert(key, text);
                 }
             }
-
-            OTTAVA_TYPE => {
-                // Unpack ANOTEOTTAVA subobjects (4 bytes each: next + opSync)
-                // Source: NObjTypesN105.h lines 431-434
-                let mut noteottavas = Vec::new();
-                let n_entries = obj.header.n_entries as usize;
-                for i in 0..n_entries {
-                    let sub_idx = (obj.header.first_sub_obj as usize) + i;
-                    let offset = sub_idx * sub_size;
-                    if offset + sub_size <= sub_data.len() {
-                        if let Ok(no) =
-                            unpack_anoteottava_n105(&sub_data[offset..offset + sub_size])
-                        {
-                            noteottavas.push(no);
-                        }
-                    }
-                }
-                if !noteottavas.is_empty() {
-                    score.ottavas.insert(obj.header.first_sub_obj, noteottavas);
-                }
-            }
-
-            CONNECT_TYPE => {
-                // Unpack ACONNECT subobjects (12 bytes each)
-                // Source: NObjTypesN105.h lines 338-349
-                let mut connects = Vec::new();
-                let n_entries = obj.header.n_entries as usize;
-                for i in 0..n_entries {
-                    let sub_idx = (obj.header.first_sub_obj as usize) + i;
-                    let offset = sub_idx * sub_size;
-                    if offset + sub_size <= sub_data.len() {
-                        if let Ok(conn) = unpack_aconnect_n105(&sub_data[offset..offset + sub_size])
-                        {
-                            connects.push(conn);
-                        }
-                    }
-                }
-                if !connects.is_empty() {
-                    score.connects.insert(obj.header.first_sub_obj, connects);
-                }
-            }
-
-            _ => {
-                // Other subobject types not yet implemented
-            }
+            _ => {}
         }
     }
 
@@ -2332,7 +1722,43 @@ pub fn interpret_heap(ngl: &NglFile) -> Result<InterpretedScore, String> {
     if !ngl.segments.is_empty() {
         super::n106::set_segments(&mut score, ngl);
     }
+    check_list(&mut score)?;
     Ok(score)
+}
+
+/// Whether the symbols of the score follow each other from the header to the tail. Everything
+/// relies on that, and would go around forever if a damaged file had them in a circle. What
+/// comes before each is seen from that too, so it is put right.
+fn check_list(score: &mut InterpretedScore) -> Result<(), String> {
+    let broken = |at: Link| {
+        Err(format!(
+            "This file is damaged: nothing right comes after symbol {at}."
+        ))
+    };
+    let kind = |score: &InterpretedScore, l: Link| score.get(l).map(|o| o.header.obj_type as u8);
+    let mut at = match score.head_l {
+        NILINK => score.objects.first().map_or(NILINK, |o| o.index),
+        head => head,
+    };
+    if kind(score, at) != Some(HEADER_TYPE) {
+        return broken(at);
+    }
+    if let Some(o) = score.get_mut(at) {
+        o.header.left = NILINK;
+    }
+    for _ in 0..score.objects.len() {
+        let next = score.get(at).map_or(NILINK, |o| o.header.right);
+        let Some(o) = score.get_mut(next) else {
+            break;
+        };
+        o.header.left = at;
+        if o.header.obj_type as u8 == TAIL_TYPE {
+            o.header.right = NILINK;
+            return Ok(());
+        }
+        at = next;
+    }
+    broken(at)
 }
 
 // =============================================================================

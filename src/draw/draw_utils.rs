@@ -404,14 +404,6 @@ pub fn utf8_char_to_mac_roman(ch: char) -> Option<u8> {
     Some(0x80 + high as u8)
 }
 
-/// Map a UTF-8 character from a music font GRAPHIC's text to a SMuFL glyph.
-///
-/// This combines `utf8_char_to_mac_roman()` with `sonata_char_to_smufl()` to handle
-/// the full pipeline: NGL Mac Roman bytes → UTF-8 string → back to Mac Roman → SMuFL.
-pub fn utf8_music_char_to_smufl(ch: char) -> Option<u32> {
-    utf8_char_to_mac_roman(ch).and_then(sonata_char_to_smufl)
-}
-
 /// Map a Sonata font character code (Mac Roman byte) to its SMuFL codepoint.
 ///
 /// The Sonata font was the OG Nightingale music font. GRAPHIC text objects

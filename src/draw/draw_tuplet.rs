@@ -64,8 +64,8 @@ pub fn draw_tuplet(
     let last_width = std(sync_width_right(&widths, false) as i32);
     let left = staff_ctx.measure_left as i32;
     let top = staff_ctx.staff_top as i32;
-    let first_x = left + (first_sync.header.xd + tup.xd_first) as i32;
-    let last_x = left + (last_sync.header.xd + tup.xd_last) as i32 + last_width;
+    let first_x = left + first_sync.header.xd as i32 + tup.xd_first as i32;
+    let last_x = left + last_sync.header.xd as i32 + tup.xd_last as i32 + last_width;
     let (first_y, last_y) = (top + tup.yd_first as i32, top + tup.yd_last as i32);
     let (mid_x, mid_y) = ((first_x + last_x) / 2, (first_y + last_y) / 2);
 
@@ -125,7 +125,7 @@ pub fn draw_tuplet(
     // DrawPSTupletBracket. BRACKETUP and TUPLE_CUTOFFLEN are both half a space.
     let (first_y, last_y) = (first_y - std(4), last_y - std(4));
     let cutoff = |up: bool| if up { -std(4) } else { std(4) };
-    let thickness = (6 * line_space / 50) as f32;
+    let thickness = (6 * line_space as i32 / 50) as f32;
     let mut line = |x0: f32, y0: f32, x1: f32, y1: f32| {
         renderer.line(pt(x0), pt(y0), pt(x1), pt(y1), pt(thickness));
     };

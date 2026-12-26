@@ -5,11 +5,12 @@
 //!
 //! Reference: Nightingale/src/CFilesBoth/DrawObject.cp
 
+use crate::basic_types::Ddist;
 use crate::chord_frame::ChordFrame;
 use crate::context::{get_context_at, ContextState};
 use crate::music_font::{fit, numerals};
 use crate::ngl::interpret::{InterpretedObject, InterpretedScore};
-use crate::obj_types::PartInfo;
+use crate::obj_types::{Context, PartInfo};
 use crate::render::text_width::text_width;
 use crate::render::types::{ddist_to_render, BarLineType, MusicGlyph, Point, TextFont};
 use crate::render::MusicRenderer;
@@ -1588,6 +1589,49 @@ pub fn draw_slurs_from_endpoints(
     }
 }
 
+/// The staff that a symbol is on, if it is shown. Those on the page count as on the first.
+fn shown_staff(ctx: &ContextState, staffn: i8) -> Option<(i8, &Context)> {
+    let staffn = staffn.max(1);
+    let staff = ctx.get(staffn).filter(|c| c.visible)?;
+    Some((staffn, staff))
+}
+
+/// `LNSPACE`. A staff of one line has the space of its height, and before there is any it is
+/// that of the usual rastral size.
+fn space_of(staff: &Context) -> Ddist {
+    match staff.staff_height / (staff.staff_lines as Ddist - 1).max(1) {
+        space if space > 0 => space,
+        _ => 72,
+    }
+}
+
+/// The top of the measure. What is attached to the clef, say, comes before the first one.
+fn base_of(staff: &Context) -> Ddist {
+    match staff.measure_top {
+        0 => staff.staff_top,
+        top => top,
+    }
+}
+
+/// `GetGraphicOrTempoDrawInfo`: where on the page a graphic is. One that is attached to the page
+/// has its place there, and others go by what they are attached to, whose system isn't always
+/// the one that is being drawn.
+fn place_of_graphic(
+    score: &InterpretedScore,
+    obj: &InterpretedObject,
+    graphic: &crate::obj_types::Graphic,
+    staff: &Context,
+) -> (i32, i32) {
+    let (xd, yd) = (obj.header.xd as i32, obj.header.yd as i32);
+    if score.is_page_type(graphic.first_obj) {
+        return (xd, yd);
+    }
+    let left = score.staff_left_at(graphic.first_obj, graphic.ext_header.staffn.max(1));
+    let left = left.unwrap_or(staff.staff_left) as i32;
+    let x = left + graphic_rel_xd(score, graphic, graphic.first_obj) + xd;
+    (x, base_of(staff) as i32 + yd)
+}
+
 // =============================================================================
 // DYNAMIC rendering — port of DrawDYNAMIC (DrawObject.cp:1226-1324)
 // =============================================================================
@@ -1595,18 +1639,11 @@ pub fn draw_slurs_from_endpoints(
 /// SMuFL codepoints for dynamic text markings.
 /// Range U+E520..U+E54F (dynamics).
 /// Reference: SMuFL spec §4.52 "Dynamics"
-#[allow(dead_code)]
 mod dyn_glyphs {
     pub const DYNAMIC_PIANO: u32 = 0xE520;
-    pub const DYNAMIC_MEZZO: u32 = 0xE521;
     pub const DYNAMIC_FORTE: u32 = 0xE522;
-    pub const DYNAMIC_RINFORZANDO: u32 = 0xE523; // 'r' used in rf, rfz
-    pub const DYNAMIC_SFORZANDO: u32 = 0xE524; // 's' used in sf, sfz
-    pub const DYNAMIC_Z: u32 = 0xE525; // 'z' used in fz, sfz, rfz
 
     // Combined dynamics (single glyphs for common markings)
-    pub const DYNAMIC_PPPPPP: u32 = 0xE527;
-    pub const DYNAMIC_PPPPP: u32 = 0xE528;
     pub const DYNAMIC_PPPP: u32 = 0xE529;
     pub const DYNAMIC_PPP: u32 = 0xE52A;
     pub const DYNAMIC_PP: u32 = 0xE52B;
@@ -1615,8 +1652,6 @@ mod dyn_glyphs {
     pub const DYNAMIC_FF: u32 = 0xE52F;
     pub const DYNAMIC_FFF: u32 = 0xE530;
     pub const DYNAMIC_FFFF: u32 = 0xE531;
-    pub const DYNAMIC_FFFFF: u32 = 0xE532;
-    pub const DYNAMIC_FFFFFF: u32 = 0xE533;
     pub const DYNAMIC_FP: u32 = 0xE534;
     pub const DYNAMIC_FZ: u32 = 0xE535;
     pub const DYNAMIC_SF: u32 = 0xE536;
@@ -1841,36 +1876,12 @@ fn draw_arp_sign(
     use crate::obj_types::arpinfo;
     use crate::render::types::ddist_wide_to_render;
 
-    let staffn = if gfx.ext_header.staffn > 0 {
-        gfx.ext_header.staffn
-    } else {
-        1
-    };
-    let staff_ctx = match ctx.get(staffn) {
-        Some(c) => c,
-        None => return,
-    };
-    if !staff_ctx.visible {
+    let Some((_, staff_ctx)) = shown_staff(ctx, gfx.ext_header.staffn) else {
         return;
-    }
+    };
 
     // Compute position (same as other GRAPHIC types)
-    let y_base = if staff_ctx.measure_top != 0 {
-        staff_ctx.measure_top
-    } else {
-        staff_ctx.staff_top
-    };
-    let (xd, yd) = if score.is_page_type(gfx.first_obj) {
-        (obj.header.xd as i32, obj.header.yd as i32)
-    } else {
-        let anchor_staff_left = score
-            .staff_left_at(gfx.first_obj, staffn)
-            .unwrap_or(staff_ctx.staff_left);
-        let first_obj_sys_xd = graphic_rel_xd(score, gfx, gfx.first_obj);
-        let xd = anchor_staff_left as i32 + first_obj_sys_xd + obj.header.xd as i32;
-        let yd = y_base as i32 + obj.header.yd as i32;
-        (xd, yd)
-    };
+    let (xd, yd) = place_of_graphic(score, obj, gfx, staff_ctx);
 
     // Convert height from SHORTQD to DDIST
     // qd2d(qd, stfHt, lines) = (qd * stfHt) / (4 * (lines - 1))
@@ -1958,37 +1969,13 @@ fn draw_gr_draw(
 ) {
     use crate::render::types::ddist_wide_to_render;
 
-    let staffn = if gfx.ext_header.staffn > 0 {
-        gfx.ext_header.staffn
-    } else {
-        1
-    };
-    let staff_ctx = match ctx.get(staffn) {
-        Some(c) => c,
-        None => return,
-    };
-    if !staff_ctx.visible {
+    let Some((staffn, staff_ctx)) = shown_staff(ctx, gfx.ext_header.staffn) else {
         return;
-    }
+    };
 
     // Compute first endpoint (same logic as text graphics).
     // Reference: DrawUtils.cp GetGraphicOrTempoDrawInfo() lines 2424-2447
-    let y_base = if staff_ctx.measure_top != 0 {
-        staff_ctx.measure_top
-    } else {
-        staff_ctx.staff_top
-    };
-    let (xd1, yd1) = if score.is_page_type(gfx.first_obj) {
-        (obj.header.xd as i32, obj.header.yd as i32)
-    } else {
-        let anchor_staff_left = score
-            .staff_left_at(gfx.first_obj, staffn)
-            .unwrap_or(staff_ctx.staff_left);
-        let first_obj_sys_xd = graphic_rel_xd(score, gfx, gfx.first_obj);
-        let xd = anchor_staff_left as i32 + first_obj_sys_xd + obj.header.xd as i32;
-        let yd = y_base as i32 + obj.header.yd as i32;
-        (xd, yd)
-    };
+    let (xd1, yd1) = place_of_graphic(score, obj, gfx, staff_ctx);
 
     // Compute second endpoint.
     // Reference: DrawUtils.cp GetGRDrawLastDrawInfo() lines 2453-2476
@@ -2006,19 +1993,13 @@ fn draw_gr_draw(
         // graphic.xd is only for the first endpoint, like graphic.yd.
         let xd = last_staff_left as i32 + last_sys_xd + gfx.info as i32;
         // PageRelyd(lastObj) + info2 (no graphic.yd — that's only for the first endpoint)
-        let yd = y_base as i32 + gfx.info2 as i32;
+        let yd = base_of(staff_ctx) as i32 + gfx.info2 as i32;
         (xd, yd)
     };
 
     // Compute line thickness: gu_thickness is percent of interline space.
     // Reference: DrawObject.cp line 1745: dThick = (long)(lineLW*lnSpace) / 100L
-    let line_space = if staff_ctx.staff_lines > 1 && staff_ctx.staff_height > 0 {
-        staff_ctx.staff_height / (staff_ctx.staff_lines as i16 - 1)
-    } else if staff_ctx.staff_height > 0 {
-        staff_ctx.staff_height
-    } else {
-        72 // standard LNSPACE fallback
-    };
+    let line_space = space_of(staff_ctx);
     let d_thick = (gfx.gu_thickness as i32 * line_space as i32) / 100;
     let thickness = ddist_wide_to_render(d_thick).max(0.5); // Minimum 0.5pt visible line
 
@@ -2114,19 +2095,9 @@ pub fn draw_graphic(
 
     // Determine which staff context to use
     // NB: staffn can be 0 for page-relative graphics; use staff 1 as fallback
-    let staffn = if gfx.ext_header.staffn > 0 {
-        gfx.ext_header.staffn
-    } else {
-        1
-    };
-    let staff_ctx = match ctx.get(staffn) {
-        Some(c) => c,
-        None => return,
-    };
-
-    if !staff_ctx.visible {
+    let Some((_, staff_ctx)) = shown_staff(ctx, gfx.ext_header.staffn) else {
         return;
-    }
+    };
 
     // Compute X/Y position.
     // Two cases based on whether firstObj is a PAGE (page-relative) or not.
@@ -2140,30 +2111,7 @@ pub fn draw_graphic(
     //   xd = staff_left + SysRelxd(firstObj) + graphic.xd
     //   yd = measureTop + graphic.yd
     //   Reference: DSUtils.cp:312-320 (PageRelxd for GRAPHICtype)
-    let (xd, yd) = if score.is_page_type(gfx.first_obj) {
-        // Page-relative: only the GRAPHIC's own offsets, no staff/system positioning.
-        (obj.header.xd as i32, obj.header.yd as i32)
-    } else {
-        // Staff-relative: compute staff_left from the anchor's enclosing system/staff,
-        // NOT from the current ContextState (which may reflect a later system).
-        // Reference: DrawUtils.cp:2438-2447 (GetGraphicOrTempoDrawInfo, staff-relative path)
-        let anchor_staff_left = score
-            .staff_left_at(gfx.first_obj, staffn)
-            .unwrap_or(staff_ctx.staff_left);
-        let first_obj_sys_xd = graphic_rel_xd(score, gfx, gfx.first_obj);
-        let xd = anchor_staff_left as i32 + first_obj_sys_xd + obj.header.xd as i32;
-        // Use staff_top when measure_top is 0: GRAPHIC objects can appear before
-        // any MEASURE in the object list (e.g. title text attached to preamble clef),
-        // so measure_top may not yet be populated. Same pattern as draw_tempo.
-        // Reference: DrawUtils.cp:2438 GetGraphicOrTempoDrawInfo
-        let y_base = if staff_ctx.measure_top != 0 {
-            staff_ctx.measure_top
-        } else {
-            staff_ctx.staff_top
-        };
-        let yd = y_base as i32 + obj.header.yd as i32;
-        (xd, yd)
-    };
+    let (xd, yd) = place_of_graphic(score, obj, gfx, staff_ctx);
 
     let x = ddist_wide_to_render(xd);
     let y = ddist_wide_to_render(yd);
@@ -2174,13 +2122,7 @@ pub fn draw_graphic(
     // For page-relative GRAPHICs at the start of a system, staff_height might
     // be zero (context not yet populated). Fall back to the standard 5-line
     // staff spacing: 4 * STD_LINEHT * 2 = 72 DDIST (used by rastral 5).
-    let line_space = if staff_ctx.staff_lines > 1 && staff_ctx.staff_height > 0 {
-        staff_ctx.staff_height / (staff_ctx.staff_lines as i16 - 1)
-    } else if staff_ctx.staff_height > 0 {
-        staff_ctx.staff_height
-    } else {
-        72 // standard LNSPACE fallback (4 interline spaces at rastral 5 = 72 DDIST)
-    };
+    let line_space = space_of(staff_ctx);
 
     // Determine font from text style or GRAPHIC's own fields
     // Mac fontStyle bits: 0=normal, bit0=bold, bit1=italic, bit2=underline, etc.
@@ -2617,18 +2559,9 @@ pub fn draw_tempo(
     };
 
     // Staff context for positioning
-    let staffn = if tempo.ext_header.staffn > 0 {
-        tempo.ext_header.staffn
-    } else {
-        1
-    };
-    let staff_ctx = match ctx.get(staffn) {
-        Some(c) => c,
-        None => return,
-    };
-    if !staff_ctx.visible {
+    let Some((staffn, staff_ctx)) = shown_staff(ctx, tempo.ext_header.staffn) else {
         return;
-    }
+    };
 
     // Compute position — same two-case logic as draw_graphic.
     // Page-relative TEMPOs (firstObj is PAGE): absolute page coordinates.
@@ -2657,11 +2590,7 @@ pub fn draw_tempo(
     // Compute lineSpace for relative font size resolution (in DDIST)
     // lineSpace = staff_height / (staff_lines - 1)
     // Reference: defs.h LNSPACE macro
-    let line_space = if staff_ctx.staff_lines > 1 {
-        staff_ctx.staff_height / (staff_ctx.staff_lines as i16 - 1)
-    } else {
-        staff_ctx.staff_height
-    };
+    let line_space = space_of(staff_ctx);
 
     // Resolve text style from FONT_TM (index 8)
     let font = resolve_tempo_font(score, line_space);
@@ -2969,25 +2898,12 @@ pub fn draw_ending(
         _ => return,
     };
 
-    let staffn = if ending.ext_header.staffn > 0 {
-        ending.ext_header.staffn
-    } else {
-        1
-    };
-    let staff_ctx = match ctx.get(staffn) {
-        Some(c) => c,
-        None => return,
-    };
-    if !staff_ctx.visible {
+    let Some((staffn, staff_ctx)) = shown_staff(ctx, ending.ext_header.staffn) else {
         return;
-    }
+    };
 
     // Compute lineSpace (DDIST)
-    let ln_space = if staff_ctx.staff_lines > 1 {
-        staff_ctx.staff_height / (staff_ctx.staff_lines as i16 - 1)
-    } else {
-        staff_ctx.staff_height
-    };
+    let ln_space = space_of(staff_ctx);
 
     // ENDING_CUTOFFLEN = 2 * lnSpace
     // ENDING_THICK = 6 * lnSpace / 50
@@ -3089,25 +3005,12 @@ pub fn draw_ottava(
         _ => return,
     };
 
-    let staffn = if ottava.ext_header.staffn > 0 {
-        ottava.ext_header.staffn
-    } else {
-        1
-    };
-    let staff_ctx = match ctx.get(staffn) {
-        Some(c) => c,
-        None => return,
-    };
-    if !staff_ctx.visible {
+    let Some((staffn, staff_ctx)) = shown_staff(ctx, ottava.ext_header.staffn) else {
         return;
-    }
+    };
 
     // Compute lineSpace (DDIST)
-    let ln_space = if staff_ctx.staff_lines > 1 {
-        staff_ctx.staff_height / (staff_ctx.staff_lines as i16 - 1)
-    } else {
-        staff_ctx.staff_height
-    };
+    let ln_space = space_of(staff_ctx);
     let d_half_sp = ln_space / 2;
 
     // Get first/last sync positions from ANOTEOTTAVA subobjects

@@ -45,7 +45,7 @@ const MANY_BEATS: i32 = 2000;
 #[derive(Debug, Clone, Copy)]
 struct Choices {
     metronome: bool,
-    split: bool,
+    pub(super) split: bool,
     split_point: i32,
     quantum: Quantum,
     beam: bool,
@@ -73,7 +73,7 @@ pub(super) struct Take {
     before: Link,
     target: Target,
     /// The other staff of the part, and the lowest key for the upper one
-    split: Option<(i8, u8)>,
+    pub(super) split: Option<(i8, u8)>,
     /// Semitones from what is written to what is played
     transpose: i16,
     /// When the insertion point is, in ticks from the start of the score

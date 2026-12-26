@@ -38,7 +38,7 @@ pub fn ledger_lines_for_note(yd: i16, staff_height: i16) -> Vec<i16> {
 
     // Convert yd to half-lines (assuming 5-line staff, staff_height = 8 half-lines)
     // half_ln = yd * 8 / staff_height
-    let half_ln = (yd * 8) / staff_height;
+    let half_ln = (yd as i32 * 8 / (staff_height as i32).max(1)) as i16;
 
     // Above staff: half_ln < 0
     if half_ln < 0 {
@@ -146,7 +146,14 @@ pub fn draw_sync(
                     } else if l_dur < WHOLEMR_L_DUR {
                         // OG has no modifiers and dots with these.
                         let top = ddist_to_render(note_ctx.staff_top);
-                        draw_multibar_rest(-l_dur, note_x, note_y, top, lnspace, renderer);
+                        draw_multibar_rest(
+                            l_dur.saturating_neg(),
+                            note_x,
+                            note_y,
+                            top,
+                            lnspace,
+                            renderer,
+                        );
                         if color != Color::BLACK {
                             renderer.set_color(Color::BLACK);
                         }

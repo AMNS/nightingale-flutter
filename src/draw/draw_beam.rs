@@ -55,7 +55,7 @@ pub(crate) fn analyze(subs: &[ANoteBeam], stems_up: &[bool]) -> Stacking {
     };
 
     let mut starts: Vec<i32> = subs.iter().map(|s| (s.startend as i32).max(0)).collect();
-    let mut ends: Vec<i32> = subs.iter().map(|s| (-s.startend as i32).max(0)).collect();
+    let mut ends: Vec<i32> = subs.iter().map(|s| (-(s.startend as i32)).max(0)).collect();
     starts[0] -= primary;
     ends[last] -= primary;
 

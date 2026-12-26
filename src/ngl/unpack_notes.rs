@@ -1,5 +1,6 @@
 //! N105 note-related subobject unpackers: ANOTE, ANOTEBEAM, ANOTETUPLE.
 
+use super::needs;
 use crate::basic_types::ShortQd;
 use crate::obj_types::{ANote, ANoteBeam, ANoteTuple};
 
@@ -19,9 +20,7 @@ use super::unpack_headers::unpack_subobj_header_n105;
 /// - Byte 25 bits 7-3: headShape (5 bits), xmovedots (3 bits)
 /// - Byte 28: slurredL (2), slurredR (2), inTuplet, inOttava, small, tempFlag
 pub fn unpack_anote_n105(data: &[u8]) -> Result<ANote, String> {
-    if data.len() < 30 {
-        return Err(format!("ANOTE too short: {} bytes", data.len()));
-    }
+    needs(data, 30, "ANOTE")?;
 
     let header = unpack_subobj_header_n105(data)?;
 
@@ -144,9 +143,7 @@ pub fn unpack_anote_n105(data: &[u8]) -> Result<ANote, String> {
 /// Bits 3-0:    filler
 /// ```
 pub fn unpack_anotebeam_n105(data: &[u8]) -> Result<ANoteBeam, String> {
-    if data.len() < 6 {
-        return Err(format!("ANOTEBEAM too short: {} bytes", data.len()));
-    }
+    needs(data, 6, "ANOTEBEAM")?;
 
     let next = u16::from_be_bytes([data[0], data[1]]);
     let bp_sync = u16::from_be_bytes([data[2], data[3]]);
@@ -172,9 +169,7 @@ pub fn unpack_anotebeam_n105(data: &[u8]) -> Result<ANoteBeam, String> {
 ///   0-1  next (LINK, u16 big-endian)
 ///   2-3  tpSync (LINK, u16 big-endian)
 pub fn unpack_anotetuple_n105(data: &[u8]) -> Result<ANoteTuple, String> {
-    if data.len() < 4 {
-        return Err(format!("ANOTETUPLE_5 data too short: {} bytes", data.len()));
-    }
+    needs(data, 4, "ANOTETUPLE_5")?;
     let next = u16::from_be_bytes([data[0], data[1]]);
     let tp_sync = u16::from_be_bytes([data[2], data[3]]);
     Ok(ANoteTuple { next, tp_sync })

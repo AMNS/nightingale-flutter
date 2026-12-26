@@ -1,5 +1,6 @@
 // The questions asked before entering text. No Rust bridge calls.
 
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:nightingale/src/rust/api/editor.dart';
@@ -147,5 +148,125 @@ void main() {
       () => ok(tester),
     );
     expect(mark, 'B');
+  });
+
+  testWidgets('a text has a font, a size and rare characters', (tester) async {
+    Future<void> choose(String menu, String item) async {
+      await tester.tap(find.byKey(ValueKey(menu)));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(item).last);
+      await tester.pumpAndSettle();
+    }
+
+    Future<TextChoice?> ask(BuildContext c) => askText(
+      c,
+      styles: const [style],
+      fonts: const ['Times', 'Verdana'],
+      last: style,
+    );
+    final text = await answer(tester, ask, () async {
+      await tester.enterText(find.byType(TextField), 'a');
+      await choose('font', 'Times');
+      await choose('size', '6 points');
+      for (final name in ['Bold', 'Lyric', 'Box', 'Expanded']) {
+        await tester.tap(find.byKey(ValueKey(name)));
+        await tester.pump();
+      }
+      // The first there is, and none
+      for (final wanted in [find.text('!'), find.text('Cancel')]) {
+        await tester.tap(find.text('Choose Char…'));
+        await tester.pumpAndSettle();
+        final list = find.byType(AlertDialog).last;
+        await tester.tap(find.descendant(of: list, matching: wanted));
+        await tester.pumpAndSettle();
+      }
+      await ok(tester);
+    });
+    expect(text!.text, 'a!');
+    expect(text.expanded, isTrue);
+    final s = text.style;
+    expect((s.style, s.font, s.relative, s.size), (0, 'Times', false, 6));
+    expect((s.bold, s.italic, s.lyric, s.boxed), (true, false, false, true));
+
+    // Back to a style of the score, by way of none
+    final again = await answer(tester, ask, () async {
+      await tester.enterText(find.byType(TextField), 'b');
+      await choose('style', 'This item only');
+      await choose('style', 'Regular 1');
+      await ok(tester);
+    });
+    expect(again?.style, style);
+  });
+
+  testWidgets('Enter is OK, once there is something', (tester) async {
+    Future<T?> enter<T>(
+      Future<T?> Function(BuildContext) ask,
+      Finder field,
+    ) => answer(tester, ask, () async {
+      await tester.enterText(field, '');
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pumpAndSettle();
+      expect(find.byType(AlertDialog), findsOneWidget);
+      await tester.enterText(field, 'A');
+      await tester.pump();
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+    });
+    final mark = await enter(
+      (c) => askRehearsalMark(c, 'B'),
+      find.byType(TextField),
+    );
+    expect(mark, 'A');
+    final chord = await enter(
+      (c) => askChordSymbol(c, parentheses: false),
+      find.byType(TextField).first,
+    );
+    expect(chord?.text, startsWith('A'));
+  });
+
+  testWidgets('a tempo mark for dotted eighths', (tester) async {
+    const last = TempoDto(
+      text: '',
+      metronome: '100',
+      beat: 4,
+      dotted: false,
+      useMm: true,
+      showMm: true,
+      expanded: false,
+    );
+    final tempo = await answer(tester, (c) => askTempo(c, last), () async {
+      await tester.tap(find.byKey(const ValueKey('beat')));
+      await tester.pumpAndSettle();
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pumpAndSettle();
+      for (final name in ['Dotted', 'Show the metronome mark', 'Expanded']) {
+        await tester.tap(find.byKey(ValueKey(name)));
+        await tester.pump();
+      }
+      await tester.enterText(find.byKey(const ValueKey('metronome')), '66');
+      await tester.pump();
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+    });
+    expect(tempo!.beat, isNot(4));
+    expect((tempo.metronome, tempo.dotted, tempo.showMm, tempo.expanded), ('66', true, false, true));
+  });
+
+  testWidgets('an ending has a label', (tester) async {
+    final ending = await answer(
+      tester,
+      (c) => askEnding(
+        c,
+        labels: const ['', '1.', '2.'],
+        last: (label: 1, closedLeft: true, closedRight: true),
+      ),
+      () async {
+        await tester.tap(find.byKey(const ValueKey('label')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('2.').last);
+        await tester.pumpAndSettle();
+        await ok(tester);
+      },
+    );
+    expect(ending?.label, 2);
   });
 }

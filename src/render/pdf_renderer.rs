@@ -41,7 +41,6 @@ use crate::music_font::{self, Kind};
 struct GraphicsState {
     stroke_color: Color,
     fill_color: Color,
-    line_width: f32,
     /// Cumulative translation (simplified affine: translate only for now)
     translate_x: f32,
     translate_y: f32,
@@ -59,7 +58,6 @@ impl Default for GraphicsState {
         Self {
             stroke_color: Color::BLACK,
             fill_color: Color::BLACK,
-            line_width: 1.0,
             translate_x: 0.0,
             translate_y: 0.0,
             scale_x: 1.0,
@@ -205,8 +203,6 @@ pub struct PdfRenderer {
     page_height: f32,
     /// Current graphics state
     state: GraphicsState,
-    /// State stack for save/restore
-    state_stack: Vec<GraphicsState>,
     /// Music font size (points)
     music_size: f32,
     /// Whether we're inside a page
@@ -249,7 +245,6 @@ impl PdfRenderer {
             page_width,
             page_height,
             state: GraphicsState::default(),
-            state_stack: Vec::new(),
             music_size: 24.0, // Default music font size
             in_page: true,
             page_has_content: false,
@@ -528,19 +523,6 @@ impl PdfRenderer {
         let c = self.state.fill_color;
         self.content.set_fill_rgb(c.r, c.g, c.b);
     }
-
-    /// Draw a filled rectangle (no stroke) — helper used by many primitives
-    #[allow(dead_code)]
-    fn fill_rect(&mut self, x: f32, y: f32, width: f32, height: f32) {
-        self.sync_fill_color();
-        self.content.rect(
-            self.tx(x),
-            self.ty(y),
-            width * self.state.scale_x,
-            height * self.state.scale_y,
-        );
-        self.content.fill_nonzero();
-    }
 }
 
 impl MusicRenderer for PdfRenderer {
@@ -557,22 +539,6 @@ impl MusicRenderer for PdfRenderer {
         self.content.move_to(self.tx(x0), self.ty(y0));
         self.content.line_to(self.tx(x1), self.ty(y1));
         self.content.stroke();
-    }
-
-    /// Draw a line with vertical thickening (for beams).
-    /// The width extends vertically regardless of line angle.
-    /// Implemented as a filled parallelogram.
-    /// Reference: PS_Stdio.cp, PS_LineVT(), line 1358
-    fn line_vertical_thick(&mut self, x0: f32, y0: f32, x1: f32, y1: f32, width: f32) {
-        let half_w = width / 2.0;
-        self.sync_fill_color();
-        // Four corners of parallelogram with vertical thickening
-        self.content.move_to(self.tx(x0), self.ty(y0 - half_w));
-        self.content.line_to(self.tx(x1), self.ty(y1 - half_w));
-        self.content.line_to(self.tx(x1), self.ty(y1 + half_w));
-        self.content.line_to(self.tx(x0), self.ty(y0 + half_w));
-        self.content.close_path();
-        self.content.fill_nonzero();
     }
 
     /// Draw a line with horizontal thickening.
@@ -600,20 +566,6 @@ impl MusicRenderer for PdfRenderer {
         self.content.line_to(self.tx(x1), self.ty(y));
         self.content.stroke();
         // Reset dash pattern to solid
-        self.content.set_dash_pattern([], 0.0);
-    }
-
-    /// Draw a vertical dashed line.
-    /// Reference: PS_Stdio.cp, PS_VDashedLine(), line 1404
-    fn vdashed_line(&mut self, x: f32, y0: f32, y1: f32, width: f32, dash_len: f32) {
-        self.sync_stroke_color();
-        self.content.set_line_width(width * self.state.scale_x);
-        let scaled_dash = dash_len * self.state.scale_x;
-        self.content
-            .set_dash_pattern([scaled_dash, scaled_dash], 0.0);
-        self.content.move_to(self.tx(x), self.ty(y0));
-        self.content.line_to(self.tx(x), self.ty(y1));
-        self.content.stroke();
         self.content.set_dash_pattern([], 0.0);
     }
 
@@ -799,14 +751,6 @@ impl MusicRenderer for PdfRenderer {
         self.content
             .line_to(self.tx(x_center + half_width), self.ty(height_y));
         self.content.stroke();
-    }
-
-    /// Draw repeat dots (trait method — delegates to draw_repeat_dots).
-    /// Reference: PS_Stdio.cp, PS_Repeat(), line 1521
-    fn repeat_dots(&mut self, top_y: f32, bottom_y: f32, x: f32) {
-        // Use default line_space based on staff height (4 lines → 3 spaces)
-        let line_space = (bottom_y - top_y) / 4.0;
-        self.draw_repeat_dots(top_y, bottom_y, x, line_space);
     }
 
     // ================== Musical Elements (5 methods) ==================
@@ -1142,16 +1086,6 @@ impl MusicRenderer for PdfRenderer {
         self.content.fill_nonzero();
     }
 
-    /// Draw a string of music characters.
-    /// Reference: PS_Stdio.cp, PS_MusString(), line 1897
-    fn music_string(&mut self, x: f32, y: f32, glyphs: &[MusicGlyph], size_percent: f32) {
-        // Draw each glyph with horizontal spacing
-        let spacing = self.music_size * 0.6; // Approximate glyph advance
-        for (i, glyph) in glyphs.iter().enumerate() {
-            self.music_char(x + i as f32 * spacing, y, *glyph, size_percent);
-        }
-    }
-
     /// Draw a text string.
     /// Reference: PS_Stdio.cp, PS_FontString(), line 1855
     fn text_string(&mut self, x: f32, y: f32, text: &str, font: &TextFont) {
@@ -1194,24 +1128,7 @@ impl MusicRenderer for PdfRenderer {
         self.content.end_text();
     }
 
-    /// Draw a music colon (two stacked dots for repeat signs).
-    /// Reference: PS_Stdio.cp, PS_MusColon(), line 1909
-    fn music_colon(&mut self, x: f32, y: f32, _size_percent: f32, line_space: f32) {
-        let dot_radius = 1.2;
-        self.sync_fill_color();
-        // Upper dot
-        self.draw_circle(x, y - line_space * 0.5, dot_radius);
-        // Lower dot
-        self.draw_circle(x, y + line_space * 0.5, dot_radius);
-    }
-
     // ================== Configuration (4 methods) ==================
-
-    /// Set the default line width.
-    /// Reference: PS_Stdio.cp, PS_SetLineWidth(), line 1335
-    fn set_line_width(&mut self, width: f32) {
-        self.state.line_width = width;
-    }
 
     /// Set specific line widths for different musical elements.
     /// Reference: PS_Stdio.cp, PS_SetWidths(), line 1323
@@ -1276,28 +1193,6 @@ impl MusicRenderer for PdfRenderer {
     }
 
     // ================== State Management (5 methods) ==================
-
-    /// Push current graphics state.
-    fn save_state(&mut self) {
-        self.content.save_state();
-        self.state_stack.push(self.state.clone());
-    }
-
-    /// Pop graphics state.
-    fn restore_state(&mut self) {
-        self.content.restore_state();
-        if let Some(state) = self.state_stack.pop() {
-            self.state = state;
-        }
-    }
-
-    /// Apply translation.
-    fn translate(&mut self, dx: f32, dy: f32) {
-        self.state.translate_x += dx;
-        self.state.translate_y += dy;
-        // Note: We apply translation manually via tx()/ty() rather than
-        // using PDF's cm operator, to keep coordinate tracking simple.
-    }
 
     /// Apply scale.
     fn scale(&mut self, sx: f32, sy: f32) {
@@ -1513,31 +1408,6 @@ mod tests {
             Point { x: 180.0, y: 100.0 },
             false,
         );
-        let pdf_bytes = r.finish();
-        assert!(pdf_bytes.starts_with(b"%PDF-"));
-    }
-
-    #[test]
-    fn test_pdf_renderer_state_management() {
-        let mut r = PdfRenderer::new(200.0, 200.0);
-        r.set_color(Color {
-            r: 1.0,
-            g: 0.0,
-            b: 0.0,
-            a: 1.0,
-        });
-        r.save_state();
-        r.set_color(Color {
-            r: 0.0,
-            g: 1.0,
-            b: 0.0,
-            a: 1.0,
-        });
-        r.line(10.0, 10.0, 190.0, 10.0, 1.0);
-        r.restore_state();
-        // Should be back to red
-        assert_eq!(r.state.stroke_color.r, 1.0);
-        assert_eq!(r.state.stroke_color.g, 0.0);
         let pdf_bytes = r.finish();
         assert!(pdf_bytes.starts_with(b"%PDF-"));
     }

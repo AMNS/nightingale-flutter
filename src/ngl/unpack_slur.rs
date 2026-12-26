@@ -1,5 +1,6 @@
 //! N105 slur subobject unpacker: ASLUR.
 
+use super::needs;
 use crate::basic_types::{DPoint, Point, Rect};
 use crate::obj_types::ASlur;
 
@@ -39,9 +40,7 @@ use crate::obj_types::ASlur;
 /// (e.g., h=82..250, v=225 for capital_regiment_march.ngl), while offset 29
 /// yields garbage values like -19456.
 pub fn unpack_aslur_n105(data: &[u8]) -> Result<ASlur, String> {
-    if data.len() < 42 {
-        return Err(format!("ASLUR too short: {} bytes", data.len()));
-    }
+    needs(data, 42, "ASLUR")?;
 
     let next = u16::from_be_bytes([data[0], data[1]]);
 

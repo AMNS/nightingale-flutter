@@ -289,3 +289,75 @@ fn info() {
     );
     assert_eq!(grid(&[(0, 100, 60), (101, 100, 62)]), "(none)");
 }
+
+/// Events of a track that the notes are not in, or that few files have
+#[test]
+fn rare_events() {
+    let file = |format: u8, tracks: &[&[u8]]| {
+        let mut all = b"MThd\0\0\0\x06\0".to_vec();
+        all.extend([format, 0, tracks.len() as u8, 1, 0xE0]);
+        for t in tracks {
+            all.extend(b"MTrk");
+            all.extend((t.len() as u32).to_be_bytes());
+            all.extend(*t);
+        }
+        all
+    };
+    assert!(is_midi(&file(1, &[])) && !is_midi(b"RIFF"));
+    let error = |bytes: &[u8]| MidiFile::read(bytes).err().unwrap();
+    assert!(error(&file(2, &[])).contains("separate patterns"));
+    assert!(error(&file(1, &[])).contains("no notes"));
+    assert!(error(b"MThd\0\0\0\x06\0\x01\0\x01\xE7\x28").contains("frames of film"));
+
+    // A name, for two channels
+    let first: &[u8] = &[
+        &[0, 0xFF, 3, 3][..],
+        b"Duo",
+        // System exclusive, and then pressure, a bent pitch, volume, pan and a program
+        &[0, 0xF0, 2, 1, 0xF7, 0, 0xD0, 9, 0, 0xE0, 1, 2],
+        &[0, 0xB0, 7, 100, 0, 10, 30, 0, 0xC0, 40],
+        &[0, 0x90, 60, 80, 0, 0x91, 67, 80],
+        // Pressed again without being let go
+        &[0x83, 0x60, 0x90, 60, 80, 0x83, 0x60, 0x91, 67, 0],
+        &[0, 0xFF, 0x2F, 0],
+    ]
+    .concat();
+    // One that ends inside of system exclusive, and one with nothing it could go on with
+    let cut: &[u8] = &[0, 0x90, 60, 80, 0, 0xF0, 100, 1];
+    let bad: &[u8] = &[0, 0x90, 60, 80, 10, 0x80, 60, 0, 0, 0xFF, 1, 0, 0, 5];
+    let file = MidiFile::read(&file(1, &[first, &[0, 0xFF, 0x2F, 0], cut, bad])).unwrap();
+    let names: Vec<&str> = file.tracks.iter().map(|t| t.name.as_str()).collect();
+    assert_eq!(names, ["Duo 1", "Duo 2", "", ""]);
+    let lengths: Vec<Vec<f64>> = file
+        .tracks
+        .iter()
+        .map(|t| t.notes.iter().map(|n| n.end - n.start).collect())
+        .collect();
+    assert_eq!(lengths[..2], [vec![480.0, 480.0], vec![960.0]]);
+    assert_eq!(file.tracks[0].controls, [(0.0, Control::Pan(30))]);
+    assert_eq!(file.tracks[0].program, Some(40));
+    let info = file.info();
+    assert!(info[3].starts_with("2\t0\t\t"), "{info:?}");
+}
+
+/// Lengths that no one note has are tied, in triplets and compound meters too.
+#[test]
+fn odd_lengths() {
+    // Five sixths of a beat, and a sixth, in triplets of eighths
+    let both = written(&transcribe(&midi(&[(0, 80, 62), (80, 400, 60)], &[]), 16));
+    assert!(both.starts_with("[6 62:6 60:4( 60:6 "), "{both}");
+    // 6/8: a note of five eighths, and one from the second to the fifth
+    let meter = [(0, 6, 3)];
+    let five = written(&transcribe(
+        &midi(&[(0, 1200, 60), (1200, 240, 62)], &meter),
+        16,
+    ));
+    assert!(five.starts_with("60:4.( 60:4 62:5"), "{five}");
+    let middle = written(&transcribe(&midi(&[(240, 960, 60)], &meter), 16));
+    assert_eq!(middle.matches("60:").count(), 2, "{middle}");
+    let short = written(&transcribe(
+        &midi(&[(0, 600, 60), (600, 840, 62)], &meter),
+        16,
+    ));
+    assert!(short.matches("60:").count() == 2, "{short}");
+}

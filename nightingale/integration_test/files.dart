@@ -37,3 +37,7 @@ Future<String> fixture(String name) async {
   putFile(path: path, data: Uint8List.sublistView(data));
   return path;
 }
+
+/// Whether there should be sound, and Poppler's programs, as in GitHub's Actions
+final bool devicesExpected =
+    !kIsWeb && Platform.environment['EXPECT_DEVICES'] == '1';

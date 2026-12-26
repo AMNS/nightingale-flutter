@@ -96,4 +96,48 @@ void main() {
     );
     expect(slashes, 3);
   });
+
+  testWidgets('a meter with only its top number, to the limits', (tester) async {
+    const last = (kind: 1, numerator: 98, denominator: 32, allStaves: true);
+    final choice = await answer(tester, (c) => askTimeSig(c, last), () async {
+      for (final name in ['numerator-up', 'numerator-up', 'denominator-up', 'denominator-up']) {
+        await tester.tap(find.byKey(ValueKey(name)));
+        await tester.pump();
+      }
+      expect(find.text('99/64'), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('denominator-down')));
+      await tester.pump();
+      await tester.tap(find.text('Top number only'));
+      await tester.pump();
+      await tester.tap(find.text('On this staff'));
+      await tester.pump();
+      await tester.tap(find.text('OK'));
+    });
+    expect(choice, (kind: 4, numerator: 99, denominator: 32, allStaves: false));
+  });
+
+  testWidgets('Enter answers with what is there', (tester) async {
+    Future<T?> enter<T>(Future<T?> Function(BuildContext) ask) => answer(
+      tester,
+      ask,
+      () => tester.sendKeyEvent(LogicalKeyboardKey.enter),
+    );
+    expect(
+      await enter((c) => askBarline(c, barline: false)),
+      (barline: false, always: false),
+    );
+    expect(await enter((c) => askSlashes(c, 5)), 5);
+  });
+
+  testWidgets('slashes are typed, or found with the arrows', (tester) async {
+    final typed = await answer(tester, (c) => askSlashes(c, 2), () async {
+      await tester.sendKeyEvent(LogicalKeyboardKey.digit4, character: '4');
+      // There aren't as many as this.
+      await tester.sendKeyEvent(LogicalKeyboardKey.digit9, character: '9');
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp);
+      await tester.pump();
+      await tester.tap(find.text('OK'));
+    });
+    expect(typed, 5);
+  });
 }

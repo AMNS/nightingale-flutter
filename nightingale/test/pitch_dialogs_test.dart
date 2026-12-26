@@ -1,6 +1,7 @@
 // The questions asked before transposing, and about redundant accidentals. No Rust bridge
 // calls.
 
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:nightingale/pitch_dialogs.dart';
@@ -95,5 +96,51 @@ void main() {
       await answer(tester, askAddRedundant, () => tester.tap(find.text('Cancel'))),
       isNull,
     );
+  });
+
+  testWidgets('the arrow keys change one menu, then the other', (tester) async {
+    Future<TransposeChoice?> with_(
+      List<LogicalKeyboardKey> keys, {
+      required bool diatonic,
+    }) => answer(
+      tester,
+      (c) => askTranspose(
+        c,
+        diatonic: diatonic,
+        last: const TransposeChoice(interval: 2),
+      ),
+      () async {
+        for (final key in keys) {
+          await tester.sendKeyEvent(key);
+          await tester.pump();
+        }
+        await tester.tap(find.text('OK'));
+      },
+    );
+    const down = LogicalKeyboardKey.arrowDown;
+    const up = LogicalKeyboardKey.arrowUp;
+    // The first only says which.
+    final first = await with_([down, down, up, up], diatonic: true);
+    expect(first!.interval, 1);
+    final last = await with_([LogicalKeyboardKey.arrowLeft, ...List.filled(20, down)], diatonic: false);
+    expect((last!.interval, last.octaves > 0), (2, true));
+    final least = await with_([LogicalKeyboardKey.arrowRight, up, up, up], diatonic: false);
+    expect(least!.interval, 0);
+  });
+
+  testWidgets('a menu of octaves', (tester) async {
+    final choice = await answer(
+      tester,
+      (c) => askTranspose(c, diatonic: false, last: const TransposeChoice(interval: 1)),
+      () async {
+        await tester.tap(find.byKey(const ValueKey('octaves')));
+        await tester.pumpAndSettle();
+        await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+        await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('OK'));
+      },
+    );
+    expect(choice!.interval, 1);
   });
 }

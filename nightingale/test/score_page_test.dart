@@ -118,4 +118,50 @@ void main() {
       expect((seen - const Offset(50, 50)).distance, lessThan(1));
     });
   });
+
+  testWidgets('where a note would go, with its accidental', (tester) async {
+    Future<int> dark(EntryMark mark) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Align(
+            alignment: Alignment.topLeft,
+            child: RepaintBoundary(
+              key: const ValueKey('boundary'),
+              child: ScorePage(
+                image: null,
+                pageSize: _pageSize,
+                zoom: 2,
+                mark: mark,
+                lines: const [Offset(100, 80), Offset(110, 80)],
+                handles: const [Offset(100, 90)],
+              ),
+            ),
+          ),
+        ),
+      );
+      final page = tester.renderObject<RenderRepaintBoundary>(
+        find.byKey(const ValueKey('boundary')),
+      );
+      final bytes = (await (await page.toImage()).toByteData())!;
+      var count = 0;
+      for (var i = 0; i < bytes.lengthInBytes; i += 4) {
+        if (bytes.getUint8(i) < 100) count++;
+      }
+      return count;
+    }
+
+    EntryMark mark(int accidental) => EntryMark(
+      bar: const Rect.fromLTRB(30, 20, 40, 22),
+      ledgerLines: const [16, 12],
+      ledgerLength: 14,
+      staffMiddle: 40,
+      accidental: accidental,
+    );
+    await tester.runAsync(() async {
+      final plain = await dark(mark(0));
+      expect(plain, greaterThan(80));
+      // The box around it alone is 14 by 19.
+      expect(await dark(mark(4)), greaterThan(plain + 50));
+    });
+  });
 }

@@ -5,6 +5,7 @@ use midir::{Ignore, MidiInput, MidiInputConnection};
 use nightingale_core::edit::record::{key_event, KeyEvent};
 use nightingale_core::midi::player::Request;
 use nightingale_core::prefs;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Instant;
 
@@ -21,8 +22,36 @@ struct Keyboards {
 
 static KEYBOARDS: Mutex<Option<Keyboards>> = Mutex::new(None);
 
+/// Whether there is one that only `pretend` plays
+static PRETENDED: AtomicBool = AtomicBool::new(false);
+
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+fn hear(message: &[u8], since: Instant, messages: &Mutex<Messages>) {
+    let Some(event) = key_event(message) else {
+        return;
+    };
+    let now = since.elapsed().as_secs_f64() * 1000.0;
+    lock(messages).push((now, message.to_vec()));
+    if prefs::with(|p| p.recording.thru) {
+        audio::request(match event {
+            KeyEvent::Down(k) => Request::Thru(k.number, Some(k.velocity)),
+            KeyEvent::Up(key) => Request::Thru(key, None),
+        });
+    }
+}
+
+/// For tests, on computers without a MIDI keyboard: from now on there is one, and it sends this.
+pub fn pretend(message: &[u8]) {
+    PRETENDED.store(true, Ordering::Relaxed);
+    let open = lock(&KEYBOARDS);
+    let since = open.as_ref().map(|k| (k.since, k.messages.clone()));
+    drop(open);
+    if let Some((since, messages)) = since {
+        hear(message, since, &messages);
+    }
 }
 
 /// Listen to all keyboards that are connected.
@@ -30,10 +59,27 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 /// OG has the user choose one. On a Mac this must be called on the main thread, or it will
 /// not hear of a keyboard that is plugged in later.
 pub fn open() -> Result<(), String> {
-    let failed = |e: String| format!("Nightingale can't record from MIDI: {e}.");
     close();
     let since = Instant::now();
     let messages = Arc::new(Mutex::new(Messages::new()));
+    let open = match connect(since, &messages) {
+        Err(_) if PRETENDED.load(Ordering::Relaxed) => Vec::new(),
+        connected => connected?,
+    };
+    *lock(&KEYBOARDS) = Some(Keyboards {
+        _open: open,
+        since,
+        messages,
+    });
+    Ok(())
+}
+
+/// Returns why, if there is none.
+fn connect(
+    since: Instant,
+    messages: &Arc<Mutex<Messages>>,
+) -> Result<Vec<MidiInputConnection<()>>, String> {
+    let failed = |e: String| format!("Nightingale can't record from MIDI: {e}.");
     let ports = MidiInput::new(NAME).map_err(|e| failed(e.to_string()))?;
     let (mut opened, mut problem) = (Vec::new(), None);
     for port in ports.ports() {
@@ -45,38 +91,20 @@ pub fn open() -> Result<(), String> {
         let mut input = MidiInput::new(NAME).map_err(|e| failed(e.to_string()))?;
         input.ignore(Ignore::All);
         let messages = messages.clone();
-        let heard = move |_: u64, message: &[u8], _: &mut ()| {
-            let Some(event) = key_event(message) else {
-                return;
-            };
-            let now = since.elapsed().as_secs_f64() * 1000.0;
-            lock(&messages).push((now, message.to_vec()));
-            if prefs::with(|p| p.recording.thru) {
-                audio::request(match event {
-                    KeyEvent::Down(k) => Request::Thru(k.number, Some(k.velocity)),
-                    KeyEvent::Up(key) => Request::Thru(key, None),
-                });
-            }
-        };
+        let heard = move |_: u64, message: &[u8], _: &mut ()| hear(message, since, &messages);
         match input.connect(&port, NAME, heard, ()) {
             Ok(connection) => opened.push(connection),
             Err(e) => problem = Some(e.to_string()),
         }
     }
-    if opened.is_empty() {
-        return Err(match problem {
-            Some(e) => failed(e),
-            None => "There is no MIDI keyboard connected. Connect one, or turn it on, and try \
-                     again."
+    match (opened.is_empty(), problem) {
+        (false, _) => Ok(opened),
+        (true, Some(e)) => Err(failed(e)),
+        (true, None) => Err(
+            "There is no MIDI keyboard connected. Connect one, or turn it on, and try again."
                 .into(),
-        });
+        ),
     }
-    *lock(&KEYBOARDS) = Some(Keyboards {
-        _open: opened,
-        since,
-        messages,
-    });
-    Ok(())
 }
 
 /// Stop listening.

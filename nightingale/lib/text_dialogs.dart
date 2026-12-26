@@ -82,12 +82,12 @@ Future<EndingChoice?> askEnding(
   );
 }
 
-/// OK and Cancel. OK is off without [onOk].
 /// The characters that a score's file can have, but for the space
 const _characters =
     r'''!"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\]^_`abcdefghijklmnopqrstuvwxyz{|}~'''
     'ÄÅÇÉÑÖÜáàâäãåçéèêëíìîïñóòôöõúùûü†°¢£§•¶ß®©™´¨≠ÆØ∞±≤≥¥µ∂∑∏π∫ªºΩæø¿¡¬√ƒ≈∆«»…ÀÃÕŒœ–—“”‘’÷◊ÿŸ⁄€‹›ﬁﬂ‡·‚„‰ÂÊÁËÈÍÎÏÌÓÔÒÚÛÙıˆ˜¯˘˙˚¸˝˛ˇ';
 
+/// OK and Cancel. OK is off without [onOk].
 List<Widget> _buttons(BuildContext context, VoidCallback? onOk) {
   return [
     TextButton(

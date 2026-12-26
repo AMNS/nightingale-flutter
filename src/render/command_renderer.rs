@@ -88,16 +88,6 @@ impl MusicRenderer for CommandRenderer {
         });
     }
 
-    fn line_vertical_thick(&mut self, x0: f32, y0: f32, x1: f32, y1: f32, width: f32) {
-        self.commands.push(RenderCommand::LineVerticalThick {
-            x0,
-            y0,
-            x1,
-            y1,
-            width,
-        });
-    }
-
     fn line_horizontal_thick(&mut self, x0: f32, y0: f32, x1: f32, y1: f32, width: f32) {
         self.commands.push(RenderCommand::LineHorizontalThick {
             x0,
@@ -113,16 +103,6 @@ impl MusicRenderer for CommandRenderer {
             x0,
             y,
             x1,
-            width,
-            dash_len,
-        });
-    }
-
-    fn vdashed_line(&mut self, x: f32, y0: f32, y1: f32, width: f32, dash_len: f32) {
-        self.commands.push(RenderCommand::VDashedLine {
-            x,
-            y0,
-            y1,
             width,
             dash_len,
         });
@@ -183,14 +163,6 @@ impl MusicRenderer for CommandRenderer {
         });
     }
 
-    fn repeat_dots(&mut self, top_y: f32, bottom_y: f32, x: f32) {
-        self.commands.push(RenderCommand::RepeatDots {
-            top: top_y,
-            bottom: bottom_y,
-            x,
-        });
-    }
-
     fn beam(&mut self, x0: f32, y0: f32, x1: f32, y1: f32, thickness: f32, up0: bool, up1: bool) {
         self.commands.push(RenderCommand::Beam {
             x0,
@@ -241,15 +213,6 @@ impl MusicRenderer for CommandRenderer {
         });
     }
 
-    fn music_string(&mut self, x: f32, y: f32, glyphs: &[MusicGlyph], size_percent: f32) {
-        self.commands.push(RenderCommand::MusicString {
-            x,
-            y,
-            glyphs: glyphs.to_vec(),
-            size_percent,
-        });
-    }
-
     fn text_string(&mut self, x: f32, y: f32, text: &str, font: &TextFont) {
         self.commands.push(RenderCommand::TextString {
             x,
@@ -257,19 +220,6 @@ impl MusicRenderer for CommandRenderer {
             text: text.to_string(),
             font: font.clone(),
         });
-    }
-
-    fn music_colon(&mut self, x: f32, y: f32, size_percent: f32, line_space: f32) {
-        self.commands.push(RenderCommand::MusicColon {
-            x,
-            y,
-            size_percent,
-            line_space,
-        });
-    }
-
-    fn set_line_width(&mut self, width: f32) {
-        self.commands.push(RenderCommand::SetLineWidth(width));
     }
 
     fn set_widths(&mut self, staff: f32, ledger: f32, stem: f32, bar: f32) {
@@ -300,18 +250,6 @@ impl MusicRenderer for CommandRenderer {
 
     fn end_page(&mut self) {
         self.commands.push(RenderCommand::EndPage);
-    }
-
-    fn save_state(&mut self) {
-        self.commands.push(RenderCommand::SaveState);
-    }
-
-    fn restore_state(&mut self) {
-        self.commands.push(RenderCommand::RestoreState);
-    }
-
-    fn translate(&mut self, dx: f32, dy: f32) {
-        self.commands.push(RenderCommand::Translate { dx, dy });
     }
 
     fn scale(&mut self, sx: f32, sy: f32) {
@@ -479,63 +417,6 @@ mod tests {
     }
 
     #[test]
-    fn test_state_management() {
-        let mut renderer = CommandRenderer::new();
-
-        renderer.save_state();
-        renderer.translate(10.0, 20.0);
-        renderer.scale(1.5, 1.5);
-        renderer.set_color(Color::BLACK);
-        renderer.restore_state();
-
-        assert_eq!(renderer.len(), 5);
-        assert_eq!(renderer.commands()[0], RenderCommand::SaveState);
-        assert_eq!(
-            renderer.commands()[1],
-            RenderCommand::Translate { dx: 10.0, dy: 20.0 }
-        );
-        assert_eq!(
-            renderer.commands()[2],
-            RenderCommand::Scale { sx: 1.5, sy: 1.5 }
-        );
-        assert_eq!(
-            renderer.commands()[3],
-            RenderCommand::SetColor(Color::BLACK)
-        );
-        assert_eq!(renderer.commands()[4], RenderCommand::RestoreState);
-    }
-
-    #[test]
-    fn test_configuration() {
-        let mut renderer = CommandRenderer::new();
-
-        renderer.set_line_width(1.5);
-        renderer.set_widths(1.0, 0.8, 0.6, 1.2);
-        renderer.set_music_size(28.0);
-        renderer.set_page_size(612.0, 792.0);
-
-        assert_eq!(renderer.len(), 4);
-        assert_eq!(renderer.commands()[0], RenderCommand::SetLineWidth(1.5));
-        assert_eq!(
-            renderer.commands()[1],
-            RenderCommand::SetWidths {
-                staff: 1.0,
-                ledger: 0.8,
-                stem: 0.6,
-                bar: 1.2
-            }
-        );
-        assert_eq!(renderer.commands()[2], RenderCommand::SetMusicSize(28.0));
-        assert_eq!(
-            renderer.commands()[3],
-            RenderCommand::SetPageSize {
-                width: 612.0,
-                height: 792.0
-            }
-        );
-    }
-
-    #[test]
     fn test_page_management() {
         let mut renderer = CommandRenderer::new();
 
@@ -549,22 +430,5 @@ mod tests {
         assert_eq!(renderer.count_commands("BeginPage"), 2);
         assert_eq!(renderer.count_commands("EndPage"), 2);
         assert_eq!(renderer.count_commands("StaffLine"), 2);
-    }
-
-    #[test]
-    fn test_line_types() {
-        let mut renderer = CommandRenderer::new();
-
-        renderer.line(0.0, 0.0, 100.0, 100.0, 2.0);
-        renderer.line_vertical_thick(0.0, 0.0, 100.0, 100.0, 2.0);
-        renderer.line_horizontal_thick(0.0, 0.0, 100.0, 100.0, 2.0);
-        renderer.hdashed_line(0.0, 50.0, 100.0, 1.0, 5.0);
-        renderer.vdashed_line(50.0, 0.0, 100.0, 1.0, 5.0);
-
-        assert_eq!(renderer.count_commands("Line"), 1);
-        assert_eq!(renderer.count_commands("LineVerticalThick"), 1);
-        assert_eq!(renderer.count_commands("LineHorizontalThick"), 1);
-        assert_eq!(renderer.count_commands("HDashedLine"), 1);
-        assert_eq!(renderer.count_commands("VDashedLine"), 1);
     }
 }

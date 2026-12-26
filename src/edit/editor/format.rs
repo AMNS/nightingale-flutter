@@ -23,14 +23,14 @@ const NEAR: f32 = 4.0;
 /// What is selected: staves of one system
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Format {
-    system: Link,
-    staves: BTreeSet<i8>,
+    pub(super) system: Link,
+    pub(super) staves: BTreeSet<i8>,
 }
 
 /// A system, and perhaps one of its staves
 #[derive(Debug, Clone, Copy, PartialEq)]
 struct Hit {
-    system: Link,
+    pub(super) system: Link,
     staffn: Option<i8>,
 }
 
@@ -237,8 +237,18 @@ impl Editor {
                     ..Reformat::usual(score)
                 };
                 let last = score.walk().last().map_or(system, |o| o.index);
+                let number = reformat::system_number(score, system);
                 reformat::reformat(score, system, last, &how)
                     .map_err(crate::edit::EditError::CantReformat)?;
+                // At the top of a page it is made anew, like the one before, whose staves may be
+                // hidden. OG leaves it so.
+                let same = score.walk().map(|o| o.index).find(|&l| {
+                    let is_it = matches!(score.get(l).map(|o| &o.data), Some(ObjData::System(_)));
+                    is_it && reformat::system_number(score, l) == number
+                });
+                if let Some(same) = same.filter(|&s| reformat::has_hidden_staves(score, s)) {
+                    format::show_staves(score, same);
+                }
             }
             Ok(())
         })

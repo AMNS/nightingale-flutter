@@ -342,32 +342,6 @@ fn context_from(score: &InterpretedScore, from: Option<Link>, to: Link, staff: i
     found.unwrap_or_else(ContextState::default_context)
 }
 
-/// Build a context map for the entire score.
-///
-/// This walks the entire score once, building a snapshot of context state at each object.
-/// This is useful for batch operations that need context at multiple points.
-///
-/// # Arguments
-/// * `score` - The full score
-/// * `num_staves` - Number of staves in the score
-///
-/// # Returns
-/// A vector of (Link, ContextState) pairs, one for each object in the score.
-pub fn build_context_map(score: &InterpretedScore, num_staves: usize) -> Vec<(Link, ContextState)> {
-    let mut map = Vec::new();
-    let mut state = ContextState::new(num_staves);
-
-    for obj in score.walk() {
-        // Update context based on this object
-        state.update_from_object(obj, score);
-
-        // Store a snapshot of the current state
-        map.push((obj.index, state.clone()));
-    }
-
-    map
-}
-
 /// Count the number of staves in a score by examining the first Staff object.
 ///
 /// # Arguments

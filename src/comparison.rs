@@ -1,7 +1,7 @@
 //! Image comparison engine for OG vs modern rendering.
 //!
 //! Provides pixel-level diffing between our BitmapRenderer output and
-//! OG Nightingale reference PDFs (rendered via CoreGraphics on macOS).
+//! OG Nightingale reference PDFs.
 //!
 //! Used by both:
 //! - `cargo test --test og_comparison` (headless CI)
@@ -53,43 +53,6 @@ pub const OG_FIXTURES: &[OgFixture] = &[
 pub struct OgFixture {
     pub fixture_name: &'static str,
     pub og_pdf: &'static str,
-}
-
-/// Result of comparing one page of a fixture.
-#[derive(Debug, Clone)]
-pub struct PageComparison {
-    /// Fixture name (e.g. "tc_02").
-    pub fixture_name: String,
-    /// 1-based page number.
-    pub page_num: usize,
-    /// Our rendered RGBA pixels.
-    pub ours_rgba: Vec<u8>,
-    pub ours_width: u32,
-    pub ours_height: u32,
-    /// OG reference rendered RGBA pixels.
-    pub og_rgba: Vec<u8>,
-    pub og_width: u32,
-    pub og_height: u32,
-    /// Diff image RGBA pixels (matching=dimmed, different=red).
-    pub diff_rgba: Vec<u8>,
-    pub diff_width: u32,
-    pub diff_height: u32,
-    /// Total pixel count in the comparison area.
-    pub total_pixels: u64,
-    /// Number of pixels that differ.
-    pub diff_pixels: u64,
-    /// Percentage of pixels that differ (0.0–100.0).
-    pub diff_pct: f64,
-}
-
-/// Result summary for a complete fixture comparison.
-#[derive(Debug, Clone)]
-pub struct FixtureComparison {
-    pub fixture_name: String,
-    pub page_count: usize,
-    pub pages: Vec<PageComparison>,
-    /// Average diff percentage across all pages.
-    pub avg_diff_pct: f64,
 }
 
 /// Compare two RGBA images pixel-by-pixel, producing a diff image.
@@ -172,4 +135,38 @@ pub fn render_og_page(
 pub fn og_page_count(og_ref_dir: &str, og_pdf: &str) -> Option<usize> {
     let pdf_path = format!("{}/{}", og_ref_dir, og_pdf);
     og_render::pdf_page_count(&pdf_path)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn what_differs_is_red() {
+        const BLACK: [u8; 4] = [0, 0, 0, 255];
+        const WHITE: [u8; 4] = [255; 4];
+        // The second has a column and a row less, which count as white.
+        let a = [BLACK, BLACK, WHITE, BLACK].concat();
+        let (diff, w, h, all, different, percent) = compare_rgba_images(&a, 2, 2, &BLACK, 1, 1);
+        assert_eq!((w, h, all, different, percent), (2, 2, 4, 2, 50.0));
+        let (gray, red) = ([178, 178, 178, 255], [255, 0, 0, 255]);
+        assert_eq!(diff, [gray, red, WHITE, red].concat());
+        let same = compare_rgba_images(&[], 0, 0, &[], 0, 0);
+        assert_eq!(same.5, 0.0);
+    }
+
+    #[test]
+    fn pages_that_og_printed() {
+        let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/og_reference");
+        assert!(render_og_page(dir, "none.pdf", 1, 36.0).is_none());
+        assert_eq!(og_page_count(dir, "none.pdf"), None);
+        for f in OG_FIXTURES {
+            let pages = og_page_count(dir, f.og_pdf).unwrap();
+            assert!(pages > 0, "{}", f.fixture_name);
+        }
+        let page = render_og_page(dir, OG_FIXTURES[0].og_pdf, 1, 36.0).unwrap();
+        assert_eq!(page.rgba.len(), (page.width * page.height * 4) as usize);
+        assert!(page.rgba.contains(&0));
+        assert!(render_og_page(dir, OG_FIXTURES[0].og_pdf, 999, 36.0).is_none());
+    }
 }

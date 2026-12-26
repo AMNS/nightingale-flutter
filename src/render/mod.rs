@@ -80,13 +80,6 @@ pub trait MusicRenderer {
     /// Reference: PS_Stdio.cp, PS_Line(), line 1351
     fn line(&mut self, x0: f32, y0: f32, x1: f32, y1: f32, width: f32);
 
-    /// Draw a line with vertical thickening (for beams).
-    ///
-    /// Unlike `line()`, the width extends vertically regardless of line angle.
-    ///
-    /// Reference: PS_Stdio.cp, PS_LineVT(), line 1358
-    fn line_vertical_thick(&mut self, x0: f32, y0: f32, x1: f32, y1: f32, width: f32);
-
     /// Draw a line with horizontal thickening.
     ///
     /// Unlike `line()`, the width extends horizontally regardless of line angle.
@@ -98,11 +91,6 @@ pub trait MusicRenderer {
     ///
     /// Reference: PS_Stdio.cp, PS_HDashedLine(), line 1387
     fn hdashed_line(&mut self, x0: f32, y: f32, x1: f32, width: f32, dash_len: f32);
-
-    /// Draw a vertical dashed line.
-    ///
-    /// Reference: PS_Stdio.cp, PS_VDashedLine(), line 1404
-    fn vdashed_line(&mut self, x: f32, y0: f32, y1: f32, width: f32, dash_len: f32);
 
     /// Draw a rectangle outline.
     ///
@@ -150,13 +138,6 @@ pub trait MusicRenderer {
     /// Reference: PS_Stdio.cp, PS_LedgerLine(), line 1610
     fn ledger_line(&mut self, height_y: f32, x_center: f32, half_width: f32);
 
-    /// Draw repeat dots for a repeat bar line.
-    ///
-    /// Draws two dots vertically centered between top_y and bottom_y.
-    ///
-    /// Reference: PS_Stdio.cp, PS_Repeat(), line 1521 (dots only variant)
-    fn repeat_dots(&mut self, top_y: f32, bottom_y: f32, x: f32);
-
     // ================== Musical Elements (5 methods) ==================
 
     /// Draw a beam segment.
@@ -200,30 +181,12 @@ pub trait MusicRenderer {
     /// Reference: PS_Stdio.cp, PS_MusChar(), line 1834
     fn music_char(&mut self, x: f32, y: f32, glyph: MusicGlyph, size_percent: f32);
 
-    /// Draw a string of music characters.
-    ///
-    /// Reference: PS_Stdio.cp, PS_MusString(), line 1897
-    fn music_string(&mut self, x: f32, y: f32, glyphs: &[MusicGlyph], size_percent: f32);
-
     /// Draw a text string (non-music font).
     ///
     /// Reference: PS_Stdio.cp, PS_FontString(), line 1855
     fn text_string(&mut self, x: f32, y: f32, text: &str, font: &TextFont);
 
-    /// Draw a music colon (two vertically stacked dots).
-    ///
-    /// Used for repeat signs and other notation.
-    /// `line_space` is the distance between staff lines.
-    ///
-    /// Reference: PS_Stdio.cp, PS_MusColon(), line 1909
-    fn music_colon(&mut self, x: f32, y: f32, size_percent: f32, line_space: f32);
-
     // ================== Configuration (4 methods) ==================
-
-    /// Set the default line width for subsequent drawing operations.
-    ///
-    /// Reference: PS_Stdio.cp, PS_SetLineWidth(), line 1335
-    fn set_line_width(&mut self, width: f32);
 
     /// Set various line widths: staff lines, ledger lines, stems, and bar lines.
     ///
@@ -260,19 +223,6 @@ pub trait MusicRenderer {
     // ================== State Management (5 methods) ==================
     // These methods are additions not present in PS_Stdio.cp, but necessary
     // for modern rendering backends (Canvas2D, Skia, etc.).
-
-    /// Push the current graphics state onto a stack.
-    ///
-    /// Saves color, line width, transformation matrix, etc.
-    fn save_state(&mut self);
-
-    /// Pop the most recent graphics state from the stack.
-    ///
-    /// Restores color, line width, transformation matrix, etc.
-    fn restore_state(&mut self);
-
-    /// Apply a translation to the current transformation matrix.
-    fn translate(&mut self, dx: f32, dy: f32);
 
     /// Apply a scale to the current transformation matrix.
     fn scale(&mut self, sx: f32, sy: f32);

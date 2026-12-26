@@ -80,4 +80,38 @@ void main() {
     expect(sizes.single.$1, lessThan(ToolPalette.maxAcross));
     expect(sizes.single.$2, lessThan(ToolPalette.maxDown));
   });
+
+  testWidgets('an empty cell is the arrow, and none is outside', (tester) async {
+    const empty = ToolDto(
+      code: -1, name: '', row: 0, column: 1, pictureRow: 0, pictureColumn: 1, ready: false,
+      cursorCell: -1, hotX: 0, hotY: 0);
+    const arrow = ToolDto(
+      code: arrowTool, name: 'Select', row: 0, column: 0, pictureRow: 0, pictureColumn: 0,
+      ready: true, cursorCell: -1, hotX: 0, hotY: 0);
+    final picked = <int>[];
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: ToolPalette(
+            tools: const [arrow, empty, quarter],
+            selected: 0x71,
+            onSelected: (tool) => picked.add(tool.code),
+          ),
+        ),
+      ),
+    );
+    final corner = tester.getTopLeft(find.byType(ToolPalette));
+    await tester.tapAt(corner + const Offset(30, 8));
+    expect(picked, [arrowTool]);
+    // Let go outside of it, or lost
+    final at = tester.getCenter(find.byKey(const ValueKey('tool-${0x71}')));
+    final out = await tester.startGesture(at);
+    await out.moveTo(corner + const Offset(400, 400));
+    await tester.pump();
+    await out.up();
+    final lost = await tester.startGesture(at);
+    await lost.cancel();
+    await tester.pump();
+    expect(picked, [arrowTool]);
+  });
 }

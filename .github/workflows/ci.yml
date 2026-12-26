@@ -174,7 +174,16 @@ jobs:
       - name: Install Linux build dependencies
         run: |
           sudo apt-get update -q
-          sudo apt-get install -y clang cmake ninja-build pkg-config libgtk-3-dev libasound2-dev xvfb
+          sudo apt-get install -y clang cmake ninja-build pkg-config libgtk-3-dev libasound2-dev xvfb \
+            poppler-utils pulseaudio pulseaudio-utils libasound2-plugins
+
+      # The runners have no sound card, and their kernels nothing to pretend that there is one.
+      - name: Have sound that goes nowhere
+        run: |
+          printf 'pcm.!default pulse\nctl.!default pulse\n' > ~/.asoundrc
+          pulseaudio --start --exit-idle-time=-1
+          pactl load-module module-null-sink norewinds=1
+          pactl info
 
       - name: Install Rust stable
         uses: dtolnay/rust-toolchain@stable
@@ -240,6 +249,7 @@ jobs:
         run: xvfb-run -a -s "-screen 0 1400x1000x24" flutter test integration_test -d linux --coverage --coverage-path coverage/app.info
         env:
           PRINT_PICTURES: 1
+          EXPECT_DEVICES: 1
 
       - name: What the tests run
         run: ../scripts/coverage-summary.sh "Flutter" coverage/widgets.info coverage/app.info

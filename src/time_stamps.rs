@@ -293,12 +293,12 @@ pub fn fix_time_stamps(score: &mut InterpretedScore, link: Link) {
     let Some(next) = next_measure(score, measure) else {
         return;
     };
-    let old_dur = measure_time(score.get(next)) - measure_time(score.get(measure));
-    let change = end_time - old_dur;
+    let old_dur = measure_time(score.get(next)).saturating_sub(measure_time(score.get(measure)));
+    let change = end_time.saturating_sub(old_dur);
     let mut cur = Some(next);
     while let Some(m) = cur.filter(|_| change != 0) {
         if let Some(ObjData::Measure(m)) = score.get_mut(m).map(|o| &mut o.data) {
-            m.l_time_stamp += change;
+            m.l_time_stamp = m.l_time_stamp.saturating_add(change);
         }
         cur = next_measure(score, m);
     }

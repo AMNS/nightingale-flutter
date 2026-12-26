@@ -316,6 +316,29 @@ mod tests {
     use super::*;
 
     #[test]
+    fn durations_are_dragged() {
+        let tool = |kind| TOOLS.iter().find(|t| t.kind == kind).unwrap();
+        let drag = |kind, dx| drag_duration(tool(kind), dx).kind;
+        // 4 pixels a step, and to the right is longer
+        assert_eq!(drag(Note(4), 3.0), Note(4));
+        assert_eq!(drag(Note(4), 8.0), Note(2));
+        assert_eq!(drag(Note(4), -4.0), Note(5));
+        assert_eq!(
+            (drag(Note(4), 400.0), drag(Note(4), -400.0)),
+            (Note(1), Note(9))
+        );
+        assert_eq!(
+            (drag(Grace(5), 99.0), drag(Grace(5), -99.0)),
+            (Grace(4), Grace(7))
+        );
+        assert_eq!(
+            (drag(Dynamic(4), 4.0), drag(Dynamic(4), -99.0)),
+            (Dynamic(5), Dynamic(2))
+        );
+        assert_eq!(drag(Arrow, 40.0), Arrow);
+    }
+
+    #[test]
     fn every_cell_is_a_known_tool_or_empty() {
         let grid = &data().grid;
         assert_eq!((grid.len(), grid[0].len()), (DOWN, ACROSS));
