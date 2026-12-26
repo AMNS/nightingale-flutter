@@ -2671,7 +2671,9 @@ pub fn draw_tempo(
     // Decide whether to draw the metronome mark
     // OG: if (p->noMM) doDrawMM = False; else doDrawMM = !p->hideMM;
     // Reference: DrawObject.cp:2386-2387
-    let do_draw_mm = !tempo.ignores_mm() && !tempo.hide_mm;
+    // An equation sets no speed, but shows.
+    let equation = crate::edit::texts::equated_beat(metro_num);
+    let do_draw_mm = !tempo.hide_mm && (!tempo.ignores_mm() || equation.is_some());
     let Some((glyph, letter)) = tempo_glyph(tempo.sub_type).filter(|_| do_draw_mm) else {
         return;
     };
@@ -2707,8 +2709,21 @@ pub fn draw_tempo(
         note_width += space;
     }
 
-    let number = format!(" = {metro_num}");
-    renderer.text_string(xd_mm + note_width, y, &number, &font);
+    let Some((beat, dotted)) = equation else {
+        let number = format!(" = {metro_num}");
+        renderer.text_string(xd_mm + note_width, y, &number, &font);
+        return;
+    };
+    let equals = " = ";
+    renderer.text_string(xd_mm + note_width, y, equals, &font);
+    if let Some((glyph, letter)) = tempo_glyph(beat) {
+        let x = xd_mm + note_width + text_width(equals, &font).round();
+        renderer.music_char(x, y, glyph, size);
+        if dotted {
+            let dot_x = x + width(letter) + 2.0;
+            renderer.music_char(dot_x, y, MusicGlyph::smufl(0xE1E7), size);
+        }
+    }
 }
 
 /// Map a Tempo subType (l_dur code) to a SMuFL "individual note" glyph, and OG's character.

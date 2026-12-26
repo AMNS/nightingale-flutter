@@ -200,7 +200,8 @@ New:
 - [x] Rests of several measures as a bar with a number (`DrawMBRest`), as wide as they are. We drew
       them like a rest of one measure
 - [x] Fermatas over rests in extracted parts (#153): such a measure isn't in a multibar rest
-- [ ] Tempo equations, quarter = quarter (#47)
+- [x] Tempo equations, quarter = quarter (#47): "q", "q." and so on after the "=". They set no speed
+      in playback, and OG shows only their words
 - [ ] Staves of two sizes (#52)
 - [ ] Hiding an accidental, for unisons of two voices (#45)
 - [ ] An end for texts, with a line that goes to it (#49)

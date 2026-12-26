@@ -559,8 +559,10 @@ class _TempoDialogState extends State<_TempoDialog> {
 
   @override
   Widget build(BuildContext context) {
-    // There must be something to enter.
-    final marked = _useMm && _metronome.text.contains(RegExp('[0-9]'));
+    // There must be something to enter: a number, or a note to equate with the beat.
+    final marked =
+        _useMm &&
+        _metronome.text.contains(RegExp(r'[0-9]|^\s*[whqexr]\.?\s*$'));
     final ok = _useMm ? marked : _text.text.isNotEmpty;
     return DialogKeys(
       onOk: ok ? _ok : null,
@@ -612,6 +614,7 @@ class _TempoDialogState extends State<_TempoDialog> {
                     key: const ValueKey('metronome'),
                     controller: _metronome,
                     enabled: _useMm,
+                    decoration: const InputDecoration(hintText: '96, or q'),
                     onChanged: (_) => setState(() {}),
                     onSubmitted: (_) {
                       if (ok) _ok();

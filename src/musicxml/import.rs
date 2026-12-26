@@ -2698,17 +2698,26 @@ fn metronome_mark(xml: &El) -> NewTempo {
     ];
     let unit = xml.text_of("beat-unit").unwrap_or("quarter").trim();
     let unit = units.iter().position(|u| *u == unit).unwrap_or(3);
-    let metronome = xml
-        .text_of("per-minute")
-        .unwrap_or_default()
-        .trim()
-        .to_owned();
+    // Two beat units are an equation: the second goes after the "=".
+    let inside = xml.inside();
+    let second = inside.iter().skip(1).position(|e| e.is("beat-unit"));
+    let equated = second.and_then(|at| {
+        let name = inside[at + 1].text().trim();
+        let letters = ["w", "h", "q", "e", "x", "r"];
+        let letter = units[1..].iter().position(|u| *u == name)?;
+        let dot = inside.get(at + 2).is_some_and(|e| e.is("beat-unit-dot"));
+        Some(format!("{}{}", letters[letter], if dot { "." } else { "" }))
+    });
+    let metronome = equated.clone().unwrap_or_else(|| {
+        let number = xml.text_of("per-minute").unwrap_or_default();
+        number.trim().to_owned()
+    });
     NewTempo {
         text: String::new(),
         beat: unit as i8 + 1,
-        // Of the first of two, if it says that they are the same
+        // Of the first of two
         dotted: xml.inside().get(1).is_some_and(|e| e.is("beat-unit-dot")),
-        use_mm: metronome.contains(|c: char| c.is_ascii_digit()),
+        use_mm: equated.is_some() || metronome.contains(|c: char| c.is_ascii_digit()),
         show_mm: !metronome.is_empty() && xml.get("print-object") != Some("no"),
         metronome,
         expanded: false,

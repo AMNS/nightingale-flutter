@@ -4,7 +4,8 @@ use super::clipboard_tests::faults;
 use super::editor::commands::code;
 use super::editor::{Editor, PlayWhat};
 use super::reformat::Reformat;
-use super::{slurs, NoteRef};
+use super::texts::NewTempo;
+use super::{slurs, EditOp, EditSession, NoteRef};
 use crate::draw::render_score;
 use crate::ngl::interpret::{InterpretedObject, InterpretedScore, ObjData};
 use crate::ngl::writer::NglWriter;
@@ -369,4 +370,48 @@ fn score_info_tells_entrances_without_a_dynamic() {
     // The start counts too, but not a dynamic from before the rest.
     assert_eq!(with(&[5], &[]), [(2, 6)]);
     assert_eq!(with(&[0, 11], &[0]), [(2, 12)]);
+}
+
+/// #47: tempo equations. They show and go through MusicXML, and set no speed.
+#[test]
+fn a_tempo_equation_shows_note_values_on_both_sides() {
+    let editor = open(&(note(0, 1, 4) + &note(0, 2, 4)));
+    let score = editor.score();
+    let at = score.walk().find(|o| matches!(o.data, ObjData::Sync(_)));
+    let mark = NewTempo {
+        text: String::new(),
+        beat: 4,
+        dotted: false,
+        metronome: "q.".into(),
+        use_mm: true,
+        show_mm: true,
+        expanded: false,
+    };
+    let add = EditOp::InsertTempo {
+        at: at.unwrap().index,
+        staffn: 1,
+        half_ln: -6,
+        tempo: mark,
+    };
+    let mut session = EditSession::new(editor.score().clone());
+    session.apply(add).unwrap();
+    let speed = |s: &InterpretedScore| {
+        s.walk().find_map(|o| match &o.data {
+            ObjData::Tempo(t) => Some((t.ignores_mm(), t.tempo_mm)),
+            _ => None,
+        })
+    };
+    assert_eq!(speed(session.score()), Some((true, 0)));
+
+    let xml = crate::musicxml::export::export_with_title(session.score(), "x");
+    assert_eq!(
+        xml.matches("<beat-unit>quarter</beat-unit>").count(),
+        2,
+        "{xml}"
+    );
+    assert!(xml.contains("<beat-unit-dot/>") && !xml.contains("per-minute"));
+    let (back, _) = Editor::open_musicxml(xml.as_bytes()).unwrap();
+    let strings: Vec<_> = back.score().tempo_strings.values().cloned().collect();
+    assert_eq!(strings, [(String::new(), "q.".to_string())]);
+    assert_eq!(speed(back.score()), Some((true, 0)));
 }

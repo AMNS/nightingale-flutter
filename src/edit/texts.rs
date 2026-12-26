@@ -8,8 +8,9 @@ use super::{insert_object, note_at, unlink, EditError, NoteRef};
 use crate::basic_types::{Ddist, Link, NILINK};
 use crate::context::get_context_at;
 use crate::defs::{
-    head_width, ENDING_TYPE, FONT_CS, FONT_R1, FONT_R5, FONT_RM, FONT_THISITEMONLY, GRAPHIC_TYPE,
-    GR_JUST_LEFT, NOONE, TEMPO_TYPE,
+    head_width, EIGHTH_L_DUR, ENDING_TYPE, FONT_CS, FONT_R1, FONT_R5, FONT_RM, FONT_THISITEMONLY,
+    GRAPHIC_TYPE, GR_JUST_LEFT, HALF_L_DUR, NOONE, QTR_L_DUR, SIXTEENTH_L_DUR, TEMPO_TYPE,
+    THIRTY2ND_L_DUR, WHOLE_L_DUR,
 };
 use crate::draw::draw_utils::utf8_char_to_mac_roman;
 use crate::limits::MAX_SCOREFONTS;
@@ -512,11 +513,39 @@ pub fn insert_ending(score: &mut InterpretedScore, new: NewEnding) -> Result<(),
     Ok(())
 }
 
+/// The note value that a metronome mark equates with its beat, and whether it is dotted,
+/// when it is a tempo equation such as quarter = quarter: what is after the "=" is then
+/// OG's letter for a note (`TempoGlyph`), "q" for a quarter. OG itself has no equations
+/// (Don's issue #47).
+pub fn equated_beat(metronome: &str) -> Option<(i8, bool)> {
+    let letters = metronome.trim();
+    let (letter, dotted) = match letters.strip_suffix('.') {
+        Some(letter) => (letter, true),
+        None => (letters, false),
+    };
+    let beat = match letter {
+        "w" => WHOLE_L_DUR,
+        "h" => HALF_L_DUR,
+        "q" => QTR_L_DUR,
+        "e" => EIGHTH_L_DUR,
+        "x" => SIXTEENTH_L_DUR,
+        "r" => THIRTY2ND_L_DUR,
+        _ => return None,
+    };
+    Some((beat, dotted))
+}
+
+/// An equation is only notation: playback goes on at the tempo it had, and it is stored
+/// as not for playback, so that OG doesn't take a speed from it.
+fn plays(new: &NewTempo) -> bool {
+    new.use_mm && equated_beat(&new.metronome).is_none()
+}
+
 fn beats_per_minute(new: &NewTempo) -> i16 {
     // FindIntInString
     let digits = new.metronome.chars().skip_while(|c| !c.is_ascii_digit());
     let digits: String = digits.take_while(|c| c.is_ascii_digit()).collect();
-    match new.use_mm {
+    match plays(new) {
         true => digits.parse().unwrap_or(DEFAULT_TEMPO),
         false => 0,
     }
@@ -534,7 +563,7 @@ pub(super) fn change_tempo(
     if let Some(ObjData::Tempo(t)) = score.get_mut(link).map(|o| &mut o.data) {
         (t.str_offset, t.metro_str_offset) = (str_offset, metro_str_offset);
         (t.sub_type, t.dotted, t.expanded) = (new.beat, new.dotted, new.expanded);
-        (t.no_mm, t.hide_mm, t.filler) = (!new.use_mm, !new.show_mm, 0);
+        (t.no_mm, t.hide_mm, t.filler) = (!plays(new), !new.show_mm, 0);
         t.tempo_mm = beats_per_minute(new);
     }
     let strings = (text, new.metronome.clone());
@@ -561,7 +590,7 @@ pub fn insert_tempo(
             ext_header: ExtObjHeader { staffn },
             sub_type: new.beat,
             expanded: new.expanded,
-            no_mm: !new.use_mm,
+            no_mm: !plays(new),
             filler: 0,
             dotted: new.dotted,
             hide_mm: !new.show_mm,
