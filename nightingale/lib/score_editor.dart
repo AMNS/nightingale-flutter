@@ -9,6 +9,7 @@ import 'package:flutter/scheduler.dart' show Ticker;
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'chord_frame_dialog.dart';
 import 'compare_screen.dart' show rgbaToImage;
 import 'edition.dart';
 import 'file_dialogs.dart';
@@ -318,6 +319,7 @@ class ScoreEditorState extends State<ScoreEditor>
   static int _slashes = 2;
   static String _rehearsalMark = 'A';
   static bool _parentheses = true;
+  static String _chordFrame = 'x32010';
   static TempoDto _tempo = const TempoDto(
     text: '',
     metronome: '100',
@@ -1760,7 +1762,7 @@ class ScoreEditorState extends State<ScoreEditor>
     // Letting go of a note away from the system cancels it.
     if (feedback != null && !feedback.inside) return;
     if (drag.tool != _tool && drag.tool != dragTool) _pickTool(drag.tool);
-    if (textTools.contains(drag.tool)) {
+    if (textTools.contains(drag.tool) || drag.tool == chordFrameTool) {
       unawaited(_askAndAddText(drag));
       return;
     }
@@ -1957,6 +1959,11 @@ class ScoreEditorState extends State<ScoreEditor>
             parentheses: choice.parentheses,
           ),
         );
+      case chordFrameTool:
+        final text = await askChordFrame(context, _chordFrame);
+        if (text == null) return;
+        _chordFrame = text;
+        await _act(() => editorAddChordFrame(mouse: mouse, text: text));
       case tempoTool:
         final tempo = await askTempo(context, _tempo);
         if (tempo == null) return;

@@ -66,7 +66,10 @@ doc/DetailedVersionHistory_2012ToPresent.txt and a comparison of its resources w
       them; the pedal's own symbols and the MIDI pan tool
 - [x] About Nightingale, with the original's credits going by, and the licenses of all that is in
       the app (`make licenses`, `THIRD_PARTY.md`)
-- [x] The Space tool. (Chord frames are drawn with a font, Seville, that can't be included.)
+- [x] The Space tool
+- [x] Chord frames (`src/chord_frame.rs`). OG's are characters of a font, Seville, that can't be
+      included. Here a GRAPHIC of the same type has a text like `x32010`, drawn with SMuFL's
+      fretboards, which have four frets. OG shows the text, and a character of OG's is a letter here
 - [x] Slurs and ties to a neighbouring staff
 - [x] Selecting and deleting tuplets, octave signs and beams; all of OG's Get Info; beams for
       grace notes
@@ -213,9 +216,8 @@ New:
 
 ### Priority 2: MusicXML
 **Status**: Done, but for trying it with Sibelius and Dorico
-- [x] Export MusicXML File (`src/musicxml/export.rs`): everything but chord frames, and
-      changes of patch and pan. All the test scores are valid by the DTD, sound the same, and
-      open in MuseScore 3
+- [x] Export MusicXML File (`src/musicxml/export.rs`): everything but changes of patch
+      and pan. All the test scores are valid by the DTD, sound the same, and open in MuseScore 3
 - [x] Open MusicXML File (`src/musicxml/import.rs`), compressed or not: the music goes through a
       Notelist, as MIDI files do, and marks, texts, lyrics, chord symbols, brackets, and the look of
       the page are added to that. A message says what couldn't come along: slurs in slurs, slurs
