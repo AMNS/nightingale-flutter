@@ -233,9 +233,32 @@ New:
       What the two lose through us: ties to nothing, wavy lines, and slurs from grace notes
 - [ ] Our files in Sibelius and Dorico themselves
 
-### Later: Optical Music Recognition
-- [ ] Open a scan, by way of a program that writes MusicXML (Audiveris, for one, run as a program of
-      its own: it has another license), or a recognizer of our own
+### Later: other ways to enter music
+A plan, with what trials outside of this repository showed (December 2026). All of them come in by doors
+that are there already: Step Record (`Editor::step_midi`), Import MIDI, and Open MusicXML. The first two
+steps are the cheapest, and the most use while composing.
+
+1. **Singing or playing into Step Record**: pitch from the microphone, duration from the keyboard
+   - [ ] A pitch tracker in Rust (McLeod's method, some 100 lines, no model). It got every note right for
+         6 of 7 synthesized instruments, 76–126 ms after each began. A choir's "aah" had 8 of 39 wrong,
+         mostly by an octave: prefer the octave nearest the last note, and let a key move it
+   - [ ] The microphone: `cpal` has input too; browsers have `getUserMedia`; the Mac asks for permission
+         (`NSMicrophoneUsageDescription`). A note counts once it is steady for about 60 ms
+   - [ ] Try it with a voice. Everything so far was synthesized
+2. **Handwriting, as it is written**: a pen or mouse on the staff, each symbol recognized when it is done
+   - [ ] Compare strokes with examples, point by nearest point both ways, as Quil does. With the examples
+         of the HOMUS collection: 83 % right for writers it hadn't seen when direction counts too, 97 % among
+         the first three, and 90 % with some of the writer's own. So show the alternatives, and learn
+   - [ ] What a shape means here: staff position, stem up or down, whether it is on a note that is there.
+         That should help more than a better matcher
+   - [ ] HOMUS says nothing about its license. Ask its authors, or collect our own, before any is shipped
+3. **A recording to a score**
+   - [ ] Basic Pitch (Spotify, Apache 2.0; 230 KB as ONNX) gives MIDI. It found 91 % and 84 % of the notes in
+         two duets, and 70 % and 47 % in fuller scores, all synthesized. Enough for a solo or duet to correct
+   - [ ] Beats are the harder half: tap along, or say the tempo, then Transcribe as for a take
+4. **Pictures and PDFs of scores** (OMR)
+   - [ ] Run a program that writes MusicXML, if the user has it: Audiveris or homr. Both have the AGPL, so
+         they stay programs of their own. OG's own PDFs and ours can test it, since the notes are known
 
 ### Later: Swift Package Manager on the Mac
 - [ ] Flutter warns that the plugin `rust_lib_nightingale` (`nightingale/rust_builder/macos`) has only a
@@ -258,6 +281,22 @@ New:
 - [ ] A way to bring them up to N105, perhaps as a tool of its own. They open here, though not in OG
       6.0, but settings in their headers are lost when they are saved, and those with dynamics
       can't be saved once edited
+
+---
+
+## What the tests run
+
+About 97 % of the lines in Rust. CI says which are never run, at the end of the jobs "Rust coverage" and
+"Flutter build (linux)". What is left is mostly there in case something is not as it must be, such as a link
+to nothing, for which the compiler wants an answer; the Mac's own code, which Linux can't run; and what only a
+browser has, which `scripts/test-web.sh` tries without counting.
+
+- `tests/everything.rs`: all commands and tools, on all kinds of things. **A new symbol belongs in
+  `tests/musicxml_examples/all_kinds.musicxml`**, and is then tried with all of them
+- `tests/damaged_files.rs`: files with random damage; `DAMAGE=10000` tries that many
+- `src/edit/monkey_tests.rs`: random clicks and commands, one after the other
+- `nightingale/integration_test/`: the app itself, with sound that goes nowhere and a MIDI keyboard that
+  isn't there
 
 ---
 

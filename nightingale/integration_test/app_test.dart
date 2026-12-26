@@ -778,6 +778,8 @@ void main() {
     await t.command(LogicalKeyboardKey.slash);
     expect(t.isPlaying, isFalse);
     await t.until(() => t.page.selection.isNotEmpty, 'a selection');
+    await t.choose(Command.selectAll);
+    await t.pump(const Duration(milliseconds: 300));
     await play(Command.playSelection);
     await t.click(const Offset(200, 200));
     await t.until(() => !t.isPlaying, 'that it stops');
@@ -974,8 +976,9 @@ void main() {
     // ignore: avoid_print
     print('Parts: ${[for (final s in t.scores.skip(before)) s.title]}');
     expect(t.scores.length, greaterThan(before));
-    await t.tap(find.byKey(ValueKey('tab-${t.scores.last.id}')));
-    await t.until(() => t.front == t.scores.last, 'a part');
+    final part = t.scores[before];
+    await t.tap(find.byKey(ValueKey('tab-${part.id}')));
+    await t.until(() => t.front == part, 'a part');
     await t.until(() => t.page.image != null, 'it is drawn');
     await t.picture('a-part');
 
@@ -1035,7 +1038,8 @@ void main() {
     t.pick(threader);
     await drag(at - const Offset(12, 0), List.filled(12, const Offset(15, 0)));
     await t.until(() => t.page.selection.isNotEmpty, 'a selection');
-    await t.type(LogicalKeyboardKey.keyM, 'm');
+    t.pick(arrowTool);
+    await t.pump();
     await drag(at, const [], before: LogicalKeyboardKey.shiftLeft);
     await drag(at, const [], before: LogicalKeyboardKey.controlLeft);
 
@@ -1058,7 +1062,8 @@ void main() {
     await t.type(LogicalKeyboardKey.keyQ, 'q');
     await t.click(one);
     await t.until(() => t.front.unsaved, 'a note');
-    await t.type(LogicalKeyboardKey.keyM, 'm');
+    t.pick(arrowTool);
+    await t.pump();
     await t.choose(Command.selectAll);
     await t.until(() => t.page.selection.isNotEmpty, 'a selection');
     final note = t.page.selection.first.center;
