@@ -13,7 +13,7 @@ This is the help of the original Nightingale, much of it by Donald Byrd and Davi
 
 • Much of what NightCustomizer was for is in the Preferences.
 
-• There are no chord frames, whose font can’t be included.
+• Chord frames are made by clicking strings and frets, or typing them, such as x32010, not chosen from a font. Nightingale 5 and 6 show that text in their place, and frames made there show as a letter here.
 
 # Palette Quick Reference
 @palette

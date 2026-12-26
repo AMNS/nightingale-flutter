@@ -1462,8 +1462,18 @@ fn text_rect(
                 let width = crate::render::text_width::text_width(text, font);
                 (*x, y - 0.75 * font.size, x + width, y + 0.2 * font.size)
             }
-            RenderCommand::MusicChar { x, y, .. } => {
-                (*x, y - 1.5 * space, x + 1.5 * space, y + 0.5 * space)
+            RenderCommand::MusicChar {
+                x,
+                y,
+                glyph,
+                size_percent,
+            } => {
+                let size = 4.0 * space * size_percent / 100.0;
+                let extent = crate::draw::draw_chord_frame::extent(*glyph);
+                let extent = extent.map(|e| e.map(|e| e * size));
+                let usual = [0.0, 1.5 * space, 1.5 * space, 0.5 * space];
+                let [left, up, right, down] = extent.unwrap_or(usual);
+                (x - left, y - up, x + right, y + down)
             }
             RenderCommand::Line { x0, y0, x1, y1, .. } => (
                 x0.min(*x1) - 1.0,

@@ -8,6 +8,7 @@
 //! - `draw_nrgr` ← DrawNRGR.cp: sync (notes/rests), ledger lines, tie endpoints
 //! - `draw_utils` ← DrawUtils.cp: glyph mapping, key signature Y offsets
 //! - `draw_beam` ← DrawBeam.cp: beam sets
+//! - `draw_chord_frame`: chord frames, which OG draws with a font
 //! - `draw_tuplet` ← Tuplet.cp: tuplet brackets and numbers
 //! - `helpers` — shared coordinate conversion utilities
 //!
@@ -20,6 +21,7 @@
 //! Reference: DrawHighLevel.cp DrawScoreRange() (lines 1145-1289)
 
 pub mod draw_beam;
+pub mod draw_chord_frame;
 pub mod draw_high_level;
 pub mod draw_nrgr;
 pub mod draw_object;

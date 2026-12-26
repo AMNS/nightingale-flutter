@@ -1299,6 +1299,11 @@ pub fn editor_add_label(
     })
 }
 
+/// Enter a chord frame. See `chord_frame` for its text.
+pub fn editor_add_chord_frame(mouse: MouseDto, text: String) -> EditorStateDto {
+    act(|e| e.add_chord_frame(mouse.drag(), &text))
+}
+
 /// A tempo mark. `beat` is the duration code of a beat.
 #[derive(Debug, Clone)]
 pub struct TempoDto {
@@ -1364,6 +1369,7 @@ pub fn editor_entry_feedback(
         ToolKind::Text
         | ToolKind::Rehearsal
         | ToolKind::ChordSymbol
+        | ToolKind::ChordFrame
         | ToolKind::Tempo
         | ToolKind::Pedal(_)
         | ToolKind::Patch => match place::text_place(score, down, pitch_y as f32) {
@@ -1774,7 +1780,7 @@ pub fn palette_tools() -> Vec<ToolDto> {
                 column,
                 picture_row,
                 picture_column,
-                ready: tool.is_some_and(|t| t.kind != ToolKind::NotYet),
+                ready: tool.is_some(),
                 cursor_cell: cursor.map_or(-1, |c| c.cell as i32),
                 hot_x: cursor.map_or(0, |c| c.hot_x as i32),
                 hot_y: cursor.map_or(0, |c| c.hot_y as i32),

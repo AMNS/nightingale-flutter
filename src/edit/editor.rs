@@ -6,6 +6,7 @@
 pub mod attachments;
 pub(crate) mod commands;
 mod drag;
+use crate::chord_frame::ChordFrame;
 use crate::edit::form::Form;
 use crate::edit::MarkRef;
 use crate::notelist::{Notelist, NotelistRecord};
@@ -655,16 +656,14 @@ impl Editor {
             ToolKind::Arpeggio(bracket) => return self.add_arpeggio(mouse, bracket),
             ToolKind::Line => return self.add_line(mouse),
             // The front end asks for the text first, then calls the functions below.
-            ToolKind::Text | ToolKind::Rehearsal | ToolKind::ChordSymbol => return Ok(None),
+            ToolKind::Text | ToolKind::Rehearsal => return Ok(None),
+            ToolKind::ChordSymbol | ToolKind::ChordFrame => return Ok(None),
             ToolKind::Tempo | ToolKind::Ending => return Ok(None),
             ToolKind::ChordSlash => return self.add_chord_slash(mouse),
             ToolKind::Pedal(down) => return self.add_pedal(mouse, down),
             ToolKind::Space => return self.add_space(mouse),
             // The front end asks which, or says all that it was dragged over.
             ToolKind::Patch | ToolKind::Pan | ToolKind::Threader => return Ok(None),
-            ToolKind::NotYet => {
-                return Err("Chord frames need the font Seville, which can't be included.".into())
-            }
             ToolKind::AugmentationDot => return self.add_dot(mouse.down),
             ToolKind::Slur => return self.add_slur(mouse),
             ToolKind::Drag => return self.drag(mouse),
@@ -1055,6 +1054,17 @@ impl Editor {
         let place = place::text_place(self.score(), mouse.down, mouse.pitch_y);
         self.apply(EditOp::InsertText { place, text }, mouse.down.page)
             .map(Some)
+    }
+
+    /// Enter a chord frame. See `ChordFrame::parse` for its text.
+    pub fn add_chord_frame(
+        &mut self,
+        mouse: MouseDrag,
+        text: &str,
+    ) -> Result<Option<usize>, String> {
+        let frame = ChordFrame::parse(text)?;
+        let new = super::texts::chord_frame(self.score(), &frame);
+        self.add_text(mouse, new.ok_or("This score has no text styles.")?)
     }
 
     pub fn add_tempo(

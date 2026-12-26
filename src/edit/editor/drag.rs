@@ -7,6 +7,7 @@
 use super::settings::alert;
 use super::{Done, Editor, PasteProblem};
 use crate::basic_types::{Link, NILINK};
+use crate::chord_frame::ChordFrame;
 use crate::defs::{FIRSTHAIRPIN_DYNAM, FONT_THISITEMONLY};
 use crate::draw::draw_object::ENDING_LABELS;
 use crate::edit::drag::{self, Axis, Grip, Thing};
@@ -331,6 +332,11 @@ impl Editor {
                     Form::new("MIDI Pan").number("Pan Setting", g.info as i32, 0, 127)
                 } else if is(GraphicType::GrChordSym) {
                     Form::new("Chord Symbol").text("Chord symbol", &text)
+                } else if is(GraphicType::GrChordFrame) {
+                    Form::new("Chord Frame")
+                        .text("Frets", &text)
+                        .note("A fret for each string, 0 if it is open, x if it isn't played: x32010.")
+                        .note("With spaces from fret 10 on. After that, a barre: 133211 b1.")
                 } else {
                     return None;
                 }
@@ -442,9 +448,12 @@ impl Editor {
                 Ok(())
             }
             (ObjData::Graphic(g), _) => {
-                let text = asked.text().replace("\r\n", "\r").replace('\n', "\r");
+                let mut text = asked.text().replace("\r\n", "\r").replace('\n', "\r");
                 if text.trim().is_empty() {
                     return Err(alert("There has to be some text. Use Clear to delete it."));
+                }
+                if g.graphic_type == GraphicType::GrChordFrame as i8 {
+                    text = ChordFrame::parse(&text).map_err(alert)?.to_string();
                 }
                 let kinds = [GraphicType::GrString as i8, GraphicType::GrLyric as i8];
                 let mut result = texts::set_text(new, link, &text);

@@ -25,6 +25,7 @@ macro_rules! log_debug {
 pub mod accidentals;
 pub mod basic_types;
 pub mod beam;
+pub mod chord_frame;
 pub mod comparison;
 pub mod context;
 pub mod defs;

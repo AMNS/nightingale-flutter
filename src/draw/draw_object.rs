@@ -5,6 +5,7 @@
 //!
 //! Reference: Nightingale/src/CFilesBoth/DrawObject.cp
 
+use crate::chord_frame::ChordFrame;
 use crate::context::{get_context_at, ContextState};
 use crate::music_font::{fit, numerals};
 use crate::ngl::interpret::{InterpretedObject, InterpretedScore};
@@ -13,6 +14,7 @@ use crate::render::text_width::text_width;
 use crate::render::types::{ddist_to_render, BarLineType, MusicGlyph, Point, TextFont};
 use crate::render::MusicRenderer;
 
+use super::draw_chord_frame::draw_chord_frame;
 use super::draw_utils::{clef_glyph, clef_halfline_position, get_ks_y_offset};
 use super::helpers::{d2r_sum, d2r_sum3, lnspace_for_staff, TieEndpoint};
 
@@ -2077,6 +2079,7 @@ pub fn draw_graphic(
         x if x == GraphicType::GrLyric as u8 => GraphicType::GrLyric,
         x if x == GraphicType::GrRehearsal as u8 => GraphicType::GrRehearsal,
         x if x == GraphicType::GrChordSym as u8 => GraphicType::GrChordSym,
+        x if x == GraphicType::GrChordFrame as u8 => GraphicType::GrChordFrame,
         x if x == GraphicType::GrMidiPatch as u8 => GraphicType::GrMidiPatch,
         x if x == GraphicType::GrMidiPan as u8 => GraphicType::GrMidiPan,
         x if x == GraphicType::GrSusPedalDown as u8 => GraphicType::GrSusPedalDown,
@@ -2188,6 +2191,13 @@ pub fn draw_graphic(
     let is_sonata = is_pedal || is_sonata_font(gfx, score);
     let mut font = resolve_graphic_font(gfx, score, &gtype, line_space);
     font.italic |= gtype == GraphicType::GrMidiPan;
+
+    // One of OG's own is a character of its font, which is all there is to show without that.
+    if let (GraphicType::GrChordFrame, Ok(frame)) = (&gtype, ChordFrame::parse(text)) {
+        let percent = 100.0 * font.size / (4.0 * line_space as f32 / 16.0);
+        draw_chord_frame(&frame, (x, y), (font.size, percent), &font, renderer);
+        return;
+    }
 
     // Text in a music font: its characters are drawn as they are, for the renderer to find in
     // its own font.
@@ -2442,7 +2452,7 @@ fn default_font_for_type(gtype: &crate::obj_types::GraphicType) -> String {
     match gtype {
         GraphicType::GrLyric => "Times New Roman".to_string(),
         GraphicType::GrRehearsal => "Helvetica".to_string(),
-        GraphicType::GrChordSym => "Helvetica".to_string(),
+        GraphicType::GrChordSym | GraphicType::GrChordFrame => "Helvetica".to_string(),
         _ => "Times New Roman".to_string(),
     }
 }
