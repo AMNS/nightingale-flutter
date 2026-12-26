@@ -1064,20 +1064,16 @@ void main() {
     await t.until(() => t.front.unsaved, 'a note');
     t.pick(arrowTool);
     await t.pump();
-    await t.choose(Command.selectAll);
-    await t.until(() => t.page.selection.isNotEmpty, 'a selection');
-    final note = t.page.selection.first.center;
-    await t.click(const Offset(100, 300));
     last = t.page.image;
     await drag(
-      note,
+      one,
       List.filled(5, const Offset(0, -4)),
       before: LogicalKeyboardKey.altLeft,
     );
     await t.until(() => t.page.image != last, 'it is somewhere else');
     // Given up
     await t.sendKeyDownEvent(LogicalKeyboardKey.altLeft);
-    final mouse = await t.startGesture(t.onScreen(note), kind: PointerDeviceKind.mouse);
+    final mouse = await t.startGesture(t.onScreen(one), kind: PointerDeviceKind.mouse);
     await mouse.moveBy(const Offset(5, 5));
     await t.pump(const Duration(milliseconds: 60));
     await mouse.cancel();
