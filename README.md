@@ -27,10 +27,13 @@ UI — from ~195K lines of C/QuickDraw/Carbon to a modern Rust core with a Flutt
 ## Architecture
 
 ```
-nightingale-modernize/
+nightingale-flutter/
 ├── src/                    # Rust core library (nightingale_core crate)
-│   ├── ngl/                # .ngl binary file reader (N103/N105 formats)
+│   ├── ngl/                # .ngl files, reading and writing
 │   ├── notelist/           # Notelist text format parser + score converter
+│   ├── musicxml/           # MusicXML import and export
+│   ├── midi/               # Playback, MIDI files
+│   ├── edit/               # Everything that changes a score
 │   ├── draw/               # Drawing modules (mirrors OG C source layout)
 │   │   ├── draw_high_level.rs   # render_score() main loop  <- DrawHighLevel.cp
 │   │   ├── draw_object.rs       # staff/clef/keysig/timesig <- DrawObject.cp
@@ -49,26 +52,17 @@ nightingale-modernize/
 │   ├── utility.rs          # CalcYStem, head widths, etc.  <- Utility.cp
 │   └── ...
 ├── tests/                  # Integration tests
-│   ├── fixtures/           # Real .ngl score files (17 fixtures)
-│   ├── notelist_examples/  # Notelist text scores (41 fixtures)
-│   ├── golden_bitmaps/     # Pixel-exact reference renders (491 PNGs)
-│   └── og-reference/       # OG Nightingale PDF renders for visual comparison
-├── nightingale/            # Flutter app (file browser + score viewer)
-│   └── rust/               # Rust FFI bridge (flutter_rust_bridge)
-└── OGNGale_source/         # OG C source (clone with scripts/bootstrap-og-source.sh)
-    └── src/CFilesBoth/     # Core engraving algorithms being ported
+│   ├── fixtures/           # Real .ngl score files, and PostScript that OG saved of them
+│   ├── notelist_examples/  # Notelist text scores
+│   └── musicxml_examples/  # MusicXML of other programs
+└── nightingale/            # Flutter app, for the desktop and for browsers
+    └── rust/               # Rust FFI bridge (flutter_rust_bridge)
 ```
 
-### Two rendering pipelines
+### Formats
 
-The port intentionally supports two input formats in parallel:
-
-| Format | Description | Entry point |
-|--------|-------------|-------------|
-| `.ngl` | Original Nightingale binary files (N103/N105) | `ngl::read_score()` |
-| Notelist | Nightingale text export format | `notelist::parse()` + `to_score()` |
-
-Both pipelines produce an `InterpretedScore` struct that feeds the same rendering engine.
+`.ngl` files, Notelists, MusicXML and MIDI files all become an `InterpretedScore`, which is what
+is edited and drawn.
 
 ### Three rendering backends
 
@@ -77,8 +71,8 @@ All implement the `MusicRenderer` trait:
 | Backend | Usage |
 |---------|-------|
 | `PdfRenderer` | PDF output (document export, printing) |
-| `BitmapRenderer` | PNG output (visual regression tests in `cargo test`) |
-| `CommandRenderer` + Flutter canvas | Live rendering in the Flutter UI |
+| `BitmapRenderer` | The app's window, and pictures for tests |
+| `CommandRenderer` | A list of what is drawn, for tests to compare |
 
 ---
 
@@ -99,16 +93,13 @@ make test-huge    # 15 min: thousands of random edits, for before a release
 
 # Run a specific test
 cargo test test_ngl_capital_regiment_march
-
-# Regenerate golden bitmaps after intentional rendering changes
-REGENERATE_REFS=1 cargo test --features visual-regression test_all_ngl_bitmap_regression
-REGENERATE_REFS=1 cargo test --features visual-regression test_all_notelists_bitmap_regression
 ```
 
 ### Running the Flutter app
 
 ```sh
-make run
+make run          # the desktop application
+make web          # in a browser, at http://localhost:8000
 ```
 
 This installs `flutter_rust_bridge_codegen` if it is missing, gets the Dart packages,
@@ -118,39 +109,6 @@ generates the Dart side of the Rust API when it is out of date, and starts the a
 
 What is in `nightingale/lib/src/rust/` is made from `nightingale/rust/src/api/` by
 `make bindings`, and is not in git.
-
-### OG comparison renders
-
-The `tests/og_comparison.rs` suite renders our output alongside the original Nightingale
-PDF output for side-by-side comparison. Images go to `test-output/og-comparison/`:
-
-```sh
-cargo test compare_og_references
-# Then view PNG pairs in test-output/og-comparison/:
-#   {fixture}_og_page1.png   — original Nightingale output
-#   {fixture}_ours_page1.png — our render
-```
-
-The golden bitmap diff workflow produces visual diffs across all 491 golden bitmaps:
-
-```sh
-# Run visual regression and produce diff images for changed bitmaps
-cargo test --features visual-regression
-
-# Diff images go to test-output/golden-diff/:
-#   {name}_old.png   — committed golden
-#   {name}_new.png   — current render
-#   {name}_diff.png  — pixel diff (matching=dimmed, changed=red)
-```
-
-### Pre-commit hooks
-
-The repo has a pre-commit hook that runs `cargo fmt`, `cargo clippy`, `cargo test`,
-and the golden bitmap diff check before each commit. Run manually:
-
-```sh
-.git/hooks/pre-commit
-```
 
 ---
 
