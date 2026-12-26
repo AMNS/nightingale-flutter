@@ -495,13 +495,17 @@ void main() {
       await t.pump(const Duration(milliseconds: 50));
       await mouse.up();
       await t.answer();
+      // A browser may take a while to draw it, more so in debug mode.
+      for (var i = 0; kIsWeb && i < 30 && t.page.image == before; i++) {
+        await t.pump(const Duration(milliseconds: 50));
+      }
       // Drawn again only if something is different
       if (t.page.image != before) did.add(tool.name);
     }
     await t.picture('every-tool');
     // ignore: avoid_print
     print('Tools that did something: $did');
-    expect(did.length, greaterThan(40));
+    expect(did.length, greaterThan(40), reason: 'Only these did: $did');
 
     // The size of the palette, and two tools that change places
     final (across, down) = palette().size;
