@@ -1,0 +1,29 @@
+// Makes the sound, apart from the page, which stays free meanwhile. It is the same engine, a
+// second time: see rust/src/audio_web.rs, which starts this and says what it is to do.
+importScripts('pkg/rust_lib_nightingale.js');
+
+const sounds = new URL(location).searchParams.get('sounds');
+
+async function begin() {
+  const engine = wasm_bindgen({ module_or_path: 'pkg/rust_lib_nightingale_bg.wasm' });
+  const file = await fetch(sounds);
+  if (!file.ok) throw new Error(`${file.status} ${file.statusText}`);
+  const data = new Uint8Array(await file.arrayBuffer());
+  await engine;
+  postMessage('fetched');
+  wasm_bindgen.sound_load(data);
+}
+
+const ready = begin();
+ready.catch((e) => postMessage(`${e.message ?? e}`));
+
+// Numbers are something to do. `[rate, how many]` is for pieces of sound.
+onmessage = async ({ data }) => {
+  await ready;
+  if (!Array.isArray(data)) return wasm_bindgen.sound_ask(data);
+  const [rate, count] = data;
+  for (let i = 0; i < count; i++) {
+    const piece = wasm_bindgen.sound_make(rate);
+    postMessage(piece, [piece.buffer]);
+  }
+};
