@@ -4,7 +4,7 @@
 
 **Nightingale reborn in the 21st century: a faithful cross-platform port of the classic Mac music notation app.**
 
-> ### 🎼 [Try Nightingale in your browser](https://amns.github.io/nightingale-flutter/)
+> ### [Try Nightingale in your browser](https://amns.github.io/nightingale-flutter/)
 >
 > Nothing to install, and your scores stay on your device. Or start with a score:
 > [Me and Lucy](https://amns.github.io/nightingale-flutter/?score=01_me_and_lucy.ngl) ·
