@@ -21,5 +21,5 @@ flutter build web --release --no-web-resources-cdn "$@"
 sed -i.bak 's|<base href="[^"]*">|<base href="./">|' build/web/index.html
 rm build/web/index.html.bak
 
-# The samples, for `?score=01_me_and_lucy.ngl` in the address
-cp -R assets/scores build/web/assets/assets/
+# The samples, for `?score=01_me_and_lucy.ngl` in the address. In the project they are links.
+cp -RL assets/scores build/web/assets/assets/

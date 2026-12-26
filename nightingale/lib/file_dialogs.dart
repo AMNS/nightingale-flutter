@@ -129,6 +129,9 @@ class _PathDialogState extends State<PathDialog> {
               controller: _path,
               autofocus: true,
               decoration: InputDecoration(labelText: 'File', helperText: note),
+              onSubmitted: (_) {
+                if (usable) Navigator.of(context).pop(path);
+              },
             ),
           ),
           actions: [
