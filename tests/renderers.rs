@@ -34,7 +34,7 @@ fn open(name: &str) -> Editor {
 
 /// How many pixels aren't white
 fn ink(rgba: &[u8]) -> usize {
-    rgba.chunks_exact(4).filter(|p| p[0] < 128).count()
+    rgba.as_chunks::<4>().0.iter().filter(|p| p[0] < 128).count()
 }
 
 #[test]

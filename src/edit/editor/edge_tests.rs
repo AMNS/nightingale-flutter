@@ -551,3 +551,221 @@ fn tempo_marks_and_titles() {
     assert!(xml.contains("<work-title>My Song<") || xml.contains(">My Song<"));
     assert!(xml.contains("<beat-unit-dot/>"));
 }
+
+/// Two staves with an octave sign, endings, tempo marks, dynamics, and changes of clef, key
+/// and meter
+fn zoo() -> Editor {
+    let note = |step: &str, octave: i32, staff: i32, more: &str| {
+        format!(
+            "<note><pitch><step>{step}</step><octave>{octave}</octave></pitch>\
+             <duration>1</duration><voice>{staff}</voice><type>quarter</type>\
+             <staff>{staff}</staff>{more}</note>"
+        )
+    };
+    let mark = |inside: &str| {
+        format!("<direction><direction-type>{inside}</direction-type><staff>1</staff></direction>")
+    };
+    let shift = |kind: &str| mark(&format!("<octave-shift type=\"{kind}\" size=\"8\"/>"));
+    let ending = |place: &str, kind: &str| {
+        format!(
+            "<barline location=\"{place}\"><ending number=\"1\" type=\"{kind}\"/></barline>"
+        )
+    };
+    let back = "<backup><duration>4</duration></backup>";
+    let low = |more: &str| {
+        let all: String = (0..4).map(|_| note("C", 3, 2, more)).collect();
+        format!("{back}{all}")
+    };
+    let up = |n: usize| (0..n).map(|_| note("G", 5, 1, "")).collect::<String>();
+    let first = "<attributes><divisions>1</divisions><key><fifths>1</fifths></key>\
+                 <time><beats>4</beats><beat-type>4</beat-type></time><staves>2</staves>\
+                 <clef number=\"1\"><sign>G</sign><line>2</line></clef>\
+                 <clef number=\"2\"><sign>F</sign><line>4</line></clef></attributes>";
+    let tempo = "<metronome><beat-unit>half</beat-unit><per-minute>60</per-minute></metronome>";
+    let measures = [
+        first.to_owned() + &mark(tempo) + &up(1) + &shift("down") + &up(2) + &shift("stop") + &up(1)
+            + &low(""),
+        ending("left", "start") + &mark("<dynamics><sfz/></dynamics>") + &up(2)
+            + "<attributes><clef number=\"1\"><sign>C</sign><line>3</line></clef></attributes>"
+            + &up(2) + &low("") + &ending("right", "stop"),
+        "<attributes><key><fifths>-3</fifths></key></attributes>".to_owned() + &up(4) + &low(""),
+        up(4) + &low(""),
+    ];
+    let measures: String = (1..)
+        .zip(&measures)
+        .map(|(i, m)| format!("<measure number=\"{i}\">{m}</measure>"))
+        .collect();
+    let xml = format!(
+        "<score-partwise><part-list><score-part id=\"P1\"><part-name>Piano</part-name>\
+         </score-part></part-list><part id=\"P1\">{measures}</part></score-partwise>"
+    );
+    Editor::open_musicxml(xml.as_bytes()).unwrap().0
+}
+
+fn how_many(e: &Editor, is: fn(&ObjData) -> bool) -> usize {
+    e.score().walk().filter(|o| is(&o.data)).count()
+}
+
+/// All of it is pasted after itself, and then some within.
+#[test]
+fn all_kinds_of_things_are_pasted() {
+    let mut e = zoo();
+    let is_ottava: fn(&ObjData) -> bool = |d| matches!(d, ObjData::Ottava(_));
+    let kinds: [fn(&ObjData) -> bool; 4] = [
+        is_ottava,
+        |d| matches!(d, ObjData::Ending(_)),
+        |d| matches!(d, ObjData::Tempo(_)),
+        |d| matches!(d, ObjData::Dynamic(_)),
+    ];
+    let count = |e: &Editor| kinds.map(|k| how_many(e, k));
+    assert_eq!(count(&e), [1; 4]);
+    e.select_all();
+    e.copy().unwrap();
+    let tail = e.score().walk().last().unwrap().index;
+    e.put_caret(tail, 1);
+    e.paste(true).unwrap();
+    assert_eq!(count(&e), [2; 4]);
+    assert_eq!(faults(e.score()), Vec::<String>::new());
+    let again = Editor::open(&e.to_bytes().unwrap()).unwrap();
+    assert_eq!(drawing(&again), drawing(&e));
+    e.undo();
+    assert_eq!(count(&e), [1; 4]);
+
+    // One note of an octave sign, which then is only for that
+    let ottava = |e: &Editor| {
+        let o = e.score().walk().find(|o| is_ottava_data(&o.data));
+        e.score().ottavas[&o.unwrap().header.first_sub_obj].clone()
+    };
+    let under = ottava(&e);
+    assert_eq!(under.len(), 2);
+    let find = |e: &Editor, sync: Link| {
+        let index = place::notes_of(e.score(), sync)
+            .iter()
+            .position(|n| n.header.staffn == 1);
+        Selected::Note(NoteRef { sync, index: index.unwrap() })
+    };
+    e.selected = vec![find(&e, under[1].op_sync)];
+    e.copy().unwrap();
+    // Between the two, it belongs to that one.
+    e.put_caret(under[1].op_sync, 1);
+    e.paste(false).unwrap();
+    assert_eq!(count(&e)[0], 1);
+    assert_eq!(ottava(&e).len(), 3);
+    assert_eq!(faults(e.score()), Vec::<String>::new());
+}
+
+fn is_ottava_data(data: &ObjData) -> bool {
+    matches!(data, ObjData::Ottava(_))
+}
+
+/// Dynamics and tempo marks of all kinds are drawn, but not those that OG doesn't have.
+#[test]
+fn all_dynamics_and_beats_are_drawn() {
+    let mut e = zoo();
+    let mut score = e.score().clone();
+    let of = |score: &crate::ngl::interpret::InterpretedScore, is: fn(&ObjData) -> bool| {
+        score.walk().find(|o| is(&o.data)).unwrap().index
+    };
+    let dynamic = of(&score, |d| matches!(d, ObjData::Dynamic(_)));
+    let mut seen = Vec::new();
+    for kind in 1..=21 {
+        if let Some(ObjData::Dynamic(d)) = score.get_mut(dynamic).map(|o| &mut o.data) {
+            d.dynamic_type = kind;
+        }
+        e.replace(score.clone(), 0).unwrap();
+        let now = drawing(&e);
+        if !(11..=14).contains(&kind) {
+            assert!(!seen.contains(&now), "{kind}");
+        }
+        seen.push(now);
+    }
+    let tempo = of(&score, |d| matches!(d, ObjData::Tempo(_)));
+    let mut seen = Vec::new();
+    for beat in 1..=9 {
+        if let Some(ObjData::Tempo(t)) = score.get_mut(tempo).map(|o| &mut o.data) {
+            t.sub_type = beat;
+        }
+        e.replace(score.clone(), 0).unwrap();
+        let now = drawing(&e);
+        assert!(!seen.contains(&now), "{beat}");
+        seen.push(now);
+    }
+}
+
+/// `DrawPageNum` and `DrawHeaderFooter`: where they are, and on the other side of the next page
+#[test]
+fn page_numbers_change_sides() {
+    use crate::render::{CommandRenderer, RenderCommand};
+    let score = open("tc_55_1").score().clone();
+    let numbers = |set: &dyn Fn(&mut crate::ngl::interpret::InterpretedScore)| {
+        let mut score = score.clone();
+        (score.first_page_number, score.start_page_number) = (770, 1);
+        score.alternate_pgn = true;
+        set(&mut score);
+        let mut all = CommandRenderer::new();
+        crate::draw::score_renderer::render_score(&score, &mut all);
+        let found = all.commands().iter().filter_map(|c| match c {
+            RenderCommand::TextString { x, y, text, .. } if text.contains("77") => {
+                Some((*x, *y, text.clone()))
+            }
+            _ => None,
+        });
+        found.collect::<Vec<_>>()
+    };
+    let width = score.page_width_pt;
+    let sides = |all: &[(f32, f32, String)]| -> Vec<bool> {
+        all.iter().map(|n| n.0 > width / 2.0).collect()
+    };
+    let bottom = numbers(&|s| (s.use_header_footer, s.h_pos_pgn) = (false, 3));
+    assert!(bottom.len() > 1);
+    assert_eq!(sides(&bottom)[..2], [true, false]);
+    let top = numbers(&|s| (s.use_header_footer, s.h_pos_pgn, s.top_pgn) = (false, 1, true));
+    assert_eq!(sides(&top)[..2], [false, true]);
+    assert!(top[0].1 < bottom[0].1);
+    let middle = numbers(&|s| (s.use_header_footer, s.h_pos_pgn) = (false, 2));
+    assert!(middle.iter().all(|n| (n.0 - width / 2.0).abs() < 1.0));
+}
+
+#[test]
+fn accidentals_by_dragging() {
+    use crate::edit::place::drag_accidental;
+    let all: Vec<u8> = (-12..=12).map(|dy| drag_accidental(dy as f32 * 3.0)).collect();
+    // Up is sharper.
+    assert_eq!((all[0], all[12], all[24]), (5, 3, 1));
+    assert!(all.is_sorted_by(|a, b| a >= b));
+}
+
+#[test]
+fn parts_that_cant_be_split_or_deleted() {
+    let mut e = open("tc_55_1");
+    let mut m = crate::edit::master::Master::of(e.score()).unwrap();
+    assert!(m.add_parts(1, 0).unwrap_err().contains("must have"));
+    m.selected.clear();
+    assert_eq!((m.split_part(), m.combine_parts()), (Ok(()), Ok(())));
+    let staves = m.staves();
+    m.selected = (1..=staves).collect();
+    m.distribute();
+    let more = m.selected_parts().unwrap();
+    if more.0 != more.1 {
+        assert!(m.split_part().unwrap_err().contains("More than one part"));
+        assert!(m.delete_question().unwrap_err().contains("more than 1 part"));
+    }
+    m.selected = vec![1].into_iter().collect();
+    assert!(m.split_part().unwrap_err().contains("only one staff"));
+    // Of two staves, with a slur from one to the other
+    e = zoo();
+    let mut score = e.score().clone();
+    for n in score.notes.values_mut().flatten() {
+        n.in_tuplet = false;
+    }
+    let mut m = crate::edit::master::Master::of(&score).unwrap();
+    m.selected = vec![1, 2].into_iter().collect();
+    m.group(1, true);
+    if m.has_group() {
+        assert!(m.split_part().unwrap_err().contains("Ungroup"));
+        m.ungroup();
+    }
+    m.split_part().unwrap();
+    assert_eq!(m.score.part_infos.len(), 3);
+    assert_eq!((e.mode(), m.staves()), (0, 2));
+}
