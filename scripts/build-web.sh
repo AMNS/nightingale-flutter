@@ -10,6 +10,7 @@ if ! wasm-bindgen --version 2>/dev/null | grep -qF " $version"; then
   cargo install wasm-bindgen-cli --version "$version" --locked
 fi
 
+if command -v rustup >/dev/null; then rustup target add wasm32-unknown-unknown; fi
 (cd rust && cargo build --release --lib --target wasm32-unknown-unknown)
 wasm-bindgen --target no-modules --no-typescript --out-dir web/pkg \
   rust/target/wasm32-unknown-unknown/release/rust_lib_nightingale.wasm
