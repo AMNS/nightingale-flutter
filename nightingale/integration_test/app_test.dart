@@ -196,7 +196,15 @@ extension on WidgetTester {
 }
 
 void main() {
-  IntegrationTestWidgetsFlutterBinding.ensureInitialized();
+  final binding = IntegrationTestWidgetsFlutterBinding.ensureInitialized();
+  // Why something fails, for test_driver/integration_test.dart to say
+  final usual = reportTestException;
+  reportTestException = (details, name) {
+    final stack = '${details.stack}'.split('\n').take(12).join('\n');
+    (binding.reportData ??= {})[name] =
+        'FAILED $name: ${details.exceptionAsString()}\n$stack';
+    usual(details, name);
+  };
   setUpAll(() async {
     registerLicenses();
     await RustLib.init();
