@@ -785,3 +785,201 @@ fn parts_that_cant_be_split_or_deleted() {
     assert_eq!(m.score.part_infos.len(), 3);
     assert_eq!((e.mode(), m.staves()), (0, 2));
 }
+
+/// Notes that something is attached to stay on their staff.
+#[test]
+fn staves_of_notes_with_attachments() {
+    let mut e = zoo();
+    let sync_of = |e: &Editor, is: fn(&ObjData) -> Option<Link>| {
+        e.score().walk().find_map(|o| is(&o.data)).unwrap()
+    };
+    type Find = fn(&ObjData) -> Option<Link>;
+    let kinds: [(Find, &str); 3] = [
+        (
+            |d| match d {
+                ObjData::Dynamic(d) => Some(d.first_sync_l),
+                _ => None,
+            },
+            "dynamics",
+        ),
+        (
+            |d| match d {
+                ObjData::Tempo(t) => Some(t.first_obj_l),
+                _ => None,
+            },
+            "tempo marks",
+        ),
+        (
+            |d| match d {
+                ObjData::Ending(e) => Some(e.last_obj_l),
+                _ => None,
+            },
+            "Endings",
+        ),
+    ];
+    for (find, what) in kinds {
+        let at = sync_of(&e, find);
+        // It can be attached to a barline.
+        let Some(index) = place::notes_of(e.score(), at)
+            .iter()
+            .position(|n| n.header.staffn == 1)
+        else {
+            continue;
+        };
+        let mut score = e.score().clone();
+        let note = NoteRef { sync: at, index };
+        let why = crate::edit::staves::move_to_staff(&mut score, &[note], 2).unwrap_err();
+        assert!(why.contains(what), "{why}");
+    }
+    // One of the lower staff can go up.
+    let sync = sync_of(&e, |d| match d {
+        ObjData::Tempo(t) => Some(t.first_obj_l),
+        _ => None,
+    });
+    let index = place::notes_of(e.score(), sync)
+        .iter()
+        .position(|n| n.header.staffn == 2);
+    let mut score = e.score().clone();
+    let note = NoteRef {
+        sync,
+        index: index.unwrap(),
+    };
+    crate::edit::staves::move_to_staff(&mut score, &[note], 1).unwrap();
+    e.replace(score, 0).unwrap();
+    assert_eq!(faults(e.score()), Vec::<String>::new());
+}
+
+/// Double-clicking shows what a symbol is attached to.
+#[test]
+fn attachments_of_all_kinds() {
+    let xml = include_bytes!("../../../tests/musicxml_examples/all_kinds.musicxml");
+    let e = Editor::open_musicxml(xml).unwrap().0;
+    let mut kinds = std::collections::BTreeMap::new();
+    for item in select::items(e.score(), None) {
+        for n in 0..60 {
+            let (x, y) = ((n % 12) as f32 / 11.0, (n / 12) as f32 / 4.0);
+            let r = item.rect;
+            let at = PagePoint {
+                page: r.page,
+                x: r.left + (r.right - r.left) * x,
+                y: r.top + (r.bottom - r.top) * y,
+            };
+            let lines = e.attachments_at(at);
+            let link = crate::edit::drag::thing_at(e.score(), &select::items(e.score(), None), at);
+            let Some(o) = link.and_then(|t| e.score().get(t.link())) else {
+                continue;
+            };
+            let name = format!("{:?}", o.data);
+            let name = name.split('(').next().unwrap_or_default().to_owned();
+            let most = kinds.entry(name).or_insert(0);
+            *most = lines.len().max(*most);
+        }
+    }
+    for (kind, lines) in [("Ending", 2), ("Tuplet", 2), ("Dynamic", 2)] {
+        assert_eq!(kinds.get(kind), Some(&lines), "{kinds:?} without {kind}");
+    }
+    // An octave sign can't be selected, but it can be dragged and opened.
+    let items = select::items(e.score(), None);
+    let mut places = (0..8000).map(|n| at((n % 100) as f32 * 6.0, (n / 100) as f32 * 4.0));
+    let sign = places.find(|&p| {
+        let thing = crate::edit::drag::thing_at(e.score(), &items, p);
+        matches!(thing, Some(Thing::Ottava(_)))
+    });
+    assert_eq!(e.attachments_at(sign.unwrap()).len(), 1);
+}
+
+/// `SFVisify`: when all of them don't fit on the page any more, it asks.
+#[test]
+fn hidden_staves_and_no_room() {
+    let mut e = open("tc_55_1");
+    let systems: Vec<Link> = {
+        let all = e.score().walk();
+        let all = all
+            .into_iter()
+            .filter(|o| matches!(o.data, ObjData::System(_)));
+        all.map(|o| o.index).collect()
+    };
+    let staves = crate::draw::helpers::count_staves(e.score()) as i8;
+    let mut score = e.score().clone();
+    let all: Vec<i8> = (2..=staves).collect();
+    for &s in &systems {
+        crate::edit::format::hide(&mut score, s, &all);
+    }
+    e.replace(score, 0).unwrap();
+    e.select_all();
+    let how = Reformat {
+        systems: false,
+        ..Reformat::usual(e.score())
+    };
+    assert!(why(e.reformat(&how, false)).contains("hidden staves"));
+    e.reformat(&how, true).unwrap();
+    let hidden = |e: &Editor| {
+        let all = e.score().staffs.values().flatten();
+        all.filter(|s| !s.visible).count()
+    };
+    let before = hidden(&e);
+    assert!(before > 0);
+    e.command(format::code::PAGE_FORMAT, false).unwrap();
+    let last = systems
+        .iter()
+        .rfind(|s| place::page_of(e.score(), **s) == 0);
+    e.format.as_mut().unwrap().system = *last.unwrap();
+    assert!(why(e.show_staves(false)).contains("reformat the score"));
+    e.show_staves(true).unwrap();
+    assert_eq!(hidden(&e), before - (staves as usize - 1));
+    assert_eq!(faults(e.score()), Vec::<String>::new());
+}
+
+/// What only old files have, or a few of them, is drawn and exported too.
+#[test]
+fn rare_things_in_files() {
+    use crate::defs::*;
+    let mut e = open("og_08_meters");
+    let mut score = e.score().clone();
+    let mut kinds = (N_ONLY..=HIGH_TSTYPE).cycle();
+    for t in score.timesigs.values_mut().flatten() {
+        t.header.sub_type = kinds.next().unwrap();
+    }
+    e.replace(score, 0).unwrap();
+    let xml = e.to_musicxml("");
+    for symbol in ["single-number", "\"note\"", "dotted-note"] {
+        assert!(xml.contains(symbol), "{symbol}");
+    }
+    assert!(drawing(&e).len() > 100);
+
+    // Sharps and flats that no usual key has
+    let mut score = zoo().score().clone();
+    for k in score.keysigs.values_mut().flatten() {
+        k.ks_info.n_ks_items = 2;
+        for (item, (letter, sharp)) in k.ks_info.ks_item.iter_mut().zip([(4, 0), (1, 1)]) {
+            (item.letcode, item.sharp) = (letter, sharp);
+        }
+    }
+    e.replace(score, 0).unwrap();
+    assert!(e.to_musicxml("").contains("<key-step>"));
+
+    // Text that goes to the left of its place, or around it
+    let xml = "<score-partwise><part-list><score-part id=\"P1\"/></part-list><part id=\"P1\">\
+               <measure number=\"1\"><direction><direction-type><words>word</words>\
+               </direction-type></direction><note><rest/><duration>1</duration>\
+               <type>quarter</type></note></measure></part></score-partwise>";
+    let mut e = Editor::open_musicxml(xml.as_bytes()).unwrap().0;
+    let mut left = Vec::new();
+    for just in [GR_JUST_LEFT, GR_JUST_CENTER, GR_JUST_RIGHT] {
+        let mut score = e.score().clone();
+        for o in &mut score.objects {
+            if let ObjData::Graphic(g) = &mut o.data {
+                g.justify = just;
+            }
+        }
+        e.replace(score, 0).unwrap();
+        left.extend(drawing(&e).into_iter().find_map(|c| match c {
+            crate::render::RenderCommand::TextString { x, text, .. } if text == "word" => Some(x),
+            _ => None,
+        }));
+    }
+    assert!(
+        left.len() == 3 && left.is_sorted_by(|a, b| a > b),
+        "{left:?}"
+    );
+}
