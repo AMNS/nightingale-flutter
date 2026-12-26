@@ -230,10 +230,7 @@ pub struct BitmapRenderer {
     /// Page dimensions in points.
     page_width_pt: f32,
     page_height_pt: f32,
-    /// Rendering DPI (pixels per inch). Scale factor = dpi / 72.
-    #[allow(dead_code)]
-    dpi: f32,
-    /// Precomputed scale factor: dpi / 72.0.
+    /// dpi / 72
     scale: f32,
     /// Whether we're inside a page.
     in_page: bool,
@@ -289,7 +286,6 @@ impl BitmapRenderer {
             only_page: None,
             page_width_pt: 612.0, // US Letter default
             page_height_pt: 792.0,
-            dpi,
             scale: dpi / 72.0,
             in_page: false,
             page_has_content: false,

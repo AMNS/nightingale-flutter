@@ -95,8 +95,6 @@ pub struct NotelistLayoutConfig {
     /// Rests in upper voice move up by this amount, lower voice down.
     /// Default: 2 (= 1 staff space). Reference: config.restMVOffset (Initialize.cp).
     pub rest_mv_offset: i16,
-    /// If true, skip events before the first barline (anacrusis/pickup).
-    pub skip_anacrusis: bool,
     /// Beam slope as percentage of natural slope (0=flat, 100=full slope).
     /// OG default: 33 (config.relBeamSlope). Reference: Beam.cp:214.
     pub rel_beam_slope: i16,
@@ -112,7 +110,6 @@ impl Default for NotelistLayoutConfig {
             stem_len_outside: 12,    // 3 interline spaces (Initialize.cp:926 STEMLEN_OUTSIDE_DFLT)
             max_voices_per_staff: 0, // No limit — render all voices
             rest_mv_offset: 2,       // 1 staff space (Initialize.cp config.restMVOffset)
-            skip_anacrusis: false,   // Include pickup beats by default
             rel_beam_slope: 33,      // 33% of natural slope (Beam.cp:214)
         }
     }
@@ -122,12 +119,6 @@ impl NotelistLayoutConfig {
     /// Usable music width in DDIST (delegates to LayoutConfig).
     fn content_width(&self) -> Ddist {
         self.layout.content_width()
-    }
-
-    /// Inter-line distance in DDIST (delegates to LayoutConfig).
-    #[allow(dead_code)]
-    fn d_interline(&self) -> Ddist {
-        self.layout.d_line_sp()
     }
 
     /// How many systems fit on one page, given the current config and
@@ -562,13 +553,13 @@ pub fn notelist_to_score_with_config(
 
     // --- Step 1: Identify measure boundaries from barlines ---
 
-    let mut barline_times: Vec<(i32, u8)> = Vec::new();
+    let mut barline_times: Vec<i32> = Vec::new();
     for record in &notelist.records {
-        if let NotelistRecord::Barline { time, bar_type, .. } = record {
-            barline_times.push((*time, *bar_type));
+        if let NotelistRecord::Barline { time, .. } = record {
+            barline_times.push(*time);
         }
     }
-    barline_times.sort_by_key(|b| b.0);
+    barline_times.sort();
 
     // --- Step 2: Collect unique time→events within each measure ---
     // A "measure span" is [start_time .. barline_time).
@@ -576,19 +567,16 @@ pub fn notelist_to_score_with_config(
 
     struct MeasureSpan {
         start_time: i32,
-        end_time: i32, // barline time (exclusive)
-        #[allow(dead_code)]
-        bar_type: u8, // barline type at end
+        end_time: i32,         // barline time (exclusive)
         event_times: Vec<i32>, // sorted unique event times
     }
 
     let mut measure_spans: Vec<MeasureSpan> = Vec::new();
     let mut meas_start: i32 = 0;
-    for &(bar_time, bar_type) in &barline_times {
+    for &bar_time in &barline_times {
         measure_spans.push(MeasureSpan {
             start_time: meas_start,
             end_time: bar_time,
-            bar_type,
             event_times: Vec::new(),
         });
         meas_start = bar_time;
@@ -607,19 +595,8 @@ pub fn notelist_to_score_with_config(
         measure_spans.push(MeasureSpan {
             start_time: meas_start,
             end_time: last_event_time + 1,
-            bar_type: 1,
             event_times: Vec::new(),
         });
-    }
-
-    // Skip anacrusis (first partial measure before first barline) if configured
-    if config.skip_anacrusis && !measure_spans.is_empty() && !barline_times.is_empty() {
-        let first_barline_time = barline_times[0].0;
-        if measure_spans[0].start_time == 0 && measure_spans[0].end_time == first_barline_time {
-            measure_spans.remove(0);
-            // Remove the first barline (it's now the start of our first measure)
-            barline_times.remove(0);
-        }
     }
 
     // ---- SYSTEM BREAK: group measures into systems ----
@@ -1655,9 +1632,9 @@ pub fn notelist_to_score_with_config(
 
         // Figure out which barlines belong to this system
         // Barlines within [sys_start_time .. sys_cutoff_time]
-        let sys_barlines: Vec<(i32, u8)> = barline_times
+        let sys_barlines: Vec<i32> = barline_times
             .iter()
-            .filter(|&&(t, _)| t > sys_start_time && t <= sys_cutoff_time)
+            .filter(|&&t| t > sys_start_time && t <= sys_cutoff_time)
             .copied()
             .collect();
         let mut sys_barline_idx: usize = 0;
@@ -1668,7 +1645,7 @@ pub fn notelist_to_score_with_config(
                     if sys_barline_idx >= sys_barlines.len() {
                         continue;
                     }
-                    if *time != sys_barlines[sys_barline_idx].0 {
+                    if *time != sys_barlines[sys_barline_idx] {
                         continue;
                     }
 
@@ -2490,7 +2467,6 @@ pub fn notelist_to_score_with_config(
                         5, // n_staff_lines
                         config.stem_len_normal as i16,
                         config.stem_len_2v as i16,
-                        false, // fix_beam_flags: Notelist doesn't need this
                     );
 
                     let n_entries = notes.len() as u8;
@@ -2778,7 +2754,7 @@ pub fn notelist_to_score_with_config(
 
     // Collect barline times as a set for fast lookup, plus system boundary times
     // to ensure beams don't span across system breaks.
-    let mut barline_time_set: Vec<i32> = barline_times.iter().map(|&(t, _)| t).collect();
+    let mut barline_time_set: Vec<i32> = barline_times.clone();
     for &(_sys_start, sys_end) in &system_measure_ranges {
         if sys_end > 0 && sys_end <= measure_spans.len() {
             let boundary_time = measure_spans[sys_end - 1].end_time;

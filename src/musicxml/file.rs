@@ -20,7 +20,6 @@ pub(super) fn read(bytes: &[u8]) -> Result<El, String> {
     }
 }
 
-/// XML is in UTF-8 unless it says something else.
 /// Whether the contents of a file look like MusicXML, in a zip archive or not.
 pub fn is_musicxml(bytes: &[u8]) -> bool {
     let text = [
@@ -33,6 +32,7 @@ pub fn is_musicxml(bytes: &[u8]) -> bool {
     text.iter().any(|t| bytes.trim_ascii_start().starts_with(t))
 }
 
+/// XML is in UTF-8 unless it says something else.
 fn decode(bytes: &[u8]) -> String {
     let wide = |read: fn([u8; 2]) -> u16, bytes: &[u8]| {
         let units = bytes.as_chunks::<2>().0.iter().map(|b| read(*b));

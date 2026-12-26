@@ -7,6 +7,7 @@ use nightingale_core::midi::export::dynamic_to_velocity;
 use nightingale_core::music_font::{self, kind_of, Kind};
 use nightingale_core::ngl::interpret::ObjData;
 use nightingale_core::prefs::{self, Preferences};
+use nightingale_core::ui::tools;
 use std::path::Path;
 
 const PREFERENCES: i32 = 225;
@@ -164,5 +165,41 @@ fn preferences_are_kept_and_used() {
     save_file(&score, b"one").unwrap();
     save_file(&score, b"two").unwrap();
     assert_eq!(std::fs::read(dir.join("score.ngl.bkp")).unwrap(), b"one");
+
+    palette();
+    let usual = prefs::usual_place().unwrap();
+    assert!(usual.is_absolute() && usual.ends_with("preferences.toml"));
+
+    // One that can't be read, and one that can't be written
+    std::fs::write(&file, "backup = 7").unwrap();
+    assert!(prefs::load(&file).unwrap_err().contains("can't be read"));
+    assert!(prefs::load(&dir).unwrap_err().contains("can't be read"));
+    prefs::load(&score.join("preferences.toml")).ok();
+    assert!(prefs::set(Preferences::default())
+        .unwrap_err()
+        .contains("Can't keep"));
     std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// Its size and place, and tools that have changed places
+fn palette() {
+    let codes = || tools::palette().iter().map(|c| c.1).collect::<Vec<_>>();
+    let usual = codes();
+    tools::set_palette_size(3, 99).unwrap();
+    tools::set_palette_place(40, -5).unwrap();
+    assert_eq!(
+        (tools::palette_size(), tools::palette_place()),
+        ((3, 12), (40, -5))
+    );
+    tools::set_palette_size(0, 0).unwrap();
+    assert_eq!(tools::palette_size(), (1, 1));
+    tools::swap_tools(1, 5).unwrap();
+    let now = codes();
+    assert_eq!((now[1], now[5], now[2]), (usual[5], usual[1], usual[2]));
+    // There is no such place.
+    tools::swap_tools(1, 500).unwrap();
+    assert_eq!(codes(), now);
+    tools::swap_tools(5, 1).unwrap();
+    assert_eq!(codes(), usual);
+    assert!(prefs::get().palette.order.is_empty());
 }

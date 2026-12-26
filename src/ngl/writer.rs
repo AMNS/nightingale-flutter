@@ -58,28 +58,11 @@ fn push_heap_header(buf: &mut Vec<u8>, heap_type: i16, obj_size: u16, count: u16
 }
 
 // =============================================================================
-// Endian Conversion Helpers (FIX_END pattern from OG EndianUtils.cp)
-// =============================================================================
-
-/// Convert a u16 value to big-endian bytes
-#[allow(dead_code)]
-fn fix_u16(val: u16) -> u16 {
-    val.swap_bytes()
-}
-
-/// Convert a u32 value to big-endian bytes
-#[allow(dead_code)]
-fn fix_u32(val: u32) -> u32 {
-    val.swap_bytes()
-}
-
-// =============================================================================
 // Time Utilities (FileSave.cp WriteFile line 269)
 // =============================================================================
 
 /// Get current time as seconds since 1904 (Mac epoch)
 /// OG Nightingale stores file timestamp as seconds since Jan 1, 1904
-#[allow(dead_code)]
 fn get_mac_timestamp() -> u32 {
     // Rust can't tell the time in a browser.
     if cfg!(target_family = "wasm") {
@@ -641,51 +624,7 @@ impl NglWriter {
 
 #[cfg(test)]
 mod tests {
-    #[allow(unused_imports)]
     use super::*;
-
-    // =========================================================================
-    // Endian conversion tests
-    // =========================================================================
-
-    #[test]
-    fn test_fix_u16_endian() {
-        let val: u16 = 0x1234;
-        let converted = fix_u16(val);
-        assert_eq!(converted, 0x3412);
-        // Double conversion should restore original
-        let restored = fix_u16(converted);
-        assert_eq!(restored, val);
-    }
-
-    #[test]
-    fn test_fix_u32_endian() {
-        let val: u32 = 0x12345678;
-        let converted = fix_u32(val);
-        assert_eq!(converted, 0x78563412);
-        let restored = fix_u32(converted);
-        assert_eq!(restored, val);
-    }
-
-    // =========================================================================
-    // Timestamp tests
-    // =========================================================================
-
-    #[test]
-    fn test_mac_timestamp() {
-        let ts = get_mac_timestamp();
-        // Timestamp should be nonzero and reasonable
-        // Mac epoch started in 1904, so any timestamp after 1970 should be > 2M seconds
-        assert!(ts > 2_000_000);
-    }
-
-    // =========================================================================
-    // String pool serialization tests
-    // =========================================================================
-
-    // =========================================================================
-    // Full implementation tests (deferred, marked as ignore)
-    // =========================================================================
 
     #[test]
     fn test_roundtrip_all_fixtures() {

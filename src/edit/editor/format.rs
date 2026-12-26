@@ -24,7 +24,7 @@ const NEAR: f32 = 4.0;
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Format {
     system: Link,
-    staves: BTreeSet<i8>,
+    pub(super) staves: BTreeSet<i8>,
 }
 
 /// A system, and perhaps one of its staves

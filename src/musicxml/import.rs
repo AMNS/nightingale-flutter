@@ -2835,3 +2835,7 @@ fn add_credit(score: &mut InterpretedScore, credit: &Credit) -> Option<()> {
 #[cfg(test)]
 #[path = "import_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "variant_tests.rs"]
+mod variant_tests;

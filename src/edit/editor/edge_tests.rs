@@ -1,0 +1,553 @@
+//! What can't be done, and says why, and what is rarely done.
+
+use super::settings::alert;
+use super::*;
+use crate::edit::clipboard_tests::faults;
+use crate::edit::drag::Thing;
+use crate::edit::master_tests::{arrow, at, middle, mouse};
+use crate::edit::record_tests::four_notes;
+use crate::edit::reformat;
+use crate::edit::systems;
+use crate::edit::view_tests::drawing;
+use crate::ngl::interpret::ObjData;
+
+fn open(name: &str) -> Editor {
+    let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/");
+    Editor::open(&std::fs::read(format!("{dir}{name}.ngl")).unwrap()).unwrap()
+}
+
+fn down(at: f64, key: u8) -> (f64, Vec<u8>) {
+    (at, vec![0x90, key, 70])
+}
+
+fn why<T: std::fmt::Debug>(result: Result<T, PasteProblem>) -> String {
+    match result {
+        Err(PasteProblem::Alert(why) | PasteProblem::Ask(why)) => why,
+        Ok(done) => panic!("{done:?}"),
+    }
+}
+
+/// The caret before the first note
+fn put_first(e: &mut Editor, staffn: i8) {
+    let sync = e.score().walk();
+    let sync = sync
+        .into_iter()
+        .find(|o| matches!(o.data, ObjData::Sync(_)));
+    let before = sync.unwrap().index;
+    e.put_caret(before, staffn);
+}
+
+#[test]
+fn every_problem_is_told() {
+    use EditError::*;
+    let e = four_notes();
+    let note = NoteRef { sync: 1, index: 0 };
+    let all = [
+        NotASync(1),
+        NoSuchNote(note),
+        NotInMeasure(1),
+        IsRest,
+        KeyByDiminishedSecond,
+        CantSharpen,
+        PitchRange,
+        DurationInTuplet,
+        PartOfTuplet,
+        ShortestAlready,
+        LongestAlready,
+        OttavaTooLong,
+        VoiceHasNote(1),
+        VoiceHasRest(1),
+        VoiceOnStaff {
+            voice: 1,
+            staffn: 2,
+        },
+        BeamStaves,
+        Attached(1),
+        NoSlurEnd,
+        SlurToSelf,
+        SlurOverlaps,
+        NoSlurHere,
+        CrossStaff,
+        TupletAcross(1),
+        HairpinStart,
+        NoTuplet,
+        TupletTooBig,
+        NothingToBeam,
+        NotMacRoman('Ж'),
+        TooLong,
+        MergeConflict(1),
+        OldHeader,
+        NoSuchPlace,
+        NothingToCopy,
+        NoInsertionPoint,
+        StavesDontFit { clip: 3, below: 1 },
+        TooManyStaves { clip: 3, score: 2 },
+        InTuplet(1),
+        CrossPart,
+        NestedSlurs,
+        CantJustify(300),
+        NoKeyToCancel(1),
+    ]
+    .into_iter()
+    .chain(
+        [
+            systems::CantEditSystem::ClearFirstSystem,
+            systems::CantEditSystem::ClearOnlySystem,
+            systems::CantEditSystem::PasteSystem,
+            systems::CantEditSystem::ClearFirstPage,
+            systems::CantEditSystem::PastePages,
+            systems::CantEditSystem::NoRoom,
+        ]
+        .map(EditError::CantEditSystem),
+    )
+    .chain(
+        [
+            reformat::CantReformat::MeasuresTooWide,
+            reformat::CantReformat::SystemTooTall,
+            reformat::CantReformat::FirstSystemTooTall,
+            reformat::CantReformat::AllMeasures,
+            reformat::CantReformat::NoLayout,
+        ]
+        .map(EditError::CantReformat),
+    );
+    let told: Vec<String> = all.map(|p| e.alert(p)).collect();
+    for text in &told {
+        assert!(text.len() > 15, "{text}");
+        assert!(text.ends_with(['.', '?', '!', ')']), "{text}");
+        assert!(!text.contains("  "), "{text}");
+        let first = text.chars().next().unwrap();
+        assert!(!first.is_lowercase(), "{text}");
+    }
+    assert!(told.iter().any(|t| t.contains('Ж')));
+    // This one is a question: to paste where they fit.
+    let ask = e.paste_problem(StavesDontFit { clip: 3, below: 1 });
+    assert!(matches!(ask, PasteProblem::Ask(t) if t.contains("3 staves")));
+    assert!(matches!(e.paste_problem(CrossPart), PasteProblem::Alert(_)));
+}
+
+#[test]
+fn step_record_says_how_it_is_going() {
+    let mut e = four_notes();
+    let before = drawing(&e);
+    // Not begun
+    assert_eq!((e.step_message(), e.step_is_waiting()), ("", false));
+    e.step_tool(ToolKind::Note(3));
+    e.step_pause();
+    assert_eq!(e.step_midi(0.0, &[down(0.0, 60)]), Ok(Done::default()));
+    assert_eq!(e.step_dot(), Ok(Done::default()));
+    assert_eq!(e.stop_step(), Ok(Done::default()));
+    assert!(e.step_caret().is_none());
+    e.caret = None;
+    assert!(why(e.start_step(false, None)).contains("insertion point"));
+
+    put_first(&mut e, 1);
+    e.start_step(false, Some(ToolKind::Note(4))).unwrap();
+    assert!(e.step_message().starts_with("RECORDING"));
+    assert_eq!(e.step_caret(), e.caret);
+    e.step_midi(1.0, &[down(0.0, 60)]).unwrap();
+    assert!(e.step_is_waiting(), "others could come to it");
+    e.step_pause();
+    assert!(e.step_message().starts_with("PAUSED"));
+    e.step_midi(5000.0, &[down(10.0, 64)]).unwrap();
+    e.step_pause();
+    e.step_tool(ToolKind::Rest(4));
+    e.step_midi(9000.0, &[down(8000.0, 64)]).unwrap();
+    // Neither of these has a duration to use.
+    e.step_tool(ToolKind::Slur);
+    e.step_tool(ToolKind::Note(0));
+    let done = e.stop_step().unwrap();
+    assert_eq!((done.page, e.selected.len()), (Some(0), 2));
+    e.undo();
+    assert_eq!(drawing(&e), before);
+
+    // Nothing played
+    put_first(&mut e, 1);
+    e.start_step(true, None).unwrap();
+    assert!(e.step_caret().is_some());
+    assert_eq!(e.stop_step().unwrap().page, None);
+}
+
+#[test]
+fn step_record_has_a_limit() {
+    let mut e = Editor::new_score().unwrap();
+    let tail = e.score().walk().last().unwrap().index;
+    e.put_caret(tail, 1);
+    e.start_step(false, Some(ToolKind::Note(6))).unwrap();
+    let keys: Vec<_> = (0..260)
+        .map(|i| down(300.0 * i as f64, 60 + (i % 12) as u8))
+        .collect();
+    let mut told = String::new();
+    for some in keys.chunks(50) {
+        let now = some.last().unwrap().0 + 200.0;
+        told += &e.step_midi(now, some).unwrap().note;
+    }
+    assert!(told.contains("limit"), "{told}");
+    assert!(!e.is_stepping());
+    let count: usize = e.score().notes.values().map(Vec::len).sum();
+    assert_eq!(count, 250);
+    assert!(faults(e.score()).is_empty());
+}
+
+/// With a voice of one part looked at, others can't be recorded.
+#[test]
+fn recording_goes_to_the_voice_looked_at() {
+    let mut e = open("tc_55_1");
+    put_first(&mut e, 2);
+    e.look = Some(LookAt {
+        voice: 1,
+        part: 1,
+        number: 1,
+    });
+    assert!(why(e.start_step(false, None)).contains("in another part"));
+    assert!(e.form(take::code::RECORD_INSERT).is_none());
+    put_first(&mut e, 1);
+    e.start_step(false, None).unwrap();
+    e.stop_step().unwrap();
+
+    // A voice that isn't the staff's own can't be merged into.
+    e.look = Some(LookAt {
+        voice: 1 + e.score().part_infos.len() as i8 + 8,
+        part: 1,
+        number: 2,
+    });
+    let answer = why(e.command(take::code::RECORD_MERGE, false));
+    assert!(answer.contains("default voice"), "{answer}");
+}
+
+#[test]
+fn takes_can_be_given_up() {
+    let mut e = four_notes();
+    assert!(e.take_sequence().notes.is_empty());
+    assert_eq!(e.take_limit(), None);
+    assert_eq!(e.stop_take(0.0, 1.0, &[]), Ok(Done::default()));
+
+    let mut answers = e.form(take::code::RECORD_INSERT).unwrap().answers();
+    let last = answers.len() - 1;
+    // Without the metronome nothing is heard.
+    answers[last] = "0".into();
+    e.submit(take::code::RECORD_INSERT, &answers).unwrap();
+    assert!(e.is_taking() && e.step_message().contains("press any key"));
+    assert!(e.take_sequence().notes.is_empty());
+    // Two measures short of 35 whole notes, at a quarter = 100 or so
+    let limit = e.take_limit().unwrap();
+    assert!((40_000.0..120_000.0).contains(&limit), "{limit}");
+    e.cancel_take();
+    assert!(!e.is_taking());
+
+    // A split point that there is no key for
+    answers[0] = "1".into();
+    answers[1] = "0".into();
+    assert!(why(e.submit(take::code::RECORD_INSERT, &answers)).contains("127"));
+    // From the lower staff, the other one is above.
+    put_first(&mut e, 2);
+    answers[1] = "60".into();
+    e.submit(take::code::RECORD_INSERT, &answers).unwrap();
+    assert_eq!(e.take.as_ref().unwrap().split, Some((1, 60)));
+    e.cancel_take();
+}
+
+/// The metronome goes with the meter, through measures and beyond the last.
+#[test]
+fn the_metronome_follows_the_meter() {
+    let mut e = open("og_08_meters");
+    let staves = crate::draw::helpers::count_staves(e.score()) as i8;
+    // Where there is nothing to be in the way, so in a new staff
+    e.command(master::code::MASTER_PAGE, false).unwrap();
+    e.submit(901, &["1".into(), "1".into()]).unwrap();
+    let answers = e.form(master::code::MASTER_PAGE).unwrap().answers();
+    e.submit(master::code::MASTER_PAGE, &answers).unwrap();
+    put_first(&mut e, staves + 1);
+    let mut answers = e.form(take::code::RECORD_MERGE).unwrap().answers();
+    *answers.last_mut().unwrap() = "1".into();
+    e.submit(take::code::RECORD_MERGE, &answers).unwrap();
+    let all = e.take_sequence();
+    let clicks: Vec<f64> = all
+        .notes
+        .iter()
+        .filter(|n| n.key == 77)
+        .map(|n| n.start)
+        .collect();
+    let gaps: Vec<i64> = clicks
+        .windows(2)
+        .map(|w| (w[1] - w[0]).round() as i64)
+        .collect();
+    assert!(gaps.iter().all(|g| *g >= 0), "{gaps:?}");
+    let kinds: std::collections::BTreeSet<_> = gaps.iter().filter(|g| **g > 0).collect();
+    assert!(
+        kinds.len() > 1,
+        "quarters, eighths, and dotted quarters: {kinds:?}"
+    );
+}
+
+#[test]
+fn what_cant_be_transcribed() {
+    let mut e = four_notes();
+    let score = e.score();
+    let measure = score.walk().find(|o| matches!(o.data, ObjData::Sync(_)));
+    let first = measure.unwrap().index;
+    e.put_caret(first, 1);
+    let answer = why(e.command(take::code::TRANSCRIBE, false));
+    assert!(answer.contains("unknown duration"), "{answer}");
+    // Another voice
+    let mut score = e.score().clone();
+    for n in score.notes.values_mut().flatten() {
+        n.header.sub_type = 0;
+        n.voice = 9;
+    }
+    e.replace(score, 0).unwrap();
+    e.put_caret(first, 1);
+    let answer = why(e.command(take::code::TRANSCRIBE, false));
+    assert!(answer.contains("default voices"), "{answer}");
+    let mut e = Editor::new_score().unwrap();
+    let tail = e.score().walk().last().unwrap().index;
+    e.put_caret(tail, 1);
+    let answer = why(e.command(take::code::TRANSCRIBE, false));
+    assert!(answer.contains("no notes"), "{answer}");
+}
+
+/// Endings and pans can be double-clicked too, and time signatures can be C.
+#[test]
+fn symbols_that_are_rarely_opened() {
+    let mut e = four_notes();
+    let items = select::items(e.score(), None);
+    let notes: Vec<_> = items
+        .iter()
+        .filter(|i| matches!(i.what, Selected::Note(_)))
+        .map(|i| i.rect)
+        .collect();
+    let (from, to) = (middle(&notes[0]), middle(&notes[2]));
+    let above = |p: PagePoint| PagePoint { y: p.y - 40.0, ..p };
+    let drag = MouseDrag {
+        pitch_y: above(from).y,
+        ..mouse(from, above(to))
+    };
+    e.add_ending(drag, 1, true, true).unwrap();
+    let pan = e.ask_patch(mouse(from, from), true).unwrap();
+    assert_eq!(pan, Done::default());
+    let next = e.take_next().unwrap();
+    e.submit(next, &["30".into()]).unwrap();
+
+    let mut opened = Vec::new();
+    for i in select::items(e.score(), None) {
+        let link = match i.what {
+            Selected::Mark(MarkRef::Text(l)) => l,
+            Selected::Sign(s) => s.link,
+            _ => continue,
+        };
+        e.opened = Some(Thing::Item(i.what));
+        let Some(form) = e.form(drag::code::OPEN_SYMBOL) else {
+            continue;
+        };
+        let mut answers = form.answers();
+        let before = drawing(&e);
+        match form.title.as_str() {
+            "Ending" => (answers[0], answers[2]) = ("2".into(), "0".into()),
+            "MIDI Pan" => answers[0] = "100".into(),
+            "Time Signature" => answers[0] = "1".into(),
+            _ => continue,
+        }
+        e.submit(drag::code::OPEN_SYMBOL, &answers).unwrap();
+        assert_ne!(drawing(&e), before, "{} {link}", form.title);
+        assert!(faults(e.score()).is_empty());
+        opened.push(form.title);
+        if opened.last().unwrap() == "Time Signature" {
+            // Then cut time, and a bad one
+            for (kind, ok) in [("2", true), ("0", false)] {
+                let sign = select::items(e.score(), None).into_iter().find(|i| {
+                    matches!(i.what, Selected::Sign(s) if matches!(
+                        e.score().get(s.link).unwrap().data, ObjData::TimeSig(_)))
+                });
+                e.opened = Some(Thing::Item(sign.unwrap().what));
+                let mut answers = e.form(drag::code::OPEN_SYMBOL).unwrap().answers();
+                answers[0] = kind.into();
+                if !ok {
+                    answers[2] = "7".into();
+                }
+                assert_eq!(
+                    e.submit(drag::code::OPEN_SYMBOL, &answers).is_ok(),
+                    ok,
+                    "{kind}"
+                );
+            }
+        }
+    }
+    opened.sort();
+    opened.dedup();
+    assert_eq!(opened, ["Ending", "MIDI Pan", "Time Signature"]);
+}
+
+/// Several staves of a system, with the Shift and Command keys
+#[test]
+fn staves_are_hidden_and_shown() {
+    let mut e = open("tc_55_1");
+    assert!(e.format_commands().is_empty());
+    assert_eq!(e.hide_staves(true), Ok(Done::default()));
+    assert_eq!(e.show_staves(true), Ok(Done::default()));
+    let click = |e: &mut Editor, staffn: i8, extend: bool, add: bool| {
+        let score = e.score();
+        let system = score.walk().find_map(|o| match &o.data {
+            ObjData::System(s) => Some(s.system_rect),
+            _ => None,
+        });
+        let staff = score.walk().find(|o| matches!(o.data, ObjData::Staff(_)));
+        let key = staff.unwrap().header.first_sub_obj;
+        let staff = score.staffs[&key].iter().find(|s| s.staffn == staffn);
+        let (system, staff) = (system.unwrap(), staff.unwrap());
+        let on = at(
+            (system.left + system.right) as f32 / 32.0,
+            (system.top + staff.staff_top) as f32 / 16.0 + 3.0,
+        );
+        let mouse = MouseDrag {
+            extend,
+            add,
+            ..mouse(on, on)
+        };
+        assert_eq!(e.click(arrow(), mouse), Ok(None));
+        let staves = &e.format.as_ref().unwrap().staves;
+        staves.iter().copied().collect::<Vec<i8>>()
+    };
+    e.command(format::code::PAGE_FORMAT, false).unwrap();
+    assert_eq!(click(&mut e, 2, false, false), [2]);
+    assert_eq!(click(&mut e, 4, true, false), [2, 3, 4]);
+    assert_eq!(click(&mut e, 3, false, true), [2, 4]);
+    assert_eq!(click(&mut e, 5, false, true), [2, 4, 5]);
+    assert_eq!(click(&mut e, 2, false, false), [2]);
+    // Somewhere else, none
+    e.click(arrow(), mouse(at(1.0, 1.0), at(1.0, 1.0))).unwrap();
+    assert!(e.selection().is_empty());
+
+    let before = drawing(&e);
+    click(&mut e, 2, false, false);
+    assert!(why(e.command(format::code::HIDE, false)).contains("isn't empty"));
+    e.command(format::code::HIDE, true).unwrap();
+    assert_ne!(drawing(&e), before);
+    click(&mut e, 1, false, false);
+    // It may have to ask, but then it does.
+    if e.command(format::code::SHOW, false).is_err() {
+        e.command(format::code::SHOW, true).unwrap();
+    }
+    assert!(e.score().staffs.values().flatten().all(|s| s.visible));
+    assert!(faults(e.score()).is_empty());
+}
+
+#[test]
+fn margins_of_the_master_page_are_dragged() {
+    let mut e = open("tc_schildt");
+    assert!(!e.master_click(mouse(at(1.0, 1.0), at(1.0, 1.0))));
+    e.command(master::code::MASTER_PAGE, false).unwrap();
+    let margins = |e: &Editor| e.master.as_ref().unwrap().margins;
+    let r = margins(&e);
+    let (across, down) = ((r.left + r.right) as f32 / 2.0, r.bottom as f32 - 20.0);
+    for (from, to) in [
+        (at(r.left as f32, down), at(r.left as f32 + 6.0, down)),
+        (at(r.right as f32, down), at(r.right as f32 - 7.0, down)),
+        (at(across, r.top as f32), at(across, r.top as f32 - 8.0)),
+        (
+            at(across, r.bottom as f32),
+            at(across, r.bottom as f32 + 9.0),
+        ),
+    ] {
+        assert!(e.drag_rect(from, to).is_some(), "{from:?}");
+        e.click(arrow(), mouse(from, to)).unwrap();
+    }
+    let new = margins(&e);
+    let moved = [
+        new.left - r.left,
+        new.right - r.right,
+        new.top - r.top,
+        new.bottom - r.bottom,
+    ];
+    assert_eq!(moved, [6, -7, -8, 9]);
+    e.picture().score();
+}
+
+#[test]
+fn forms_that_dont_take_everything() {
+    let mut e = four_notes();
+    let mut tries = 0;
+    for (code, field, bad) in [
+        (preferences::code::PREFERENCES, 1, "0"),
+        (commands::code::MULTIBAR_RESTS, 0, "0"),
+    ] {
+        e.select_all();
+        let Some(form) = e.form(code) else { continue };
+        let mut answers = form.answers();
+        answers[field] = bad.into();
+        tries += e.submit(code, &answers).is_err() as i32;
+    }
+    assert!(tries > 0);
+    assert_eq!(alert("No"), PasteProblem::Alert("No".into()));
+}
+
+/// More staves than there are below, parts, and tuplets
+#[test]
+fn what_cant_be_pasted() {
+    let mut big = open("tc_55_1");
+    big.select_all();
+    big.copy().unwrap();
+    let shared = big.take_shared();
+    let mut e = four_notes();
+    e.give_shared(shared);
+    let answer = why(e.paste(false));
+    assert!(answer.contains("staves in the clipboard"), "{answer}");
+    let answer = why(e.paste(true));
+    assert!(answer.contains("staves in the clipboard"), "{answer}");
+
+    // Into a tuplet
+    let mut e = open("og_05_tuplets");
+    let inside = e.score().walk().find_map(|o| match &o.data {
+        ObjData::Tuplet(_) => Some(e.score().tuplets[&o.header.first_sub_obj][1].tp_sync),
+        _ => None,
+    });
+    let last = select::items(e.score(), None);
+    let last = last.iter().rfind(|i| matches!(i.what, Selected::Note(_)));
+    e.selected = vec![last.unwrap().what];
+    e.copy().unwrap();
+    e.put_caret(inside.unwrap(), 1);
+    let answer = why(e.paste(false));
+    assert!(answer.contains("tuplet"), "{answer}");
+
+    // What is attached can't go without what it is attached to.
+    let mut e = open("og_10_dynamics");
+    let mark = select::items(e.score(), None);
+    let mark = mark.iter().find(|i| matches!(i.what, Selected::Mark(_)));
+    e.selected = vec![mark.unwrap().what];
+    assert!(e.copy().unwrap_err().contains("attached to unselected"));
+}
+
+/// A tempo mark by the tool, and MusicXML with a title of its own
+#[test]
+fn tempo_marks_and_titles() {
+    let mut e = four_notes();
+    let note = select::items(e.score(), None);
+    let note = note.iter().find(|i| matches!(i.what, Selected::Note(_)));
+    let on = middle(&note.unwrap().rect);
+    let tempo = NewTempo {
+        text: "Lento".into(),
+        metronome: "q.".into(),
+        beat: 5,
+        dotted: true,
+        use_mm: true,
+        show_mm: true,
+        expanded: false,
+    };
+    let drag = MouseDrag {
+        pitch_y: on.y - 50.0,
+        ..mouse(on, on)
+    };
+    assert_eq!(e.add_tempo(drag, tempo.clone()), Ok(Some(0)));
+    // On no staff there is nothing to attach it to.
+    let nowhere = at(2.0, 2.0);
+    assert_eq!(e.add_tempo(mouse(nowhere, nowhere), tempo), Ok(None));
+    let texts: Vec<String> = drawing(&e)
+        .into_iter()
+        .filter_map(|c| match c {
+            crate::render::RenderCommand::TextString { text, .. } => Some(text),
+            _ => None,
+        })
+        .collect();
+    assert!(texts.iter().any(|t| t.contains("Lento")), "{texts:?}");
+    let xml = e.to_musicxml("My Song");
+    assert!(xml.contains("<work-title>My Song<") || xml.contains(">My Song<"));
+    assert!(xml.contains("<beat-unit-dot/>"));
+}

@@ -2,6 +2,7 @@
 //!
 //! These will be filled in as we port additional rendering features.
 
+use super::needs;
 use crate::obj_types::{
     AConnect, ADynamic, AGraphic, AModNr, ANoteOttava, APsMeas, ARptEnd, PartInfo,
 };
@@ -31,12 +32,7 @@ use crate::obj_types::{
 /// We read the essential fields (up to offset 56) and handle
 /// optional trailing fields gracefully.
 pub fn unpack_partinfo(data: &[u8]) -> Result<PartInfo, String> {
-    if data.len() < 56 {
-        return Err(format!(
-            "PARTINFO data too short: {} bytes (need >=56)",
-            data.len()
-        ));
-    }
+    needs(data, 56, "PARTINFO")?;
 
     let next = u16::from_be_bytes([data[0], data[1]]);
     let part_velocity = data[2] as i8;
@@ -109,12 +105,7 @@ pub fn unpack_partinfo(data: &[u8]) -> Result<PartInfo, String> {
 ///               TOTAL: 12 bytes
 /// ```
 pub fn unpack_aconnect_n105(data: &[u8]) -> Result<AConnect, String> {
-    if data.len() < 12 {
-        return Err(format!(
-            "ACONNECT_5 data too short: {} bytes (need >=12)",
-            data.len()
-        ));
-    }
+    needs(data, 12, "ACONNECT_5")?;
 
     let next = u16::from_be_bytes([data[0], data[1]]);
 
@@ -172,12 +163,7 @@ pub fn unpack_aconnect_n105(data: &[u8]) -> Result<AConnect, String> {
 ///
 /// If heap obj_size differs, the extra bytes are padding.
 pub fn unpack_adynamic_n105(data: &[u8]) -> Result<ADynamic, String> {
-    if data.len() < 14 {
-        return Err(format!(
-            "ADYNAMIC_5 data too short: {} bytes (need >=14)",
-            data.len()
-        ));
-    }
+    needs(data, 14, "ADYNAMIC_5")?;
     use crate::obj_types::SubObjHeader;
 
     let next = u16::from_be_bytes([data[0], data[1]]);
@@ -243,12 +229,7 @@ pub fn unpack_adynamic_n105(data: &[u8]) -> Result<ADynamic, String> {
 ///
 /// Source: NObjTypesN105.h lines 382-391, NObjTypes.h lines 512-523
 pub fn unpack_amodnr_n105(data: &[u8]) -> Result<AModNr, String> {
-    if data.len() < 6 {
-        return Err(format!(
-            "AMODNR_5 data too short: {} bytes (need >=6)",
-            data.len()
-        ));
-    }
+    needs(data, 6, "AMODNR_5")?;
 
     let next = u16::from_be_bytes([data[0], data[1]]);
 
@@ -283,12 +264,7 @@ pub fn unpack_amodnr_n105(data: &[u8]) -> Result<AModNr, String> {
 ///
 /// Source: NObjTypesN105.h lines 396-399
 pub fn unpack_agraphic_n105(data: &[u8]) -> Result<AGraphic, String> {
-    if data.len() < 6 {
-        return Err(format!(
-            "AGRAPHIC_5 data too short: {} bytes (need >=6)",
-            data.len()
-        ));
-    }
+    needs(data, 6, "AGRAPHIC_5")?;
     let next = u16::from_be_bytes([data[0], data[1]]);
     let str_offset = i32::from_be_bytes([data[2], data[3], data[4], data[5]]);
     Ok(AGraphic { next, str_offset })
@@ -306,12 +282,7 @@ pub fn unpack_agraphic_n105(data: &[u8]) -> Result<AGraphic, String> {
 ///
 /// Source: NObjTypesN105.h lines 431-434
 pub fn unpack_anoteottava_n105(data: &[u8]) -> Result<ANoteOttava, String> {
-    if data.len() < 4 {
-        return Err(format!(
-            "ANOTEOTTAVA_5 data too short: {} bytes (need 4)",
-            data.len()
-        ));
-    }
+    needs(data, 4, "ANOTEOTTAVA_5")?;
     let next = u16::from_be_bytes([data[0], data[1]]);
     let op_sync = u16::from_be_bytes([data[2], data[3]]);
     Ok(ANoteOttava { next, op_sync })
@@ -333,12 +304,7 @@ pub fn unpack_anoteottava_n105(data: &[u8]) -> Result<ANoteOttava, String> {
 ///
 /// Source: NObjTypes.h lines 142-147, RPTEND_AND_VOLTA_ANALYSIS.md
 pub fn unpack_arptend_n105(data: &[u8]) -> Result<ARptEnd, String> {
-    if data.len() < 6 {
-        return Err(format!(
-            "ARPTEND_5 data too short: {} bytes (need >=6)",
-            data.len()
-        ));
-    }
+    needs(data, 6, "ARPTEND_5")?;
 
     let next = u16::from_be_bytes([data[0], data[1]]);
     let staffn = data[2] as i8;
@@ -378,12 +344,7 @@ pub fn unpack_arptend_n105(data: &[u8]) -> Result<ARptEnd, String> {
 ///   4:   bitfield (selected:1 | visible:1 | soft:1 | connAbove:1 | filler1:4)
 ///   5:   connStaff (SignedByte)
 pub fn unpack_apsmeas_n105(data: &[u8]) -> Result<APsMeas, String> {
-    if data.len() < 6 {
-        return Err(format!(
-            "APSMEAS_5 data too short: {} bytes (need >=6)",
-            data.len()
-        ));
-    }
+    needs(data, 6, "APSMEAS_5")?;
 
     let next = u16::from_be_bytes([data[0], data[1]]);
     let staffn = data[2] as i8;

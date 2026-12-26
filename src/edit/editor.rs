@@ -31,6 +31,9 @@ mod take;
 mod view;
 mod windows;
 
+#[cfg(test)]
+mod edge_tests;
+
 use super::clipboard::{self, Clip};
 use super::cross_system::Truncated;
 use super::marks::{MOD_FERMATA, MOD_TREMOLO1};

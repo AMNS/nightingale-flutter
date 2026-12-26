@@ -242,7 +242,7 @@ fn parse_header(line: &str, line_num: usize) -> Result<(u8, String, Vec<u8>, i32
     } else {
         return Err(ParseError::InvalidHeader(format!(
             "Unknown version: {}",
-            &line[0..20.min(line.len())]
+            line.chars().take(20).collect::<String>()
         )));
     };
 
@@ -320,15 +320,7 @@ fn parse_header(line: &str, line_num: usize) -> Result<(u8, String, Vec<u8>, i32
 
 /// Parse a single record line.
 fn parse_record(line: &str, line_num: usize) -> Result<NotelistRecord, ParseError> {
-    if line.is_empty() {
-        return Err(ParseError::InvalidValue {
-            line_num,
-            field: "record".to_string(),
-            value: "(empty line)".to_string(),
-        });
-    }
-
-    let first_char = line.chars().next().unwrap();
+    let first_char = line.chars().next().unwrap_or(' ');
 
     match first_char {
         'N' => parse_note(line, line_num),
@@ -933,6 +925,50 @@ mod tests {
             }
             _ => panic!("Expected Comment record"),
         }
+    }
+
+    /// Each says where it is, and what is wrong.
+    #[test]
+    fn what_is_wrong() {
+        let header = "%%Notelist-V2 file='x' partstaves=1 0 startmeas=1";
+        let error = |text: String| parse_notelist(text.as_bytes()).unwrap_err().to_string();
+        let record = |line: &str| error(format!("{header}\r\n\r\n{line}"));
+        let all = [
+            (error(String::new()), "Empty"),
+            (error("Hello".into()), "%%Notelist-V"),
+            // Cut in the middle of a letter, if letters were bytes
+            (
+                error("%%Notelist-V3éééééééé".into()),
+                "version: %%Notelist-V3",
+            ),
+            (error("%%Notelist-V2 partstaves=1".into()), "'file'"),
+            (error("%%Notelist-V1 file='x".into()), "quote"),
+            (error("%%Notelist-V2 file='x'".into()), "'partstaves'"),
+            (error("%%Notelist-V2 file='x' partstaves=a".into()), "'a'"),
+            (error("%%Notelist-V2 file='x' partstaves=1 b".into()), "'b'"),
+            (
+                error("%%Notelist-V2 file='x' partstaves=1 0".into()),
+                "'startmeas'",
+            ),
+            (record("X t=1"), "record type 'X'"),
+            (record("C stf=1"), "Line 3: missing field 'type'"),
+            (
+                record("C stf=one type=3"),
+                "invalid value 'one' for field 'stf'",
+            ),
+            (record("C stf=1 type=300"), "'300'"),
+            (record("/ t=x type=1"), "'x'"),
+        ];
+        for (text, part) in all {
+            assert!(text.contains(part), "{text:?} without {part:?}");
+        }
+        let beam = parse_record("B v=1 npt=1 count=3", 1).unwrap();
+        let expected = NotelistRecord::Beam {
+            voice: 1,
+            part: 1,
+            count: 3,
+        };
+        assert_eq!(format!("{beam:?}"), format!("{expected:?}"));
     }
 
     #[test]

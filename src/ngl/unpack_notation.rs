@@ -1,5 +1,6 @@
 //! N105 notation subobject unpackers: ACLEF, AKEYSIG, ATIMESIG.
 
+use super::needs;
 use crate::obj_types::{AClef, AKeySig, ATimeSig};
 
 use super::unpack_headers::{unpack_ksinfo_n105, unpack_subobj_header_n105};
@@ -8,9 +9,7 @@ use super::unpack_headers::{unpack_ksinfo_n105, unpack_subobj_header_n105};
 ///
 /// Source: NObjTypesN105.h lines 255-266
 pub fn unpack_aclef_n105(data: &[u8]) -> Result<AClef, String> {
-    if data.len() < 10 {
-        return Err(format!("ACLEF too short: {} bytes", data.len()));
-    }
+    needs(data, 10, "ACLEF")?;
 
     let header = unpack_subobj_header_n105(data)?;
 
@@ -51,9 +50,7 @@ pub fn unpack_aclef_n105(data: &[u8]) -> Result<AClef, String> {
 ///
 /// Source: NObjTypesN105.h lines 262-270
 pub fn unpack_akeysig_n105(data: &[u8]) -> Result<AKeySig, String> {
-    if data.len() < 24 {
-        return Err(format!("AKEYSIG too short: {} bytes", data.len()));
-    }
+    needs(data, 24, "AKEYSIG")?;
 
     let header = unpack_subobj_header_n105(data)?;
 
@@ -101,9 +98,7 @@ pub fn unpack_akeysig_n105(data: &[u8]) -> Result<AKeySig, String> {
 ///
 /// Source: NObjTypesN105.h lines 280-288
 pub fn unpack_atimesig_n105(data: &[u8]) -> Result<ATimeSig, String> {
-    if data.len() < 12 {
-        return Err(format!("ATIMESIG too short: {} bytes", data.len()));
-    }
+    needs(data, 12, "ATIMESIG")?;
 
     let header = unpack_subobj_header_n105(data)?;
 

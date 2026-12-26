@@ -1595,18 +1595,11 @@ pub fn draw_slurs_from_endpoints(
 /// SMuFL codepoints for dynamic text markings.
 /// Range U+E520..U+E54F (dynamics).
 /// Reference: SMuFL spec §4.52 "Dynamics"
-#[allow(dead_code)]
 mod dyn_glyphs {
     pub const DYNAMIC_PIANO: u32 = 0xE520;
-    pub const DYNAMIC_MEZZO: u32 = 0xE521;
     pub const DYNAMIC_FORTE: u32 = 0xE522;
-    pub const DYNAMIC_RINFORZANDO: u32 = 0xE523; // 'r' used in rf, rfz
-    pub const DYNAMIC_SFORZANDO: u32 = 0xE524; // 's' used in sf, sfz
-    pub const DYNAMIC_Z: u32 = 0xE525; // 'z' used in fz, sfz, rfz
 
     // Combined dynamics (single glyphs for common markings)
-    pub const DYNAMIC_PPPPPP: u32 = 0xE527;
-    pub const DYNAMIC_PPPPP: u32 = 0xE528;
     pub const DYNAMIC_PPPP: u32 = 0xE529;
     pub const DYNAMIC_PPP: u32 = 0xE52A;
     pub const DYNAMIC_PP: u32 = 0xE52B;
@@ -1615,8 +1608,6 @@ mod dyn_glyphs {
     pub const DYNAMIC_FF: u32 = 0xE52F;
     pub const DYNAMIC_FFF: u32 = 0xE530;
     pub const DYNAMIC_FFFF: u32 = 0xE531;
-    pub const DYNAMIC_FFFFF: u32 = 0xE532;
-    pub const DYNAMIC_FFFFFF: u32 = 0xE533;
     pub const DYNAMIC_FP: u32 = 0xE534;
     pub const DYNAMIC_FZ: u32 = 0xE535;
     pub const DYNAMIC_SF: u32 = 0xE536;

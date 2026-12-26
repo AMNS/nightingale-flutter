@@ -1,5 +1,7 @@
 use super::export::MidiExporter;
-use super::performance::{perform, Control, FeedbackNote, PlayedNote, Sound};
+use super::performance::{
+    perform, Control, FeedbackNote, Performance, PlayedControl, PlayedNote, Sound,
+};
 use super::player::{Player, Request, Sequence};
 use super::synth::tests::{frequency, sounds, strength as strength_at};
 use crate::basic_types::Link;
@@ -394,4 +396,66 @@ fn notes_are_mapped() {
     }
     std::fs::remove_file(&file).unwrap();
     assert!(mapped > 20, "{mapped}");
+}
+
+/// What the browser's sound sends: numbers, with everything that can be in a performance
+#[test]
+fn a_performance_with_controls() {
+    use Control::*;
+    let control = |start, control| PlayedControl {
+        start,
+        part: 1,
+        control,
+    };
+    let performance = Performance {
+        notes: vec![PlayedNote {
+            start: 10.0,
+            end: 200.0,
+            key: 69,
+            velocity: 100,
+            part: 1,
+        }],
+        controls: vec![
+            control(0.0, Patch(40)),
+            control(0.0, Pan(0)),
+            control(150.0, Pedal(true)),
+            control(800.0, Pedal(false)),
+            control(900.0, Drums),
+        ],
+        ..Default::default()
+    };
+    let sequence = Sequence::of(&performance);
+    assert!(!sequence.is_empty() && Sequence::of(&Performance::default()).is_empty());
+    let again = Request::from_numbers(&Request::Play(sequence).to_numbers()).unwrap();
+    assert!(Request::from_numbers(&[]).is_none() && Request::from_numbers(&[9.0]).is_none());
+
+    let mut player = Player::new(sounds(), 22050).unwrap();
+    assert!(player.is_silent());
+    let hear = |player: &mut Player, ms: usize| {
+        let mut out = vec![[0.0f32; 2]; 22050 * ms / 1000];
+        player.render(&mut out);
+        let sum = |i: usize| out.iter().map(|s| s[i].abs()).sum::<f32>() / out.len() as f32;
+        (sum(0), sum(1))
+    };
+    player.handle(again);
+    let (left, right) = hear(&mut player, 180);
+    assert!(left > 1.5 * right && right >= 0.0, "{left} {right}");
+    // The pedal holds it.
+    hear(&mut player, 300);
+    assert!(hear(&mut player, 100).0 > 0.0005);
+    player.handle(Request::Stop);
+    hear(&mut player, 1000);
+    assert!(player.position().is_none());
+
+    // A key on a keyboard, and another that isn't let go before
+    let thru = |key, velocity| {
+        let numbers = Request::Thru(key, velocity).to_numbers();
+        Request::from_numbers(&numbers).unwrap()
+    };
+    player.handle(thru(60, Some(100)));
+    assert!(hear(&mut player, 100).0 > 0.0005);
+    player.handle(thru(60, None));
+    // It is asked for a little at a time, and the last of it is silent.
+    (0..10).for_each(|_| _ = hear(&mut player, 1000));
+    assert!(player.is_silent());
 }

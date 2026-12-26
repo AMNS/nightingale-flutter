@@ -53,3 +53,11 @@ pub use interpret::{
 };
 pub use reader::{decode_string, mac_roman_to_string, HeapData, NglFile, NglVersion};
 pub use writer::NglWriter;
+
+/// Whether there are as many bytes as a record of this kind has
+fn needs(data: &[u8], len: usize, what: &str) -> std::result::Result<(), String> {
+    match data.len() {
+        n if n < len => Err(format!("{what} data too short: {n} bytes (need {len})")),
+        _ => Ok(()),
+    }
+}

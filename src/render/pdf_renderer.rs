@@ -523,19 +523,6 @@ impl PdfRenderer {
         let c = self.state.fill_color;
         self.content.set_fill_rgb(c.r, c.g, c.b);
     }
-
-    /// Draw a filled rectangle (no stroke) — helper used by many primitives
-    #[allow(dead_code)]
-    fn fill_rect(&mut self, x: f32, y: f32, width: f32, height: f32) {
-        self.sync_fill_color();
-        self.content.rect(
-            self.tx(x),
-            self.ty(y),
-            width * self.state.scale_x,
-            height * self.state.scale_y,
-        );
-        self.content.fill_nonzero();
-    }
 }
 
 impl MusicRenderer for PdfRenderer {

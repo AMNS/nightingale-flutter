@@ -16,8 +16,6 @@
 //!
 //! Source: Inverse of interpret.rs and OG HeapFileIO.cp WriteObjHeap (lines 143-313)
 
-#![allow(dead_code)]
-
 use crate::basic_types::Link;
 use crate::ngl::interpret::{InterpretedObject, ObjData};
 use crate::obj_types::ObjectHeader;

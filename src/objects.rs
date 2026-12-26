@@ -159,8 +159,6 @@ pub fn get_nc_ystem(
 /// - 1 note = single: voice-aware stem direction and ystem
 ///
 /// `voice_roles` maps (staffn, voice) to VoiceRole for stem direction.
-/// `fix_beam_flags` — if true, clears `beamed` on non-far chord notes (needed for
-/// MusicXML where all chord notes may arrive with beamed=true).
 pub fn process_sync_chords(
     notes: &mut [ANote],
     voice_roles: &std::collections::HashMap<(i8, i8), VoiceRole>,
@@ -168,7 +166,6 @@ pub fn process_sync_chords(
     n_staff_lines: i16,
     stem_len_normal: i16,
     stem_len_2v: i16,
-    fix_beam_flags: bool,
 ) {
     // Group non-rest notes by (staff, voice)
     let mut chord_groups: std::collections::HashMap<(i8, i8), Vec<usize>> =
@@ -260,19 +257,6 @@ pub fn process_sync_chords(
             let xmove_accs = arrange_nc_accs(&acc_pairs, stem_down);
             for (i, &idx) in indices.iter().enumerate() {
                 notes[idx].xmove_acc = xmove_accs[i];
-            }
-
-            // Fix beaming: only the far note should be beamed
-            if fix_beam_flags {
-                for &idx in indices {
-                    if idx == far_idx {
-                        // Far note should be beamed (if any note in the chord has beam data)
-                        notes[idx].beamed = !indices.is_empty();
-                    } else {
-                        // Non-far notes should never be beamed
-                        notes[idx].beamed = false;
-                    }
-                }
             }
         } else {
             // Single note: recompute ystem with voice-aware stem length

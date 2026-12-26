@@ -1,5 +1,6 @@
 //! N105 structural subobject unpackers: ASTAFF, AMEASURE.
 
+use super::needs;
 use crate::basic_types::{DRect, ShortStd};
 use crate::obj_types::{AMeasure, AStaff};
 
@@ -40,9 +41,7 @@ use super::unpack_headers::{unpack_ksinfo_n105, unpack_subobj_header_n105};
 /// Source: NObjTypesN105.h lines 152-180
 /// See CLAUDE.md "N105 Struct Alignment" for derivation.
 pub fn unpack_astaff_n105(data: &[u8]) -> Result<AStaff, String> {
-    if data.len() < 50 {
-        return Err(format!("ASTAFF too short: {} bytes", data.len()));
-    }
+    needs(data, 50, "ASTAFF")?;
 
     let next = u16::from_be_bytes([data[0], data[1]]);
     let staffn = data[2] as i8;
@@ -140,9 +139,7 @@ pub fn unpack_astaff_n105(data: &[u8]) -> Result<AStaff, String> {
 ///
 /// Source: NObjTypesN105.h lines 192-210
 pub fn unpack_ameasure_n105(data: &[u8]) -> Result<AMeasure, String> {
-    if data.len() < 40 {
-        return Err(format!("AMEASURE too short: {} bytes", data.len()));
-    }
+    needs(data, 40, "AMEASURE")?;
 
     let header = unpack_subobj_header_n105(data)?;
 

@@ -2,6 +2,7 @@
 //!
 //! These foundational unpackers are used by all other subobject unpackers.
 
+use super::needs;
 use crate::basic_types::{KsInfo, KsItem, Rect};
 use crate::obj_types::{ObjectHeader, SubObjHeader};
 
@@ -20,9 +21,7 @@ use crate::obj_types::{ObjectHeader, SubObjHeader};
 /// Bits 1-0:    filler
 /// ```
 pub fn unpack_object_header_n105(data: &[u8]) -> Result<ObjectHeader, String> {
-    if data.len() < 23 {
-        return Err(format!("Object header too short: {} bytes", data.len()));
-    }
+    needs(data, 23, "Object")?;
 
     let right = u16::from_be_bytes([data[0], data[1]]);
     let left = u16::from_be_bytes([data[2], data[3]]);
@@ -86,9 +85,7 @@ pub fn unpack_object_header_n105(data: &[u8]) -> Result<ObjectHeader, String> {
 /// Bits 4-0:    (varies by subobject type)
 /// ```
 pub fn unpack_subobj_header_n105(data: &[u8]) -> Result<SubObjHeader, String> {
-    if data.len() < 5 {
-        return Err(format!("Subobject header too short: {} bytes", data.len()));
-    }
+    needs(data, 5, "Subobject")?;
 
     let next = u16::from_be_bytes([data[0], data[1]]);
     let staffn = data[2] as i8;
