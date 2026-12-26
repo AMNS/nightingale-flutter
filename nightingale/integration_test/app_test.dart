@@ -951,7 +951,10 @@ void main() {
     await t.giveFile('$testFolder/last.ngl', button: 'Save');
     while (find.byType(ScorePage).evaluate().isNotEmpty) {
       await t.pump(const Duration(milliseconds: 200));
-      if (t.shows('Discard')) await t.tap(find.text('Discard'));
+      // One question can still be fading out when the next one is there.
+      if (t.shows('Discard')) {
+        await t.tap(find.text('Discard').last, warnIfMissed: false);
+      }
     }
     expect(lengthOf('$testFolder/last.ngl'), greaterThan(1000));
     expect(t.shows('Open a score, or choose'), isTrue);
@@ -988,7 +991,10 @@ void main() {
     await t.sendKeyUpEvent(LogicalKeyboardKey.altLeft);
     for (var i = 0; i < 100 && find.byType(ScorePage).evaluate().isNotEmpty; i++) {
       await t.pump(const Duration(milliseconds: 200));
-      if (t.shows('Discard')) await t.tap(find.text('Discard'));
+      // One question can still be fading out when the next one is there.
+      if (t.shows('Discard')) {
+        await t.tap(find.text('Discard').last, warnIfMissed: false);
+      }
     }
     expect(find.byType(ScorePage), findsNothing);
   }, skip: kIsWeb);
