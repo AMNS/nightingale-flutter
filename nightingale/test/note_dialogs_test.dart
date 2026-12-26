@@ -211,10 +211,6 @@ void main() {
     }
 
     final typed = await with_(() async {
-      // The field for the percentage would take them.
-      primaryFocus?.unfocus();
-      await tester.tap(find.text('Halve durations'));
-      await tester.pump();
       await press(LogicalKeyboardKey.keyR, 'r');
       await press(LogicalKeyboardKey.keyX, 'x');
       await press(LogicalKeyboardKey.arrowDown);

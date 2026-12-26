@@ -38,24 +38,6 @@ Future<String> fixture(String name) async {
   return path;
 }
 
-/// Whether there should be sound and a MIDI keyboard, as in GitHub's Actions
+/// Whether there should be sound, and Poppler's programs, as in GitHub's Actions
 final bool devicesExpected =
     !kIsWeb && Platform.environment['EXPECT_DEVICES'] == '1';
-
-/// What ALSA calls the first MIDI keyboard, or null if there is none.
-String? midiKeyboard() {
-  try {
-    final all = Process.runSync('amidi', ['-l']).stdout as String;
-    return RegExp(r'hw:\S+').firstMatch(all)?.group(0);
-  } on ProcessException {
-    return null;
-  }
-}
-
-/// Press keys of it, or let them go.
-void playKeys(String keyboard, List<int> keys, {required bool on}) {
-  final bytes = [for (final key in keys) ...[if (on) 0x90 else 0x80, key, 80]];
-  final hex = [for (final b in bytes) b.toRadixString(16).padLeft(2, '0')];
-  final sent = Process.runSync('amidi', ['-p', keyboard, '-S', hex.join(' ')]);
-  if (sent.exitCode != 0) throw StateError('${sent.stderr}');
-}

@@ -1572,6 +1572,15 @@ pub fn open_keyboard() -> String {
     keyboard::open().err().unwrap_or_default()
 }
 
+/// For tests: from now on there is a MIDI keyboard, and it sends this. Not in a browser.
+#[flutter_rust_bridge::frb(sync)]
+pub fn pretend_keyboard(message: Vec<u8>) {
+    #[cfg(not(target_family = "wasm"))]
+    keyboard::pretend(&message);
+    #[cfg(target_family = "wasm")]
+    drop(message);
+}
+
 #[flutter_rust_bridge::frb(sync)]
 pub fn close_keyboard() {
     keyboard::close();

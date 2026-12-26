@@ -26,6 +26,7 @@ import 'package:nightingale/main.dart';
 import 'package:nightingale/menus.dart';
 import 'package:nightingale/open_scores.dart';
 import 'package:nightingale/score_page.dart';
+import 'package:nightingale/src/rust/api/editor.dart' show pretendKeyboard;
 import 'package:nightingale/src/rust/frb_generated.dart';
 import 'package:nightingale/system.dart';
 import 'package:nightingale/tool_palette.dart';
@@ -796,16 +797,13 @@ void main() {
 
   testWidgets('a MIDI keyboard is played', (t) async {
     await t.start();
-    final keyboard = midiKeyboard();
-    if (keyboard == null) {
-      // ignore: avoid_print
-      print('There is no MIDI keyboard here.');
-      if (devicesExpected) fail('There is no MIDI keyboard.');
-      return;
-    }
+    // One that isn't there
+    pretendKeyboard(message: const [0xFE]);
     Future<void> press(List<int> keys) async {
       for (final on in [true, false]) {
-        playKeys(keyboard, keys, on: on);
+        for (final key in keys) {
+          pretendKeyboard(message: [on ? 0x90 : 0x80, key, 80]);
+        }
         await t.pump(const Duration(milliseconds: 200));
       }
     }

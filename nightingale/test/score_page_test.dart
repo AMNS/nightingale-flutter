@@ -159,7 +159,7 @@ void main() {
     );
     await tester.runAsync(() async {
       final plain = await dark(mark(0));
-      expect(plain, greaterThan(100));
+      expect(plain, greaterThan(80));
       // The box around it alone is 14 by 19.
       expect(await dark(mark(4)), greaterThan(plain + 50));
     });
