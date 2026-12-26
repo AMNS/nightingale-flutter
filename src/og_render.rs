@@ -1,9 +1,7 @@
-//! Native macOS PDF rendering via CoreGraphics FFI.
-//!
-//! Uses the same rendering engine as Preview.app to produce pixel-perfect
-//! reference bitmaps from OG Nightingale PDF output.
-//!
-//! This module is only compiled on macOS (`#[cfg(target_os = "macos")]`).
+//! Pictures of PDFs, to compare what OG printed with what we draw: by CoreGraphics on a Mac, as
+//! in Preview, and elsewhere by Poppler's programs, if they are installed.
+
+#[cfg(target_os = "macos")]`).
 //! On other platforms it provides no-op stubs.
 
 #[cfg(target_os = "macos")]
@@ -172,6 +170,8 @@ mod platform {
 
 #[cfg(not(target_os = "macos"))]
 mod platform {
+    use std::process::Command;
+
     /// Information about a rendered PDF page.
     pub struct RenderedPage {
         pub rgba: Vec<u8>,
@@ -179,14 +179,33 @@ mod platform {
         pub height: u32,
     }
 
-    /// Stub: CoreGraphics PDF rendering is macOS-only.
-    pub fn render_pdf_page(_pdf_path: &str, _page_num: usize, _dpi: f64) -> Option<RenderedPage> {
-        None
+    /// What a program of Poppler's says, if it is there
+    fn ask(program: &str, arguments: &[&str]) -> Option<Vec<u8>> {
+        let said = Command::new(program).args(arguments).output().ok()?;
+        said.status.success().then_some(said.stdout)
     }
 
-    /// Stub: CoreGraphics PDF rendering is macOS-only.
-    pub fn pdf_page_count(_pdf_path: &str) -> Option<usize> {
-        None
+    /// Render a single page (from 1) of a PDF file, or `None` if that can't be done.
+    pub fn render_pdf_page(pdf_path: &str, page_num: usize, dpi: f64) -> Option<RenderedPage> {
+        let (page, dpi) = (page_num.to_string(), dpi.to_string());
+        let ppm = ask("pdftoppm", &["-r", &dpi, "-f", &page, "-l", &page, pdf_path])?;
+        // "P6", width, height and 255, each with a line end or space after it
+        let mut parts = ppm.splitn(5, |b| b.is_ascii_whitespace());
+        let mut number = |_| std::str::from_utf8(parts.next()?).ok()?.parse::<u32>().ok();
+        let (_, width, height, _) = (number(0), number(1)?, number(2)?, number(3)?);
+        let rgba = parts.next()?.as_chunks::<3>().0.iter();
+        Some(RenderedPage {
+            rgba: rgba.flat_map(|&[r, g, b]| [r, g, b, 255]).collect(),
+            width,
+            height,
+        })
+    }
+
+    /// Return the number of pages in a PDF file.
+    pub fn pdf_page_count(pdf_path: &str) -> Option<usize> {
+        let said = String::from_utf8_lossy(&ask("pdfinfo", &[pdf_path])?).into_owned();
+        said.lines()
+            .find_map(|l| l.strip_prefix("Pages:")?.trim().parse().ok())
     }
 }
 

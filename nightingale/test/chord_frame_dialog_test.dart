@@ -1,5 +1,6 @@
 // The question asked before entering a chord frame. No Rust bridge calls.
 
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:nightingale/chord_frame_dialog.dart';
@@ -133,5 +134,23 @@ void main() {
       await ok(tester);
     });
     expect(text, '020100');
+  });
+
+  testWidgets('fewer strings, and Enter', (tester) async {
+    final field = find.byKey(const ValueKey('frets'));
+    final text = await answer(tester, 'x32010', () async {
+      await tester.tap(find.byKey(const ValueKey('strings')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('4 strings').last);
+      await tester.pumpAndSettle();
+      await tester.enterText(field, 'x');
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pumpAndSettle();
+      expect(field, findsOneWidget, reason: 'that is no frame');
+      await tester.enterText(field, '2010');
+      await tester.pump();
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+    });
+    expect(text, '2010');
   });
 }

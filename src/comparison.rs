@@ -1,7 +1,7 @@
 //! Image comparison engine for OG vs modern rendering.
 //!
 //! Provides pixel-level diffing between our BitmapRenderer output and
-//! OG Nightingale reference PDFs (rendered via CoreGraphics on macOS).
+//! OG Nightingale reference PDFs.
 //!
 //! Used by both:
 //! - `cargo test --test og_comparison` (headless CI)
@@ -155,9 +155,7 @@ mod tests {
         assert_eq!(same.5, 0.0);
     }
 
-    /// Only macOS draws PDFs for us.
     #[test]
-    #[cfg(target_os = "macos")]
     fn pages_that_og_printed() {
         let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/og_reference");
         assert!(render_og_page(dir, "none.pdf", 1, 36.0).is_none());
@@ -169,5 +167,6 @@ mod tests {
         let page = render_og_page(dir, OG_FIXTURES[0].og_pdf, 1, 36.0).unwrap();
         assert_eq!(page.rgba.len(), (page.width * page.height * 4) as usize);
         assert!(page.rgba.contains(&0));
+        assert!(render_og_page(dir, OG_FIXTURES[0].og_pdf, 999, 36.0).is_none());
     }
 }

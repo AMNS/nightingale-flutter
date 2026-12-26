@@ -169,4 +169,70 @@ void main() {
     );
     expect(choice!.written, 1);
   });
+
+  testWidgets('octave signs with the arrow keys', (tester) async {
+    final kind = await answer(
+      tester,
+      (c) => askOctaveSign(c, above: true),
+      () async {
+        for (final key in [
+          LogicalKeyboardKey.arrowRight,
+          LogicalKeyboardKey.arrowDown,
+          // There is nothing below.
+          LogicalKeyboardKey.arrowDown,
+          LogicalKeyboardKey.enter,
+        ]) {
+          await tester.sendKeyEvent(key);
+          await tester.pump();
+        }
+      },
+    );
+    expect(kind, 5);
+  });
+
+  testWidgets('durations are typed, or found with the arrows', (tester) async {
+    Future<DurationChoice?> with_(Future<void> Function() act) => answer(
+      tester,
+      (c) => askDuration(
+        c,
+        tools: const [],
+        last: const DurationChoice(written: 1),
+        toolForKey: (character) => switch (character) {
+          'q' => noteTools[3],
+          'r' => restTools[4],
+          _ => -1,
+        },
+      ),
+      act,
+    );
+    Future<void> press(LogicalKeyboardKey key, [String? character]) async {
+      await tester.sendKeyEvent(key, character: character);
+      await tester.pump();
+    }
+
+    final typed = await with_(() async {
+      // The field for the percentage would take them.
+      primaryFocus?.unfocus();
+      await tester.tap(find.text('Halve durations'));
+      await tester.pump();
+      await press(LogicalKeyboardKey.keyR, 'r');
+      await press(LogicalKeyboardKey.keyX, 'x');
+      await press(LogicalKeyboardKey.arrowDown);
+      await tester.tap(find.text('OK'));
+    });
+    expect((typed!.written, typed.duration, typed.dots), (3, 5, 1));
+
+    final other = await with_(() async {
+      for (final key in [LogicalKeyboardKey.keyD, LogicalKeyboardKey.keyS]) {
+        await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+        await tester.sendKeyEvent(key);
+        await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+      }
+      await tester.tap(find.byType(Checkbox).first);
+      await tester.tap(find.byType(Checkbox).last);
+      await tester.pump();
+      await tester.tap(find.text('OK'));
+    });
+    expect((other!.written, other.compact, other.setPlayed), (3, false, false));
+  });
 }

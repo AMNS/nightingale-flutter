@@ -97,7 +97,6 @@ class MenuCommand {
   const MenuCommand(this.run, {this.text, this.checked = false});
 }
 
-/// The keys for a menu item, or null if it has none.
 /// Command-?, wherever that is on the keyboard
 bool isHelpKey(KeyEvent event) =>
     event.logicalKey == LogicalKeyboardKey.question ||
@@ -116,6 +115,7 @@ final Set<String> _keptByBrowser = {
   if (kIsWeb && isInTab()) ...['N', 'T', 'W', if (usesCommandKey) 'Q'],
 };
 
+/// The keys for a menu item, or null if it has none.
 SingleActivator? shortcutFor(MenuItemDto item) {
   if (item.key.isEmpty) return null;
   if (!item.option && _keptByBrowser.contains(item.key)) return null;

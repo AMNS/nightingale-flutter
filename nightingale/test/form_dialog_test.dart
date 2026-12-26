@@ -115,4 +115,29 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('12'), findsNothing);
   });
+
+  testWidgets('menus, decimals and keys for the choices', (tester) async {
+    await show(tester, [
+      _field(FieldKind.menu, label: 'one of', value: '0', options: ['red', 'blue']),
+      _field(FieldKind.decimal, value: '0.5', min: 0.5, max: 2),
+      _field(FieldKind.radio, value: '0', options: ['this\tT', 'other\tO']),
+      _field(FieldKind.lines, value: 'a'),
+    ]);
+    await tester.tap(find.text('red'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('blue').last);
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField).first, '3');
+    await tester.pump();
+    expect(find.text('From 0.5 to 2.0'), findsOneWidget);
+    await tester.enterText(find.byType(TextField).first, '1.5');
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+    await tester.sendKeyEvent(LogicalKeyboardKey.keyO);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+    await tester.pump();
+    // Enter is OK in a field of one line.
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await tester.pumpAndSettle();
+    expect(answers, ['1', '1.5', '1', 'a']);
+  });
 }

@@ -6,6 +6,7 @@
 //
 // Pictures of the window are left in build/pictures/.
 
+import 'dart:async' show unawaited;
 import 'dart:convert' show base64Encode;
 import 'dart:io';
 import 'dart:ui' as ui;
@@ -18,6 +19,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:nightingale/about.dart';
+import 'package:nightingale/browser_notes.dart';
 import 'package:nightingale/file_dialogs.dart';
 import 'package:nightingale/help.dart';
 import 'package:nightingale/main.dart';
@@ -31,6 +33,11 @@ import 'package:nightingale/tool_palette.dart';
 import 'files.dart';
 
 const _window = ValueKey('window');
+
+/// Extract Parts, and codes of two tools
+const extractParts = 210;
+const noteTool = 0x71;
+const threader = threaderTool;
 
 extension on WidgetTester {
   /// Go on until something is so. The engine works on threads of its own.
@@ -143,7 +150,11 @@ extension on WidgetTester {
       if (ok && i < 4) {
         for (final field in fields.evaluate().toList()) {
           final text = (field.widget as TextField).controller;
-          if (text != null && text.text.isEmpty) text.text = 'A';
+          if (text == null || text.text.isNotEmpty) continue;
+          final now = find.byWidgetPredicate(
+            (w) => w is TextField && w.controller == text,
+          );
+          if (now.evaluate().isNotEmpty) await enterText(now, 'A');
         }
         await pump(const Duration(milliseconds: 100));
       }
@@ -173,6 +184,47 @@ extension on WidgetTester {
     await sendKeyEvent(key, character: character);
     await pump(const Duration(milliseconds: 100));
   }
+
+  /// A key with the Command key, or Control where there is none
+  Future<void> command(LogicalKeyboardKey key) async {
+    await sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+    await sendKeyEvent(key);
+    await sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+    await pump(const Duration(milliseconds: 100));
+  }
+
+  /// Give the path that a dialog asks for.
+  Future<void> giveFile(String path, {String button = 'Open'}) async {
+    await until(() => find.byType(TextField).evaluate().isNotEmpty, 'a dialog');
+    await enterText(find.byType(TextField), path);
+    await pump();
+    await tap(find.widgetWithText(TextButton, button));
+    await pump(const Duration(milliseconds: 300));
+  }
+
+  /// A score with four quarter notes and where the first is
+  Future<Offset> fourNotes() async {
+    await choose(Command.newScore);
+    await until(() => front.title.startsWith('Untitled'), 'a new score');
+    await until(() => page.caret != null, 'an insertion point');
+    final at = page.caret!.center;
+    await type(LogicalKeyboardKey.keyQ, 'q');
+    for (var i = 0; i < 4; i++) {
+      await click(at + Offset(45.0 * i, 0));
+    }
+    await until(() => front.unsaved, 'notes');
+    return at;
+  }
+
+  void pick(int tool) {
+    final palette = widget<ToolPalette>(find.byType(ToolPalette));
+    palette.onSelected(palette.tools.firstWhere((t) => t.code == tool));
+  }
+
+  bool get isPlaying =>
+      widgetList<ScorePage>(find.byType(ScorePage)).any((p) => p.playing != null);
+
+  bool shows(String text) => find.textContaining(text).evaluate().isNotEmpty;
 
   Future<void> picture(String name) async {
     if (kIsWeb) return;
@@ -697,20 +749,402 @@ void main() {
     }
   });
 
+  testWidgets('scores are played', (t) async {
+    await t.start();
+    await t.until(() => t.page.caret != null, 'an insertion point');
+    Future<void> play(int code) async {
+      await t.choose(code);
+      await t.until(() => t.isPlaying || t.shows('OK'), 'that it plays');
+    }
+
+    await play(Command.playEntire);
+    if (!t.isPlaying) {
+      // ignore: avoid_print
+      print('There is no sound here.');
+      if (devicesExpected) fail('It has no sound: ${t.message}');
+      return t.answer();
+    }
+    await t.picture('playing');
+    await t.command(LogicalKeyboardKey.period);
+    expect(t.isPlaying, isFalse);
+    expect(t.page.selection, isEmpty);
+
+    // What was being heard is selected, by Command-slash or a click.
+    await play(Command.playFromSelection);
+    await t.command(LogicalKeyboardKey.slash);
+    expect(t.isPlaying, isFalse);
+    await t.until(() => t.page.selection.isNotEmpty, 'a selection');
+    await play(Command.playSelection);
+    await t.click(const Offset(200, 200));
+    await t.until(() => !t.isPlaying, 'that it stops');
+
+    await play(Command.playEntire);
+    await t.sendKeyEvent(LogicalKeyboardKey.escape);
+    await t.pump(const Duration(milliseconds: 100));
+    expect(t.isPlaying, isFalse);
+    await play(Command.playEntire);
+    await t.choose(Command.allNotesOff);
+    expect(t.isPlaying, isFalse);
+
+    // Another score stops it. That one is played to its end.
+    await play(Command.playEntire);
+    await t.fourNotes();
+    expect(t.isPlaying, isFalse);
+    await play(Command.playEntire);
+    await t.until(() => !t.isPlaying, 'the end');
+  }, skip: kIsWeb);
+
+  testWidgets('a MIDI keyboard is played', (t) async {
+    await t.start();
+    final keyboard = midiKeyboard();
+    if (keyboard == null) {
+      // ignore: avoid_print
+      print('There is no MIDI keyboard here.');
+      if (devicesExpected) fail('There is no MIDI keyboard.');
+      return;
+    }
+    Future<void> press(List<int> keys) async {
+      for (final on in [true, false]) {
+        playKeys(keyboard, keys, on: on);
+        await t.pump(const Duration(milliseconds: 200));
+      }
+    }
+
+    Future<void> begin() async {
+      final before = t.front;
+      await t.choose(Command.newScore);
+      await t.until(() => t.front != before, 'a new score');
+      await t.until(() => t.page.caret != null, 'an insertion point');
+    }
+
+    // Two quarter notes, and a chord of eighths
+    await begin();
+    await t.type(LogicalKeyboardKey.keyQ, 'q');
+    await t.choose(Command.stepRecordInsert);
+    await t.until(() => t.shows('RECORDING. Type'), 'that it records');
+    await press([60]);
+    await t.until(() => t.front.unsaved, 'a note');
+    await press([62]);
+    await t.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+    await t.sendKeyEvent(LogicalKeyboardKey.keyB);
+    await t.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+    await t.type(LogicalKeyboardKey.keyE, 'e');
+    await press([64, 67]);
+    await t.pump(const Duration(milliseconds: 300));
+    await t.picture('step-record');
+    await t.sendKeyEvent(LogicalKeyboardKey.escape);
+    await t.until(() => !t.shows('RECORDING'), 'the end of it');
+    await t.choose(Command.selectAll);
+    await t.until(() => t.page.selection.length >= 4, 'four notes');
+    await t.choose(Command.undo);
+    await t.pump(const Duration(milliseconds: 500));
+
+    // A click ends it too.
+    await begin();
+    await t.choose(Command.stepRecordInsert);
+    await t.until(() => t.shows('RECORDING. Type'), 'that it records');
+    await t.click(const Offset(200, 200));
+    await t.until(() => !t.shows('RECORDING'), 'the end of it');
+    await t.answer();
+
+    // In real time, and a key ends it.
+    await begin();
+    await t.choose(Command.recordInsert);
+    await t.answer();
+    await t.until(() => t.shows('RECORDING. Click'), 'that it records');
+    for (final key in [60, 64, 67]) {
+      await press([key]);
+    }
+    await t.type(LogicalKeyboardKey.keyQ, 'q');
+    await t.until(() => !t.shows('RECORDING'), 'the end of it');
+    await t.answer();
+    expect(await t.read(Command.undo), 'Undo Record');
+    await t.picture('recorded');
+
+    // Another score ends it as well.
+    await begin();
+    await t.choose(Command.stepRecordInsert);
+    await t.until(() => t.shows('RECORDING. Type'), 'that it records');
+    await t.tap(find.text(t.scores.first.title).first);
+    await t.until(() => !t.shows('RECORDING'), 'the end of it');
+    await t.answer();
+  }, skip: kIsWeb);
+
+  testWidgets('files that are there twice, that are none, or are locked', (t) async {
+    await t.start();
+    await t.fourNotes();
+    final untitled = t.front;
+
+    // The extension is added, and a file is only replaced if that is meant.
+    await t.choose(Command.saveAs);
+    await t.giveFile('$testFolder/notes', button: 'Save');
+    await t.until(() => t.front.path == '$testFolder/notes.ngl', 'the file');
+    await t.choose(Command.saveAs);
+    await t.giveFile('$testFolder/notes.ngl', button: 'Replace');
+    await t.answer();
+    expect(t.front, untitled);
+
+    // It is open already.
+    final count = t.scores.length;
+    await t.choose(Command.newScore);
+    await t.until(() => t.front != untitled, 'another score');
+    await t.choose(Command.open);
+    await t.giveFile('$testFolder/notes.ngl');
+    await t.until(() => t.front == untitled, 'the one that is open');
+    expect(t.scores, hasLength(count + 1));
+
+    // Read-only, it can only be saved as another.
+    await t.choose(Command.close);
+    await t.until(() => !t.scores.contains(untitled), 'it is closed');
+    await t.choose(Command.openReadOnly);
+    await t.giveFile('$testFolder/notes.ngl');
+    await t.until(() => t.front.readOnly, 'it is there');
+    expect(await t.give(Command.save), isFalse);
+    await t.choose(Command.saveAs);
+    await t.giveFile('$testFolder/other.ngl', button: 'Save');
+    await t.until(() => !t.front.readOnly, 'one that is not');
+
+    // What is no score, and no MIDI file
+    writeText('$testFolder/junk', 'This is a letter.');
+    writeText('$testFolder/junk.mid', 'So is this.');
+    for (final name in ['junk', 'junk.mid']) {
+      await t.choose(Command.open);
+      await t.giveFile('$testFolder/$name');
+      await t.until(() => t.shows('OK'), 'why not');
+      await t.answer();
+    }
+
+    // What a MIDI file has can be looked at first.
+    await t.choose(Command.exportMidi);
+    await t.giveFile('$testFolder/notes.mid', button: 'Save');
+    await t.until(() => lengthOf('$testFolder/notes.mid') > 20, 'the file');
+    await t.choose(Command.importMidi);
+    await t.giveFile('$testFolder/notes.mid');
+    await t.until(() => t.shows('Info…'), 'how');
+    await t.tap(find.text('Info…'));
+    await t.until(() => t.shows('ticks per quarter'), 'the table');
+    await t.tap(find.text('OK').last);
+    await t.pump(const Duration(milliseconds: 300));
+    await t.answer(ok: false);
+
+    // Quitting asks about what is not saved, and so does closing all.
+    await t.fourNotes();
+    await t.choose(Command.quit);
+    await t.until(() => t.shows('Save changes'), 'a question');
+    await t.tap(find.text('Cancel'));
+    await t.pump(const Duration(milliseconds: 300));
+    await t.choose(Command.closeAll);
+    await t.until(() => t.shows('Save changes'), 'a question');
+    await t.tap(find.text('Save'));
+    await t.giveFile('$testFolder/last.ngl', button: 'Save');
+    while (find.byType(ScorePage).evaluate().isNotEmpty) {
+      await t.pump(const Duration(milliseconds: 200));
+      if (t.shows('Discard')) await t.tap(find.text('Discard'));
+    }
+    expect(lengthOf('$testFolder/last.ngl'), greaterThan(1000));
+    expect(t.shows('Open a score, or choose'), isTrue);
+    await t.picture('nothing-open');
+  }, skip: kIsWeb);
+
+  testWidgets('parts are extracted into scores of their own', (t) async {
+    await t.start();
+    await t.choose(Command.open);
+    await t.giveFile(await fixture('15_selfsame_twin.ngl'));
+    await t.until(() => t.front.title == '15_selfsame_twin', 'the score');
+    final before = t.scores.length;
+    await t.choose(Command.selectAll);
+    await t.pump(const Duration(milliseconds: 300));
+    expect(await t.give(extractParts), isTrue);
+    await t.pump(const Duration(seconds: 1));
+    await t.answer();
+    // ignore: avoid_print
+    print('Parts: ${[for (final s in t.scores.skip(before)) s.title]}');
+    expect(t.scores.length, greaterThan(before));
+    await t.tap(find.byKey(ValueKey('tab-${t.scores.last.id}')));
+    await t.until(() => t.front == t.scores.last, 'a part');
+    await t.until(() => t.page.image != null, 'it is drawn');
+    await t.picture('a-part');
+
+    // With the Option key, the button closes all.
+    await t.sendKeyDownEvent(LogicalKeyboardKey.altLeft);
+    await t.tap(find.byTooltip('Close').first);
+    await t.sendKeyUpEvent(LogicalKeyboardKey.altLeft);
+    for (var i = 0; i < 100 && find.byType(ScorePage).evaluate().isNotEmpty; i++) {
+      await t.pump(const Duration(milliseconds: 200));
+      if (t.shows('Discard')) await t.tap(find.text('Discard'));
+    }
+    expect(find.byType(ScorePage), findsNothing);
+  }, skip: kIsWeb);
+
+  testWidgets('keys change what a drag does', (t) async {
+    await t.start();
+    final at = await t.fourNotes();
+    Future<void> drag(
+      Offset from,
+      List<Offset> moves, {
+      LogicalKeyboardKey? key,
+      LogicalKeyboardKey? before,
+    }) async {
+      if (before != null) await t.sendKeyDownEvent(before);
+      final mouse = await t.startGesture(
+        t.onScreen(from),
+        kind: PointerDeviceKind.mouse,
+      );
+      if (key != null) await t.sendKeyDownEvent(key);
+      for (final move in moves) {
+        await mouse.moveBy(move);
+        await t.pump(const Duration(milliseconds: 60));
+      }
+      await mouse.up();
+      if (key != null) await t.sendKeyUpEvent(key);
+      if (before != null) await t.sendKeyUpEvent(before);
+      await t.pump(const Duration(milliseconds: 300));
+      await t.answer();
+    }
+
+    // Up with the Shift key it gets an accidental, and sideways with the Command key another
+    // duration.
+    var last = t.page.image;
+    for (final (key, move) in [
+      (LogicalKeyboardKey.shiftLeft, const Offset(0, -9)),
+      (LogicalKeyboardKey.controlLeft, const Offset(9, 0)),
+      (LogicalKeyboardKey.controlLeft, const Offset(-9, 0)),
+    ]) {
+      t.pick(noteTool);
+      await drag(at + const Offset(20, 0), [move, move], key: key);
+      await t.until(() => t.page.image != last, 'a note');
+      last = t.page.image;
+    }
+    await t.picture('accidentals-and-durations');
+
+    // The threader selects what it touches, and the arrow with the Shift key adds to that.
+    t.pick(threader);
+    await drag(at - const Offset(12, 0), List.filled(12, const Offset(15, 0)));
+    await t.until(() => t.page.selection.isNotEmpty, 'a selection');
+    await t.type(LogicalKeyboardKey.keyM, 'm');
+    await drag(at, const [], before: LogicalKeyboardKey.shiftLeft);
+    await drag(at, const [], before: LogicalKeyboardKey.controlLeft);
+
+    // Enter goes from a tool to the arrow and back.
+    int tool() => t.widget<ToolPalette>(find.byType(ToolPalette)).selected;
+    await t.type(LogicalKeyboardKey.keyE, 'e');
+    final eighth = tool();
+    await t.sendKeyEvent(LogicalKeyboardKey.enter);
+    await t.pump();
+    expect(tool(), isNot(eighth));
+    await t.sendKeyEvent(LogicalKeyboardKey.enter);
+    await t.pump();
+    expect(tool(), eighth);
+
+    // A note is pulled up, with the arrow.
+    await t.choose(Command.newScore);
+    await t.until(() => t.front.title == 'Untitled-2', 'a new score');
+    await t.until(() => t.page.caret != null, 'an insertion point');
+    final one = t.page.caret!.center;
+    await t.type(LogicalKeyboardKey.keyQ, 'q');
+    await t.click(one);
+    await t.until(() => t.front.unsaved, 'a note');
+    await t.type(LogicalKeyboardKey.keyM, 'm');
+    await t.choose(Command.selectAll);
+    await t.until(() => t.page.selection.isNotEmpty, 'a selection');
+    final note = t.page.selection.first.center;
+    await t.click(const Offset(100, 300));
+    last = t.page.image;
+    await drag(note, List.filled(5, const Offset(0, -4)));
+    await t.until(() => t.page.image != last, 'it is somewhere else');
+    // Given up
+    final mouse = await t.startGesture(t.onScreen(note), kind: PointerDeviceKind.mouse);
+    await mouse.moveBy(const Offset(5, 5));
+    await t.pump(const Duration(milliseconds: 60));
+    await mouse.cancel();
+    await t.pump(const Duration(milliseconds: 300));
+  }, skip: kIsWeb); // A test can't hold one key down there while it does something else.
+
+  testWidgets('what is about notes is asked for', (t) async {
+    await t.start();
+    await t.fourNotes();
+    for (final code in [
+      Command.setDuration, Command.transpose, Command.transposeDiatonic,
+      Command.addRedundantAccidentals, Command.deleteRedundantAccidentals,
+      Command.addModifiers, Command.octaveSign, Command.tuplet, Command.respace,
+      Command.reformat, Command.justify, Command.goToSelection, Command.mutePart,
+      Command.playbackSpeed, Command.redraw,
+    ]) {
+      await t.choose(Command.selectAll);
+      await t.until(() => t.page.selection.isNotEmpty, 'a selection');
+      expect(await t.give(code), isTrue, reason: '$code');
+    }
+    expect(await t.read(Command.octaveSign), 'Remove Octave Sign');
+    // From the sizes, and with the buttons for them
+    for (final code in [Command.firstSize + 9, Command.reduce, Command.firstSize]) {
+      final before = t.page.zoom;
+      await t.give(code);
+      await t.pump(const Duration(milliseconds: 500));
+      expect(t.page.zoom, isNot(before));
+    }
+    await t.picture('small');
+  });
+
+  testWidgets('samples take each other’s place', (t) async {
+    await t.start();
+    final first = t.front;
+    final other = find.byWidgetPredicate((w) => w is ListTile && !w.selected);
+    await t.tap(other.at(1));
+    await t.until(() => t.front != first, 'another');
+    expect(t.scores, hasLength(1));
+    await t.drag(find.byType(ListView).first, const Offset(0, -6000));
+    await t.pump(const Duration(milliseconds: 300));
+    final before = t.front;
+    await t.tap(find.byType(ListTile).last);
+    await t.until(() => t.front != before, 'one from a Notelist');
+    await t.answer();
+
+    final context = t.element(find.byType(ScorePage).first);
+    unawaited(showBrowserNotes(context));
+    await t.until(() => t.shows('Nightingale in a Browser'), 'the notes');
+    await t.answer();
+  });
+
   testWidgets('the comparison with the original opens', (t) async {
     await t.start();
     await t.tap(find.text('OG Compare'));
     await t.until(() => find.text('QA Compare').evaluate().isNotEmpty, 'it');
-    // Only a Mac can draw the original's PDFs.
     await t.until(
       () => find.byIcon(Icons.check_circle).evaluate().isNotEmpty,
       'the scores that have one',
     );
+    // On Linux, Poppler's programs draw the original's PDFs, if they are there.
+    await t.until(() => t.shows('% diff') || t.shows('Failed'), 'a comparison');
     for (final mode in ['Blink', 'Slider', 'Diff', 'Side by Side']) {
-      await t.tap(find.text(mode));
+      await t.tap(find.text(mode).first);
       await t.pump(const Duration(milliseconds: 200));
+      if (mode == 'Blink' && t.shows('Ours (Modern)')) {
+        await t.sendKeyEvent(LogicalKeyboardKey.space);
+        await t.pump();
+        expect(t.shows('OG (Nightingale)'), isTrue);
+        await t.tapAt(t.getCenter(find.byType(RawImage)));
+        await t.pump();
+        expect(t.shows('Ours (Modern)'), isTrue);
+      }
+      if (mode == 'Slider' && find.byType(Slider).evaluate().isNotEmpty) {
+        await t.drag(find.byType(Slider), const Offset(60, 0));
+        await t.pump();
+      }
     }
     await t.picture('compare');
+    if (devicesExpected) expect(t.shows('% diff'), isTrue);
+    for (final name in ['Next page', 'Previous page']) {
+      final button = find.widgetWithIcon(
+        IconButton,
+        name == 'Next page' ? Icons.chevron_right : Icons.chevron_left,
+      );
+      if (t.widget<IconButton>(button).onPressed == null) continue;
+      await t.tap(button);
+      await t.pump(const Duration(milliseconds: 100));
+      await t.until(() => t.shows('% diff'), name);
+    }
+    await t.tap(find.byIcon(Icons.check_circle).last);
+    await t.until(() => t.shows('% diff') || t.shows('Failed'), 'another');
     await t.tap(find.text('Scores'));
     await t.pump(const Duration(seconds: 1));
     expect(find.text('QA Compare'), findsNothing);

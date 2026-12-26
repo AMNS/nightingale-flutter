@@ -1,5 +1,6 @@
 // The questions asked before respacing and reformatting. No Rust bridge calls.
 
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:nightingale/layout_dialogs.dart';
@@ -106,5 +107,39 @@ void main() {
       },
     );
     expect(choice!.titleMargin, 36);
+  });
+
+  testWidgets('clicking in a number means that limit', (tester) async {
+    Future<ReformatChoice?> ask(ReformatChoice last, Future<void> Function() act) =>
+        answer(
+          tester,
+          (c) => askReformat(c, title: 'Reformat:', titleMargin: 0, last: last),
+          act,
+        );
+    final limited = await ask(const ReformatChoice(), () async {
+      await tester.tap(find.byKey(const ValueKey('measures')));
+      await tester.pump();
+      final systems = find.byKey(const ValueKey('systems per page'));
+      await tester.ensureVisible(systems);
+      await tester.tap(systems);
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp);
+      await tester.pump();
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+    });
+    expect((limited!.limitMeasures, limited.exactly), (true, false));
+    expect(limited.limitSystems, isTrue);
+
+    // Again, as many systems as fit, and without changing where they break
+    final free = await ask(limited, () async {
+      final fit = find.text('As many as fit').last;
+      await tester.ensureVisible(fit);
+      await tester.tap(fit);
+      final systems = find.byKey(const ValueKey('systems'));
+      await tester.ensureVisible(systems);
+      await tester.tap(systems);
+      await tester.pump();
+      await tester.tap(find.text('OK'));
+    });
+    expect((free!.systems, free.limitSystems), (false, false));
   });
 }
