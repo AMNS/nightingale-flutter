@@ -4,7 +4,7 @@ name: Web
 # own, `web-preview`, that GitHub Pages can serve.
 on:
   push:
-    branches: [main, feat/web-build]
+    branches: [main, feat/web-build, feat/web-complete]
   workflow_dispatch:
 
 concurrency:
@@ -71,6 +71,9 @@ jobs:
         with:
           name: Nightingale-web
           path: nightingale/build/web
+
+      - name: Try it in Chrome
+        run: PATH="$CHROMEWEBDRIVER:$PATH" timeout 900 scripts/test-web.sh
 
       - name: Put it in its branch
         run: |

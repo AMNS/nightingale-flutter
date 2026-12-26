@@ -10,6 +10,7 @@ import 'package:flutter/services.dart'
 import 'src/rust/api/editor.dart';
 import 'src/rust/frb_generated.dart';
 import 'about.dart';
+import 'browser_notes.dart';
 import 'developer_panel.dart';
 import 'dialog_keys.dart';
 import 'edition.dart';
@@ -153,7 +154,11 @@ class _ScoreBrowserState extends State<ScoreBrowser> {
       // Browsers only let the user ask for a file. `?score=` in the address is a sample's.
       final asked = Uri.base.queryParameters['score'];
       final sample = samples.indexWhere((s) => s.file == asked);
-      await (sample < 0 ? _newScore() : _loadScore(sample));
+      if (sample >= 0 || widget.developer) {
+        await _loadScore(sample < 0 ? 0 : sample);
+      } else {
+        await _newScore();
+      }
     } else if (widget.developer) {
       await _loadScore(0);
     } else {
@@ -189,6 +194,10 @@ class _ScoreBrowserState extends State<ScoreBrowser> {
     final all = {
       Command.about: MenuCommand(() => unawaited(showAbout(context))),
       Command.help: MenuCommand(() => unawaited(showHelp(context))),
+      if (kIsWeb)
+        Command.browser: MenuCommand(
+          () => unawaited(showBrowserNotes(context)),
+        ),
       Command.newScore: MenuCommand(_newScore),
       Command.open: MenuCommand(_openFile),
       Command.openReadOnly: MenuCommand(() => _openFile(readOnly: true)),
@@ -212,7 +221,12 @@ class _ScoreBrowserState extends State<ScoreBrowser> {
           checked: (scale - size).abs() < 0.001,
         ),
       Command.quit: MenuCommand(
-        () => ServicesBinding.instance.exitApplication(AppExitType.cancelable),
+        () => kIsWeb
+            ? _alert(
+                'A page can’t close itself. To quit, close its tab or window: if there are '
+                'changes that you haven’t saved, the browser asks first.',
+              )
+            : ServicesBinding.instance.exitApplication(AppExitType.cancelable),
       ),
       for (final (i, score) in _scores.indexed)
         Command.firstScore + i: MenuCommand(
@@ -258,17 +272,7 @@ class _ScoreBrowserState extends State<ScoreBrowser> {
   void _resolveFontDir() {
     _fontDir = findAssets('fonts') ?? '';
     final sounds = findAssets('sounds');
-    if (sounds == null) return;
-    if (kIsWeb) {
-      // The score comes first.
-      unawaited(
-        bringSounds().then((there) {
-          if (there) loadSounds(folder: sounds);
-        }),
-      );
-    } else {
-      loadSounds(folder: sounds);
-    }
+    if (sounds != null) loadSounds(folder: sounds);
   }
 
   /// `DocumentSaved`: ask whether to save changes, and do so. False if not to go on.

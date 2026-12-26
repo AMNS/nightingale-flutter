@@ -51,3 +51,4 @@ rust/src/frb_generated*.rs
 
 # The engine for browsers, from scripts/build-web.sh
 /web/pkg/
+/web/assets/

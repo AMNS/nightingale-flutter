@@ -2,7 +2,7 @@
 //
 //   flutter test integration_test -d linux
 //
-// Not on a Mac, whose menu bar isn't part of the window.
+// and in Chrome, by scripts/test-web.sh. Not on a Mac, whose menu bar isn't part of the window.
 //
 // Pictures of the window are left in build/pictures/.
 
@@ -10,6 +10,7 @@ import 'dart:convert' show base64Encode;
 import 'dart:io';
 import 'dart:ui' as ui;
 
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/gestures.dart' show PointerDeviceKind;
 import 'package:flutter/rendering.dart' show RenderRepaintBoundary;
 import 'package:flutter/services.dart';
@@ -25,6 +26,8 @@ import 'package:nightingale/open_scores.dart';
 import 'package:nightingale/score_page.dart';
 import 'package:nightingale/src/rust/frb_generated.dart';
 import 'package:nightingale/tool_palette.dart';
+
+import 'files.dart';
 
 const _window = ValueKey('window');
 
@@ -171,6 +174,7 @@ extension on WidgetTester {
   }
 
   Future<void> picture(String name) async {
+    if (kIsWeb) return;
     await pump(const Duration(milliseconds: 500));
     final window = renderObject<RenderRepaintBoundary>(find.byKey(_window));
     final image = await window.toImage(pixelRatio: 0.75);
@@ -198,16 +202,16 @@ void main() {
     await RustLib.init();
   });
 
-  final folder = Directory.systemTemp.createTempSync('nightingale-test');
-  tearDownAll(() => folder.deleteSync(recursive: true));
+  tearDownAll(removeTestFolder);
 
   testWidgets('notes are entered, undone, saved and opened again', (t) async {
     await t.start();
     for (final font in ['Briard.ttf', 'Bravura.otf']) {
-      expect(File('${findAssets('fonts')}/$font').existsSync(), isTrue);
+      expect(lengthOf('${findAssets('fonts')}/$font'), greaterThan(1000));
     }
     final sounds = '${findAssets('sounds')}/FluidR3Mono_GM.sf3';
-    expect(File(sounds).existsSync(), isTrue, reason: sounds);
+    // A browser fetches them apart from the page.
+    if (!kIsWeb) expect(lengthOf(sounds), greaterThan(1000), reason: sounds);
     await t.picture('1-start');
     await t.choose(Command.newScore);
     await t.until(() => t.front.title == 'Untitled-1', 'a new score');
@@ -225,14 +229,14 @@ void main() {
 
     await t.choose(Command.undo);
     await t.pump(const Duration(milliseconds: 500));
-    final path = '${folder.path}/three.ngl';
+    final path = '$testFolder/three.ngl';
     await t.choose(Command.saveAs);
     await t.until(() => find.byType(TextField).evaluate().isNotEmpty, 'a dialog');
     await t.enterText(find.byType(TextField), path);
     await t.pump();
     await t.tap(find.text('Save').last);
     await t.until(() => t.front.path == path, 'the file');
-    expect(File(path).lengthSync(), greaterThan(1000));
+    expect(lengthOf(path), greaterThan(1000));
     expect(t.front.unsaved, isFalse);
 
     await t.choose(Command.close);
@@ -398,14 +402,13 @@ void main() {
   testWidgets('MusicXML is exported and opened', (t) async {
     await t.start();
     final first = t.front;
-    final path = '${folder.path}/exported.musicxml';
+    final path = '$testFolder/exported.musicxml';
     expect(await t.choose(Command.exportMusicXml), 'Export MusicXML File…');
     await t.until(() => find.byType(TextField).evaluate().isNotEmpty, 'a dialog');
     await t.enterText(find.byType(TextField), path);
     await t.pump();
     await t.tap(find.text('Save').last);
-    final file = File(path);
-    await t.until(() => file.existsSync() && file.lengthSync() > 1000, 'the file');
+    await t.until(() => lengthOf(path) > 1000, 'the file');
 
     expect(await t.choose(Command.openMusicXml), 'Open MusicXML File…');
     await t.until(() => find.byType(TextField).evaluate().isNotEmpty, 'a dialog');
@@ -625,20 +628,21 @@ void main() {
       if (code == Command.saveSelectionNotelist) await t.choose(Command.selectAll);
       await t.choose(code);
       await t.until(() => find.byType(TextField).evaluate().isNotEmpty, 'a dialog');
-      final file = File('${folder.path}/$name');
-      await t.enterText(find.byType(TextField), file.path);
+      final file = '$testFolder/$name';
+      await t.enterText(find.byType(TextField), file);
       await t.pump();
       await t.tap(find.text('Save').last);
-      await t.until(() => file.existsSync() && file.lengthSync() > 100, name);
+      await t.until(() => lengthOf(file) > 100, name);
       await t.answer();
     }
     // Notes are played as a MIDI Map says.
-    final map = File('${folder.path}/map.txt')..writeAsStringSync('patch 1\n60 35\n');
+    const map = 'map.txt';
+    writeText('$testFolder/$map', 'patch 1\n60 35\n');
     await t.choose(Command.midiMap);
     await t.until(() => find.text('Install…').evaluate().isNotEmpty, 'the map');
     await t.tap(find.text('Install…'));
     await t.until(() => find.byType(TextField).evaluate().isNotEmpty, 'a dialog');
-    await t.enterText(find.byType(TextField), map.path);
+    await t.enterText(find.byType(TextField), '$testFolder/$map');
     await t.pump();
     await t.tap(find.text('Open').last);
     await t.until(
@@ -664,7 +668,7 @@ void main() {
       final before = t.front;
       await t.choose(code);
       await t.until(() => find.byType(TextField).evaluate().isNotEmpty, 'a dialog');
-      await t.enterText(find.byType(TextField), '${folder.path}/$name');
+      await t.enterText(find.byType(TextField), '$testFolder/$name');
       await t.pump();
       await t.tap(find.text('Open').last);
       for (var i = 0; i < 40 && t.front == before; i++) {
@@ -692,7 +696,7 @@ void main() {
     await t.tap(find.text('Scores'));
     await t.pump(const Duration(seconds: 1));
     expect(find.text('QA Compare'), findsNothing);
-  });
+  }, skip: kIsWeb); // The original's PDFs are files of the project.
 
   testWidgets('the edition for others looks like the original', (t) async {
     typedPaths = true;
@@ -702,13 +706,23 @@ void main() {
         child: NightingaleApp(developer: false),
       ),
     );
-    // It begins with asking for a file.
+    // It begins with asking for a file, which in a browser only the user can have it do.
+    if (kIsWeb) {
+      await t.until(() => find.byType(ScorePage).evaluate().isNotEmpty, 'a score');
+      await t.until(() => t.page.image != null, 'it is drawn');
+      expect(await t.choose(Command.browser), startsWith('Nightingale in a'));
+      await t.until(() => find.text('MIDI keyboards').evaluate().isNotEmpty, 'notes');
+      await t.answer();
+      await t.give(Command.quit);
+      await t.choose(Command.open);
+    }
     await t.until(() => find.byType(TextField).evaluate().isNotEmpty, 'a dialog');
-    final score = File('../tests/fixtures/15_selfsame_twin.ngl').absolute.path;
+    final score = await fixture('15_selfsame_twin.ngl');
     await t.enterText(find.byType(TextField), score);
     await t.pump();
     await t.tap(find.text('Open').last);
     await t.until(() => find.byType(ScorePage).evaluate().isNotEmpty, 'a score');
+    await t.until(() => t.front.path == score, 'the score that was asked for');
     await t.until(() => t.page.image != null, 'it is drawn');
     expect(find.text('OG Compare'), findsNothing);
 

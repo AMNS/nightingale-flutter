@@ -24,7 +24,7 @@ Future<String?> askOpenPath(BuildContext context) async {
     putFile(path: path, data: await file.readAsBytes());
     return path;
   }
-  final home = Platform.environment['HOME'] ?? '';
+  final home = kIsWeb ? '' : Platform.environment['HOME'] ?? '';
   return showDialog<String>(
     context: context,
     builder: (_) => PathDialog(path: '$home/', saving: false),
@@ -42,7 +42,8 @@ Future<String?> askSavePath(
       context: context,
       builder: (_) => PathDialog(path: name, saving: true),
     );
-    return chosen == null ? null : '/$chosen';
+    if (chosen == null || chosen.startsWith('/')) return chosen;
+    return '/$chosen';
   }
   if (!typedPaths) {
     final place = await getSaveLocation(
@@ -51,7 +52,7 @@ Future<String?> askSavePath(
     );
     return place?.path;
   }
-  final home = Platform.environment['HOME'] ?? '';
+  final home = kIsWeb ? '' : Platform.environment['HOME'] ?? '';
   return showDialog<String>(
     context: context,
     builder: (_) => PathDialog(
@@ -64,7 +65,10 @@ Future<String?> askSavePath(
 /// In a browser, download what the engine has written.
 Future<void> downloadWritten() async {
   if (!kIsWeb) return;
-  for (final file in writtenFiles()) {
+  final written = writtenFiles();
+  // Not while testing
+  if (typedPaths) return;
+  for (final file in written) {
     final name = file.path.split('/').last;
     await XFile.fromData(file.data, name: name).saveTo(name);
   }
@@ -109,8 +113,9 @@ class _PathDialogState extends State<PathDialog> {
       valueListenable: _path,
       builder: (context, value, _) {
         final path = value.text.trim();
-        final exists =
-            !kIsWeb && path.isNotEmpty && File(path).existsSync();
+        final exists = kIsWeb
+            ? readKept(path: path) != null
+            : path.isNotEmpty && File(path).existsSync();
         final usable = widget.saving ? path.isNotEmpty : exists;
         final note = widget.saving
             ? (exists ? 'There is already a file here.' : ' ')

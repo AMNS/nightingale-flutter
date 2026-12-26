@@ -1,19 +1,23 @@
 import 'dart:typed_data' show Int32List;
 
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'src/rust/api/editor.dart';
+import 'src/rust/api/files.dart';
 import 'system.dart';
 
 const _about = 'About Nightingale…';
 const _help = 'Nightingale Help…';
+const _browser = 'Nightingale in a Browser…';
 
 /// Codes of the original's menu commands that do something here: 100 times the menu,
 /// plus the place in it.
 abstract final class Command {
   static const about = 101;
   static const help = 102;
+  static const browser = 103;
   static const newScore = 201;
   static const open = 202;
   static const openReadOnly = 203;
@@ -107,8 +111,14 @@ final _helpKey = SingleActivator(
   shift: true,
 );
 
+/// Keys that a browser never gives to a page in one of its tabs
+final Set<String> _keptByBrowser = {
+  if (kIsWeb && isInTab()) ...['N', 'T', 'W', if (usesCommandKey) 'Q'],
+};
+
 SingleActivator? shortcutFor(MenuItemDto item) {
   if (item.key.isEmpty) return null;
+  if (!item.option && _keptByBrowser.contains(item.key)) return null;
   // Keys that give a character are known by it.
   final key = LogicalKeyboardKey(item.key.toLowerCase().codeUnitAt(0));
   final isMac = usesCommandKey;
@@ -266,6 +276,12 @@ List<Widget> windowMenus(List<MenuDto> menus, Map<int, MenuCommand> commands) {
           onPressed: commands[Command.help]?.run,
           child: const Text(_help),
         ),
+        if (commands[Command.browser] case final browser?)
+          MenuItemButton(
+            key: const ValueKey('menu-${Command.browser}'),
+            onPressed: browser.run,
+            child: const Text(_browser),
+          ),
       ],
       child: const Text('Help'),
     ),

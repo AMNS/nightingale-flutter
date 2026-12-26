@@ -487,7 +487,8 @@ impl Editor {
 
     /// Search in Files: the same, and in which folder
     pub(super) fn files_form(&self) -> Option<Form> {
-        if self.aside.is_some() {
+        // In a browser there is nothing to ask: `search_files` says why.
+        if self.aside.is_some() || cfg!(target_family = "wasm") {
             return None;
         }
         let folder = self.path.as_ref().and_then(|p| p.parent());
@@ -503,6 +504,13 @@ impl Editor {
     /// `SearchFilesMelody`: which scores of a folder, and of those in it, have the pattern,
     /// and where.
     pub(super) fn search_files(&mut self, mut asked: Answers) -> Result<Done, PasteProblem> {
+        if cfg!(target_family = "wasm") {
+            return Err(PasteProblem::Alert(
+                "A browser doesn't let a page look through your folders, so Search in Files is \
+                 only in the Nightingale application. Here you can open a score and use Search."
+                    .into(),
+            ));
+        }
         let pattern = self.asked_pattern(&mut asked)?;
         let folder = Path::new(asked.text().trim());
         if !folder.is_dir() {

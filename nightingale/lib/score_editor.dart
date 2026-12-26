@@ -666,6 +666,12 @@ class ScoreEditorState extends State<ScoreEditor>
 
   // ── Recording ─────────────────────────────────────────────
 
+  /// Returns why that can't be, or empty. A browser asks the user first.
+  Future<String> _openKeyboard() async {
+    final problem = kIsWeb ? await allowKeyboards() : '';
+    return problem.isEmpty ? openKeyboard() : problem;
+  }
+
   /// Record Insert or Record Merge: in real time, after asking how.
   Future<void> _record(int code) async {
     _stop();
@@ -673,7 +679,8 @@ class ScoreEditorState extends State<ScoreEditor>
     if (!mounted || _isRecording) return;
     // If it can't be done here, this says why.
     if (editorForm(code: code) == null) return _command(code);
-    final problem = openKeyboard();
+    final problem = await _openKeyboard();
+    if (!mounted) return closeKeyboard();
     if (problem.isNotEmpty) {
       await _alert(problem);
       return;
@@ -722,7 +729,8 @@ class ScoreEditorState extends State<ScoreEditor>
     await _last;
     if (!mounted || _isRecording) return;
     final tool = _tool == arrowTool ? _oldTool : _tool;
-    final problem = openKeyboard();
+    final problem = await _openKeyboard();
+    if (!mounted) return closeKeyboard();
     if (problem.isNotEmpty) {
       await _alert(problem);
       return;
@@ -1298,8 +1306,15 @@ class ScoreEditorState extends State<ScoreEditor>
   Future<void> _print() async {
     final name = widget.title.replaceAll(RegExp(r'[/\\:]'), '_');
     if (kIsWeb) {
-      // It is downloaded.
-      await _act(() => _exportTo(Command.print, '/$name.pdf'));
+      var made = false;
+      await _act(() async {
+        final state = await _exportTo(Command.print, '/$name.pdf');
+        made = state.alert.isEmpty;
+        return state;
+      });
+      if (made && mounted) {
+        await _alert('“$name.pdf” has been downloaded. Open it to print it.');
+      }
       return _focus.requestFocus();
     }
     await _act(() async {

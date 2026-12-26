@@ -41,16 +41,6 @@ Future<void> bringFonts() async {
 /// What the app's own text is in, in a browser
 const String webFont = 'Liberation Sans';
 
-/// For browsers: give the engine its instruments, which are 23 MB. False if that failed.
-Future<bool> bringSounds() async {
-  try {
-    await _bring('assets/sounds/FluidR3Mono_GM.sf3');
-    return true;
-  } catch (e) {
-    return false;
-  }
-}
-
 Future<void> _bring(String asset) async {
   final data = await rootBundle.load(asset);
   putFile(path: asset, data: Uint8List.sublistView(data));
