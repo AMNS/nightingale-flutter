@@ -1,20 +1,30 @@
 import 'dart:io' show File, Platform, Process;
 
 import 'package:file_selector/file_selector.dart';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:material_ui/material_ui.dart';
+
+import 'src/rust/api/files.dart';
 
 /// Whether to ask for the path of a file as text, instead of with the system's own dialog,
 /// which tests can't use.
 bool typedPaths = false;
+
+/// How many files have been opened in a browser
+int _opened = 0;
 
 /// Ask which file to open. Null if the user cancels.
 Future<String?> askOpenPath(BuildContext context) async {
   if (!typedPaths) {
     // Any file: those of the original need not have an extension.
     final file = await openFile();
-    return file?.path;
+    if (!kIsWeb || file == null) return file?.path;
+    // A folder of its own for each, since two can have the same name
+    final path = '/${++_opened}/${file.name}';
+    putFile(path: path, data: await file.readAsBytes());
+    return path;
   }
-  final home = Platform.environment['HOME'] ?? '';
+  final home = kIsWeb ? '' : Platform.environment['HOME'] ?? '';
   return showDialog<String>(
     context: context,
     builder: (_) => PathDialog(path: '$home/', saving: false),
@@ -27,6 +37,14 @@ Future<String?> askSavePath(
   required String name,
   String? directory,
 }) async {
+  if (kIsWeb) {
+    final chosen = await showDialog<String>(
+      context: context,
+      builder: (_) => PathDialog(path: name, saving: true),
+    );
+    if (chosen == null || chosen.startsWith('/')) return chosen;
+    return '/$chosen';
+  }
   if (!typedPaths) {
     final place = await getSaveLocation(
       suggestedName: name,
@@ -34,7 +52,7 @@ Future<String?> askSavePath(
     );
     return place?.path;
   }
-  final home = Platform.environment['HOME'] ?? '';
+  final home = kIsWeb ? '' : Platform.environment['HOME'] ?? '';
   return showDialog<String>(
     context: context,
     builder: (_) => PathDialog(
@@ -44,8 +62,21 @@ Future<String?> askSavePath(
   );
 }
 
-/// Open a file in the application that the system has for it.
+/// In a browser, download what the engine has written.
+Future<void> downloadWritten() async {
+  if (!kIsWeb) return;
+  final written = writtenFiles();
+  // Not while testing
+  if (typedPaths) return;
+  for (final file in written) {
+    final name = file.path.split('/').last;
+    await XFile.fromData(file.data, name: name).saveTo(name);
+  }
+}
+
+/// Open a file or a web page in the application that the system has for it.
 Future<void> openInViewer(String path) async {
+  if (kIsWeb) return openTab(address: path);
   final (program, arguments) = Platform.isMacOS
       ? ('/usr/bin/open', [path])
       : Platform.isWindows
@@ -82,19 +113,30 @@ class _PathDialogState extends State<PathDialog> {
       valueListenable: _path,
       builder: (context, value, _) {
         final path = value.text.trim();
-        final exists = path.isNotEmpty && File(path).existsSync();
+        final exists = kIsWeb
+            ? readKept(path: path) != null
+            : path.isNotEmpty && File(path).existsSync();
         final usable = widget.saving ? path.isNotEmpty : exists;
         final note = widget.saving
             ? (exists ? 'There is already a file here.' : ' ')
             : (exists ? ' ' : 'There is no file here.');
         return AlertDialog(
-          title: Text(widget.saving ? 'Save score as' : 'Open a score'),
+          title: Text(
+            !widget.saving
+                ? 'Open a score'
+                : kIsWeb
+                ? 'Download as'
+                : 'Save score as',
+          ),
           content: SizedBox(
             width: 480,
             child: TextField(
               controller: _path,
               autofocus: true,
               decoration: InputDecoration(labelText: 'File', helperText: note),
+              onSubmitted: (_) {
+                if (usable) Navigator.of(context).pop(path);
+              },
             ),
           ),
           actions: [

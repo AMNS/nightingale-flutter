@@ -16,8 +16,8 @@ use nightingale_core::edit::reformat::Reformat;
 use nightingale_core::edit::texts::{self, NewTempo, NewText, TextPlace};
 use nightingale_core::midi::import::{is_midi, MidiFile};
 use nightingale_core::midi::player::{Request, Sequence};
-use nightingale_core::musicxml::is_musicxml;
 use nightingale_core::music_font;
+use nightingale_core::musicxml::is_musicxml;
 use nightingale_core::ngl::interpret::TextStyle;
 use nightingale_core::obj_types::GraphicType;
 use nightingale_core::prefs;
@@ -909,10 +909,20 @@ pub fn editor_save(path: String) -> EditorStateDto {
     })
 }
 
+/// Whether any open score has changes that haven't been saved
+#[cfg(target_family = "wasm")]
+fn has_changes() -> bool {
+    let front = editor().as_ref().is_some_and(|e| e.is_changed());
+    let others = OTHERS.lock().unwrap_or_else(|e| e.into_inner());
+    front || others.iter().any(|(_, e)| e.is_changed())
+}
+
 /// Read the preferences from the file the user has for them. Returns what went wrong, if
 /// anything.
 #[flutter_rust_bridge::frb(sync)]
 pub fn load_preferences() -> String {
+    #[cfg(target_family = "wasm")]
+    super::files::begin(has_changes);
     let place = prefs::usual_place();
     let done = place.map_or(Ok(()), |path| prefs::load(&path));
     done.err().unwrap_or_default()
@@ -1004,7 +1014,7 @@ fn take_fonts(music_font: &str) -> Option<Fonts> {
 #[derive(Debug, Clone)]
 pub struct EditorPageDto {
     /// Stands for what is on the page, whatever the resolution.
-    pub look: i64,
+    pub look: i32,
     /// Size in pixels, or 0 if there is no such page or it looks as before.
     pub width: i32,
     pub height: i32,
@@ -1018,7 +1028,7 @@ pub fn editor_render_page(
     page: i32,
     font_dir: String,
     dpi: f64,
-    shown: Option<i64>,
+    shown: Option<i32>,
 ) -> EditorPageDto {
     let mut result = EditorPageDto {
         look: 0,
@@ -1056,7 +1066,7 @@ pub fn editor_render_page(
 }
 
 /// Stands for everything on a page, to tell whether it has changed.
-fn look(picture: &Picture, page_num: u32) -> i64 {
+fn look(picture: &Picture, page_num: u32) -> i32 {
     let mut renderer = CommandRenderer::new();
     renderer.set_only_page(page_num);
     picture.draw(&mut renderer);
@@ -1065,7 +1075,7 @@ fn look(picture: &Picture, page_num: u32) -> i64 {
     for command in renderer.commands() {
         format!("{command:?}").hash(&mut hasher);
     }
-    hasher.finish() as i64
+    hasher.finish() as i32
 }
 
 /// Enter a key signature at a point: more than 0 for sharps, less for flats, or 0 to
@@ -1541,6 +1551,15 @@ pub fn editor_select_played(link: i32, selected_only: bool) -> EditorStateDto {
     })
 }
 
+/// In a browser, have it ask whether this may use MIDI keyboards, which must come before
+/// `open_keyboard`. Returns the text of an alert if it may not, or empty.
+pub async fn allow_keyboards() -> String {
+    #[cfg(target_family = "wasm")]
+    return keyboard::allow().await;
+    #[cfg(not(target_family = "wasm"))]
+    String::new()
+}
+
 /// Listen to the MIDI keyboards. Returns the text of an alert if there are none, or empty.
 #[flutter_rust_bridge::frb(sync)]
 pub fn open_keyboard() -> String {
@@ -1643,12 +1662,29 @@ pub fn editor_step_stop() -> AskedDto {
 /// When what is heard while recording began to play, on the keyboards' clock
 static TAKE_BEGAN: Mutex<f64> = Mutex::new(0.0);
 
+fn take_began() -> f64 {
+    // A browser can't wait for it, so it is asked later.
+    #[cfg(target_family = "wasm")]
+    if let (true, Some(began)) = (TAKE_IS_HEARD.with(|h| h.get()), audio::began()) {
+        return began;
+    }
+    *TAKE_BEGAN.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+#[cfg(target_family = "wasm")]
+thread_local! {
+    /// Whether anything is played while recording
+    static TAKE_IS_HEARD: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
 /// Begin Record Insert or Record Merge, after `open_keyboard` and `editor_submit` with the
 /// answers to its form: play the metronome, and what to play along with. Returns the text of
 /// an alert if that can't be, or empty.
 pub fn editor_take_start() -> String {
     let heard = editor().as_ref().map(|e| e.take_sequence());
     let heard = heard.unwrap_or_default();
+    #[cfg(target_family = "wasm")]
+    TAKE_IS_HEARD.with(|h| h.set(!heard.notes.is_empty()));
     let mut began = keyboard::now();
     if !heard.notes.is_empty() {
         if let Err(alert) = audio::play(Sequence::of(&heard)) {
@@ -1664,6 +1700,8 @@ pub fn editor_take_start() -> String {
                     began = keyboard::now() - ms as f64;
                     break;
                 }
+                // See `take_began`.
+                _ if cfg!(target_family = "wasm") => break,
                 _ => std::thread::sleep(std::time::Duration::from_millis(5)),
             }
         }
@@ -1678,7 +1716,7 @@ pub fn editor_take_start() -> String {
 #[flutter_rust_bridge::frb(sync)]
 pub fn editor_take_is_full() -> bool {
     let limit = editor().as_ref().and_then(|e| e.take_limit());
-    let began = *TAKE_BEGAN.lock().unwrap_or_else(|e| e.into_inner());
+    let began = take_began();
     limit.is_some_and(|ms| keyboard::now() - began > ms)
 }
 
@@ -1686,7 +1724,7 @@ pub fn editor_take_is_full() -> bool {
 pub fn editor_take_stop() -> AskedDto {
     audio::request(Request::Stop);
     let (now, messages) = keyboard::take();
-    let began = *TAKE_BEGAN.lock().unwrap_or_else(|e| e.into_inner());
+    let began = take_began();
     act_or_ask(|e| e.stop_take(began, now, &messages))
 }
 

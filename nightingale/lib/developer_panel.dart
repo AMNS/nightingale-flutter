@@ -1,6 +1,8 @@
 import 'dart:io' show Directory, File, Platform;
 import 'dart:typed_data' show Uint8List;
 
+import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:flutter/services.dart' show rootBundle;
 import 'package:material_ui/material_ui.dart';
 
 import 'compare_screen.dart';
@@ -9,16 +11,20 @@ import 'src/rust/api/score.dart';
 
 /// The folder of the project that the app was built in, or empty.
 String projectRoot() {
+  if (kIsWeb) return '';
   final root = findProjectRoot(startPath: Directory.current.path);
   return root.isNotEmpty
       ? root
       : findProjectRoot(startPath: Platform.resolvedExecutable);
 }
 
-/// The contents of a sample. They are in the project, not in the app.
-Future<Uint8List> sampleBytes(int index) => File(
-  '${projectRoot()}/nightingale/assets/scores/${samples[index].file}',
-).readAsBytes();
+/// The contents of a sample. They are in the project, not in the app. For the web,
+/// scripts/build-web.sh puts them beside its assets.
+Future<Uint8List> sampleBytes(int index) async {
+  final file = 'assets/scores/${samples[index].file}';
+  if (kIsWeb) return Uint8List.sublistView(await rootBundle.load(file));
+  return File('${projectRoot()}/nightingale/$file').readAsBytes();
+}
 
 /// A sample score with a display title and the name of its file.
 class SampleScore {

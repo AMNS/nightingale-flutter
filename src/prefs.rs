@@ -280,8 +280,8 @@ pub fn get() -> Preferences {
 /// Read them from a file, if it is there, and keep later changes in it.
 pub fn load(path: &Path) -> Result<(), String> {
     *PLACE.write().unwrap_or_else(|e| e.into_inner()) = Some(path.to_owned());
-    let text = match std::fs::read_to_string(path) {
-        Ok(text) => text,
+    let text = match crate::files::read(path) {
+        Ok(text) => String::from_utf8_lossy(&text).into_owned(),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
         Err(e) => return Err(format!("The preferences can't be read: {e}")),
     };
@@ -296,6 +296,7 @@ pub fn set(new: Preferences) -> Result<(), String> {
     *NOW.write().unwrap_or_else(|e| e.into_inner()) = Some(new);
     let place = PLACE.read().unwrap_or_else(|e| e.into_inner()).clone();
     let Some(path) = place else { return Ok(()) };
+    #[cfg(not(target_family = "wasm"))]
     if let Some(folder) = path.parent() {
         std::fs::create_dir_all(folder).map_err(|e| format!("Can't keep the preferences: {e}"))?;
     }
@@ -310,6 +311,9 @@ pub fn fonts_folder() -> Option<PathBuf> {
 
 /// Where applications keep such files
 pub fn usual_place() -> Option<PathBuf> {
+    if cfg!(target_family = "wasm") {
+        return Some("/preferences.toml".into());
+    }
     let dir = |name: &str| std::env::var_os(name).filter(|d| !d.is_empty());
     let folder = if cfg!(target_os = "macos") {
         PathBuf::from(dir("HOME")?).join("Library/Application Support/Nightingale")

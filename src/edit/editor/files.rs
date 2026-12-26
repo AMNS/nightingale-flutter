@@ -11,6 +11,7 @@ use crate::edit::select;
 use crate::edit::texts::TextPlace;
 use crate::edit::EditOp;
 use crate::edit::{master, parts};
+use crate::files;
 use crate::midi::import::{Control, MidiFile};
 use crate::midi::map::NoteMap;
 use crate::musicxml::import::Music;
@@ -21,25 +22,16 @@ use crate::render::PdfRenderer;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-/// Write a file. It is written beside its place first, so a failure can't leave half of it.
 pub fn write_file(path: &Path, bytes: &[u8]) -> Result<(), String> {
-    let mut partial = path.as_os_str().to_owned();
-    partial.push(".partial");
-    let partial = PathBuf::from(partial);
-    std::fs::write(&partial, bytes)
-        .and_then(|_| std::fs::rename(&partial, path))
-        .map_err(|err| {
-            let _ = std::fs::remove_file(&partial);
-            format!("The file couldn't be saved: {err}")
-        })
+    files::write(path, bytes).map_err(|err| format!("The file couldn't be saved: {err}"))
 }
 
 /// Save a score's file, after a copy of the one there was if the preferences say so.
 pub fn save_file(path: &Path, bytes: &[u8]) -> Result<(), String> {
-    if crate::prefs::with(|p| p.backup) && path.exists() {
+    if crate::prefs::with(|p| p.backup) && files::exists(path) {
         let mut copy = path.as_os_str().to_owned();
         copy.push(".bkp");
-        std::fs::copy(path, PathBuf::from(copy))
+        files::copy(path, Path::new(&copy))
             .map_err(|err| format!("The backup copy couldn't be made: {err}"))?;
     }
     write_file(path, bytes)

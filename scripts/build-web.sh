@@ -1,0 +1,26 @@
+#!/usr/bin/env bash
+# Build the app for browsers, in nightingale/build/web. Any web server can serve it, from any
+# folder: it needs no special headers. Needs what `make bindings` makes.
+set -euo pipefail
+cd "$(dirname "$0")/../nightingale"
+
+# The tool must be of the same version as the library.
+version=$(grep -A1 '^name = "wasm-bindgen"$' rust/Cargo.lock | sed -n 's/^version = "\(.*\)"$/\1/p')
+if ! wasm-bindgen --version 2>/dev/null | grep -qF " $version"; then
+  cargo install wasm-bindgen-cli --version "$version" --locked
+fi
+
+if command -v rustup >/dev/null; then rustup target add wasm32-unknown-unknown; fi
+(cd rust && cargo build --release --lib --target wasm32-unknown-unknown)
+wasm-bindgen --target no-modules --no-typescript --out-dir web/pkg \
+  rust/target/wasm32-unknown-unknown/release/rust_lib_nightingale.wasm
+
+# Flutter's own files too, instead of from Google
+flutter build web --release --no-web-resources-cdn "$@"
+
+# So that it works in any folder
+sed -i.bak 's|<base href="[^"]*">|<base href="./">|' build/web/index.html
+rm build/web/index.html.bak
+
+# The samples, for `?score=01_me_and_lucy.ngl` in the address. In the project they are links.
+cp -RL assets/scores build/web/assets/assets/

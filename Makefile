@@ -15,7 +15,7 @@ PODS := $(APP)/macos/Pods/Manifest.lock
 # The version that pubspec.yaml pins.
 FRB := $(shell sed -n 's/^  flutter_rust_bridge: *//p' $(APP)/pubspec.yaml)
 
-.PHONY: licenses test-small test-large test-huge run run-release build package fresh-pods bindings codegen-tool test ui-test coverage check clean help
+.PHONY: licenses web test-small test-large test-huge run run-release build package fresh-pods bindings codegen-tool test ui-test coverage check clean help
 
 run: $(BINDINGS) fresh-pods  ## Run the app, with the samples and tools for developers
 	cd $(APP) && flutter run -d $(DEVICE)
@@ -29,6 +29,10 @@ build: $(BINDINGS) fresh-pods  ## Build it as others get it
 package: DEVICE = macos
 package: build  ## Build it on a Mac and zip it for a release, as Nightingale-macos.zip
 	ditto -c -k --keepParent $(APP)/build/macos/Build/Products/Release/Nightingale.app Nightingale-macos.zip
+
+web: $(BINDINGS)  ## Build it for browsers and serve it at http://localhost:8000
+	scripts/build-web.sh
+	cd $(APP)/build/web && python3 -m http.server 8000
 
 # See nightingale/rust/about.toml, which also says which licenses are all right.
 licenses:  ## List the licenses of the Rust libraries for the About box, after they change

@@ -17,7 +17,8 @@ pub struct NoteMap {
 
 impl NoteMap {
     pub fn read(path: &Path) -> Result<Self, String> {
-        let bytes = std::fs::read(path).map_err(|e| format!("The MIDI Map can't be read: {e}"))?;
+        let bytes =
+            crate::files::read(path).map_err(|e| format!("The MIDI Map can't be read: {e}"))?;
         Self::parse(path, &String::from_utf8_lossy(&bytes))
             .ok_or_else(|| "This isn't a MIDI Map. Its first line must be like \u{201c}patch 1\u{201d}, and the others have two note numbers each.".into())
     }

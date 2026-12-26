@@ -1,6 +1,6 @@
-import 'dart:io' show Platform;
-
 import 'package:flutter/services.dart';
+
+import 'system.dart';
 
 /// What the Mac's window and Finder have to do with scores. Other systems have none of it. See
 /// macos/Runner/MainFlutterWindow.swift.
@@ -9,7 +9,7 @@ abstract final class MacWindow {
   static (String, String?, bool)? _shown;
 
   static Future<T?> _ask<T>(String what, [Object? arguments]) async {
-    if (!Platform.isMacOS) return null;
+    if (!isMacApp) return null;
     try {
       return await _channel.invokeMethod<T>(what, arguments);
     } on MissingPluginException {
@@ -23,7 +23,7 @@ abstract final class MacWindow {
 
   /// Have this called when more are double-clicked.
   static void onOpened(Future<void> Function(List<String> files) open) {
-    if (!Platform.isMacOS) return;
+    if (!isMacApp) return;
     _channel.setMethodCallHandler((call) async {
       if (call.method == 'opened') {
         await open((call.arguments as List<Object?>).cast<String>());

@@ -46,6 +46,83 @@ pub enum Request {
     Stop,
 }
 
+impl Request {
+    /// As numbers, for a browser's worker to have. See `from_numbers`.
+    pub fn to_numbers(&self) -> Vec<f64> {
+        let sound = |s: Sound| match s {
+            Sound::Patch(patch) => patch as f64,
+            Sound::Drums => -1.0,
+        };
+        match self {
+            Self::Play(sequence) => {
+                let event = |e: &Event| {
+                    let (kind, channel, one, two) = match e.what {
+                        What::End { channel, key } => (0, channel, key as f64, 0),
+                        What::Start {
+                            channel,
+                            key,
+                            velocity,
+                        } => (1, channel, key as f64, velocity),
+                        What::Control { channel, control } => match control {
+                            Control::Pedal(down) => (2, channel, down as u8 as f64, 0),
+                            Control::Pan(to) => (3, channel, to as f64, 0),
+                            Control::Patch(patch) => (4, channel, patch as f64, 0),
+                            Control::Drums => (5, channel, 0.0, 0),
+                        },
+                    };
+                    [e.ms, kind as f64, channel as f64, one, two as f64]
+                };
+                let events = sequence.events.iter().flat_map(event);
+                std::iter::once(0.0).chain(events).collect()
+            }
+            Self::Feedback(None) => vec![1.0],
+            Self::Feedback(Some(note)) => vec![1.0, note.key as f64, sound(note.sound)],
+            Self::Thru(key, None) => vec![2.0, *key as f64],
+            Self::Thru(key, Some(velocity)) => vec![2.0, *key as f64, *velocity as f64],
+            Self::Stop => vec![3.0],
+        }
+    }
+
+    pub fn from_numbers(numbers: &[f64]) -> Option<Self> {
+        let (kind, rest) = numbers.split_first()?;
+        Some(match (*kind as u8, rest) {
+            (0, events) => {
+                let event = |n: &[f64; 5]| {
+                    let (channel, one) = (n[2] as u8, n[3] as u8);
+                    let control = |control| What::Control { channel, control };
+                    let what = match n[1] as u8 {
+                        0 => What::End { channel, key: one },
+                        1 => What::Start {
+                            channel,
+                            key: one,
+                            velocity: n[4] as u8,
+                        },
+                        2 => control(Control::Pedal(one != 0)),
+                        3 => control(Control::Pan(one)),
+                        4 => control(Control::Patch(one)),
+                        _ => control(Control::Drums),
+                    };
+                    Event { ms: n[0], what }
+                };
+                let events = events.as_chunks::<5>().0.iter().map(event).collect();
+                Self::Play(Sequence { events })
+            }
+            (1, []) => Self::Feedback(None),
+            (1, [key, sound]) => Self::Feedback(Some(FeedbackNote {
+                key: *key as u8,
+                sound: match *sound < 0.0 {
+                    true => Sound::Drums,
+                    false => Sound::Patch(*sound as u8),
+                },
+            })),
+            (2, [key]) => Self::Thru(*key as u8, None),
+            (2, [key, velocity]) => Self::Thru(*key as u8, Some(*velocity as u8)),
+            (3, _) => Self::Stop,
+            _ => return None,
+        })
+    }
+}
+
 /// Notes in the order to play them.
 #[derive(Debug, Default)]
 pub struct Sequence {
@@ -211,5 +288,50 @@ impl Player {
             self.next += 1;
         }
         self.synth.render(out);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn requests_as_numbers_and_back() {
+        let note = |start, key| PlayedNote {
+            start,
+            end: start + 10.0,
+            part: 1,
+            key,
+            velocity: 80,
+        };
+        let mut sequence = Sequence::new(&[note(0.0, 60), note(2.5, 64)]);
+        let controls = [
+            Control::Pedal(true),
+            Control::Pan(3),
+            Control::Patch(40),
+            Control::Drums,
+        ];
+        sequence.events.extend(controls.map(|control| Event {
+            ms: 20.0,
+            what: What::Control {
+                channel: 2,
+                control,
+            },
+        }));
+        let feedback = |sound| Request::Feedback(Some(FeedbackNote { key: 60, sound }));
+        for request in [
+            Request::Play(sequence),
+            Request::Play(Sequence::default()),
+            Request::Feedback(None),
+            feedback(Sound::Patch(0)),
+            feedback(Sound::Drums),
+            Request::Thru(60, None),
+            Request::Thru(60, Some(100)),
+            Request::Stop,
+        ] {
+            let back = Request::from_numbers(&request.to_numbers()).unwrap();
+            assert_eq!(format!("{back:?}"), format!("{request:?}"));
+        }
+        assert!(Request::from_numbers(&[]).is_none());
     }
 }

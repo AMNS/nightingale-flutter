@@ -1,0 +1,88 @@
+name: Web
+
+# Builds the app for browsers, and tries it in Chrome. What `main` gives goes to a branch of its
+# own, `web-preview`, that GitHub Pages serves.
+on:
+  push:
+    branches: [main, 'feat/web-*']
+  workflow_dispatch:
+
+concurrency:
+  group: web-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  build:
+    name: Build for browsers
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+
+    steps:
+      - uses: actions/checkout@v4
+
+      # The bindings are made from the code for Linux.
+      - name: Install ALSA
+        run: sudo apt-get update -q && sudo apt-get install -y libasound2-dev
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: 1.101.0
+          targets: wasm32-unknown-unknown
+
+      - name: Cache the libraries
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: nightingale/rust
+
+      - name: Install Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: flutter pub get
+        run: flutter pub get
+        working-directory: nightingale
+
+      - name: Cache flutter_rust_bridge_codegen
+        id: frb-tool
+        uses: actions/cache@v4
+        with:
+          path: ~/.cargo/bin/flutter_rust_bridge_codegen
+          key: ${{ runner.os }}-frb-codegen-2.11.1
+
+      - name: Install flutter_rust_bridge_codegen
+        if: steps.frb-tool.outputs.cache-hit != 'true'
+        run: cargo install flutter_rust_bridge_codegen --version 2.11.1 --force
+
+      - name: Generate flutter_rust_bridge bindings
+        run: flutter_rust_bridge_codegen generate
+        working-directory: nightingale
+
+      - name: Build it
+        run: scripts/build-web.sh
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Nightingale-web
+          path: nightingale/build/web
+
+      - name: Try it in Chrome
+        run: PATH="$CHROMEWEBDRIVER:$PATH" timeout 900 scripts/test-web.sh
+
+      - name: Put it in its branch
+        if: github.ref == 'refs/heads/main'
+        run: |
+          cd nightingale/build/web
+          touch .nojekyll
+          git init -q -b web-preview
+          git add -A
+          git -c user.name='github-actions[bot]' \
+            -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
+            commit -q -m "The app for browsers, from ${GITHUB_SHA}"
+          git push -q --force "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" web-preview

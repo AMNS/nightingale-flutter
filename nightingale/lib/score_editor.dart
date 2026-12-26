@@ -1,9 +1,10 @@
 import 'dart:async' show Timer, unawaited;
-import 'dart:io' show Directory, File;
+import 'dart:io' show Directory;
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 
-import 'package:flutter/foundation.dart' show Float64List, Int32List, kDebugMode;
+import 'package:flutter/foundation.dart'
+    show Float64List, Int32List, kDebugMode, kIsWeb;
 import 'package:flutter/scheduler.dart' show Ticker;
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
@@ -20,6 +21,7 @@ import 'play_dialogs.dart';
 import 'score_page.dart';
 import 'sign_dialogs.dart';
 import 'src/rust/api/editor.dart';
+import 'system.dart';
 import 'text_dialogs.dart';
 import 'tool_palette.dart';
 
@@ -664,6 +666,12 @@ class ScoreEditorState extends State<ScoreEditor>
 
   // ── Recording ─────────────────────────────────────────────
 
+  /// Returns why that can't be, or empty. A browser asks the user first.
+  Future<String> _openKeyboard() async {
+    final problem = kIsWeb ? await allowKeyboards() : '';
+    return problem.isEmpty ? openKeyboard() : problem;
+  }
+
   /// Record Insert or Record Merge: in real time, after asking how.
   Future<void> _record(int code) async {
     _stop();
@@ -671,7 +679,8 @@ class ScoreEditorState extends State<ScoreEditor>
     if (!mounted || _isRecording) return;
     // If it can't be done here, this says why.
     if (editorForm(code: code) == null) return _command(code);
-    final problem = openKeyboard();
+    final problem = await _openKeyboard();
+    if (!mounted) return closeKeyboard();
     if (problem.isNotEmpty) {
       await _alert(problem);
       return;
@@ -720,7 +729,8 @@ class ScoreEditorState extends State<ScoreEditor>
     await _last;
     if (!mounted || _isRecording) return;
     final tool = _tool == arrowTool ? _oldTool : _tool;
-    final problem = openKeyboard();
+    final problem = await _openKeyboard();
+    if (!mounted) return closeKeyboard();
     if (problem.isNotEmpty) {
       await _alert(problem);
       return;
@@ -1019,6 +1029,7 @@ class ScoreEditorState extends State<ScoreEditor>
     final time = Stopwatch()..start();
     try {
       final state = await action();
+      await downloadWritten();
       if (state.changedPage >= 0) {
         await _drawPage(state.changedPage);
         if (kDebugMode) {
@@ -1257,7 +1268,7 @@ class ScoreEditorState extends State<ScoreEditor>
     var to = await askSavePath(
       context,
       name: '${widget.title}.ngl',
-      directory: path == null ? null : File(path).parent.path,
+      directory: path == null ? null : folderOf(path),
     );
     if (to == null || !mounted) return false;
     if (!to.toLowerCase().endsWith('.ngl')) to = '$to.ngl';
@@ -1284,7 +1295,7 @@ class ScoreEditorState extends State<ScoreEditor>
     final to = await askSavePath(
       context,
       name: '${widget.title}.$extension',
-      directory: path == null ? null : File(path).parent.path,
+      directory: path == null ? null : folderOf(path),
     );
     if (to == null) return;
     await _act(() => _exportTo(code, to));
@@ -1293,9 +1304,21 @@ class ScoreEditorState extends State<ScoreEditor>
 
   /// Print from the system's PDF viewer, which has the dialogs for it.
   Future<void> _print() async {
+    final name = widget.title.replaceAll(RegExp(r'[/\\:]'), '_');
+    if (kIsWeb) {
+      var made = false;
+      await _act(() async {
+        final state = await _exportTo(Command.print, '/$name.pdf');
+        made = state.alert.isEmpty;
+        return state;
+      });
+      if (made && mounted) {
+        await _alert('“$name.pdf” has been downloaded. Open it to print it.');
+      }
+      return _focus.requestFocus();
+    }
     await _act(() async {
       final folder = await Directory.systemTemp.createTemp('nightingale');
-      final name = widget.title.replaceAll(RegExp(r'[/\\:]'), '_');
       final file = '${folder.path}/$name.pdf';
       final state = await _exportTo(Command.print, file);
       if (state.alert.isEmpty) await openInViewer(file);
