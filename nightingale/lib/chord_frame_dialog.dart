@@ -263,9 +263,14 @@ class _FrameDialogState extends State<_FrameDialog> {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Wrap(
-                spacing: 16,
-                children: [_board(), _controls()],
+              // Smaller on a phone
+              FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  spacing: 16,
+                  children: [_board(), _controls()],
+                ),
               ),
               SizedBox(
                 width: 320,

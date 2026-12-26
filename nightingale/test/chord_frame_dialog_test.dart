@@ -83,6 +83,15 @@ void main() {
     expect(text, '002210');
   });
 
+  testWidgets('it all fits on a phone', (tester) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final text = await answer(tester, 'x32010', () => ok(tester));
+    expect(text, 'x32010');
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('a barre can go up the neck', (tester) async {
     final text = await answer(tester, '133211', () async {
       await tester.tap(find.byKey(const ValueKey('Barre')));
