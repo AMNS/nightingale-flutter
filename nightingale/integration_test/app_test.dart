@@ -45,7 +45,10 @@ extension on WidgetTester {
   Future<void> until(bool Function() isSo, String what) async {
     final end = DateTime.now().add(const Duration(seconds: 30));
     while (!isSo()) {
-      if (DateTime.now().isAfter(end)) fail('Never: $what');
+      if (DateTime.now().isAfter(end)) {
+        await picture('never-$what'.replaceAll(RegExp('[^a-z]+'), '-'));
+        fail('Never: $what');
+      }
       await pump(const Duration(milliseconds: 50));
     }
     await pump(const Duration(milliseconds: 100));
@@ -830,14 +833,22 @@ void main() {
     await press([64, 67]);
     await t.pump(const Duration(milliseconds: 300));
     await t.picture('step-record');
+    // While it is paused, nothing comes in.
     await t.sendKeyEvent(LogicalKeyboardKey.escape);
+    await t.until(() => t.shows('PAUSED'), 'a pause');
+    await press([72]);
+    await t.sendKeyEvent(LogicalKeyboardKey.escape);
+    await t.until(() => t.shows('RECORDING'), 'that it goes on');
+    await t.type(LogicalKeyboardKey.period, '.');
+    // A click ends it.
+    await t.click(const Offset(200, 200));
     await t.until(() => !t.shows('RECORDING'), 'the end of it');
     await t.choose(Command.selectAll);
     await t.until(() => t.page.selection.length >= 4, 'four notes');
     await t.choose(Command.undo);
     await t.pump(const Duration(milliseconds: 500));
 
-    // A click ends it too.
+    // Without anything played
     await begin();
     await t.choose(Command.stepRecordInsert);
     await t.until(() => t.shows('RECORDING. Type'), 'that it records');
@@ -927,10 +938,11 @@ void main() {
 
     // Quitting asks about what is not saved, and so does closing all.
     await t.fourNotes();
-    await t.choose(Command.quit);
+    final quits = t.binding.handleRequestAppExit();
     await t.until(() => t.shows('Save changes'), 'a question');
     await t.tap(find.text('Cancel'));
     await t.pump(const Duration(milliseconds: 300));
+    expect(await quits, ui.AppExitResponse.cancel);
     await t.choose(Command.closeAll);
     await t.until(() => t.shows('Save changes'), 'a question');
     await t.tap(find.text('Save'));
@@ -952,7 +964,11 @@ void main() {
     final before = t.scores.length;
     await t.choose(Command.selectAll);
     await t.pump(const Duration(milliseconds: 300));
-    expect(await t.give(extractParts), isTrue);
+    await t.choose(extractParts);
+    await t.until(() => t.shows('Leave open'), 'how');
+    await t.tap(find.text('Leave open'));
+    await t.pump();
+    await t.answer();
     await t.pump(const Duration(seconds: 1));
     await t.answer();
     // ignore: avoid_print
@@ -1034,7 +1050,7 @@ void main() {
     await t.pump();
     expect(tool(), eighth);
 
-    // A note is pulled up, with the arrow.
+    // A note is pulled up, with the Option key.
     await t.choose(Command.newScore);
     await t.until(() => t.front.title == 'Untitled-2', 'a new score');
     await t.until(() => t.page.caret != null, 'an insertion point');
@@ -1048,13 +1064,19 @@ void main() {
     final note = t.page.selection.first.center;
     await t.click(const Offset(100, 300));
     last = t.page.image;
-    await drag(note, List.filled(5, const Offset(0, -4)));
+    await drag(
+      note,
+      List.filled(5, const Offset(0, -4)),
+      before: LogicalKeyboardKey.altLeft,
+    );
     await t.until(() => t.page.image != last, 'it is somewhere else');
     // Given up
+    await t.sendKeyDownEvent(LogicalKeyboardKey.altLeft);
     final mouse = await t.startGesture(t.onScreen(note), kind: PointerDeviceKind.mouse);
     await mouse.moveBy(const Offset(5, 5));
     await t.pump(const Duration(milliseconds: 60));
     await mouse.cancel();
+    await t.sendKeyUpEvent(LogicalKeyboardKey.altLeft);
     await t.pump(const Duration(milliseconds: 300));
   }, skip: kIsWeb); // A test can't hold one key down there while it does something else.
 
@@ -1073,8 +1095,7 @@ void main() {
       expect(await t.give(code), isTrue, reason: '$code');
     }
     expect(await t.read(Command.octaveSign), 'Remove Octave Sign');
-    // From the sizes, and with the buttons for them
-    for (final code in [Command.firstSize + 9, Command.reduce, Command.firstSize]) {
+    for (final code in [Command.reduce, Command.reduce, Command.enlarge]) {
       final before = t.page.zoom;
       await t.give(code);
       await t.pump(const Duration(milliseconds: 500));
