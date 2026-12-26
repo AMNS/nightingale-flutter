@@ -180,10 +180,10 @@ jobs:
       - name: Have a sound card and a MIDI keyboard, though there are none
         continue-on-error: true
         run: |
-          uname -r
-          find "/lib/modules/$(uname -r)" -name 'snd-seq*' -o -name 'snd-dummy*' -o -name 'snd-virmidi*'
-          apt-cache search "$(uname -r)"
-          sudo apt-get install -y "linux-modules-extra-$(uname -r)" || true
+          kernel=$(uname -r)
+          sudo apt-get install -y "linux-modules-extra-$kernel" ||
+            sudo apt-get install -y --reinstall "linux-modules-$kernel"
+          find "/lib/modules/$kernel" -name 'snd-*' | head -50
           sudo modprobe snd-dummy
           sudo modprobe snd-virmidi midi_devs=1
           sudo chmod -R a+rw /dev/snd

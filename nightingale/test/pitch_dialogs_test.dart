@@ -117,7 +117,8 @@ void main() {
         await tester.tap(find.text('OK'));
       },
     );
-    const (down, up) = (LogicalKeyboardKey.arrowDown, LogicalKeyboardKey.arrowUp);
+    const down = LogicalKeyboardKey.arrowDown;
+    const up = LogicalKeyboardKey.arrowUp;
     // The first only says which.
     final first = await with_([down, down, up, up], diatonic: true);
     expect(first!.interval, 1);
