@@ -51,8 +51,15 @@ pub fn draw_tuplet(
         None => return,
     };
 
-    let staff_height = staff_ctx.staff_height;
-    let line_space = staff_height / (staff_ctx.staff_lines as i16 - 1).max(1);
+    let tab = super::draw_tab::Stems::of(score, ctx, tup.ext_header.staffn, tup.voice);
+    let (staff_height, line_space) = match tab {
+        Some(stems) => ((64.0 * stems.space) as i16, (16.0 * stems.space) as i16),
+        None => {
+            let lines = staff_ctx.staff_lines as i16;
+            let height = staff_ctx.staff_height;
+            (height, height / (lines - 1).max(1))
+        }
+    };
     let std = |d: i32| d * staff_height as i32 / 32;
 
     // GetTupletInfo. The numbers are in the middle, and stand on the line between the
@@ -66,7 +73,13 @@ pub fn draw_tuplet(
     let top = staff_ctx.staff_top as i32;
     let first_x = left + first_sync.header.xd as i32 + tup.xd_first as i32;
     let last_x = left + last_sync.header.xd as i32 + tup.xd_last as i32 + last_width;
-    let (first_y, last_y) = (top + tup.yd_first as i32, top + tup.yd_last as i32);
+    let (first_y, last_y) = match tab {
+        Some(stems) => (
+            (16.0 * stems.tuplet()) as i32,
+            (16.0 * stems.tuplet()) as i32,
+        ),
+        None => (top + tup.yd_first as i32, top + tup.yd_last as i32),
+    };
     let (mid_x, mid_y) = ((first_x + last_x) / 2, (first_y + last_y) / 2);
 
     // The numerator, and maybe a colon and the denominator
@@ -115,7 +128,9 @@ pub fn draw_tuplet(
         main.map_or((0, 0), |n| (n.header.staffn, n.yd as i32))
     };
     let (first_note, last_note) = (note_y(first_sync), note_y(last_sync));
-    let (first_up, last_up) = if first_note.0 != last_note.0 {
+    let (first_up, last_up) = if let Some(stems) = tab {
+        (!stems.above, !stems.above)
+    } else if first_note.0 != last_note.0 {
         let y = |(staffn, yd): (i8, i32)| yd + ctx.get(staffn).map_or(0, |c| c.staff_top as i32);
         (y(first_note) <= first_y, y(last_note) <= last_y)
     } else {
