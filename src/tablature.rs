@@ -630,3 +630,63 @@ mod tests {
         assert!(places(&guitar, &[]).is_empty());
     }
 }
+
+/// A marker that a pedal or lever goes down or up, as text like `A down`
+pub fn parse_hold(text: &str) -> Option<(String, bool)> {
+    let (name, state) = text.split_once(' ')?;
+    let down = match state {
+        "down" => true,
+        "up" => false,
+        _ => return None,
+    };
+    let is_name = !name.is_empty() && name.chars().all(char::is_alphabetic);
+    is_name.then(|| (name.to_string(), down))
+}
+
+/// The pedals and levers that are down at `time`, from 1 in the order of the tuning. A marker
+/// holds until the next one for the same pedal. `markers` are (time, name, down) in order.
+pub fn held_down(tuning: &Tuning, markers: &[(i32, String, bool)], time: i32) -> Vec<u8> {
+    let mut down = Vec::new();
+    for (i, change) in tuning.changes.iter().enumerate() {
+        let last = markers
+            .iter()
+            .filter(|(at, name, _)| *at <= time && *name == change.name)
+            .last();
+        if last.is_some_and(|(_, _, is_down)| *is_down) {
+            down.push(i as u8 + 1);
+        }
+    }
+    down
+}
+
+#[cfg(test)]
+mod hold_tests {
+    use super::*;
+
+    fn steel() -> Tuning {
+        Tuning::parse("TAB B2 D3 E3 F#3 G#3 B3 E4 G#4 D#4 F#4 A=5+2,10+2 B=3+1,6+1").unwrap()
+    }
+
+    #[test]
+    fn markers_hold_until_the_next() {
+        let markers = vec![(0, "A".to_string(), true), (10, "A".to_string(), false)];
+        let tuning = steel();
+        assert_eq!(held_down(&tuning, &markers, 5), [1]);
+        assert_eq!(held_down(&tuning, &markers, 10), Vec::<u8>::new());
+        assert_eq!(held_down(&tuning, &markers, -1), Vec::<u8>::new());
+    }
+
+    #[test]
+    fn each_pedal_is_its_own() {
+        let markers = vec![(0, "A".to_string(), true), (4, "B".to_string(), true)];
+        assert_eq!(held_down(&steel(), &markers, 6), [1, 2]);
+    }
+
+    #[test]
+    fn marker_text_is_read() {
+        assert_eq!(parse_hold("A down"), Some(("A".to_string(), true)));
+        assert_eq!(parse_hold("LKV up"), Some(("LKV".to_string(), false)));
+        assert_eq!(parse_hold("A sideways"), None);
+        assert_eq!(parse_hold("TAB E2"), None);
+    }
+}
