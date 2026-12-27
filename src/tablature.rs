@@ -650,8 +650,8 @@ pub fn held_down(tuning: &Tuning, markers: &[(i32, String, bool)], time: i32) ->
     for (i, change) in tuning.changes.iter().enumerate() {
         let last = markers
             .iter()
-            .filter(|(at, name, _)| *at <= time && *name == change.name)
-            .last();
+            .rev()
+            .find(|(at, name, _)| *at <= time && *name == change.name);
         if last.is_some_and(|(_, _, is_down)| *is_down) {
             down.push(i as u8 + 1);
         }
