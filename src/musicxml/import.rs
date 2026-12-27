@@ -19,7 +19,7 @@ use crate::edit::marks::HairpinEnd;
 use crate::edit::master::{Master, STAFF_SIZES};
 use crate::edit::texts::{NewEnding, NewTempo, NewText, TextPlace};
 use crate::edit::{
-    barlines, beaming, grace, marks, master, notes, ottavas, settings, slurs, spans, texts,
+    barlines, beaming, grace, marks, master, notes, ottavas, settings, slurs, spans, tab, texts,
     NewNote, NoteRef,
 };
 use crate::midi::performance::set_transposed;
@@ -29,6 +29,7 @@ use crate::obj_types::{ConnectType, GraphicType, HeadShape};
 use crate::ornaments::*;
 use crate::pitch_utils::{clef_middle_c_half_ln, pitch_to_midi, qd2half_ln};
 use crate::render::text_width::text_width;
+use crate::tablature::{note_name, Rhythm, Tuning, TUNINGS};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 /// Ticks of a quarter note in scores
@@ -105,8 +106,10 @@ struct Note {
     alter: i8,
     /// On a staff with a percussion clef: `place` is what it would be with a treble clef.
     unpitched: bool,
-    /// On a tablature staff, the string counted from the highest, or 0
+    /// On tablature, the string counted from the highest, or 0
     string: u8,
+    /// If the file says that it has a stem. Only tablature needs this.
+    stem_up: Option<bool>,
     accident: u8,
     courtesy: bool,
     l_dur: i8,
@@ -213,8 +216,11 @@ pub(crate) struct Music {
     transposed: bool,
     has_beams: bool,
     page: Page,
-    /// The tuning of each tablature staff, as a tablature text, from the first measure
-    tunings: Vec<(i8, String)>,
+    /// Staves with a clef for tablature
+    tabs: BTreeSet<i8>,
+    /// How many lines staves have, and their tunings as `Tuning` has them, if the file says.
+    /// Staves of notation can have them too.
+    tunings: BTreeMap<i8, (usize, Option<String>)>,
 }
 
 fn parsed<T: std::str::FromStr>(text: Option<&str>) -> Option<T> {
@@ -533,24 +539,29 @@ impl Music {
             let Some(kind) = clef_type(clef) else {
                 continue;
             };
+            if clef.text_of("sign").is_some_and(|s| s.trim() == "TAB") {
+                self.tabs.insert(staffn);
+            }
             // In a chord or before a backup it is still for the staff's time now.
             self.signs.push((at.bar, now, staffn, Sign::Clef(kind)));
         }
         for details in xml.all("staff-details") {
+            for staffn in staves_of(details) {
+                // A score has one tuning, so it is the first.
+                let lines = parsed(details.text_of("staff-lines")).unwrap_or(0);
+                let of_staff = self.tunings.entry(staffn).or_default();
+                if of_staff.0 == 0 {
+                    of_staff.0 = lines;
+                }
+                if of_staff.1.is_none() {
+                    of_staff.1 = tab_tuning(details);
+                }
+            }
             if let Some(lines) = parsed::<i32>(details.text_of("staff-lines")) {
                 let from_start = at.bar == 0;
                 for staffn in staves_of(details) {
                     let one = self.page.one_line.entry(staffn).or_insert(from_start);
                     *one &= lines == 1;
-                }
-            }
-        }
-        if at.bar == 0 {
-            for details in xml.all("staff-details") {
-                if let Some(text) = tab_tuning(details) {
-                    for staffn in staves_of(details) {
-                        self.tunings.push((staffn, text.clone()));
-                    }
                 }
             }
         }
@@ -661,6 +672,11 @@ impl Music {
                 (note.l_dur, note.dots) = nearest_value(dur * actual as f64 / normal as f64);
             }
         }
+        note.stem_up = match xml.text_of("stem").map(str::trim) {
+            Some("up") => Some(true),
+            Some("down") => Some(false),
+            _ => None,
+        };
         let ties = xml.all("tie");
         for tie in ties {
             match tie.get("type") {
@@ -1947,10 +1963,9 @@ impl Music {
     pub(crate) fn add_marks(&self, score: &mut InterpretedScore) -> BTreeMap<&'static str, usize> {
         let mut lost = BTreeMap::new();
         // Tablature first, since it changes the staves that the notes are on
-        for (staffn, text) in &self.tunings {
-            let tab = crate::tablature::Tuning::parse(text).ok();
-            let made = tab.and_then(|t| crate::edit::tab::make_tab(score, *staffn, &t).ok());
-            match made {
+        for staffn in &self.tabs {
+            let tuning = self.tuning(*staffn);
+            match tuning.and_then(|t| tab::make_tab(score, *staffn, &t).ok()) {
                 Some(new) => *score = new,
                 None => *lost.entry("tablature").or_insert(0) += 1,
             }
@@ -1966,8 +1981,8 @@ impl Music {
         for (n, at) in self.notes.iter().zip(&refs) {
             let Some(at) = *at else { continue };
             if n.string > 0
-                && crate::tablature::is_tab(score, n.staffn)
-                && crate::edit::tab::set_string(score, at, n.string).is_err()
+                && self.tabs.contains(&n.staffn)
+                && tab::set_string(score, at, n.string).is_err()
             {
                 lose("strings");
             }
@@ -1996,6 +2011,26 @@ impl Music {
             }
         }
         lost
+    }
+
+    /// What tuning a staff of tablature has. If the file doesn't say, it is a usual one.
+    fn tuning(&self, staffn: i8) -> Option<Tuning> {
+        let (lines, text) = self.tunings.get(&staffn).cloned().unwrap_or_default();
+        let usual = |lines| {
+            let mut all = TUNINGS.iter().filter_map(|t| Tuning::parse(t.1).ok());
+            all.find(|t| t.strings() == lines)
+        };
+        let mut tuning = match text {
+            Some(text) => Tuning::parse(&text).ok()?,
+            None => usual(if lines == 0 { 6 } else { lines })?,
+        };
+        let mut notes = self.notes.iter().filter(|n| n.staffn == staffn);
+        tuning.rhythm = match notes.find_map(|n| n.stem_up) {
+            Some(true) => Rhythm::Above,
+            Some(false) => Rhythm::Below,
+            None => Rhythm::Hidden,
+        };
+        Some(tuning)
     }
 
     /// Where each note of the file is in the score
@@ -2616,11 +2651,11 @@ fn tab_tuning(details: &El) -> Option<String> {
     if strings.is_empty() {
         return None;
     }
-    // Line 1 is the highest string, so the lowest comes first
-    strings.sort_by_key(|(line, _)| std::cmp::Reverse(*line));
+    // Lines count from the bottom one, so the lowest string comes first.
+    strings.sort_by_key(|(line, _)| *line);
     let mut text = String::from("TAB");
     for (_, midi) in strings {
-        text += &format!(" {}", crate::tablature::note_name(midi));
+        text += &format!(" {}", note_name(midi));
     }
     let capo = parsed::<u8>(details.text_of("capo")).unwrap_or(0);
     if capo > 0 {

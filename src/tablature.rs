@@ -234,13 +234,23 @@ impl Tuning {
         format!("{}{}", place.fret, names.collect::<String>())
     }
 
-    /// The string that a note of a sync is shown on
-    pub fn string_of(&self, score: &InterpretedScore, note: &ANote, notes: &[ANote]) -> u8 {
+    /// Where a note of a sync is played, if it can be
+    pub fn place_of(
+        &self,
+        score: &InterpretedScore,
+        note: &ANote,
+        notes: &[ANote],
+    ) -> Option<Place> {
         let here = |n: &&ANote| n.header.staffn == note.header.staffn && !n.rest;
         let all: Vec<_> = notes.iter().filter(here).collect();
         let asked: Vec<_> = all.iter().map(|n| Asked::of(score, n)).collect();
         let at = all.iter().position(|n| std::ptr::eq(*n, note));
-        let place = at.and_then(|i| self.places(&asked)[i]);
+        at.and_then(|i| self.places(&asked)[i])
+    }
+
+    /// The string that a note of a sync is shown on
+    pub fn string_of(&self, score: &InterpretedScore, note: &ANote, notes: &[ANote]) -> u8 {
+        let place = self.place_of(score, note, notes);
         place.map_or_else(|| self.nearest(&Asked::of(score, note)), |p| p.string)
     }
 
