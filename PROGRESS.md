@@ -149,8 +149,8 @@ in, has the same ones.
       `CNFG` resource), not the 110% that its code falls back on
 - [ ] The rest of `CNFG`'s sizes in Preferences: hairpins, dashes, endings, courtesy accidentals,
       curvature of new slurs and ties
-- [ ] Better defaults, and placing things out of each other's way; compare with Dorico, Sibelius,
-      LilyPond's and VexFlow's test collections
+- [ ] Better defaults, and placing things out of each other's way; compare with other engravers'
+      test collections
 
 ### What Don Byrd still wanted
 From the 89 open issues of AMNS/Nightingale and `NgaleXUserProblems+Annoyances.txt`. What isn't
@@ -262,10 +262,10 @@ steps are the cheapest, and the most use while composing.
 
 ### Notation we don't do yet (roughly by priority; open meter is already the default)
 - [ ] Tablature (TAB staves), with guitar tab and harmonic notation. OG has no tablature, so this is
-      new work; Dorico 6.2 added guitar tab features (source: scoringnotes.com)
+      new work
 - [ ] Nested tuplets, a tuplet inside another
-- [ ] Time signatures above the staff, once per bracket, and large time signatures, per layout as
-      Dorico has them (steinberg.help, "Positions of time signatures" and "Large time signatures")
+- [ ] Time signatures above the staff, once per bracket, and large time signatures, per layout
+- [ ] Unpitched percussion notation
 - [ ] Beams across staves or systems, and slurs across staves: edits that need them are refused
       (`src/edit/mod.rs`)
 - [ ] New durations for notes in tuplets (refused today, `src/edit/mod.rs`)
@@ -273,16 +273,21 @@ steps are the cheapest, and the most use while composing.
       (`src/notelist/to_score.rs`, "not yet handled")
 - [ ] Barlines for Dal Segno, Da Capo and Segno repeats, and the double heavy barline
       (`BAR_HEAVYDBL`, `src/edit/editor/info.rs`); `src/draw/draw_object.rs` skips the first three
-- [ ] The enclosing circle, `ENCL_CIRCLE`, which OG has behind `NOTYET`
-- [ ] Fake time signatures as system text, drawn in the music font
-- [ ] Custom lines and box notation for contemporary music (Dorico didn't have custom lines in a 2019
-      forum post; check whether that has changed)
-- [ ] Cutaway scores and proofreading, which Dorico 6 made headline features (scoringnotes.com)
-- [ ] Hairpin anchors: a crescendo over two beats, and an "end of duration" position (MuseScore 4.4)
-- [ ] Unpitched percussion notation (Dorico has been making it more flexible)
+- [ ] The enclosing circle, `ENCL_CIRCLE`, which OG has behind `NOTYET` (`DrawObject.cp:1523`)
+- [ ] Text in a circle, as well as a box (`TextDialog.cp:1630`, behind `NOTYET`)
+- [ ] Subito as a dynamic modifier (`DYNMOD_SUBITO_PRE` in `NObjTypes.h:498`, behind `NOTYET`)
+- [ ] Grace notes: accidental position on a downstem chord, and a chord's room for grace notes
+      to the right of its stem (`SpaceTime.cp:167`, `:341`, behind `NOTYET`)
+- [ ] Spacing for spacer objects (`SpaceHighLevel.cp:718`, `:825`) and for voices a user wants
+      left out of spacing (`:403`, `:450`), which goes with #46
+- [ ] Centering whole-measure rests (`SpaceHighLevel.cp:1556`), which goes with multibar rests
+- [ ] Combine Parts in the master page (`Menu.cp:1278`, `:1335`, behind `NOTYET`)
+- [ ] Filling empty measures when a MIDI file is opened (`MIDIFOpen.cp:2313`, behind `NOTYET`)
+- [ ] Undo for editing a text graphic (`Check.cp:1116`, behind `NOTYET`)
+- [ ] Spacing with nonstandard staff sizes (`SpaceTime.cp:411`, behind `NOTYET_FIXDRAWBUG`)
 
-Sources for these are OG's own unfinished code: its history has the code that was removed behind
-`NOTYET` in commit `efdada2` (Geoff, 2012-06-25; old slur code is in `NewSlur.cp` and
+Sources for these are OG's own unfinished code. Its history has the code removed behind `NOTYET`
+in commit `efdada2` (2012-06-25), which includes the old slur code (`NewSlur.cp` and
 `OhioSlurs.cp`), and 31 `NOTYET` blocks in 18 files are still in the tree. Read those before
 designing a feature from scratch.
 
