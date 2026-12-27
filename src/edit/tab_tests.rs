@@ -566,3 +566,20 @@ fn heights_fit_the_lines() {
     let drawn_y = |s: &InterpretedScore| drawn(s).len();
     assert_eq!(drawn_y(&back), drawn_y(old));
 }
+
+#[test]
+fn tablature_comes_back_from_musicxml() {
+    for text in [GUITAR, "TAB E2 A2 D3 G3 B3 E4 capo 2"] {
+        let mut score = tab(four_notes().score(), text);
+        for sync in syncs(&score) {
+            set_string(&mut score, NoteRef { sync, index: 0 }, 2).unwrap();
+        }
+        let xml = crate::musicxml::export::export_musicxml(&score);
+        assert!(xml.contains("<sign>TAB</sign>"));
+        assert!(xml.contains("<string>2</string>"));
+        let again = Editor::open_musicxml(xml.as_bytes()).unwrap().0;
+        let again = again.score();
+        assert_eq!(tab_staves(again), tab_staves(&score), "{text}");
+        assert_eq!(frets(again), frets(&score), "{text}");
+    }
+}

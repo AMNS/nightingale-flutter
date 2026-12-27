@@ -105,6 +105,8 @@ struct Note {
     alter: i8,
     /// On a staff with a percussion clef: `place` is what it would be with a treble clef.
     unpitched: bool,
+    /// On a tablature staff, the string counted from the highest, or 0
+    string: u8,
     accident: u8,
     courtesy: bool,
     l_dur: i8,
@@ -211,6 +213,8 @@ pub(crate) struct Music {
     transposed: bool,
     has_beams: bool,
     page: Page,
+    /// The tuning of each tablature staff, as a tablature text, from the first measure
+    tunings: Vec<(i8, String)>,
 }
 
 fn parsed<T: std::str::FromStr>(text: Option<&str>) -> Option<T> {
@@ -538,6 +542,15 @@ impl Music {
                 for staffn in staves_of(details) {
                     let one = self.page.one_line.entry(staffn).or_insert(from_start);
                     *one &= lines == 1;
+                }
+            }
+        }
+        if at.bar == 0 {
+            for details in xml.all("staff-details") {
+                if let Some(text) = tab_tuning(details) {
+                    for staffn in staves_of(details) {
+                        self.tunings.push((staffn, text.clone()));
+                    }
                 }
             }
         }
@@ -1932,8 +1945,17 @@ impl Music {
 
     /// Everything else. Returns what couldn't be, and how many of each.
     pub(crate) fn add_marks(&self, score: &mut InterpretedScore) -> BTreeMap<&'static str, usize> {
-        let places = self.places(score);
         let mut lost = BTreeMap::new();
+        // Tablature first, since it changes the staves that the notes are on
+        for (staffn, text) in &self.tunings {
+            let tab = crate::tablature::Tuning::parse(text).ok();
+            let made = tab.and_then(|t| crate::edit::tab::make_tab(score, *staffn, &t).ok());
+            match made {
+                Some(new) => *score = new,
+                None => *lost.entry("tablature").or_insert(0) += 1,
+            }
+        }
+        let places = self.places(score);
         let mut lose = |what| *lost.entry(what).or_insert(0) += 1;
         let refs = self.find_notes(score, &places);
         self.set_looks(score, &refs);
@@ -1943,6 +1965,12 @@ impl Music {
         self.add_slurs(score, &refs, &mut lose);
         for (n, at) in self.notes.iter().zip(&refs) {
             let Some(at) = *at else { continue };
+            if n.string > 0
+                && crate::tablature::is_tab(score, n.staffn)
+                && crate::edit::tab::set_string(score, at, n.string).is_err()
+            {
+                lose("strings");
+            }
             for &(code, data) in &n.mods {
                 if marks::add_with_data(score, at, code, data).is_err() {
                     lose("note modifiers");
@@ -2564,6 +2592,43 @@ fn key_record(staff: i8, sharps: i8) -> NotelistRecord {
     }
 }
 
+/// The tuning and capo that a staff's details give, as a tablature text, if they give strings
+fn tab_tuning(details: &El) -> Option<String> {
+    // (line, MIDI number)
+    let mut strings = Vec::new();
+    for string in details.all("staff-tuning") {
+        let line = parsed::<i32>(string.get("line"))?;
+        let step = match string.text_of("tuning-step")?.trim() {
+            "C" => 0,
+            "D" => 2,
+            "E" => 4,
+            "F" => 5,
+            "G" => 7,
+            "A" => 9,
+            "B" => 11,
+            _ => return None,
+        };
+        let alter = parsed::<i32>(string.text_of("tuning-alter")).unwrap_or(0);
+        let octave = parsed::<i32>(string.text_of("tuning-octave"))?;
+        let midi = u8::try_from((octave + 1) * 12 + step + alter).ok()?;
+        strings.push((line, midi));
+    }
+    if strings.is_empty() {
+        return None;
+    }
+    // Line 1 is the highest string, so the lowest comes first
+    strings.sort_by_key(|(line, _)| std::cmp::Reverse(*line));
+    let mut text = String::from("TAB");
+    for (_, midi) in strings {
+        text += &format!(" {}", crate::tablature::note_name(midi));
+    }
+    let capo = parsed::<u8>(details.text_of("capo")).unwrap_or(0);
+    if capo > 0 {
+        text += &format!(" capo {capo}");
+    }
+    Some(text)
+}
+
 fn clef_type(xml: &El) -> Option<u8> {
     let octave = parsed::<i8>(xml.text_of("clef-octave-change")).unwrap_or(0);
     let line = parsed::<i8>(xml.text_of("line"));
@@ -2646,6 +2711,9 @@ fn read_notations(note: &mut Note, xml: &El) {
             "articulations" | "ornaments" | "technical" => {
                 for mark in e.inside() {
                     note.mods.extend(mod_code(mark));
+                }
+                if let Some(string) = e.first("string") {
+                    note.string = parsed::<u8>(Some(string.text())).unwrap_or(0);
                 }
             }
             _ => {}

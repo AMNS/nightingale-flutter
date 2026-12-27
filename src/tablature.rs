@@ -61,6 +61,11 @@ const NAMES: [&str; 12] = [
     "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B",
 ];
 
+/// A pitch's name as a tuning writes it, such as `F#3`
+pub fn note_name(midi: u8) -> String {
+    format!("{}{}", NAMES[midi as usize % 12], midi as i16 / 12 - 1)
+}
+
 /// Where stems are, and whether rhythm is shown at all. What it is, the notes say as on other
 /// staves: durations, dots, beams and tuplets.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -175,6 +180,11 @@ impl Tuning {
             1..=MOST_STRINGS => Ok(tuning),
             _ => Err(format!("There can be from 1 to {MOST_STRINGS} strings.")),
         }
+    }
+
+    /// MIDI numbers of the open strings, from the lowest
+    pub fn open_strings(&self) -> &[u8] {
+        &self.strings
     }
 
     pub fn capo(&self) -> u8 {

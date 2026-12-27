@@ -31,6 +31,7 @@ use crate::obj_types::{
 use crate::ornaments::*;
 use crate::pitch_utils::{clef_middle_c_half_ln, pitch_to_midi, qd2half_ln};
 use crate::render::types::TextFont;
+use crate::tablature::{is_tab, tuning_on, Asked, Tuning};
 use crate::time_stamps::{object_times_with, time_sig_dur};
 use std::collections::{BTreeMap, HashMap, HashSet};
 
@@ -1419,6 +1420,38 @@ impl<'a> Exporter<'a> {
         (!line.is_empty()).then_some(line)
     }
 
+    /// A tablature clef, which MusicXML has as a sign of its own
+    fn tab_clef(part: &Part, staffn: i8) -> El {
+        let mut new = el("clef");
+        if part.last > part.first {
+            new = new.attr("number", staffn - part.first + 1);
+        }
+        new.with([text("sign", "TAB"), text("line", 5)])
+    }
+
+    /// The strings and capo of a tablature staff. Line 1 is the highest string, as in OG.
+    fn tab_details(number: i8, tuning: &Tuning) -> El {
+        let open = tuning.open_strings();
+        let mut details = el("staff-details").attr("number", number);
+        details.push(text("staff-lines", open.len() as i8));
+        for (i, midi) in open.iter().enumerate() {
+            // The lowest string comes first in `open`
+            let line = open.len() - i;
+            let (step, alter, octave) = spelling(*midi);
+            let mut string = el("staff-tuning").attr("line", line);
+            string.push(text("tuning-step", step));
+            if alter != 0 {
+                string.push(text("tuning-alter", alter));
+            }
+            string.push(text("tuning-octave", octave));
+            details.push(string);
+        }
+        if tuning.capo() > 0 {
+            details.push(text("capo", tuning.capo()));
+        }
+        details
+    }
+
     fn clef(part: &Part, staffn: i8, clef: i8) -> El {
         let (sign, line, octave) = clef_to_xml(clef as u8);
         let mut new = el("clef");
@@ -1489,11 +1522,19 @@ impl<'a> Exporter<'a> {
         }
         for (i, c) in now.iter().enumerate() {
             if was.is_none_or(|was| was[i].clef_type != c.clef_type) {
-                new.push(Self::clef(part, part.first + i as i8, c.clef_type));
+                let staffn = part.first + i as i8;
+                new.push(match is_tab(self.score, staffn) {
+                    true => Self::tab_clef(part, staffn),
+                    false => Self::clef(part, staffn, c.clef_type),
+                });
             }
         }
         if first {
             for (i, c) in now.iter().enumerate() {
+                if let Some(tuning) = tuning_on(self.score, part.first + i as i8) {
+                    new.push(Self::tab_details(i as i8 + 1, &tuning));
+                    continue;
+                }
                 // 1 is for only the middle one of five.
                 let lines = if c.show_lines == 1 { 1 } else { c.staff_lines };
                 if lines != 5 && c.staff_lines > 0 {
@@ -1947,6 +1988,12 @@ impl<'a> Exporter<'a> {
         let mods = self.score.modnrs.get(&note.first_mod);
         let mods = mods.filter(|_| note.first_mod != NILINK);
         let mut groups = [el("ornaments"), el("technical"), el("articulations")];
+        // On a tablature staff, the string is the note's technical mark. Its fret follows from
+        // the string, the pitch and the tuning, so it is not written.
+        let string = Asked::of(self.score, note).string;
+        if string > 0 && !note.rest && is_tab(self.score, note.header.staffn) {
+            groups[1].push(text("string", string));
+        }
         for m in mods.into_iter().flatten() {
             let (group, mark) = match m.mod_code {
                 n @ 0..=9 => (1, text("fingering", n)),
@@ -2029,6 +2076,26 @@ fn note_type(l_dur: i8) -> Option<&'static str> {
 }
 
 /// Sign, line and octaves to go up
+/// The step, alter (sharps only) and octave of a MIDI pitch, as MusicXML says them
+fn spelling(midi: u8) -> (&'static str, i8, i8) {
+    const SPELL: [(&str, i8); 12] = [
+        ("C", 0),
+        ("C", 1),
+        ("D", 0),
+        ("D", 1),
+        ("E", 0),
+        ("F", 0),
+        ("F", 1),
+        ("G", 0),
+        ("G", 1),
+        ("A", 0),
+        ("A", 1),
+        ("B", 0),
+    ];
+    let (step, alter) = SPELL[midi as usize % 12];
+    (step, alter, (midi as i16 / 12 - 1) as i8)
+}
+
 fn clef_to_xml(clef: u8) -> (&'static str, i8, i8) {
     match clef {
         TREBLE8_CLEF => ("G", 2, 1),
