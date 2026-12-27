@@ -9,6 +9,7 @@
 //! - `draw_utils` ← DrawUtils.cp: glyph mapping, key signature Y offsets
 //! - `draw_beam` ← DrawBeam.cp: beam sets
 //! - `draw_chord_frame`: chord frames, which OG draws with a font
+//! - `draw_tab`: tablature, which OG doesn't have
 //! - `draw_tuplet` ← Tuplet.cp: tuplet brackets and numbers
 //! - `helpers` — shared coordinate conversion utilities
 //!
@@ -25,6 +26,7 @@ pub mod draw_chord_frame;
 pub mod draw_high_level;
 pub mod draw_nrgr;
 pub mod draw_object;
+mod draw_tab;
 pub mod draw_tuplet;
 pub mod draw_utils;
 pub mod helpers;

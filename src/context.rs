@@ -34,6 +34,8 @@ pub struct ContextState {
     num_staves: usize,
     /// What to show specially on the screen
     pub view: crate::draw::view::View,
+    /// The staves that are tablature
+    pub tabs: Vec<(i8, crate::tablature::Tuning)>,
 }
 
 impl ContextState {
@@ -59,7 +61,13 @@ impl ContextState {
             contexts,
             num_staves,
             view: Default::default(),
+            tabs: Vec::new(),
         }
+    }
+
+    /// The tuning of a staff, if it is one of tablature
+    pub fn tuning(&self, staffn: i8) -> Option<&crate::tablature::Tuning> {
+        self.tabs.iter().find(|t| t.0 == staffn).map(|t| &t.1)
     }
 
     /// Get the number of staves in this context.

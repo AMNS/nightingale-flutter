@@ -5,9 +5,8 @@
 //! rests and time stamps, and respace the measure. OG does not limit how much a
 //! measure holds, and neither does this.
 //!
-//! Not handled yet: beams across staves or systems, new durations for notes in
-//! tuplets, and slurs across staves. Those edits are refused, leaving the score as
-//! it was. Undo keeps a snapshot of the whole score before each change.
+//! Not handled yet: other durations for notes in tuplets. Those edits are refused,
+//! leaving the score as it was. Undo keeps a snapshot of the whole score before each change.
 
 pub mod attached;
 pub mod barlines;
@@ -43,6 +42,7 @@ pub mod slurs;
 pub mod spans;
 mod staves;
 pub mod systems;
+pub mod tab;
 pub mod texts;
 pub mod transpose_key;
 pub mod tuplets;
@@ -1065,6 +1065,8 @@ fn repeat_at(score: &InterpretedScore, link: Link) -> Option<Link> {
     found.map(|o| o.index)
 }
 
+#[cfg(test)]
+mod tab_tests;
 #[cfg(test)]
 mod tests;
 

@@ -230,6 +230,12 @@ fn sounding(score: &InterpretedScore, staffn: i8, note_num: i16) -> u8 {
     }
 }
 
+/// What a note sounds like, whatever the instrument it is played with does to that
+pub(crate) fn sounding_key(score: &InterpretedScore, note: &ANote) -> u8 {
+    let up = transposition(score, note.header.staffn);
+    (note.note_num as i16 + up).clamp(0, 127) as u8
+}
+
 /// `UseMIDINoteNum`: the MIDI number to play for a note.
 pub(super) fn key(score: &InterpretedScore, note: &ANote) -> u8 {
     sounding(score, note.header.staffn, note.note_num as i16)

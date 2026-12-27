@@ -16,6 +16,7 @@ use super::draw_object::{
     draw_ottava, draw_page_number, draw_part_names, draw_psmeas, draw_rptend, draw_slur,
     draw_slurs_from_endpoints, draw_staff, draw_tempo, draw_ties, draw_timesig,
 };
+use super::draw_tab::is_left_out;
 use super::draw_tuplet::draw_tuplet;
 use super::helpers::{count_staves, first_staff_lnspace, TieEndpoint};
 use super::view::{
@@ -69,6 +70,7 @@ fn render(score: &InterpretedScore, view: &View, renderer: &mut dyn MusicRendere
 
     let mut ctx = ContextState::new(num_staves);
     ctx.view = *view;
+    ctx.tabs = crate::tablature::tab_staves(score);
     let colored = view.color_voices != ColorVoices::None || view.look_voice.is_some();
 
     // Collect tie endpoints during the walk for post-draw tie rendering.
@@ -185,6 +187,7 @@ fn render(score: &InterpretedScore, view: &View, renderer: &mut dyn MusicRendere
                     collect_slur_endpoints(score, obj, &ctx, &mut slur_starts, &mut slur_ends);
                 }
             }
+            _ if is_left_out(obj, &ctx) => {}
             ObjData::Connect(_) if obj.header.visible => draw_connect(score, obj, &ctx, renderer),
             ObjData::Clef(_) if obj.header.visible => draw_clef(score, obj, &ctx, renderer),
             ObjData::KeySig(_) if obj.header.visible => draw_keysig(score, obj, &ctx, renderer),
