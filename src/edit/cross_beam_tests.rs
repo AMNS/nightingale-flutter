@@ -68,7 +68,7 @@ fn back_and_forth(l_durs: &[i8]) -> (EditSession, Vec<NoteRef>) {
     (session, notes)
 }
 
-fn saved(score: &InterpretedScore) -> InterpretedScore {
+pub(super) fn saved(score: &InterpretedScore) -> InterpretedScore {
     let bytes = NglWriter::new().write_to_bytes(score).unwrap();
     crate::ngl::interpret::interpret_heap(&NglFile::read_from_bytes(&bytes).unwrap()).unwrap()
 }

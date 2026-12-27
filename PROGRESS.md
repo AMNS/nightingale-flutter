@@ -215,7 +215,7 @@ New:
 - [ ] MIDI Modifier Effects that change the notes, not only how they are played (#106)
 
 ### Priority 2: MusicXML
-**Status**: Done, but for trying it with Sibelius and Dorico
+**Status**: Done
 - [x] Export MusicXML File (`src/musicxml/export.rs`): everything but changes of patch
       and pan. All the test scores are valid by the DTD, sound the same, and open in a third program
 - [x] Open MusicXML File (`src/musicxml/import.rs`), compressed or not: the music goes through a
@@ -231,7 +231,7 @@ New:
 - [x] Staves of one line, for percussion: the line is E4 in the file, but the middle one of five here
 - [x] All our exports, and those of the two scores above, are valid by the schema of MusicXML 4.1.
       What the two lose through us: ties to nothing, wavy lines, and slurs from grace notes
-- [ ] Our files in Sibelius and Dorico themselves
+- [x] Our files open in Sibelius and Dorico themselves, and look fine (Geoff tried)
 
 ### Later: other ways to enter music
 A plan, with what trials outside of this repository showed (December 2026). All of them come in by doors
@@ -261,18 +261,25 @@ steps are the cheapest, and the most use while composing.
          they stay programs of their own. OG's own PDFs and ours can test it, since the notes are known
 
 ### Notation we don't do yet (roughly by priority; open meter is already the default)
-- [ ] Tablature (TAB staves), with guitar tab and harmonic notation. OG has no tablature, so this is
-      new work
+- [ ] Tablature, which OG doesn't have (`src/tablature.rs`). Notes are as on other staves, with a string
+      in bits that OG doesn't use, and the tuning is a text like a chord frame's, so OG can still open
+      the files (from its source: not tried)
+   - [x] Tunings of up to 15 strings, a capo, strings for chords, and drawing: clef, frets, room
+         between the lines. `make_tab` (`src/edit/tab.rs`) turns a staff into one
+   - [ ] A command for it, and one that makes such a staff from one of notation. Clicking strings,
+         typing frets, moving notes to other strings
+   - [ ] MusicXML: strings, frets and tunings. Import takes the clef for a tenor one now
+   - [ ] Rhythm: stems, beams, dots and rests. None are drawn yet, nor are slurs
+   - [ ] Hammer-ons, pull-offs, slides, bends, harmonics, muted notes
+   - [ ] Lutes: letters for frets, courses below the lines, the highest string at the bottom
+   - [ ] Pedal steel guitars: pedals and levers that change strings, as words of the tuning, and
+         which are down
 - [ ] Nested tuplets, a tuplet inside another
 - [ ] Time signatures above the staff, once per bracket, and large time signatures, per layout
 - [ ] Unpitched percussion notation
-- [ ] Beams across staves or systems, and slurs across staves: edits that need them are refused
-      (`src/edit/mod.rs`)
 - [ ] New durations for notes in tuplets (refused today, `src/edit/mod.rs`)
-- [ ] Mid-piece time signature changes in Notelist files: the importer takes the first one only
-      (`src/notelist/to_score.rs`, "not yet handled")
-- [ ] Barlines for Dal Segno, Da Capo and Segno repeats, and the double heavy barline
-      (`BAR_HEAVYDBL`, `src/edit/editor/info.rs`); `src/draw/draw_object.rs` skips the first three
+- [ ] D.C., D.S. and segno as objects of their own: OG has the types, but doesn't draw them either
+      (`DrawRptBar`). The double heavy barline (`BAR_HEAVYDBL`)
 - [ ] The enclosing circle, `ENCL_CIRCLE`, which OG has behind `NOTYET` (`DrawObject.cp:1523`)
 - [ ] Text in a circle, as well as a box (`TextDialog.cp:1630`, behind `NOTYET`)
 - [ ] Subito as a dynamic modifier (`DYNMOD_SUBITO_PRE` in `NObjTypes.h:498`, behind `NOTYET`)
@@ -280,10 +287,8 @@ steps are the cheapest, and the most use while composing.
       to the right of its stem (`SpaceTime.cp:167`, `:341`, behind `NOTYET`)
 - [ ] Spacing for spacer objects (`SpaceHighLevel.cp:718`, `:825`) and for voices a user wants
       left out of spacing (`:403`, `:450`), which goes with #46
-- [ ] Centering whole-measure rests (`SpaceHighLevel.cp:1556`), which goes with multibar rests
-- [ ] Combine Parts in the master page (`Menu.cp:1278`, `:1335`, behind `NOTYET`)
-- [ ] Filling empty measures when a MIDI file is opened (`MIDIFOpen.cp:2313`, behind `NOTYET`)
-- [ ] Undo for editing a text graphic (`Check.cp:1116`, behind `NOTYET`)
+- [ ] Combine Parts in the master page too (`Menu.cp:1278`, `:1335`, behind `NOTYET`)
+- [ ] Asking whether to fill empty measures when a MIDI file is opened (`MIDIFOpen.cp:2313`, behind `NOTYET`)
 - [ ] Spacing with nonstandard staff sizes (`SpaceTime.cp:411`, behind `NOTYET_FIXDRAWBUG`)
 
 Sources for these are OG's own unfinished code. Its history has the code removed behind `NOTYET`

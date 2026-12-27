@@ -16,6 +16,7 @@ use crate::render::{Color, MusicRenderer};
 use crate::space_time::multibar_rest_length;
 use crate::utility::{acc_x_offset, std2d};
 
+use super::draw_tab::draw_frets;
 use super::draw_utils::{
     accidental_glyph, flag_glyph, notehead_glyph, resolve_rest_l_dur, rest_glyph_for_duration,
     REST_Y_OFFSET,
@@ -85,7 +86,17 @@ pub fn draw_sync(
     renderer: &mut dyn MusicRenderer,
 ) {
     if let Some(anote_list) = score.notes.get(&obj.header.first_sub_obj) {
+        for (staffn, tuning) in &ctx.tabs {
+            let here = |n: &&ANote| n.header.staffn == *staffn && !n.rest;
+            let notes: Vec<_> = anote_list.iter().filter(here).collect();
+            if let Some(staff) = ctx.get(*staffn).filter(|c| c.visible && !notes.is_empty()) {
+                draw_frets(score, obj, ctx, (staff, tuning), &notes, renderer);
+            }
+        }
         for anote in anote_list {
+            if ctx.tuning(anote.header.staffn).is_some() {
+                continue;
+            }
             if let Some(note_ctx) = ctx.get(anote.header.staffn) {
                 // Check if note is visible
                 if note_ctx.visible && anote.header.visible {
@@ -784,6 +795,9 @@ pub fn draw_grsync(
     // Grace notes are stored in score.grnotes (keyed by first_sub_obj)
     if let Some(grnote_list) = score.grnotes.get(&obj.header.first_sub_obj) {
         for grnote in grnote_list {
+            if ctx.tuning(grnote.header.staffn).is_some() {
+                continue;
+            }
             if let Some(note_ctx) = ctx.get(grnote.header.staffn) {
                 if !note_ctx.visible || !grnote.header.visible {
                     continue;
@@ -1027,6 +1041,9 @@ pub fn collect_tie_endpoints(
             if anote.rest || (!anote.tied_l && !anote.tied_r) {
                 continue;
             }
+            if ctx.tuning(anote.header.staffn).is_some() {
+                continue;
+            }
             if let Some(note_ctx) = ctx.get(anote.header.staffn) {
                 if !note_ctx.visible || !anote.header.visible {
                     continue;
@@ -1081,6 +1098,9 @@ pub fn collect_slur_endpoints(
     if let Some(anote_list) = score.notes.get(&obj.header.first_sub_obj) {
         for anote in anote_list {
             if anote.rest || (!anote.slurred_l && !anote.slurred_r) {
+                continue;
+            }
+            if ctx.tuning(anote.header.staffn).is_some() {
                 continue;
             }
             if let Some(note_ctx) = ctx.get(anote.header.staffn) {

@@ -819,6 +819,24 @@ impl Master {
         self.vertical = true;
     }
 
+    /// Give a staff the lines of tablature, which are further apart than others to have room for
+    /// numerals. What is below it moves out of the way.
+    pub(super) fn set_tab_lines(&mut self, staffn: i8, lines: i8) {
+        let height = self.staff_height() * 3 / 8 * (lines as i32 - 1);
+        let grows = height - self.height_of(staffn);
+        for s in self.score.staffs.values_mut().flatten() {
+            if s.staffn == staffn {
+                (s.staff_lines, s.show_lines, s.show_ledgers) = (lines, ALL_LINES, 0);
+                s.staff_height = height as Ddist;
+            }
+        }
+        for top in self.tops.iter_mut().skip(staffn as usize) {
+            *top += grows;
+        }
+        self.height += grows;
+        self.moved();
+    }
+
     /// `config.titleMargin`
     pub fn set_first_margin(&mut self, points: i32) {
         self.first_margin = Some(points);

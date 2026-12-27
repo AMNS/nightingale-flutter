@@ -16,6 +16,7 @@ use crate::render::types::{ddist_to_render, BarLineType, MusicGlyph, Point, Text
 use crate::render::MusicRenderer;
 
 use super::draw_chord_frame::draw_chord_frame;
+use super::draw_tab::{draw_tab_clef, music_size};
 use super::draw_utils::{clef_glyph, clef_halfline_position, get_ks_y_offset};
 use super::helpers::{d2r_sum, d2r_sum3, lnspace_for_staff, TieEndpoint};
 
@@ -194,7 +195,10 @@ pub fn draw_staff(
                 // Reference: DrawUtils.cp:2619
                 // staffHeight in DDIST → points = staffHeight / 16.
                 // SMuFL font size = staff height in points (4 staff spaces).
-                let music_pt_size = ddist_to_render(staff_ctx.staff_height);
+                let music_pt_size = match ctx.tuning(astaff.staffn) {
+                    Some(_) => music_size(ctx),
+                    None => ddist_to_render(staff_ctx.staff_height),
+                };
                 if music_pt_size > 0.0 {
                     renderer.set_music_size(music_pt_size);
                 }
@@ -787,6 +791,11 @@ pub fn draw_clef(
                     };
                     let clef_x = d2r_sum3(base_x, obj.header.xd, aclef.xd);
 
+                    if ctx.tuning(aclef.header.staffn).is_some() {
+                        draw_tab_clef(clef_x, clef_ctx, music_size(ctx), renderer);
+                        continue;
+                    }
+
                     // Y position: staff_top + half-line offset
                     let halfline = clef_halfline_position(clef_type);
                     let lnspace = lnspace_for_staff(clef_ctx.staff_height, clef_ctx.staff_lines);
@@ -829,7 +838,10 @@ pub fn draw_keysig(
     if let Some(akeysig_list) = score.keysigs.get(&obj.header.first_sub_obj) {
         for akeysig in akeysig_list {
             if let Some(ks_ctx) = ctx.get(akeysig.header.staffn) {
-                if !ks_ctx.visible || !akeysig.header.visible {
+                if !ks_ctx.visible
+                    || !akeysig.header.visible
+                    || ctx.tuning(akeysig.header.staffn).is_some()
+                {
                     continue;
                 }
 
@@ -931,8 +943,14 @@ pub fn draw_timesig(
                     let base_x = d2r_sum3(origin_x, obj.header.xd, atimesig.xd);
 
                     // Line spacing
-                    let lnspace =
+                    let mut lnspace =
                         lnspace_for_staff(timesig_ctx.staff_height, timesig_ctx.staff_lines);
+                    let mut top = ddist_to_render(timesig_ctx.staff_top);
+                    if ctx.tuning(atimesig.header.staffn).is_some() {
+                        // In the middle, and as large as on other staves
+                        lnspace = music_size(ctx) / 4.0;
+                        top += ddist_to_render(timesig_ctx.staff_height) / 2.0 - 2.0 * lnspace;
+                    }
 
                     // Check for common time (C) or cut time (₵) — single glyph centered
                     // on staff. Port of DrawObject.cp:1074 + DrawUtils.cp FillTimeSig().
@@ -946,15 +964,13 @@ pub fn draw_timesig(
                         } else {
                             0xE08B_u32
                         };
-                        let center_y =
-                            ddist_to_render(timesig_ctx.staff_top) + (4.0 * lnspace / 2.0);
+                        let center_y = top + (4.0 * lnspace / 2.0);
                         renderer.music_char(base_x, center_y, MusicGlyph::smufl(glyph), 100.0);
                     } else {
                         // N_OVER_D (or other numeric types): draw numerator/denominator digits.
                         // Y positions: numerator at half-line 2, denominator at half-line 6
-                        let num_y = ddist_to_render(timesig_ctx.staff_top) + (2.0 * lnspace / 2.0);
-                        let denom_y =
-                            ddist_to_render(timesig_ctx.staff_top) + (6.0 * lnspace / 2.0);
+                        let num_y = top + (2.0 * lnspace / 2.0);
+                        let denom_y = top + (6.0 * lnspace / 2.0);
 
                         // Each in the middle of the width of the wider one
                         let num = numerals(atimesig.numerator as u32, false);
@@ -2134,6 +2150,9 @@ pub fn draw_graphic(
     let mut font = resolve_graphic_font(gfx, score, &gtype, line_space);
     font.italic |= gtype == GraphicType::GrMidiPan;
 
+    if crate::tablature::tuning_of(score, obj).is_some() {
+        return;
+    }
     // One of OG's own is a character of its font, which is all there is to show without that.
     if let (GraphicType::GrChordFrame, Ok(frame)) = (&gtype, ChordFrame::parse(text)) {
         let percent = 100.0 * font.size / (4.0 * line_space as f32 / 16.0);
