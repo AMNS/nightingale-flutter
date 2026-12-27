@@ -217,7 +217,7 @@ New:
 ### Priority 2: MusicXML
 **Status**: Done, but for trying it with Sibelius and Dorico
 - [x] Export MusicXML File (`src/musicxml/export.rs`): everything but changes of patch
-      and pan. All the test scores are valid by the DTD, sound the same, and open in MuseScore 3
+      and pan. All the test scores are valid by the DTD, sound the same, and open in a third program
 - [x] Open MusicXML File (`src/musicxml/import.rs`), compressed or not: the music goes through a
       Notelist, as MIDI files do, and marks, texts, lyrics, chord symbols, brackets, and the look of
       the page are added to that. A message says what couldn't come along: slurs in slurs, slurs
@@ -253,7 +253,7 @@ steps are the cheapest, and the most use while composing.
          That should help more than a better matcher
    - [ ] HOMUS says nothing about its license. Ask its authors, or collect our own, before any is shipped
 3. **A recording to a score**
-   - [ ] Basic Pitch (Spotify, Apache 2.0; 230 KB as ONNX) gives MIDI. It found 91 % and 84 % of the notes in
+   - [ ] Basic Pitch (Apache 2.0; 230 KB as ONNX) gives MIDI. It found 91 % and 84 % of the notes in
          two duets, and 70 % and 47 % in fuller scores, all synthesized. Enough for a solo or duet to correct
    - [ ] Beats are the harder half: tap along, or say the tempo, then Transcribe as for a take
 4. **Pictures and PDFs of scores** (OMR)
