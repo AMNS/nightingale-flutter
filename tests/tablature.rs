@@ -15,7 +15,7 @@ use nightingale_core::edit::{tab, NoteRef};
 use nightingale_core::ngl::interpret::{InterpretedScore, ObjData};
 use nightingale_core::ngl::NglWriter;
 use nightingale_core::render::{CommandRenderer, MusicGlyph, PdfRenderer, RenderCommand};
-use nightingale_core::tablature::Tuning;
+use nightingale_core::tablature::{tuning_on, Tuning};
 use std::fmt::Write;
 use std::path::{Path, PathBuf};
 
@@ -184,4 +184,36 @@ fn ornaments_come_back_from_musicxml() {
     let all = modifiers(first.score());
     assert_eq!(all.concat().len(), 2 * 15);
     assert_eq!(modifiers(again.score()), all);
+}
+
+/// All of them are valid, and come back as they were. The pedals of steel guitars don't, since
+/// MusicXML has nothing for them.
+#[test]
+fn examples_come_back_from_musicxml() {
+    // The strings and frets of each chord
+    let places = |score: &InterpretedScore, staffn: i8| -> Vec<Vec<_>> {
+        let tuning = tuning_on(score, staffn).unwrap();
+        let chords = syncs(score).into_iter().map(|sync| {
+            let all = &score.notes[&score.get(sync).unwrap().header.first_sub_obj];
+            let here = all.iter().filter(|n| n.header.staffn == staffn && !n.rest);
+            let places = here.map(|n| tuning.place_of(score, n, all));
+            let mut places: Vec<_> = places.map(|p| p.map(|p| (p.string, p.fret))).collect();
+            places.sort_unstable();
+            places
+        });
+        chords.collect()
+    };
+    let out = Path::new(env!("CARGO_MANIFEST_DIR")).join("test-output/tab");
+    std::fs::create_dir_all(&out).unwrap();
+    for (name, staffn, _) in EXAMPLES {
+        let score = example(name);
+        let mut editor = Editor::open(&NglWriter::new().write_to_bytes(&score).unwrap()).unwrap();
+        let xml = editor.to_musicxml(name);
+        std::fs::write(out.join(format!("{name}.musicxml")), &xml).unwrap();
+        editor = Editor::open_musicxml(xml.as_bytes()).unwrap().0;
+        if name != "pedal_steel" {
+            let again = places(editor.score(), staffn);
+            assert_eq!(again, places(&score, staffn), "{name}");
+        }
+    }
 }
