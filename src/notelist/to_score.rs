@@ -3293,75 +3293,31 @@ pub fn notelist_to_score_with_config(
                 }
                 score.tuplets.insert(tuplet_sub_link, anottuples);
 
-                // Compute bracket Y position — port of SetTupletYPos (Tuplet.cp:806-832).
-                // Find stem extremes of participating notes to position bracket.
-                let mut min_ystem: Ddist = i16::MAX; // highest stem end (stems up)
-                let mut max_ystem: Ddist = i16::MIN; // lowest stem end (stems down)
-                let mut any_stem_down = false;
-                let mut any_stem_up = false;
-
-                for &sync_link in &tuplet_sync_links {
-                    if let Some(sync_obj) = score.objects.iter().find(|o| o.index == sync_link) {
-                        if let Some(notes) = score.notes.get(&sync_obj.header.first_sub_obj) {
-                            for n in notes {
-                                if n.voice == tup_voice
+                // SetTupletYPos (Tuplet.cp:806-832, also called by NotelistOpen.cp:332): the
+                // bracket goes below the staff if the main note of the first chord is on or
+                // above the middle line, and above it otherwise. Its height is from the staff,
+                // not from the stems.
+                let staff_h = config.layout.staff_height;
+                let first_yd = tuplet_sync_links
+                    .first()
+                    .and_then(|&l| score.objects.iter().find(|o| o.index == l))
+                    .and_then(|o| score.notes.get(&o.header.first_sub_obj))
+                    .and_then(|notes| {
+                        let mine = || {
+                            notes.iter().filter(|n| {
+                                n.voice == tup_voice
                                     && n.header.staffn == tuplet_staff
                                     && n.in_tuplet
-                                {
-                                    if n.rest {
-                                        // Rests: use yd for positioning
-                                        if n.yd < min_ystem {
-                                            min_ystem = n.yd;
-                                        }
-                                        if n.yd > max_ystem {
-                                            max_ystem = n.yd;
-                                        }
-                                    } else {
-                                        let stem_down = n.ystem > n.yd;
-                                        if stem_down {
-                                            any_stem_down = true;
-                                        } else {
-                                            any_stem_up = true;
-                                        }
-                                        // Use both yd and ystem to find extremes
-                                        let top = n.yd.min(n.ystem);
-                                        let bot = n.yd.max(n.ystem);
-                                        if top < min_ystem {
-                                            min_ystem = top;
-                                        }
-                                        if bot > max_ystem {
-                                            max_ystem = bot;
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-
-                // Decide bracket position: above or below.
-                // Port of SetTupletYPos: bracketBelow = (firstyd <= staffHeight/2)
-                // For simplicity, use stem direction: if stems are down, bracket below;
-                // if stems are up, bracket above.
-                let bracket_below = any_stem_down && !any_stem_up;
-
-                // Bracket margin (STDIST → DDIST)
-                // STD_TUPLET_MARGIN_ABOVE = -5*STD_LINEHT/4 = -10 STDIST
-                // STD_TUPLET_MARGIN_BELOW = 11*STD_LINEHT/4 = 22 STDIST
-                let margin_stdist: f32 = if bracket_below {
-                    11.0 * STD_LINEHT_TUPLET / 4.0
-                } else {
-                    -5.0 * STD_LINEHT_TUPLET / 4.0
-                };
-                let margin_ddist = (margin_stdist * config.layout.staff_height as f32
-                    / (STD_LINEHT_TUPLET * 4.0)) as Ddist;
-
+                            })
+                        };
+                        mine().find(|n| n.ystem != n.yd).or_else(|| mine().next())
+                    })
+                    .map_or(0, |n| n.yd);
+                let bracket_below = first_yd <= staff_h / 2;
                 let bracket_yd: Ddist = if bracket_below {
-                    // Below: offset from max stem end
-                    max_ystem + margin_ddist
+                    staff_h + stdist_to_ddist(11.0 * STD_LINEHT_TUPLET / 4.0, staff_h)
                 } else {
-                    // Above: offset from min stem end
-                    min_ystem + margin_ddist
+                    stdist_to_ddist(-5.0 * STD_LINEHT_TUPLET / 4.0, staff_h)
                 };
 
                 // Create the Tuplet object
