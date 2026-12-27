@@ -24,3 +24,7 @@ rm build/web/index.html.bak
 
 # The samples, for `?score=01_me_and_lucy.ngl` in the address. In the project they are links.
 cp -RL assets/scores build/web/assets/assets/
+
+# GitHub Pages reads this to serve the site at the root of its own domain. The branch is
+# rebuilt on every push, so the file has to be made here or it is lost.
+echo "ngale.app" > build/web/CNAME

@@ -4,11 +4,11 @@
 
 **Nightingale reborn in the 21st century: a faithful cross-platform port of the classic Mac music notation app.**
 
-> ### [Try Nightingale in your browser](https://amns.github.io/nightingale-flutter/)
+> ### [Try Nightingale in your browser](https://ngale.app/)
 >
 > Nothing to install, and your scores stay on your device. Or start with a score:
-> [Me and Lucy](https://amns.github.io/nightingale-flutter/?score=01_me_and_lucy.ngl) ·
-> [Swiss Ann](https://amns.github.io/nightingale-flutter/?score=wedding_12_swiss_ann.ngl)
+> [Me and Lucy](https://ngale.app/?score=01_me_and_lucy.ngl) ·
+> [Swiss Ann](https://ngale.app/?score=wedding_12_swiss_ann.ngl)
 >
 > The browser version is new and experimental. For everyday work,
 > [download the application](https://github.com/AMNS/nightingale-flutter/releases) for macOS,
