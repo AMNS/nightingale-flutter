@@ -1,0 +1,164 @@
+//! Example scores with tablature: made from the MusicXML files in `tests/tab_examples`, whose
+//! notes are on staves of notation, and compared with what they were when somebody last looked.
+//!
+//! The `.ngl` files there are what comes out, to open in the app. After a change that is meant:
+//!
+//! ```sh
+//! REGENERATE_REFS=1 INSTA_UPDATE=always cargo test --test tablature
+//! ```
+//!
+//! PDFs go to `test-output/tab`.
+
+use nightingale_core::draw::render_score;
+use nightingale_core::edit::editor::Editor;
+use nightingale_core::edit::{tab, NoteRef};
+use nightingale_core::ngl::interpret::{InterpretedScore, ObjData};
+use nightingale_core::ngl::NglWriter;
+use nightingale_core::render::{CommandRenderer, MusicGlyph, PdfRenderer, RenderCommand};
+use nightingale_core::tablature::Tuning;
+use std::fmt::Write;
+use std::path::{Path, PathBuf};
+
+/// File, staff and tuning
+const EXAMPLES: [(&str, i8, &str); 6] = [
+    ("rhythm", 1, "TAB E2 A2 D3 G3 B3 E4 rhythm below"),
+    ("two_voices", 1, "TAB E2 A2 D3 G3 B3 E4 rhythm below"),
+    ("bass", 1, "TAB E1 A1 D2 G2 rhythm below"),
+    ("banjo", 1, "TAB G4 D3 G3 B3 D4 rhythm above"),
+    (
+        "pedal_steel",
+        2,
+        "TAB B2 D3 E3 F#3 G#3 B3 E4 G#4 D#4 F#4 A=5+2,10+2 B=3+1,6+1 E=4-1,8-1",
+    ),
+    ("lute", 1, "TAB C2 D2 F2 G2 C3 F3 A3 D4 G4 rhythm above"),
+];
+
+fn file(name: &str, kind: &str) -> PathBuf {
+    let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/tab_examples/");
+    format!("{dir}{name}.{kind}").into()
+}
+
+fn syncs(score: &InterpretedScore) -> Vec<u16> {
+    let syncs = score.walk().filter(|o| matches!(o.data, ObjData::Sync(_)));
+    syncs.map(|o| o.index).collect()
+}
+
+fn example(name: &str) -> InterpretedScore {
+    let (_, staffn, tuning) = EXAMPLES.iter().find(|e| e.0 == name).unwrap();
+    let xml = std::fs::read(file(name, "musicxml")).unwrap();
+    let score = Editor::open_musicxml(&xml).unwrap().0;
+    let mut score = tab::make_tab(score.score(), *staffn, &Tuning::parse(tuning).unwrap()).unwrap();
+    if name == "pedal_steel" {
+        // The usual grip, without pedals and with the first two, at frets 0 and 7
+        let pedals = [&[][..], &[1, 2], &[], &[1, 2]];
+        for (sync, changes) in syncs(&score).into_iter().zip(pedals) {
+            let key = score.get(sync).unwrap().header.first_sub_obj;
+            let notes = score.notes[&key].iter().enumerate();
+            let notes = notes.filter(|(_, n)| n.header.staffn == *staffn && !n.rest);
+            let mut notes: Vec<_> = notes.map(|(i, n)| (n.note_num, i)).collect();
+            notes.sort_unstable();
+            for ((_, index), string) in notes.into_iter().zip([6, 5, 4]) {
+                let at = NoteRef { sync, index };
+                tab::set_string(&mut score, at, string).unwrap();
+                tab::set_changes(&mut score, at, changes).unwrap();
+            }
+        }
+    }
+    score
+}
+
+/// What is drawn of frets and rhythm, in words
+fn description(score: &InterpretedScore) -> String {
+    let mut r = CommandRenderer::new();
+    render_score(score, &mut r);
+    let mut out = String::new();
+    for c in r.commands() {
+        let _ = match c {
+            RenderCommand::TextString { x, y, text, font } if font.name == "Helvetica" => {
+                writeln!(out, "{text} at {x:.1}, {y:.1}")
+            }
+            RenderCommand::MusicChar {
+                x,
+                y,
+                glyph: MusicGlyph::Smufl(g),
+                ..
+            } => writeln!(out, "U+{g:04X} at {x:.1}, {y:.1}"),
+            RenderCommand::NoteStem {
+                x, y_top, y_bottom, ..
+            } => {
+                writeln!(out, "stem at {x:.1}, {y_top:.1} to {y_bottom:.1}")
+            }
+            RenderCommand::Beam { x0, y0, x1, y1, .. } => {
+                writeln!(out, "beam from {x0:.1}, {y0:.1} to {x1:.1}, {y1:.1}")
+            }
+            _ => Ok(()),
+        };
+    }
+    out
+}
+
+#[test]
+fn examples_look_as_they_did() {
+    let regenerate = std::env::var("REGENERATE_REFS").is_ok();
+    let out = Path::new(env!("CARGO_MANIFEST_DIR")).join("test-output/tab");
+    std::fs::create_dir_all(&out).unwrap();
+    for (name, _, tuning) in EXAMPLES {
+        let score = example(name);
+        let bytes = NglWriter::new().write_to_bytes(&score).unwrap();
+        if regenerate {
+            std::fs::write(file(name, "ngl"), &bytes).unwrap();
+        }
+        let now = description(&score);
+        // Nothing is lost in the file.
+        let saved = std::fs::read(file(name, "ngl")).unwrap();
+        let saved = Editor::open(&saved).unwrap();
+        assert_eq!(description(saved.score()), now, "{name}");
+        assert!(
+            !now.contains('?'),
+            "{name}: all can be played with {tuning}"
+        );
+        insta::assert_snapshot!(format!("tab_{name}"), now);
+
+        let mut pdf = PdfRenderer::new(612.0, 792.0);
+        pdf.load_music_font_file(Path::new("assets/fonts/Bravura.otf"));
+        render_score(&score, &mut pdf);
+        std::fs::write(out.join(format!("{name}.pdf")), pdf.finish()).unwrap();
+    }
+}
+
+/// Grace notes have small frets, and no stems or beams.
+#[test]
+fn grace_notes_are_small() {
+    let grace = std::fs::read("tests/fixtures/beamed_grace_notes.ngl").unwrap();
+    let score = Editor::open(&grace).unwrap();
+    let tuning = Tuning::parse("TAB E2 A2 D3 G3 B3 E4 B4 E5 rhythm below").unwrap();
+    let new = tab::make_tab(score.score(), 1, &tuning).unwrap();
+    let sizes = |score: &InterpretedScore| -> Vec<f32> {
+        let mut r = CommandRenderer::new();
+        render_score(score, &mut r);
+        let all = r.commands().iter().filter_map(|c| match c {
+            RenderCommand::TextString { font, .. } if font.name == "Helvetica" => Some(font.size),
+            _ => None,
+        });
+        all.collect()
+    };
+    let on_staff = |notes: Option<&Vec<_>>| {
+        let notes = notes.into_iter().flatten();
+        notes
+            .filter(|n: &&nightingale_core::obj_types::ANote| {
+                n.header.staffn == 1 && !n.rest && n.header.visible
+            })
+            .count()
+    };
+    let mut expected = 0;
+    for o in new.walk() {
+        if matches!(o.data, ObjData::GrSync(_)) {
+            expected += on_staff(new.grnotes.get(&o.header.first_sub_obj));
+        }
+    }
+    let sizes = sizes(&new);
+    let largest = sizes.iter().copied().fold(0.0, f32::max);
+    let small = sizes.iter().filter(|s| (**s - 0.7 * largest).abs() < 0.01);
+    assert!(expected > 0);
+    assert_eq!(small.count(), expected);
+}

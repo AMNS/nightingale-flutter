@@ -264,16 +264,20 @@ steps are the cheapest, and the most use while composing.
 - [ ] Tablature, which OG doesn't have (`src/tablature.rs`). Notes are as on other staves, with a string
       in bits that OG doesn't use, and the tuning is a text like a chord frame's, so OG can still open
       the files (from its source: not tried)
-   - [x] Tunings of up to 15 strings, a capo, strings for chords, and drawing: clef, frets, room
+   - [x] Tunings of any number of strings, a capo, strings for chords, and drawing: clef, frets, room
          between the lines. `make_tab` (`src/edit/tab.rs`) turns a staff into one
    - [ ] A command for it, and one that makes such a staff from one of notation. Clicking strings,
          typing frets, moving notes to other strings
    - [ ] MusicXML: strings, frets and tunings. Import takes the clef for a tenor one now
-   - [ ] Rhythm: stems, beams, dots and rests. None are drawn yet, nor are slurs
+   - [x] Rhythm, from the durations of the notes: stems, flags, beams, dots, rests, tuplets, and
+         frets in parentheses for ties. The tuning says if it is below or above; if the staff has two
+         voices, each has a side. `tests/tab_examples` has scores to open
+   - [x] Pedals and levers of steel guitars (`A=5+2,10+2` in the tuning), and strings after the 15th,
+         are in modifiers with new codes. OG says these are illegal when it draws them
+   - [ ] Slurs, octave signs, and beams to other staves: left out for now
    - [ ] Hammer-ons, pull-offs, slides, bends, harmonics, muted notes
-   - [ ] Lutes: letters for frets, courses below the lines, the highest string at the bottom
-   - [ ] Pedal steel guitars: pedals and levers that change strings, as words of the tuning, and
-         which are down
+   - [ ] Lutes: letters for frets, courses below the lines, the highest string at the bottom. Signs for
+         rhythm only where it changes
 - [ ] Nested tuplets, a tuplet inside another
 - [ ] Time signatures above the staff, once per bracket, and large time signatures, per layout
 - [ ] Unpitched percussion notation

@@ -1,0 +1,81 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<score-partwise version="4.0">
+<work><work-title>Rhythm</work-title></work>
+<part-list><score-part id="P1"><part-name>Rhythm</part-name></score-part></part-list>
+<part id="P1">
+<measure number="1">
+<attributes><divisions>48</divisions><key><fifths>0</fifths></key><time><beats>4</beats><beat-type>4</beat-type></time><staves>1</staves><clef number="1"><sign>G</sign><line>2</line><clef-octave-change>-1</clef-octave-change></clef></attributes>
+<note><pitch><step>E</step><octave>2</octave></pitch><duration>192</duration><voice>1</voice><type>whole</type><staff>1</staff></note>
+<note><chord/><pitch><step>B</step><octave>2</octave></pitch><duration>192</duration><voice>1</voice><type>whole</type><staff>1</staff></note>
+<note><chord/><pitch><step>E</step><octave>3</octave></pitch><duration>192</duration><voice>1</voice><type>whole</type><staff>1</staff></note>
+<note><chord/><pitch><step>G</step><octave>3</octave></pitch><duration>192</duration><voice>1</voice><type>whole</type><staff>1</staff></note>
+<note><chord/><pitch><step>B</step><octave>3</octave></pitch><duration>192</duration><voice>1</voice><type>whole</type><staff>1</staff></note>
+<note><chord/><pitch><step>E</step><octave>4</octave></pitch><duration>192</duration><voice>1</voice><type>whole</type><staff>1</staff></note>
+</measure>
+<measure number="2">
+<note><pitch><step>A</step><octave>2</octave></pitch><duration>144</duration><voice>1</voice><type>half</type><dot/><stem>up</stem><staff>1</staff></note>
+<note><chord/><pitch><step>E</step><octave>3</octave></pitch><duration>144</duration><voice>1</voice><type>half</type><dot/><stem>up</stem><staff>1</staff></note>
+<note><chord/><pitch><step>A</step><octave>3</octave></pitch><duration>144</duration><voice>1</voice><type>half</type><dot/><stem>up</stem><staff>1</staff></note>
+<note><pitch><step>E</step><octave>4</octave></pitch><duration>48</duration><voice>1</voice><type>quarter</type><stem>up</stem><staff>1</staff></note>
+</measure>
+<measure number="3">
+<note><pitch><step>E</step><octave>3</octave></pitch><duration>24</duration><voice>1</voice><type>eighth</type><stem>up</stem><staff>1</staff><beam number="1">begin</beam></note>
+<note><pitch><step>G</step><octave>3</octave></pitch><duration>24</duration><voice>1</voice><type>eighth</type><stem>up</stem><staff>1</staff><beam number="1">continue</beam></note>
+<note><pitch><step>A</step><octave>3</octave></pitch><duration>24</duration><voice>1</voice><type>eighth</type><stem>up</stem><staff>1</staff><beam number="1">continue</beam></note>
+<note><pitch><step>G</step><octave>3</octave></pitch><duration>24</duration><voice>1</voice><type>eighth</type><stem>up</stem><staff>1</staff><beam number="1">end</beam></note>
+<note><pitch><step>E</step><octave>3</octave></pitch><duration>12</duration><voice>1</voice><type>16th</type><stem>up</stem><staff>1</staff><beam number="1">begin</beam><beam number="2">begin</beam></note>
+<note><pitch><step>G</step><octave>3</octave></pitch><duration>12</duration><voice>1</voice><type>16th</type><stem>up</stem><staff>1</staff><beam number="1">continue</beam><beam number="2">continue</beam></note>
+<note><pitch><step>A</step><octave>3</octave></pitch><duration>12</duration><voice>1</voice><type>16th</type><stem>up</stem><staff>1</staff><beam number="1">continue</beam><beam number="2">continue</beam></note>
+<note><pitch><step>B</step><octave>3</octave></pitch><duration>12</duration><voice>1</voice><type>16th</type><stem>up</stem><staff>1</staff><beam number="1">end</beam><beam number="2">end</beam></note>
+<note><pitch><step>D</step><octave>4</octave></pitch><duration>48</duration><voice>1</voice><type>quarter</type><stem>up</stem><staff>1</staff></note>
+</measure>
+<measure number="4">
+<note><pitch><step>E</step><octave>4</octave></pitch><duration>24</duration><voice>1</voice><type>eighth</type><stem>up</stem><staff>1</staff></note>
+<note><rest/><duration>24</duration><voice>1</voice><type>eighth</type><staff>1</staff></note>
+<note><pitch><step>D</step><octave>4</octave></pitch><duration>12</duration><voice>1</voice><type>16th</type><stem>up</stem><staff>1</staff></note>
+<note><rest/><duration>12</duration><voice>1</voice><type>16th</type><staff>1</staff></note>
+<note><pitch><step>B</step><octave>3</octave></pitch><duration>36</duration><voice>1</voice><type>eighth</type><dot/><stem>up</stem><staff>1</staff></note>
+<note><pitch><step>A</step><octave>3</octave></pitch><duration>72</duration><voice>1</voice><type>quarter</type><dot/><stem>up</stem><staff>1</staff></note>
+<note><pitch><step>G</step><octave>3</octave></pitch><duration>12</duration><voice>1</voice><type>16th</type><stem>up</stem><staff>1</staff></note>
+</measure>
+<measure number="5">
+<note><pitch><step>E</step><octave>3</octave></pitch><duration>16</duration><voice>1</voice><type>eighth</type><time-modification><actual-notes>3</actual-notes><normal-notes>2</normal-notes></time-modification><stem>up</stem><staff>1</staff><beam number="1">begin</beam><notations><tuplet type="start"/></notations></note>
+<note><pitch><step>G</step><octave>3</octave></pitch><duration>16</duration><voice>1</voice><type>eighth</type><time-modification><actual-notes>3</actual-notes><normal-notes>2</normal-notes></time-modification><stem>up</stem><staff>1</staff><beam number="1">continue</beam></note>
+<note><pitch><step>B</step><octave>3</octave></pitch><duration>16</duration><voice>1</voice><type>eighth</type><time-modification><actual-notes>3</actual-notes><normal-notes>2</normal-notes></time-modification><stem>up</stem><staff>1</staff><beam number="1">end</beam><notations><tuplet type="stop"/></notations></note>
+<note><pitch><step>E</step><octave>4</octave></pitch><duration>32</duration><voice>1</voice><type>quarter</type><time-modification><actual-notes>3</actual-notes><normal-notes>2</normal-notes></time-modification><stem>up</stem><staff>1</staff><notations><tuplet type="start"/></notations></note>
+<note><pitch><step>D</step><octave>4</octave></pitch><duration>32</duration><voice>1</voice><type>quarter</type><time-modification><actual-notes>3</actual-notes><normal-notes>2</normal-notes></time-modification><stem>up</stem><staff>1</staff></note>
+<note><pitch><step>B</step><octave>3</octave></pitch><duration>32</duration><voice>1</voice><type>quarter</type><time-modification><actual-notes>3</actual-notes><normal-notes>2</normal-notes></time-modification><stem>up</stem><staff>1</staff><notations><tuplet type="stop"/></notations></note>
+<note><pitch><step>A</step><octave>3</octave></pitch><duration>6</duration><voice>1</voice><type>32nd</type><stem>up</stem><staff>1</staff><beam number="1">begin</beam><beam number="2">begin</beam><beam number="3">begin</beam></note>
+<note><pitch><step>B</step><octave>3</octave></pitch><duration>6</duration><voice>1</voice><type>32nd</type><stem>up</stem><staff>1</staff><beam number="1">continue</beam><beam number="2">continue</beam><beam number="3">continue</beam></note>
+<note><pitch><step>A</step><octave>3</octave></pitch><duration>6</duration><voice>1</voice><type>32nd</type><stem>up</stem><staff>1</staff><beam number="1">continue</beam><beam number="2">continue</beam><beam number="3">continue</beam></note>
+<note><pitch><step>G</step><octave>3</octave></pitch><duration>6</duration><voice>1</voice><type>32nd</type><stem>up</stem><staff>1</staff><beam number="1">continue</beam><beam number="2">continue</beam><beam number="3">continue</beam></note>
+<note><pitch><step>E</step><octave>3</octave></pitch><duration>6</duration><voice>1</voice><type>32nd</type><stem>up</stem><staff>1</staff><beam number="1">continue</beam><beam number="2">continue</beam><beam number="3">continue</beam></note>
+<note><pitch><step>G</step><octave>3</octave></pitch><duration>6</duration><voice>1</voice><type>32nd</type><stem>up</stem><staff>1</staff><beam number="1">continue</beam><beam number="2">continue</beam><beam number="3">continue</beam></note>
+<note><pitch><step>A</step><octave>3</octave></pitch><duration>6</duration><voice>1</voice><type>32nd</type><stem>up</stem><staff>1</staff><beam number="1">continue</beam><beam number="2">continue</beam><beam number="3">continue</beam></note>
+<note><pitch><step>B</step><octave>3</octave></pitch><duration>6</duration><voice>1</voice><type>32nd</type><stem>up</stem><staff>1</staff><beam number="1">end</beam><beam number="2">end</beam><beam number="3">end</beam></note>
+</measure>
+<measure number="6">
+<note><pitch><step>G</step><octave>3</octave></pitch><duration>36</duration><voice>1</voice><type>eighth</type><dot/><stem>up</stem><staff>1</staff><beam number="1">begin</beam></note>
+<note><pitch><step>A</step><octave>3</octave></pitch><duration>12</duration><voice>1</voice><type>16th</type><stem>up</stem><staff>1</staff><beam number="1">end</beam><beam number="2">backward hook</beam></note>
+<note><pitch><step>G</step><octave>3</octave></pitch><duration>36</duration><voice>1</voice><type>eighth</type><dot/><stem>up</stem><staff>1</staff><beam number="1">begin</beam></note>
+<note><pitch><step>E</step><octave>3</octave></pitch><duration>12</duration><voice>1</voice><type>16th</type><stem>up</stem><staff>1</staff><beam number="1">end</beam><beam number="2">backward hook</beam></note>
+<note><pitch><step>G</step><octave>3</octave></pitch><duration>96</duration><tie type="start"/><voice>1</voice><type>half</type><stem>up</stem><staff>1</staff><notations><tied type="start"/></notations></note>
+</measure>
+<measure number="7">
+<note><pitch><step>G</step><octave>3</octave></pitch><duration>96</duration><tie type="stop"/><voice>1</voice><type>half</type><stem>up</stem><staff>1</staff><notations><tied type="stop"/></notations></note>
+<note><rest/><duration>96</duration><voice>1</voice><type>half</type><staff>1</staff></note>
+</measure>
+<measure number="8">
+<note><rest/><duration>192</duration><voice>1</voice><type>whole</type><staff>1</staff></note>
+</measure>
+<measure number="9">
+<note><rest/><duration>48</duration><voice>1</voice><type>quarter</type><staff>1</staff></note>
+<note><rest/><duration>36</duration><voice>1</voice><type>eighth</type><dot/><staff>1</staff></note>
+<note><pitch><step>E</step><octave>4</octave></pitch><duration>3</duration><voice>1</voice><type>64th</type><stem>up</stem><staff>1</staff><beam number="1">begin</beam><beam number="2">begin</beam><beam number="3">begin</beam><beam number="4">begin</beam></note>
+<note><pitch><step>D</step><octave>4</octave></pitch><duration>3</duration><voice>1</voice><type>64th</type><stem>up</stem><staff>1</staff><beam number="1">continue</beam><beam number="2">continue</beam><beam number="3">continue</beam><beam number="4">continue</beam></note>
+<note><pitch><step>C</step><octave>4</octave></pitch><duration>3</duration><voice>1</voice><type>64th</type><stem>up</stem><staff>1</staff><beam number="1">continue</beam><beam number="2">continue</beam><beam number="3">continue</beam><beam number="4">continue</beam></note>
+<note><pitch><step>B</step><octave>3</octave></pitch><duration>3</duration><voice>1</voice><type>64th</type><stem>up</stem><staff>1</staff><beam number="1">end</beam><beam number="2">end</beam><beam number="3">end</beam><beam number="4">end</beam></note>
+<note><pitch><step>A</step><octave>3</octave></pitch><duration>96</duration><voice>1</voice><type>half</type><stem>up</stem><staff>1</staff></note>
+</measure>
+</part>
+</score-partwise>

@@ -3,16 +3,23 @@
 use super::clipboard_tests::faults;
 use super::editor::Editor;
 use super::record_tests::four_notes;
-use super::tab::make_tab;
+use super::tab::{make_tab, set_changes, set_string};
+use super::NoteRef;
+use crate::basic_types::Link;
 use crate::draw::draw_high_level::render_score;
 use crate::ngl::interpret::{InterpretedScore, ObjData};
 use crate::render::{CommandRenderer, MusicGlyph, RenderCommand};
-use crate::tablature::{tab_staves, Tuning, MOST_STRINGS};
+use crate::tablature::{tab_staves, Asked, Tuning};
 
 const GUITAR: &str = "TAB E2 A2 D3 G3 B3 E4";
 
 fn tab(score: &InterpretedScore, tuning: &str) -> InterpretedScore {
     make_tab(score, 1, &Tuning::parse(tuning).unwrap()).unwrap()
+}
+
+fn syncs(score: &InterpretedScore) -> Vec<Link> {
+    let syncs = score.walk().filter(|o| matches!(o.data, ObjData::Sync(_)));
+    syncs.map(|o| o.index).collect()
 }
 
 fn drawn(score: &InterpretedScore) -> Vec<RenderCommand> {
@@ -75,23 +82,19 @@ fn notes_become_frets() {
 fn files_keep_strings_and_tunings() {
     let e = four_notes();
     let steel = "TAB B2 D3 E3 F#3 G#3 B3 E4 G#4 D#4 F#4 C4 C4 C4 C4 C4 capo 1";
-    for from in (0..=MOST_STRINGS as u8).step_by(4) {
+    for from in [0, 4, 8, 12, 16, 124] {
         let mut score = tab(e.score(), steel);
-        let syncs = score.walk().filter(|o| matches!(o.data, ObjData::Sync(_)));
-        let keys: Vec<_> = syncs.map(|o| o.header.first_sub_obj).collect();
-        for (key, string) in keys.iter().zip(from..from + 4) {
-            for note in score.notes.get_mut(key).unwrap() {
-                note.set_string(string);
-                assert_eq!(note.string(), string);
-            }
+        let syncs: Vec<_> = syncs(&score);
+        for (sync, string) in syncs.into_iter().zip(from..from + 4) {
+            set_string(&mut score, NoteRef { sync, index: 0 }, string).unwrap();
         }
         let strings = |s: &InterpretedScore| -> Vec<u8> {
             let syncs = s.walk().filter(|o| matches!(o.data, ObjData::Sync(_)));
             let notes = syncs.flat_map(|o| &s.notes[&o.header.first_sub_obj]);
-            notes.map(|n| n.string()).collect()
+            notes.map(|n| Asked::of(s, n).string).collect()
         };
         let again = super::cross_beam_tests::saved(&score);
-        assert_eq!(strings(&again), strings(&score));
+        assert_eq!(strings(&again), [from, from + 1, from + 2, from + 3]);
         assert_eq!(tab_staves(&again), tab_staves(&score));
         assert_eq!(frets(&again), frets(&score));
     }
@@ -102,8 +105,8 @@ fn files_keep_strings_and_tunings() {
 fn notes_go_on_their_strings() {
     let mut score = tab(four_notes().score(), GUITAR);
     let before = texts(&score);
-    for note in score.notes.values_mut().flatten() {
-        note.set_string(2);
+    for sync in syncs(&score) {
+        set_string(&mut score, NoteRef { sync, index: 0 }, 2).unwrap();
     }
     let after = texts(&score);
     let frets: Vec<_> = after.iter().map(|t| t.1.as_str()).collect();
@@ -159,4 +162,70 @@ fn staves_below_make_room() {
     let below = |s: &[(i32, i32)]| s[1].0 - s[0].0 - s[0].1;
     assert_eq!(below(&new), below(&old));
     assert_eq!(new[1].1, old[1].1);
+}
+
+fn stems(score: &InterpretedScore) -> Vec<(f32, f32)> {
+    let all = drawn(score).into_iter().filter_map(|c| match c {
+        RenderCommand::NoteStem {
+            y_top, y_bottom, ..
+        } => Some((y_top, y_bottom)),
+        _ => None,
+    });
+    all.collect()
+}
+
+/// Stems are where the tuning says, and none without it saying so.
+#[test]
+fn rhythm_is_above_or_below() {
+    let e = four_notes();
+    let score = tab(e.score(), GUITAR);
+    assert!(stems(&score).is_empty());
+    let first = score.walk().find(|o| matches!(o.data, ObjData::Staff(_)));
+    let staff = &score.staffs[&first.unwrap().header.first_sub_obj][0];
+    let height = staff.staff_height as f32 / 16.0;
+    let below = stems(&tab(e.score(), &format!("{GUITAR} rhythm below")));
+    let above = stems(&tab(e.score(), &format!("{GUITAR} rhythm above")));
+    assert_eq!((below.len(), above.len()), (4, 4));
+    for (b, a) in below.iter().zip(&above) {
+        // On both sides of the staff, and as far from it
+        assert!(b.0 - a.1 > height);
+        assert!((b.1 - b.0 - (a.1 - a.0)).abs() < 0.01);
+    }
+}
+
+/// Pedals change frets, are written after them, and are saved.
+#[test]
+fn pedals_are_written_and_saved() {
+    let e = four_notes();
+    let mut score = tab(e.score(), &format!("{GUITAR} A=1+2 B=1-1 capo 1"));
+    let all = syncs(&score);
+    let at = |i: usize| NoteRef {
+        sync: all[i],
+        index: 0,
+    };
+    for i in 0..4 {
+        set_string(&mut score, at(i), 1).unwrap();
+    }
+    assert_eq!(frets(&score), ["7", "9", "11", "12"]);
+    set_changes(&mut score, at(1), &[1]).unwrap();
+    set_changes(&mut score, at(2), &[1, 2]).unwrap();
+    set_changes(&mut score, at(3), &[2]).unwrap();
+    let shown = |s: &InterpretedScore| -> Vec<String> {
+        let all = drawn(s).into_iter().filter_map(|c| match c {
+            RenderCommand::TextString { text, font, .. } if font.name == "Helvetica" => Some(text),
+            _ => None,
+        });
+        all.collect()
+    };
+    assert_eq!(shown(&score), ["7", "7A", "10AB", "13B"]);
+    let again = super::cross_beam_tests::saved(&score);
+    assert_eq!(shown(&again), shown(&score));
+    assert!(faults(&again).is_empty());
+    // And taken off again, with nothing left
+    for i in 0..4 {
+        set_changes(&mut score, at(i), &[]).unwrap();
+        set_string(&mut score, at(i), 0).unwrap();
+    }
+    assert_eq!(shown(&score), ["7", "9", "11", "12"]);
+    assert!(score.modnrs.is_empty());
 }
