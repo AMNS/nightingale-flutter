@@ -43,6 +43,12 @@ for file in "$REPO_ROOT"/tests/fixtures/wedding_*.ngl; do
   ln -sf "${FIXTURES_REL}/${name}" "$SCORES/${name}"
 done
 
+# Tim Crawford's scores (27 files, .ngl and older .ng1/.ng2) — canonical location: tests/fixtures/
+for file in "$REPO_ROOT"/tests/fixtures/tc_*; do
+  name="$(basename "$file")"
+  ln -sf "${FIXTURES_REL}/${name}" "$SCORES/${name}"
+done
+
 # Notelist examples (41 files) — canonical location: tests/notelist_examples/
 for name in \
     accidentals "BachEbSonata_20.2sizes" BachEbSonata_20 BachStAnne_63 \
