@@ -28,6 +28,7 @@ use crate::ngl::reader::mac_roman_to_string;
 use crate::obj_types::{
     ANote, ConnectType, Context, Graphic, GraphicType, HeadShape, PartInfo, RptEndType, Tempo,
 };
+use crate::ornaments::*;
 use crate::pitch_utils::{clef_middle_c_half_ln, pitch_to_midi, qd2half_ln};
 use crate::render::types::TextFont;
 use crate::time_stamps::{object_times_with, time_sig_dur};
@@ -1974,6 +1975,21 @@ impl<'a> Exporter<'a> {
                     (2, el("staccato"))
                 }
                 31 => (0, el("inverted-mordent").attr("long", "yes")),
+                code @ (MOD_FALL | MOD_DOIT) => {
+                    let name = if code == MOD_FALL { "falloff" } else { "doit" };
+                    let length = ["short", "medium", "long"][m.data.clamp(0, 2) as usize];
+                    (2, el(name).attr("line-length", length))
+                }
+                MOD_SCOOP => (2, el("scoop")),
+                MOD_PLOP => (2, el("plop")),
+                MOD_BEND => {
+                    let alter = text("bend-alter", m.data as f32 / 2.0);
+                    (1, el("bend").with([alter]))
+                }
+                MOD_WAVY => {
+                    groups[0].push(el("wavy-line").attr("type", "start"));
+                    (0, el("wavy-line").attr("type", "stop"))
+                }
                 _ => continue,
             };
             groups[group].push(mark);

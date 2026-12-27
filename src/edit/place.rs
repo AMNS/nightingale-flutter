@@ -15,6 +15,7 @@ use crate::draw::draw_nrgr::{find_stem_down, graph_width_pt};
 use crate::draw::view::GraphMode;
 use crate::ngl::interpret::{InterpretedObject, InterpretedScore, ObjData};
 use crate::obj_types::{ANote, Context};
+use crate::ornaments::*;
 use crate::render::{CommandRenderer, RenderCommand};
 use crate::time_stamps::{calc_note_l_dur, measure_of, object_times};
 use std::collections::HashMap;
@@ -1285,11 +1286,18 @@ pub(super) fn mark_rects(
                         sync: obj.index,
                         index: i,
                     };
+                    // Those that OG doesn't have are before the note, or after it.
+                    let (before, after) = match m.mod_code {
+                        MOD_SCOOP | MOD_PLOP => (1.6, -1.2),
+                        MOD_FALL | MOD_DOIT | MOD_BEND => (-1.2, 1.8),
+                        MOD_WAVY => (0.2, wavy_length(m.data) - 1.0),
+                        _ => (0.2, 0.2),
+                    };
                     let rect = PageRect {
                         page,
-                        left: head.left - 0.2 * space,
+                        left: head.left - before * space,
                         top: y - half * space,
-                        right: head.right + 0.2 * space,
+                        right: head.right + after * space,
                         bottom: y + half * space,
                     };
                     found.push((MarkRef::Modifier(note, index), n.header.staffn, rect));

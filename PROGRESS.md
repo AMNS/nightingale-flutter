@@ -275,9 +275,15 @@ steps are the cheapest, and the most use while composing.
    - [x] Pedals and levers of steel guitars (`A=5+2,10+2` in the tuning), and strings after the 15th,
          are in modifiers with new codes. OG says these are illegal when it draws them
    - [ ] Slurs, octave signs, and beams to other staves: left out for now
-   - [ ] Hammer-ons, pull-offs, slides, bends, harmonics, muted notes
+   - [ ] Hammer-ons, pull-offs, slides, harmonics, muted notes, and OG's own marks
    - [ ] Lutes: letters for frets, courses below the lines, the highest string at the bottom. Signs for
          rhythm only where it changes
+- [ ] Ornaments that OG doesn't have, on notation and tablature (`src/ornaments.rs`): modifiers with
+      new codes, which OG says are illegal when it draws them
+   - [x] Falls and doits of three lengths, scoops, plops, bends, wavy lines, in MusicXML too
+   - [ ] Tools for them in the palette. Room for those before notes and after them
+   - [ ] Wavy lines and slides from note to note. Bends that are let go, and before the note
+   - [ ] Playing them
 - [ ] Nested tuplets, a tuplet inside another
 - [ ] Time signatures above the staff, once per bracket, and large time signatures, per layout
 - [ ] Unpitched percussion notation

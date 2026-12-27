@@ -20,7 +20,7 @@ use std::fmt::Write;
 use std::path::{Path, PathBuf};
 
 /// File, staff and tuning
-const EXAMPLES: [(&str, i8, &str); 6] = [
+const EXAMPLES: [(&str, i8, &str); 7] = [
     ("rhythm", 1, "TAB E2 A2 D3 G3 B3 E4 rhythm below"),
     ("two_voices", 1, "TAB E2 A2 D3 G3 B3 E4 rhythm below"),
     ("bass", 1, "TAB E1 A1 D2 G2 rhythm below"),
@@ -30,6 +30,7 @@ const EXAMPLES: [(&str, i8, &str); 6] = [
         2,
         "TAB B2 D3 E3 F#3 G#3 B3 E4 G#4 D#4 F#4 A=5+2,10+2 B=3+1,6+1 E=4-1,8-1",
     ),
+    ("ornaments", 2, "TAB E2 A2 D3 G3 B3 E4"),
     ("lute", 1, "TAB C2 D2 F2 G2 C3 F3 A3 D4 G4 rhythm above"),
 ];
 
@@ -161,4 +162,26 @@ fn grace_notes_are_small() {
     let small = sizes.iter().filter(|s| (**s - 0.7 * largest).abs() < 0.01);
     assert!(expected > 0);
     assert_eq!(small.count(), expected);
+}
+
+/// Ornaments are in MusicXML files too, with how far they go, and on both kinds of staves.
+#[test]
+fn ornaments_come_back_from_musicxml() {
+    let modifiers = |score: &InterpretedScore| -> Vec<Vec<(u8, i8)>> {
+        let mut all = Vec::new();
+        for sync in syncs(score) {
+            for n in &score.notes[&score.get(sync).unwrap().header.first_sub_obj] {
+                let mods = score.modnrs.get(&n.first_mod).into_iter().flatten();
+                all.push(mods.map(|m| (m.mod_code, m.data)).collect());
+            }
+        }
+        all
+    };
+    let xml = std::fs::read(file("ornaments", "musicxml")).unwrap();
+    let first = Editor::open_musicxml(&xml).unwrap().0;
+    let again = first.to_musicxml("Ornaments");
+    let again = Editor::open_musicxml(again.as_bytes()).unwrap().0;
+    let all = modifiers(first.score());
+    assert_eq!(all.concat().len(), 2 * 15);
+    assert_eq!(modifiers(again.score()), all);
 }

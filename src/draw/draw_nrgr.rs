@@ -10,12 +10,14 @@ use crate::defs::*;
 use crate::music_font::{fit, numerals};
 use crate::ngl::interpret::{InterpretedObject, InterpretedScore};
 use crate::obj_types::{ANote, Context, XSTD_OFFSET};
+use crate::ornaments::MOD_WAVY;
 use crate::pitch_utils::clef_middle_c_half_ln;
 use crate::render::types::{ddist_to_render, ddist_wide_to_render, MusicGlyph};
 use crate::render::{Color, MusicRenderer};
 use crate::space_time::multibar_rest_length;
 use crate::utility::{acc_x_offset, std2d};
 
+use super::draw_ornament::{draw_ornament, At};
 use super::draw_tab::{draw_frets, draw_rhythm};
 use super::draw_utils::{
     accidental_glyph, flag_glyph, notehead_glyph, resolve_rest_l_dur, rest_glyph_for_duration,
@@ -1458,6 +1460,27 @@ pub fn draw_modnrs(
         // Source: DrawNRGR.cp line 225: above = (ydMod <= aNote->yd)
         // (In Nightingale, smaller y = higher on page)
         let above = yd_mod_ddist <= anote.yd;
+
+        let head = 1.125 * lnspace * size_of(anote) / 100.0;
+        let staff_top = ddist_to_render(note_ctx.staff_top);
+        let mut at = At {
+            left: xd_mod,
+            right: xd_mod + head,
+            y: note_y,
+            top: staff_top - lnspace,
+            space: lnspace,
+        };
+        if code == MOD_WAVY {
+            at.top = staff_top + yd_mod;
+            // It goes on from a trill, whose sign is about two spaces wide.
+            if let Some(trill) = mods.iter().find(|m| m.mod_code == MOD_TRILL) {
+                at.top = staff_top + (trill.ystdpit as f32 / 8.0 + 0.5) * lnspace;
+                at.left += 2.0 * lnspace;
+            }
+        }
+        if draw_ornament(modnr, &at, renderer) {
+            continue;
+        }
 
         // Handle tremolos separately
         if (MOD_TREMOLO1..=MOD_TREMOLO6).contains(&code) {
