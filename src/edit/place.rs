@@ -12,7 +12,9 @@ use crate::basic_types::{Ddist, Link, NILINK};
 use crate::context::ContextState;
 use crate::defs::{AC_DBLFLAT, AC_DBLSHARP, AC_FLAT, AC_NATURAL, AC_SHARP, NOONE};
 use crate::draw::draw_nrgr::{find_stem_down, graph_width_pt};
+use crate::draw::draw_tab::fret_box;
 use crate::draw::view::GraphMode;
+use crate::midi::performance::transposition;
 use crate::ngl::interpret::{InterpretedObject, InterpretedScore, ObjData};
 use crate::obj_types::{ANote, Context};
 use crate::ornaments::*;
@@ -223,6 +225,15 @@ pub(super) fn click_rect(
 ) -> PageRect {
     /// `WIDEN_GRAPH_SEL`
     const MORE: f32 = 1.0;
+    if let Some([left, right, top, bottom]) = fret_box(score, (sync, note, notes), ctx) {
+        return PageRect {
+            page,
+            left,
+            top,
+            right,
+            bottom,
+        };
+    }
     let mut rect = head_rect(sync, note, notes, ctx, page);
     let is_sync = matches!(sync.data, ObjData::Sync(_));
     if is_sync && !note.rest && GraphMode::of(score) != GraphMode::Normal {
@@ -278,6 +289,17 @@ fn pitch_level(system: &SystemHere, score: &InterpretedScore, staffn: i8, y: f32
         };
     let level = ((y - pt(ctx.staff_top)) / half_space).round() as i16;
     Some(level.max(highest).min(lowest))
+}
+
+/// The level that notes can be at: any line or space, but on tablature only lines
+fn note_level(system: &SystemHere, score: &InterpretedScore, staffn: i8, y: f32) -> Option<i16> {
+    let level = pitch_level(system, score, staffn, y)?;
+    if !crate::tablature::is_tab(score, staffn) {
+        return Some(level);
+    }
+    let ctx = system.context.get(staffn)?;
+    let string = ((y - pt(ctx.staff_top)) / ln_space(ctx)).round() as i16;
+    Some(2 * string.clamp(0, ctx.staff_lines as i16 - 1))
 }
 
 /// `CalcAccidental`: the accidental for a vertical drag of `dy` screen pixels (downwards
@@ -581,7 +603,7 @@ pub fn entry_feedback(
     let half_ln = if rest {
         3
     } else {
-        pitch_level(&system, score, staffn, pitch_y)?
+        note_level(&system, score, staffn, pitch_y)?
     };
     let ctx = system.context.get(staffn)?;
     let (staff_top, space) = (pt(ctx.staff_top), ln_space(ctx));
@@ -625,7 +647,7 @@ pub fn note_entry(score: &InterpretedScore, click: &NoteClick) -> Option<EditOp>
         half_ln: if click.rest {
             0
         } else {
-            pitch_level(&system, score, staffn, click.pitch_y)?
+            note_level(&system, score, staffn, click.pitch_y)?
         },
         accident: if click.rest { 0 } else { click.accident },
         l_dur: click.l_dur,
@@ -657,7 +679,14 @@ pub fn entry_pitch(score: &InterpretedScore, click: &NoteClick) -> Option<(i8, i
         }
         _ => return None,
     };
-    (!note.rest).then(|| (note.staffn, pitch_at(score, at, is_there, &note)))
+    if note.rest {
+        return None;
+    }
+    let pitch = match super::tab::open_string(score, &note) {
+        Some(pitch) => pitch as i16 - transposition(score, note.staffn),
+        None => pitch_at(score, at, is_there, &note),
+    };
+    Some((note.staffn, pitch))
 }
 
 /// The staff and the MIDI number of the note at `down` when it is dragged to the height
@@ -670,6 +699,10 @@ pub fn dragged_pitch(
 ) -> Option<(i8, i16)> {
     let (at, staffn) = draggable(score, down)?;
     let old = notes_of(score, at.sync).get(at.index)?;
+    if crate::tablature::is_tab(score, staffn) {
+        // It goes to another string and sounds the same.
+        return Some((staffn, old.note_num as i16));
+    }
     let note = NewNote {
         staffn,
         voice: old.voice,
@@ -820,7 +853,7 @@ pub fn draggable(score: &InterpretedScore, p: PagePoint) -> Option<(NoteRef, i8)
 
 /// The line or space at height `y` on a staff of the system at `p`.
 pub fn half_line_at(score: &InterpretedScore, p: PagePoint, staffn: i8, y: f32) -> Option<i16> {
-    pitch_level(&system_at(score, p)?, score, staffn, y)
+    note_level(&system_at(score, p)?, score, staffn, y)
 }
 
 /// The note a slur drawn from `p` starts at. OG looks a pixel lower, to make up for
@@ -1261,12 +1294,22 @@ pub(super) fn mark_rects(
                     continue;
                 };
                 let space = ln_space(ctx);
-                let head = head_rect(obj, n, notes, ctx, page);
+                let head = click_rect(score, (obj, n, notes), ctx, page);
+                let on_tab = crate::tablature::is_tab(score, n.header.staffn);
                 let above =
                     |m: &crate::obj_types::AModNr| m.ystdpit as f32 * space / 8.0 <= pt(n.yd);
                 for (index, m) in mods.iter().enumerate().filter(|(_, m)| m.visible) {
+                    // Tablature doesn't show those that OG has.
+                    if on_tab && m.mod_code < MOD_FALL {
+                        continue;
+                    }
                     let tremolo = (24..=29).contains(&m.mod_code);
-                    let y = if tremolo {
+                    let y = if on_tab {
+                        match m.mod_code {
+                            MOD_WAVY => pt(ctx.staff_top) - space / 2.0,
+                            _ => (head.top + head.bottom) / 2.0,
+                        }
+                    } else if tremolo {
                         let along = if n.ystem > n.yd { -1.0 } else { 1.0 };
                         pt(ctx.staff_top) + pt(n.ystem) + along * space
                     } else {

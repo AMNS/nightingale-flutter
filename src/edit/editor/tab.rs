@@ -1,0 +1,375 @@
+//! The commands for tablature and for ornaments, which OG has none of.
+
+use super::{Done, EditError, Editor, PasteProblem};
+use crate::edit::clipboard::notes_mut;
+use crate::edit::form::{Answers, Form};
+use crate::edit::place::{self, NoteClick};
+use crate::edit::select::Selected;
+use crate::edit::{marks, tab, NoteRef};
+use crate::ngl::interpret::{InterpretedScore, ObjData};
+use crate::ornaments::*;
+use crate::tablature::{is_tab, tab_staves, tuning_on, Place, Rhythm, Tuning, TUNINGS};
+
+pub mod code {
+    pub const MAKE: i32 = 2701;
+    pub const UNMAKE: i32 = 2702;
+    pub const ADD: i32 = 2703;
+    pub const FRET: i32 = 2705;
+    pub const HIGHER: i32 = 2706;
+    pub const LOWER: i32 = 2707;
+    pub const ORNAMENT: i32 = 2709;
+}
+
+const RHYTHMS: [Rhythm; 3] = [Rhythm::Hidden, Rhythm::Below, Rhythm::Above];
+/// Choices for bends, in quarter tones from 1 on
+const BENDS: i8 = 8;
+/// Those of the dialog, after "None"
+const ORNAMENTS: [(u8, &str); 6] = [
+    (MOD_FALL, "Fall"),
+    (MOD_DOIT, "Doit"),
+    (MOD_SCOOP, "Scoop"),
+    (MOD_PLOP, "Plop"),
+    (MOD_BEND, "Bend"),
+    (MOD_WAVY, "Wavy line"),
+];
+
+impl Editor {
+    #[cfg(test)]
+    pub(crate) fn what_is_selected(&self) -> &[Selected] {
+        &self.selected
+    }
+
+    /// Which of these commands can be done now
+    pub(super) fn tab_commands(&self) -> [(i32, bool); 7] {
+        let notes = !self.pitched().is_empty();
+        let frets = !self.on_tab().is_empty();
+        [
+            (code::MAKE, true),
+            (code::UNMAKE, is_tab(self.score(), self.first_staff())),
+            (code::ADD, !is_tab(self.score(), self.first_staff())),
+            (code::FRET, frets),
+            (code::HIGHER, frets),
+            (code::LOWER, frets),
+            (code::ORNAMENT, notes),
+        ]
+    }
+
+    /// The notes that are selected, without rests and grace notes
+    fn pitched(&self) -> Vec<NoteRef> {
+        let is_note = |at: &NoteRef| crate::edit::note_at(self.score(), *at).is_ok_and(|n| !n.rest);
+        self.selected_notes().into_iter().filter(is_note).collect()
+    }
+
+    /// Those that are on tablature
+    fn on_tab(&self) -> Vec<NoteRef> {
+        let tabs = tab_staves(self.score());
+        if tabs.is_empty() {
+            return Vec::new();
+        }
+        let staffn =
+            |at: &NoteRef| crate::edit::note_at(self.score(), *at).map(|n| n.header.staffn);
+        let mut notes = self.pitched();
+        notes.retain(|at| staffn(at).is_ok_and(|s| tabs.iter().any(|t| t.0 == s)));
+        notes
+    }
+
+    // ── Staves ──────────────────────────────────────────────────
+
+    /// What Make Staff Tablature and Add Tablature Below ask. If a staff is tablature already,
+    /// they start with what it has.
+    pub(super) fn tab_form(&self, code: i32) -> Form {
+        let staffn = self.first_staff();
+        let old = tuning_on(self.score(), staffn);
+        let strings = |t: &Tuning| t.of_strings().to_string();
+        let now = old.as_ref().map_or(TUNINGS[0].1.to_string(), strings);
+        let mut names: Vec<String> = TUNINGS.iter().map(|t| t.0.to_string()).collect();
+        let chosen = TUNINGS.iter().position(|t| t.1 == now);
+        let chosen = chosen.unwrap_or(names.len());
+        names.push("Other".into());
+        let staves = crate::draw::helpers::count_staves(self.score()) as i32;
+        let (title, ok, staff) = match code {
+            code::ADD => ("Add Tablature Below", "Add", "Below staff"),
+            _ => ("Make Staff Tablature", "Make", "Staff"),
+        };
+        let rhythm = old.as_ref().map_or(Rhythm::Hidden, |t| t.rhythm);
+        let rhythm = RHYTHMS.iter().position(|r| *r == rhythm).unwrap_or(0);
+        Form::new(title)
+            .number(staff, staffn as i32, 1, staves)
+            .menu("Instrument", names, chosen)
+            .text("Strings of others", now.trim_start_matches("TAB "))
+            .note(
+                "From the lowest string on. C4 is middle C. Pedals and levers come after them: \
+                 A=5+2 raises the 5th string by two semitones.",
+            )
+            .number("Capo at fret", old.map_or(0, |t| t.capo() as i32), 0, 23)
+            .radio("Rhythm", &["not shown", "below", "above"], rhythm)
+            .ok(ok)
+    }
+
+    fn asked_tuning(asked: &mut Answers) -> Result<(i8, Tuning), PasteProblem> {
+        let staffn = asked.number() as i8;
+        let choice = asked.choice();
+        let text = asked.text().trim();
+        let text = match TUNINGS.get(choice) {
+            Some((_, text)) => text.to_string(),
+            None => format!("TAB {}", text.trim_start_matches("TAB ")),
+        };
+        let mut tuning = Tuning::parse(&text).map_err(PasteProblem::Alert)?;
+        tuning.set_capo(asked.number() as u8);
+        tuning.rhythm = RHYTHMS[asked.choice().min(2)];
+        Ok((staffn, tuning))
+    }
+
+    pub(super) fn make_tab(&mut self, mut asked: Answers) -> Result<Done, PasteProblem> {
+        let (staffn, tuning) = Self::asked_tuning(&mut asked)?;
+        let new = tab::make_tab(self.score(), staffn, &tuning).map_err(|e| self.alert_of(e))?;
+        self.replace_all(new)
+    }
+
+    pub(super) fn unmake_tab(&mut self) -> Result<Done, PasteProblem> {
+        let new = tab::make_notation(self.score(), self.first_staff());
+        self.replace_all(new.map_err(|e| self.alert_of(e))?)
+    }
+
+    fn replace_all(&mut self, new: InterpretedScore) -> Result<Done, PasteProblem> {
+        self.replace(new, 0)?;
+        self.selected.clear();
+        Ok(Done {
+            page: Some(0),
+            ..Done::default()
+        })
+    }
+
+    /// A new part below that of a staff, with the same music: what Add Part, Double and Make
+    /// Staff Tablature do. Its notes are silent, since the others are heard.
+    pub(super) fn add_tab(&mut self, mut asked: Answers) -> Result<Done, PasteProblem> {
+        let (staffn, tuning) = Self::asked_tuning(&mut asked)?;
+        let new = tab::add_tab(self.score(), staffn, &tuning);
+        self.replace_all(new.map_err(PasteProblem::Alert)?)
+    }
+
+    // ── Notes ───────────────────────────────────────────────────
+
+    /// Do something to notes, all or none, and leave them selected.
+    fn change_notes(
+        &mut self,
+        notes: &[NoteRef],
+        change: impl Fn(&mut InterpretedScore, NoteRef) -> Result<(), EditError>,
+    ) -> Result<Done, PasteProblem> {
+        if notes.is_empty() {
+            return Ok(Done::default());
+        }
+        self.change_selected(|score| {
+            for at in notes {
+                change(score, *at)?;
+            }
+            Ok(String::new())
+        })
+    }
+
+    pub(super) fn fret_form(&self) -> Option<Form> {
+        let first = *self.on_tab().first()?;
+        let (string, fret, down) = tab::played(self.score(), first)?;
+        let staffn = crate::edit::note_at(self.score(), first)
+            .ok()?
+            .header
+            .staffn;
+        let tuning = tuning_on(self.score(), staffn)?;
+        let mut form = Form::new("Fret and String")
+            .number("String", string as i32, 1, tuning.strings() as i32)
+            .number("Fret", fret.unwrap_or(0) as i32, 0, 24);
+        for (i, change) in tuning.changes.iter().enumerate() {
+            let is_down = down.contains(&(i as u8 + 1));
+            form = form.check(&format!("{} is down", change.name), is_down);
+        }
+        Some(form)
+    }
+
+    /// For the first of the notes that are selected; for others, only the pedals
+    pub(super) fn set_fret(&mut self, mut asked: Answers) -> Result<Done, PasteProblem> {
+        let notes = self.on_tab();
+        let Some(&first) = notes.first() else {
+            return Ok(Done::default());
+        };
+        let place = Place {
+            string: asked.number() as u8,
+            fret: asked.number() as u8,
+        };
+        let staffn = crate::edit::note_at(self.score(), first).map_or(1, |n| n.header.staffn);
+        let count = tuning_on(self.score(), staffn).map_or(0, |t| t.changes.len());
+        let down: Vec<i8> = (1..=count as i8).filter(|_| asked.is_on()).collect();
+        self.change_notes(&notes, |score, at| {
+            // What isn't changed stays at its fret, so that it goes up and down with the pedals.
+            let (string, fret, _) = tab::played(score, at).ok_or(EditError::NoFret)?;
+            tab::set_changes(score, at, &down)?;
+            let same = fret.map(|fret| Place { string, fret });
+            let place = if at == first { Some(place) } else { same };
+            tab::set_place(score, at, place.ok_or(EditError::NoFret)?)
+        })
+    }
+
+    /// Move notes to the next string up or down, as they sound.
+    pub(super) fn move_strings(&mut self, higher: bool) -> Result<Done, PasteProblem> {
+        let mut notes = self.on_tab();
+        let string = |at: &NoteRef| tab::played(self.score(), *at).map_or(0, |p| p.0);
+        // Those of a chord make room for each other.
+        notes.sort_by_key(|at| (at.sync, string(at)));
+        if !higher {
+            notes.reverse();
+        }
+        self.change_notes(&notes, |score, at| {
+            let (string, ..) = tab::played(score, at).ok_or(EditError::NoFret)?;
+            let to = if higher {
+                string.checked_sub(1)
+            } else {
+                Some(string + 1)
+            };
+            tab::move_to_string(score, at, to.ok_or(EditError::NoFret)?)
+        })
+    }
+
+    /// Whether all that is selected is notes of tablature, so that digits are for their frets
+    pub fn takes_frets(&self) -> bool {
+        let notes = self.on_tab().len();
+        self.mode() == 0 && notes > 0 && notes == self.selected.len()
+    }
+
+    /// A digit was typed: notes of tablature that are selected go to that fret. `soon` after
+    /// another it is the second digit. Returns `None` if the key is for something else.
+    pub fn type_fret(&mut self, digit: u8, soon: bool) -> Option<Result<Done, PasteProblem>> {
+        if !self.takes_frets() {
+            return None;
+        }
+        let notes = self.on_tab();
+        self.doing("Set Fret");
+        let before = self.typed_fret.take().filter(|t| soon && t.0 == notes);
+        let both = before.map(|t| 10 * t.1 + digit).filter(|fret| *fret <= 24);
+        let fret = both.unwrap_or(digit);
+        let done = self.change_notes(&notes, |score, at| {
+            let (string, ..) = tab::played(score, at).ok_or(EditError::NoFret)?;
+            tab::set_place(score, at, Place { string, fret })
+        });
+        if done.is_ok() {
+            self.typed_fret = Some((notes, fret));
+        }
+        Some(done)
+    }
+
+    /// Enter a note on the string that was clicked on, if it is on tablature.
+    pub(super) fn click_string(
+        &mut self,
+        click: &NoteClick,
+    ) -> Option<Result<Option<usize>, String>> {
+        let op = place::note_entry(self.score(), click)?;
+        let staffn = place::clicked_staff(self.score(), click.down)?;
+        if click.rest || !is_tab(self.score(), staffn) {
+            return None;
+        }
+        let entered = self.session.change(|score| tab::enter(score, op));
+        Some(entered.map_err(|e| self.alert(e)).map(|new| {
+            self.selected = new.into_iter().map(Selected::Note).collect();
+            self.changed(click.down.page);
+            Some(click.down.page)
+        }))
+    }
+
+    /// Drag a note to another string, if it is on tablature. `half_ln` is where to.
+    pub(super) fn drag_string(
+        &mut self,
+        note: NoteRef,
+        half_ln: i16,
+        page: usize,
+    ) -> Result<Option<usize>, String> {
+        let string = (half_ln / 2 + 1) as u8;
+        self.selected = vec![Selected::Note(note)];
+        let moved = self
+            .session
+            .change(|score| tab::move_to_string(score, note, string));
+        moved.map_err(|e| self.alert(e))?;
+        self.changed(page);
+        Ok(Some(page))
+    }
+
+    // ── Ornaments ───────────────────────────────────────────────
+
+    pub(super) fn ornament_form(&self) -> Option<Form> {
+        let first = *self.pitched().first()?;
+        let first = crate::edit::note_at(self.score(), first).ok()?.first_mod;
+        let mods = self.score().modnrs.get(&first).into_iter().flatten();
+        let ours = |code: u8| ORNAMENTS.iter().position(|o| o.0 == code);
+        let now = mods.filter_map(|m| Some((ours(m.mod_code)?, m))).next();
+        let data = |of: &[u8], usual: i8| match now {
+            Some((_, m)) if of.contains(&m.mod_code) && m.data > 0 => m.data,
+            _ => usual,
+        };
+        let names = ["None"].into_iter().chain(ORNAMENTS.map(|o| o.1));
+        let lengths = ["Short", "Medium", "Long"].map(String::from).to_vec();
+        let bends = (1..=BENDS).map(bend_label).collect();
+        Some(
+            Form::new("Ornament")
+                .menu(
+                    "Ornament",
+                    names.map(String::from).collect(),
+                    now.map_or(1, |n| n.0 + 1),
+                )
+                .menu(
+                    "Length of a fall or doit",
+                    lengths,
+                    data(&[MOD_FALL, MOD_DOIT], 0).clamp(0, 2) as usize,
+                )
+                .menu(
+                    "Bend up by, in whole steps",
+                    bends,
+                    data(&[MOD_BEND], 4).clamp(1, BENDS) as usize - 1,
+                )
+                .number(
+                    "Length of a wavy line",
+                    data(&[MOD_WAVY], USUAL_WAVY) as i32,
+                    1,
+                    i8::MAX as i32,
+                )
+                .after("half-spaces"),
+        )
+    }
+
+    pub(super) fn set_ornament(&mut self, mut asked: Answers) -> Result<Done, PasteProblem> {
+        let choice = asked.choice().checked_sub(1);
+        let (length, bend, wavy) = (asked.choice(), asked.choice(), asked.number());
+        let new = choice.and_then(|i| ORNAMENTS.get(i)).map(|o| {
+            let data = match o.0 {
+                MOD_FALL | MOD_DOIT => length as i8,
+                MOD_BEND => bend as i8 + 1,
+                MOD_WAVY => wavy as i8,
+                _ => 0,
+            };
+            (o.0, data)
+        });
+        let notes = self.pitched();
+        self.change_notes(&notes, |score, at| {
+            let first = crate::edit::note_at(score, at)?.first_mod;
+            let mods = score.modnrs.get(&first).into_iter().flatten().enumerate();
+            let ours = mods.filter(|(_, m)| ORNAMENTS.iter().any(|o| o.0 == m.mod_code));
+            let ours: Vec<usize> = ours.map(|(i, _)| i).collect();
+            for i in ours.into_iter().rev() {
+                marks::remove_modifier(score, at, i)?;
+            }
+            match new {
+                Some((code, data)) => marks::add_with_data(score, at, code, data),
+                None => Ok(()),
+            }
+        })
+    }
+}
+
+/// Make the notes of a staff silent.
+pub(crate) fn silence(score: &mut InterpretedScore, staffn: i8) {
+    let syncs = score.walk().filter(|o| matches!(o.data, ObjData::Sync(_)));
+    let syncs: Vec<_> = syncs.map(|o| o.index).collect();
+    for sync in syncs {
+        for n in notes_mut(score, sync).into_iter().flatten() {
+            if n.header.staffn == staffn {
+                n.on_velocity = 0;
+            }
+        }
+    }
+}

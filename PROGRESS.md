@@ -266,8 +266,11 @@ steps are the cheapest, and the most use while composing.
       the files (from its source: not tried)
    - [x] Tunings of any number of strings, a capo, strings for chords, and drawing: clef, frets, room
          between the lines. `make_tab` (`src/edit/tab.rs`) turns a staff into one
-   - [ ] A command for it, and one that makes such a staff from one of notation. Clicking strings,
-         typing frets, moving notes to other strings
+   - [x] The Tab menu, after those of OG (`src/edit/editor/tab.rs`): make a staff tablature or
+         notation, add tablature below a staff with its music, which is silent, fret, string and pedals,
+         next string, ornaments. Note tools enter notes on the string clicked on, dragging moves them
+         to another, and digits typed are the fret of what is selected
+   - [ ] What is added to one staff goes to its tablature too. Now it is a copy
    - [ ] MusicXML: strings, frets and tunings. Import takes the clef for a tenor one now
    - [x] Rhythm, from the durations of the notes: stems, flags, beams, dots, rests, tuplets, and
          frets in parentheses for ties. The tuning says if it is below or above; if the staff has two
@@ -281,7 +284,8 @@ steps are the cheapest, and the most use while composing.
 - [ ] Ornaments that OG doesn't have, on notation and tablature (`src/ornaments.rs`): modifiers with
       new codes, which OG says are illegal when it draws them
    - [x] Falls and doits of three lengths, scoops, plops, bends, wavy lines, in MusicXML too
-   - [ ] Tools for them in the palette. Room for those before notes and after them
+   - [x] A dialog for them, in the Tab menu
+   - [ ] Tools for them in the palette, which is a picture of OG's. Room for those before notes and after them
    - [ ] Wavy lines and slides from note to note. Bends that are let go, and before the note
    - [ ] Playing them
 - [ ] Nested tuplets, a tuplet inside another

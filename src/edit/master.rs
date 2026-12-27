@@ -837,6 +837,23 @@ impl Master {
         self.moved();
     }
 
+    /// Undo `set_tab_lines`.
+    pub(super) fn set_notation_lines(&mut self, staffn: i8) {
+        let height = self.staff_height();
+        let grows = height - self.height_of(staffn);
+        for s in self.score.staffs.values_mut().flatten() {
+            if s.staffn == staffn {
+                (s.staff_lines, s.show_lines, s.show_ledgers) = (5, ALL_LINES, 1);
+                s.staff_height = height as Ddist;
+            }
+        }
+        for top in self.tops.iter_mut().skip(staffn as usize) {
+            *top += grows;
+        }
+        self.height += grows;
+        self.moved();
+    }
+
     /// `config.titleMargin`
     pub fn set_first_margin(&mut self, points: i32) {
         self.first_margin = Some(points);

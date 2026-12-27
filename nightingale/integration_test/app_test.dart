@@ -1111,6 +1111,37 @@ void main() {
     await t.picture('small');
   });
 
+  testWidgets('tablature is made, clicked on and typed', (t) async {
+    await t.start();
+    final at = await t.fourNotes();
+    // Make Staff Tablature, as the dialog has it
+    var last = t.page.image;
+    expect(await t.give(2701), isTrue);
+    await t.until(() => t.page.image != last, 'tablature');
+
+    // A note on a string, which is selected then
+    await t.type(LogicalKeyboardKey.keyQ, 'q');
+    await t.click(at + const Offset(180, 0));
+    await t.until(() => t.page.selection.isNotEmpty, 'a note');
+    expect(await t.read(Command.undo), 'Undo Insert');
+    last = t.page.image;
+    await t.type(LogicalKeyboardKey.digit1, '1');
+    await t.type(LogicalKeyboardKey.digit2, '2');
+    await t.until(() => t.page.image != last, 'a fret');
+    expect(await t.read(Command.undo), 'Undo Set Fret');
+    await t.picture('tablature');
+
+    // Fret and String, and an ornament
+    for (final code in [2705, 2709]) {
+      last = t.page.image;
+      expect(await t.give(code), isTrue);
+      if (code == 2709) {
+        await t.until(() => t.page.image != last, 'an ornament');
+      }
+    }
+    await t.picture('tablature-ornament');
+  });
+
   testWidgets('samples take each other’s place', (t) async {
     await t.start();
     final first = t.front;

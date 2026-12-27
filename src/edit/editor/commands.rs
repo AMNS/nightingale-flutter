@@ -4,6 +4,7 @@ use super::drag::code::OPEN_SYMBOL;
 use super::format::code as format;
 use super::master::code as master;
 use super::preferences::code as preferences;
+use super::tab::code as tab;
 use super::take::code as take;
 use super::windows::{self, Window};
 use super::{truncated_note, Caret, Done, EditError, Editor, PasteProblem};
@@ -220,7 +221,7 @@ impl Editor {
             ),
         ];
         let is_score = self.window().is_none();
-        let all = all.into_iter();
+        let all = all.into_iter().chain(self.tab_commands());
         all.filter(|c| c.1 && (is_score || !windows::is_for_scores(c.0)))
             .map(|c| c.0)
             .collect()
@@ -240,6 +241,9 @@ impl Editor {
             take::MERGE_TRANSCRIBE => Some(self.transcribe_form()),
             take::METRONOME => Some(self.metronome_form()),
             OPEN_SYMBOL => self.symbol_form(),
+            tab::MAKE | tab::ADD => Some(self.tab_form(code)),
+            tab::FRET => self.fret_form(),
+            tab::ORNAMENT => self.ornament_form(),
             code::PATCH => Some(self.patch_form()),
             preferences::MODIFIERS => Some(self.modifiers_form()),
             code::DOUBLE => self.double_form(),
@@ -298,6 +302,10 @@ impl Editor {
             take::MERGE_TRANSCRIBE => self.merge_take(asked),
             take::METRONOME => self.set_metronome(asked),
             OPEN_SYMBOL => self.set_symbol(asked),
+            tab::MAKE => self.make_tab(asked),
+            tab::ADD => self.add_tab(asked),
+            tab::FRET => self.set_fret(asked),
+            tab::ORNAMENT => self.set_ornament(asked),
             code::PATCH => self.set_patch(asked.number()),
             preferences::MODIFIERS => self.set_modifiers(asked),
             code::ADD_SYSTEM => self.add_system(Some(match asked.choice() {
@@ -408,6 +416,9 @@ impl Editor {
                 self.check_range();
                 Ok(Done::default())
             }
+            tab::UNMAKE => self.unmake_tab(),
+            tab::HIGHER => self.move_strings(true),
+            tab::LOWER => self.move_strings(false),
             code::REMOVE_MODIFIERS => self.remove_modifiers(),
             code::FLIP_DIRECTION => self.flip_direction(),
             code::TRANSPOSED_SCORE => self.toggle_transposed(),
@@ -1185,6 +1196,8 @@ mod tests {
                 code::FILL_EMPTY,
                 code::PART_MIDI,
                 code::TRANSPOSE_KEY,
+                tab::MAKE,
+                tab::ADD,
             ];
             whole.contains(&c) || matches!(c / 100, 7 | 8)
         };

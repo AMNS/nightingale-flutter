@@ -258,6 +258,7 @@ class ScoreEditorState extends State<ScoreEditor>
     canBeam: false,
     hasBeamed: false,
     hasTupled: false,
+    takesFrets: false,
     hasOctaveSigns: false,
     canUndo: false,
     canRedo: false,
@@ -1427,11 +1428,30 @@ class ScoreEditorState extends State<ScoreEditor>
     }
     final character = _typed(event);
     if (character == null || character.isEmpty) return KeyEventResult.ignored;
+    if (_state.takesFrets && character.length == 1) {
+      final digit = int.tryParse(character);
+      if (digit != null) {
+        _typeFret(digit);
+        return KeyEventResult.handled;
+      }
+    }
     final code = toolCodeForKey(character: character);
     final ready = _tools.any((t) => t.code == code && t.ready);
     if (!ready) return KeyEventResult.ignored;
     _pickTool(code);
     return KeyEventResult.handled;
+  }
+
+  /// When the last digit of a fret was typed
+  DateTime? _digitAt;
+
+  /// Two digits soon after each other are one fret.
+  void _typeFret(int digit) {
+    final now = DateTime.now();
+    final last = _digitAt;
+    final soon = last != null && now.difference(last).inMilliseconds < 1000;
+    _digitAt = now;
+    unawaited(_askThen((_) => editorTypeFret(digit: digit, soon: soon)));
   }
 
   // ── Flow In Text ──────────────────────────────────────────

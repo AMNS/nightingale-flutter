@@ -36,6 +36,27 @@ pub const MOD_CHANGE: u8 = 65;
 /// As many as guitars have, without a capo
 const HIGHEST_FRET: i16 = 24;
 const WORD: &str = "TAB";
+
+/// What the dialog has to choose from
+pub const TUNINGS: [(&str, &str); 11] = [
+    ("Guitar", "TAB E2 A2 D3 G3 B3 E4"),
+    ("Guitar, drop D", "TAB D2 A2 D3 G3 B3 E4"),
+    ("Guitar, 7 strings", "TAB B1 E2 A2 D3 G3 B3 E4"),
+    ("Bass", "TAB E1 A1 D2 G2"),
+    ("Bass, 5 strings", "TAB B0 E1 A1 D2 G2"),
+    ("Ukulele", "TAB G4 C4 E4 A4"),
+    ("Banjo", "TAB G4 D3 G3 B3 D4"),
+    ("Mandolin", "TAB G3 D4 A4 E5"),
+    ("Renaissance lute", "TAB G2 C3 F3 A3 D4 G4"),
+    (
+        "Pedal steel guitar, E9",
+        "TAB B2 D3 E3 F#3 G#3 B3 E4 G#4 D#4 F#4 A=5+2,10+2 B=3+1,6+1 C=4+2,5+2 E=4-1,8-1 F=4+1,8+1",
+    ),
+    (
+        "Pedal steel guitar, C6",
+        "TAB C2 F2 A2 C3 E3 G3 A3 C4 E4 G4",
+    ),
+];
 const NAMES: [&str; 12] = [
     "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B",
 ];
@@ -156,6 +177,23 @@ impl Tuning {
         }
     }
 
+    pub fn capo(&self) -> u8 {
+        self.capo
+    }
+
+    pub fn set_capo(&mut self, fret: u8) {
+        self.capo = fret.min(HIGHEST_FRET as u8 - 1);
+    }
+
+    /// The same without what isn't about the instrument: capo and rhythm
+    pub fn of_strings(&self) -> Self {
+        Self {
+            capo: 0,
+            rhythm: Rhythm::Hidden,
+            ..self.clone()
+        }
+    }
+
     pub fn strings(&self) -> usize {
         self.strings.len()
     }
@@ -186,6 +224,16 @@ impl Tuning {
         format!("{}{}", place.fret, names.collect::<String>())
     }
 
+    /// The string that a note of a sync is shown on
+    pub fn string_of(&self, score: &InterpretedScore, note: &ANote, notes: &[ANote]) -> u8 {
+        let here = |n: &&ANote| n.header.staffn == note.header.staffn && !n.rest;
+        let all: Vec<_> = notes.iter().filter(here).collect();
+        let asked: Vec<_> = all.iter().map(|n| Asked::of(score, n)).collect();
+        let at = all.iter().position(|n| std::ptr::eq(*n, note));
+        let place = at.and_then(|i| self.places(&asked)[i]);
+        place.map_or_else(|| self.nearest(&Asked::of(score, note)), |p| p.string)
+    }
+
     /// The string with the nearest pitch
     pub fn nearest(&self, note: &Asked) -> u8 {
         let off = |s: &u8| {
@@ -193,6 +241,13 @@ impl Tuning {
                 .map(|o| (o - note.pitch as i16).abs())
         };
         (1..=self.strings() as u8).min_by_key(off).unwrap_or(1)
+    }
+
+    /// What a string sounds like at a fret, if that can be
+    pub fn pitch(&self, place: Place, changes: &[u8]) -> Option<u8> {
+        let pitch = self.open(place.string, changes)? + place.fret as i16;
+        let pitch = u8::try_from(pitch).ok().filter(|p| *p < 128)?;
+        self.fret(place.string, pitch, changes).map(|_| pitch)
     }
 
     /// The fret where a string sounds like this, if it has one
@@ -359,8 +414,21 @@ pub(crate) fn tuning_of(score: &InterpretedScore, obj: &InterpretedObject) -> Op
     Some((g.ext_header.staffn, Tuning::parse(text).ok()?))
 }
 
+pub fn is_tab(score: &InterpretedScore, staffn: i8) -> bool {
+    tab_staves(score).iter().any(|t| t.0 == staffn)
+}
+
+pub fn tuning_on(score: &InterpretedScore, staffn: i8) -> Option<Tuning> {
+    let all = tab_staves(score).into_iter();
+    all.filter(|t| t.0 == staffn).map(|t| t.1).next()
+}
+
 /// The staves of tablature, with their tunings
 pub fn tab_staves(score: &InterpretedScore) -> Vec<(i8, Tuning)> {
+    // Most scores have none, and this is asked for often.
+    if !score.graphic_strings.values().any(|t| t.starts_with(WORD)) {
+        return Vec::new();
+    }
     score.walk().filter_map(|o| tuning_of(score, o)).collect()
 }
 
@@ -446,6 +514,13 @@ mod tests {
         assert_eq!(capo.fret(1, 67, &[]), Some(1));
         assert_eq!(capo.fret(1, 88, &[]), Some(22));
         assert_eq!(capo.fret(1, 89, &[]), None);
+    }
+
+    #[test]
+    fn the_choices_are_tunings() {
+        for (name, text) in TUNINGS {
+            assert_eq!(tuning(text).to_string(), text, "{name}");
+        }
     }
 
     /// Any number of strings, and the best way is the best of all.

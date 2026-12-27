@@ -246,6 +246,10 @@ pub enum EditOp {
 /// Why an edit could not be applied. The score is left unchanged.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum EditError {
+    /// On tablature, a string doesn't have that note or fret.
+    NoFret,
+    /// There is another note of the chord on that string.
+    StringTaken,
     /// The link is not a Sync object.
     NotASync(Link),
     /// The sync has no note at that index.

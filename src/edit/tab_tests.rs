@@ -2,12 +2,13 @@
 
 use super::clipboard_tests::faults;
 use super::editor::Editor;
+use super::master_tests::{arrow, at, mouse};
 use super::record_tests::four_notes;
 use super::tab::{make_tab, set_changes, set_string};
 use super::NoteRef;
 use crate::basic_types::Link;
 use crate::draw::draw_high_level::render_score;
-use crate::ngl::interpret::{InterpretedScore, ObjData};
+use crate::ngl::interpret::{InterpretedObject, InterpretedScore, ObjData};
 use crate::render::{CommandRenderer, MusicGlyph, RenderCommand};
 use crate::tablature::{tab_staves, Asked, Tuning};
 
@@ -228,4 +229,340 @@ fn pedals_are_written_and_saved() {
     }
     assert_eq!(shown(&score), ["7", "9", "11", "12"]);
     assert!(score.modnrs.is_empty());
+}
+
+// ── Commands ────────────────────────────────────────────────────
+
+/// A guitar score, with the staff of its tablature
+fn guitar() -> (Editor, i8) {
+    let xml = include_bytes!("../../tests/musicxml_examples/guitar.musicxml");
+    let e = Editor::open_musicxml(xml).unwrap().0;
+    let score = make_tab(e.score(), 2, &Tuning::parse(GUITAR).unwrap()).unwrap();
+    (Editor::of(score), 2)
+}
+
+fn submit(e: &mut Editor, code: i32, answers: &[&str]) -> Result<super::editor::Done, String> {
+    assert!(e.commands().contains(&code), "{code}");
+    let answers: Vec<String> = answers.iter().map(|a| a.to_string()).collect();
+    let form = e.form(code).unwrap();
+    assert_eq!(form.answers().len(), answers.len());
+    let done = e.submit(code, &answers);
+    done.map_err(|e| format!("{e:?}"))
+}
+
+/// Where the notes of the first syncs on a staff are shown, from the first on
+fn on_staff(e: &Editor, staffn: i8) -> Vec<(NoteRef, super::place::PageRect)> {
+    let all = super::select::items(e.score(), None).into_iter();
+    let all = all.filter(|i| i.staffn == staffn);
+    all.filter_map(|i| match i.what {
+        super::select::Selected::Note(n) => Some((n, i.rect)),
+        _ => None,
+    })
+    .collect()
+}
+
+fn click_on(e: &mut Editor, rect: super::place::PageRect) {
+    let on = at(
+        (rect.left + rect.right) / 2.0,
+        (rect.top + rect.bottom) / 2.0,
+    );
+    e.click(arrow(), mouse(on, on)).unwrap();
+}
+
+/// Notes are where their frets are drawn, and can be clicked on there.
+#[test]
+fn frets_can_be_clicked_on() {
+    let (mut e, staffn) = guitar();
+    let notes = on_staff(&e, staffn);
+    let shown = texts(e.score());
+    // Without the note that is tied
+    assert_eq!(
+        notes.iter().filter(|n| !is_rest(&e, n.0)).count(),
+        shown.len() + 1
+    );
+    for (y, _) in &shown {
+        let there = |r: &super::place::PageRect| r.top < y - 1.0 && r.bottom > y - 4.0;
+        assert!(notes.iter().any(|n| there(&n.1)), "{y}");
+    }
+    for (note, rect) in notes {
+        if !is_rest(&e, note) {
+            click_on(&mut e, rect);
+            assert_eq!(e.what_is_selected(), [super::select::Selected::Note(note)]);
+        }
+    }
+}
+
+fn is_rest(e: &Editor, at: NoteRef) -> bool {
+    super::note_at(e.score(), at).unwrap().rest
+}
+
+#[test]
+fn frets_are_typed() {
+    let (mut e, staffn) = guitar();
+    let (note, rect) = on_staff(&e, staffn)[0];
+    assert!(e.type_fret(1, false).is_none());
+    click_on(&mut e, rect);
+    // C3 on the 5th string
+    let now = |e: &Editor| {
+        let (string, fret, _) = super::tab::played(e.score(), note).unwrap();
+        (
+            string,
+            fret.unwrap(),
+            super::note_at(e.score(), note).unwrap().note_num,
+        )
+    };
+    let (_, _, old) = now(&e);
+    assert_eq!(now(&e), (5, 3, old));
+    e.type_fret(1, false).unwrap().unwrap();
+    assert_eq!(now(&e), (5, 1, old - 2));
+    e.type_fret(2, true).unwrap().unwrap();
+    assert_eq!(now(&e), (5, 12, old + 9));
+    // There is no fret 122, and later digits are others.
+    e.type_fret(2, true).unwrap().unwrap();
+    assert_eq!(now(&e), (5, 2, old - 1));
+    e.type_fret(1, false).unwrap().unwrap();
+    assert_eq!(now(&e), (5, 1, old - 2));
+    assert!(faults(e.score()).is_empty());
+    for _ in 0..4 {
+        e.undo();
+    }
+    assert_eq!(now(&e), (5, 3, old));
+    // Notes on other staves have other uses for digits.
+    let (_, rect) = on_staff(&e, 1)[0];
+    click_on(&mut e, rect);
+    assert!(e.type_fret(1, false).is_none());
+}
+
+#[test]
+fn notes_are_entered_on_strings() {
+    let (mut e, staffn) = guitar();
+    let notes = on_staff(&e, staffn);
+    let quarter = crate::ui::tools::tool_for_code(b'q').unwrap();
+    // At the first note, which is on the 5th string, on each of the others
+    let (first, rect) = notes[0];
+    let space = rect.bottom - rect.top;
+    let y = |string: i32| (rect.top + rect.bottom) / 2.0 + (string - 5) as f32 * space;
+    let x = (rect.left + rect.right) / 2.0;
+    for (string, open) in [(1, 64), (2, 59), (3, 55), (4, 50), (6, 40)] {
+        let mut e = Editor::of(e.score().clone());
+        let on = at(x, y(string) + 0.3 * space);
+        e.click(quarter, mouse(on, on)).unwrap();
+        let [super::select::Selected::Note(new)] = *e.what_is_selected() else {
+            panic!("{:?}", e.what_is_selected());
+        };
+        assert_eq!(new.sync, first.sync);
+        let (there, fret, _) = super::tab::played(e.score(), new).unwrap();
+        assert_eq!((there as i32, fret), (string, Some(0)));
+        let n = super::note_at(e.score(), new).unwrap();
+        assert_eq!(crate::midi::performance::sounding_key(e.score(), n), open);
+        assert!(faults(e.score()).is_empty());
+    }
+    // The 5th is taken.
+    let on = at(x, y(5));
+    let alert = e.click(quarter, mouse(on, on)).unwrap_err();
+    assert!(alert.contains("another note"), "{alert}");
+}
+
+#[test]
+fn notes_go_to_other_strings() {
+    let (mut e, staffn) = guitar();
+    let (note, rect) = on_staff(&e, staffn)[1];
+    click_on(&mut e, rect);
+    let now = |e: &Editor| {
+        let (string, fret, _) = super::tab::played(e.score(), note).unwrap();
+        (
+            string,
+            fret,
+            super::note_at(e.score(), note).unwrap().note_num,
+        )
+    };
+    // G3 on the open 3rd string
+    let (string, fret, pitch) = now(&e);
+    assert_eq!((string, fret), (3, Some(0)));
+    e.command(2707, false).unwrap();
+    assert_eq!(now(&e), (4, Some(5), pitch));
+    e.command(2707, false).unwrap();
+    assert_eq!(now(&e), (5, Some(10), pitch));
+    e.command(2706, false).unwrap();
+    assert_eq!(now(&e), (4, Some(5), pitch));
+    // By dragging, back to the 3rd, and not to the 2nd, which is too high
+    let drag = crate::ui::tools::tool_for_code(b'j').unwrap();
+    let rect = on_staff(&e, staffn)
+        .into_iter()
+        .find(|n| n.0 == note)
+        .unwrap()
+        .1;
+    let space = rect.bottom - rect.top;
+    let from = at(rect.left + 1.0, (rect.top + rect.bottom) / 2.0);
+    let to = |up: f32| at(from.x, from.y - up * space);
+    let mut m = mouse(from, to(2.0));
+    m.pitch_y = to(2.0).y;
+    assert!(e.click(drag, m).is_err());
+    m = mouse(from, to(1.0));
+    m.pitch_y = to(1.0).y;
+    e.click(drag, m).unwrap();
+    assert_eq!(now(&e), (3, Some(0), pitch));
+    assert!(e.command(2706, false).is_err());
+    assert_eq!(now(&e), (3, Some(0), pitch));
+}
+
+#[test]
+fn fret_string_and_pedals_are_asked_for() {
+    let xml = include_bytes!("../../tests/musicxml_examples/guitar.musicxml");
+    let mut e = Editor::open_musicxml(xml).unwrap().0;
+    let steel = crate::tablature::TUNINGS
+        .iter()
+        .position(|t| t.0.contains("E9"))
+        .unwrap()
+        .to_string();
+    submit(&mut e, 2701, &["2", &steel, "", "0", "1"]).unwrap();
+    let tuning = tab_staves(e.score())[0].1.clone();
+    assert_eq!((tuning.strings(), tuning.changes.len()), (10, 5));
+    assert_eq!(tuning.rhythm, crate::tablature::Rhythm::Below);
+    let (note, rect) = on_staff(&e, 2)[1];
+    click_on(&mut e, rect);
+    // Pedal A down at the 5th string's 3rd fret
+    submit(&mut e, 2705, &["5", "3", "1", "0", "0", "0", "0"]).unwrap();
+    let (string, fret, down) = super::tab::played(e.score(), note).unwrap();
+    assert_eq!((string, fret, &down[..]), (5, Some(3), &[1][..]));
+    let n = super::note_at(e.score(), note).unwrap();
+    assert_eq!(
+        crate::midi::performance::sounding_key(e.score(), n),
+        59 + 3 + 2
+    );
+    assert_eq!(e.form(2705).unwrap().answers()[..3], ["5", "3", "1"]);
+}
+
+#[test]
+fn staves_are_made_tablature_and_back() {
+    let xml = include_bytes!("../../tests/musicxml_examples/guitar.musicxml");
+    let mut e = Editor::open_musicxml(xml).unwrap().0;
+    let before = drawn(e.score()).len();
+    let other = crate::tablature::TUNINGS.len().to_string();
+    assert!(submit(&mut e, 2701, &["1", &other, "E2 X", "0", "0"]).is_err());
+    assert!(submit(&mut e, 2701, &["1", &other, "", "0", "0"]).is_err());
+    submit(&mut e, 2701, &["1", &other, "E1 A1 D2 G2 C3 F3", "2", "2"]).unwrap();
+    let text = tab_staves(e.score())[0].1.to_string();
+    assert_eq!(text, "TAB E1 A1 D2 G2 C3 F3 capo 2 rhythm above");
+    // The dialog starts with what there is.
+    let answers = e.form(2701).unwrap().answers();
+    assert_eq!(answers, ["1", &other, "E1 A1 D2 G2 C3 F3", "2", "2"]);
+    assert!(!e.commands().contains(&2703));
+    e.command(2702, false).unwrap();
+    assert!(tab_staves(e.score()).is_empty());
+    assert_eq!(drawn(e.score()).len(), before);
+    assert!(faults(e.score()).is_empty());
+}
+
+/// The new staff has the same music, is silent, and leaves the other as it was.
+#[test]
+fn tablature_is_added_below() {
+    let xml = include_bytes!("../../tests/musicxml_examples/guitar.musicxml");
+    let two = Editor::open_musicxml(xml).unwrap().0;
+    let kinds = include_bytes!("../../tests/tab_examples/rhythm.musicxml");
+    let one = Editor::open_musicxml(kinds).unwrap().0;
+    for (mut e, staffn, new) in [(two, 1, 3), (one, 1, 2)] {
+        let played = |e: &Editor| {
+            let p = e.perform(super::editor::PlayWhat::Entire);
+            p.notes.len()
+        };
+        let before = (on_staff(&e, staffn).len(), played(&e));
+        submit(&mut e, 2703, &[&staffn.to_string(), "0", "", "0", "0"]).unwrap();
+        assert_eq!(tab_staves(e.score())[0].0, new);
+        assert_eq!((on_staff(&e, staffn).len(), played(&e)), before);
+        assert_eq!(on_staff(&e, new).len(), before.0);
+        let pitches = |e: &Editor, staffn| -> Vec<u8> {
+            let all = on_staff(e, staffn).into_iter();
+            all.map(|n| super::note_at(e.score(), n.0).unwrap().note_num)
+                .collect()
+        };
+        assert_eq!(pitches(&e, new), pitches(&e, staffn));
+        assert!(!frets(e.score()).contains(&"?".to_string()));
+        assert!(faults(e.score()).is_empty(), "{:?}", faults(e.score()));
+        let places = |e: &Editor| -> Vec<i16> {
+            let bars = |o: &&InterpretedObject| matches!(o.data, ObjData::Measure(_));
+            e.score().walk().filter(bars).map(|o| o.header.xd).collect()
+        };
+        let bars = places(&e);
+        e.undo();
+        assert!(tab_staves(e.score()).is_empty());
+        assert_eq!(places(&e), bars);
+    }
+}
+
+/// Upper and lower voices stay so on the new staff, with stems on both sides of it.
+#[test]
+fn voices_of_added_tablature_have_their_sides() {
+    let xml = include_bytes!("../../tests/tab_examples/two_voices.musicxml");
+    let mut e = Editor::open_musicxml(xml).unwrap().0;
+    let stems_before = stems(e.score()).len();
+    submit(&mut e, 2703, &["1", "0", "", "0", "1"]).unwrap();
+    let of = |s: &InterpretedScore| {
+        let voices = on_staff(&e, 2).into_iter();
+        let voices = voices.map(|n| super::note_at(s, n.0).unwrap().voice);
+        let voices: std::collections::BTreeSet<i8> = voices.collect();
+        voices
+            .into_iter()
+            .map(|v| super::notes::voice_role(s, v, 2))
+            .collect::<Vec<_>>()
+    };
+    use crate::objects::VoiceRole::{Lower, Upper};
+    let mut roles = of(e.score());
+    roles.sort_by_key(|r| *r == Lower);
+    assert_eq!(roles, [Upper, Lower]);
+    assert!(stems(e.score()).len() > stems_before);
+}
+
+#[test]
+fn ornaments_are_asked_for() {
+    let (mut e, _) = guitar();
+    let (note, rect) = on_staff(&e, 1)[2];
+    click_on(&mut e, rect);
+    let mods = |e: &Editor| -> Vec<(u8, i8)> {
+        let first = super::note_at(e.score(), note).unwrap().first_mod;
+        let mods = e.score().modnrs.get(&first).into_iter().flatten();
+        mods.map(|m| (m.mod_code, m.data)).collect()
+    };
+    for (choice, expected) in [
+        (1, (66, 2)),
+        (2, (67, 2)),
+        (3, (68, 0)),
+        (5, (70, 6)),
+        (6, (71, 9)),
+    ] {
+        submit(&mut e, 2709, &[&choice.to_string(), "2", "5", "9"]).unwrap();
+        // It takes the place of the one before, and the dialog knows it.
+        assert_eq!(mods(&e), [expected]);
+        assert_eq!(e.form(2709).unwrap().answers()[0], choice.to_string());
+        assert!(faults(e.score()).is_empty());
+    }
+    submit(&mut e, 2709, &["0", "0", "0", "6"]).unwrap();
+    assert!(mods(&e).is_empty());
+}
+
+/// A score with a note of tablature selected, and whether that is so
+pub(super) fn with_a_fret_selected() -> (Editor, bool) {
+    let (mut e, staffn) = guitar();
+    let (_, rect) = on_staff(&e, staffn)[0];
+    click_on(&mut e, rect);
+    let takes = e.takes_frets();
+    (e, takes)
+}
+
+/// Notes stay at their lines and spaces, whatever the distance between those.
+#[test]
+fn heights_fit_the_lines() {
+    let xml = include_bytes!("../../tests/musicxml_examples/all_kinds.musicxml");
+    let e = Editor::open_musicxml(xml).unwrap().0;
+    let old = e.score();
+    let there = tab(old, GUITAR);
+    let back = super::tab::make_notation(&there, 1).unwrap();
+    for (link, notes) in &old.notes {
+        for (a, b) in notes.iter().zip(&back.notes[link]) {
+            assert_eq!(a.yd, b.yd);
+            assert!((a.ystem - b.ystem).abs() <= 1);
+        }
+    }
+    let drawn_y = |s: &InterpretedScore| drawn(s).len();
+    assert_eq!(drawn_y(&back), drawn_y(old));
 }
