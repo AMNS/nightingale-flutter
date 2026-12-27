@@ -260,6 +260,32 @@ steps are the cheapest, and the most use while composing.
    - [ ] Run a program that writes MusicXML, if the user has it: Audiveris or homr. Both have the AGPL, so
          they stay programs of their own. OG's own PDFs and ours can test it, since the notes are known
 
+### Notation we don't do yet (roughly by priority; open meter is already the default)
+- [ ] Tablature (TAB staves), with guitar tab and harmonic notation. OG has no tablature, so this is
+      new work; Dorico 6.2 added guitar tab features (source: scoringnotes.com)
+- [ ] Nested tuplets, a tuplet inside another
+- [ ] Time signatures above the staff, once per bracket, and large time signatures, per layout as
+      Dorico has them (steinberg.help, "Positions of time signatures" and "Large time signatures")
+- [ ] Beams across staves or systems, and slurs across staves: edits that need them are refused
+      (`src/edit/mod.rs`)
+- [ ] New durations for notes in tuplets (refused today, `src/edit/mod.rs`)
+- [ ] Mid-piece time signature changes in Notelist files: the importer takes the first one only
+      (`src/notelist/to_score.rs`, "not yet handled")
+- [ ] Barlines for Dal Segno, Da Capo and Segno repeats, and the double heavy barline
+      (`BAR_HEAVYDBL`, `src/edit/editor/info.rs`); `src/draw/draw_object.rs` skips the first three
+- [ ] The enclosing circle, `ENCL_CIRCLE`, which OG has behind `NOTYET`
+- [ ] Fake time signatures as system text, drawn in the music font
+- [ ] Custom lines and box notation for contemporary music (Dorico didn't have custom lines in a 2019
+      forum post; check whether that has changed)
+- [ ] Cutaway scores and proofreading, which Dorico 6 made headline features (scoringnotes.com)
+- [ ] Hairpin anchors: a crescendo over two beats, and an "end of duration" position (MuseScore 4.4)
+- [ ] Unpitched percussion notation (Dorico has been making it more flexible)
+
+Sources for these are OG's own unfinished code: its history has the code that was removed behind
+`NOTYET` in commit `efdada2` (Geoff, 2012-06-25; old slur code is in `NewSlur.cp` and
+`OhioSlurs.cp`), and 31 `NOTYET` blocks in 18 files are still in the tree. Read those before
+designing a feature from scratch.
+
 ### Later: Swift Package Manager on the Mac
 - [ ] Flutter warns that the plugin `rust_lib_nightingale` (`nightingale/rust_builder/macos`) has only a
       podspec, and will refuse that in a future version. It needs a `Package.swift`
