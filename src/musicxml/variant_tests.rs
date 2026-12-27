@@ -210,6 +210,11 @@ fn heads_accidentals_and_marks() {
         "<ornaments><turn/></ornaments>",
         "<technical><up-bow/></technical>",
         "<technical><down-bow/></technical>",
+        "<technical><bend><bend-alter>1.5</bend-alter></bend></technical>",
+        "<articulations><falloff line-length=\"long\"/></articulations>",
+        "<articulations><doit line-length=\"medium\"/></articulations>",
+        "<articulations><scoop/></articulations>",
+        "<articulations><plop/></articulations>",
         "<technical><stopped/></technical>",
         "<articulations><accent/></articulations>",
         "<articulations><tenuto/></articulations>",
@@ -229,11 +234,11 @@ fn heads_accidentals_and_marks() {
         has(&xml, &[inner.trim_end_matches("/>")]);
     }
     // These two are one sign of OG's, and neither of these is one.
-    let both = "<notations><articulations><staccato/><strong-accent/><scoop/></articulations>\
+    let both = "<notations><articulations><staccato/><strong-accent/><caesura/></articulations>\
                 <technical><fingering>12</fingering></technical></notations>";
     let xml = through(&score("", &[&note(both)]));
     has(&xml, &["<staccato", "<strong-accent"]);
-    assert!(!xml.contains("fingering") && !xml.contains("scoop"));
+    assert!(!xml.contains("fingering") && !xml.contains("caesura"));
 }
 
 #[test]

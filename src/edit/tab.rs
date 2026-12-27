@@ -92,10 +92,10 @@ fn set_data(
         marks::remove_modifier(score, at, i)?;
     }
     for &data in all {
-        marks::add_modifier(score, at, code, Some(0))?;
+        marks::add_with_data(score, at, code, data)?;
         let first = super::note_at(score, at)?.first_mod;
         if let Some(m) = score.modnrs.get_mut(&first).and_then(|m| m.last_mut()) {
-            (m.data, m.visible) = (data, false);
+            m.visible = false;
         }
     }
     Ok(())

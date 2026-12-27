@@ -26,6 +26,7 @@ use crate::midi::performance::set_transposed;
 use crate::ngl::interpret::{InterpretedScore, ObjData, TextStyle};
 use crate::notelist::parser::{Notelist, NotelistRecord};
 use crate::obj_types::{ConnectType, GraphicType, HeadShape};
+use crate::ornaments::*;
 use crate::pitch_utils::{clef_middle_c_half_ln, pitch_to_midi, qd2half_ln};
 use crate::render::text_width::text_width;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
@@ -123,7 +124,8 @@ struct Note {
     slurs: Vec<(bool, String)>,
     /// Lines to other notes: whether they start here, and their numbers
     glissandi: Vec<(bool, String)>,
-    mods: Vec<u8>,
+    /// Codes, with their data
+    mods: Vec<(u8, i8)>,
     lyrics: Vec<(i16, String)>,
     /// Whether it is a non-arpeggio
     arpeggio: Option<bool>,
@@ -1941,8 +1943,8 @@ impl Music {
         self.add_slurs(score, &refs, &mut lose);
         for (n, at) in self.notes.iter().zip(&refs) {
             let Some(at) = *at else { continue };
-            for &code in &n.mods {
-                if marks::add_modifier(score, at, code, None).is_err() {
+            for &(code, data) in &n.mods {
+                if marks::add_with_data(score, at, code, data).is_err() {
                     lose("note modifiers");
                 }
             }
@@ -2638,7 +2640,7 @@ fn read_notations(note: &mut Note, xml: &El) {
                 Some("stop") => note.tuplet_stops = true,
                 _ => {}
             },
-            "fermata" => note.mods.push(10),
+            "fermata" => note.mods.push((10, 0)),
             "arpeggiate" => note.arpeggio = Some(false),
             "non-arpeggiate" => note.arpeggio = Some(true),
             "articulations" | "ornaments" | "technical" => {
@@ -2651,17 +2653,33 @@ fn read_notations(note: &mut Note, xml: &El) {
     }
     // OG has one sign for both.
     if let (Some(a), Some(s)) = (
-        note.mods.iter().position(|m| *m == 13),
-        note.mods.iter().position(|m| *m == 14),
+        note.mods.iter().position(|m| m.0 == 13),
+        note.mods.iter().position(|m| m.0 == 14),
     ) {
         note.mods.remove(a.max(s));
         note.mods.remove(a.min(s));
-        note.mods.push(30);
+        note.mods.push((30, 0));
     }
 }
 
-fn mod_code(mark: &El) -> Option<u8> {
-    Some(match mark.name() {
+/// The code of a modifier, and its data
+fn mod_code(mark: &El) -> Option<(u8, i8)> {
+    let how_far = match mark.get("line-length") {
+        Some("medium") => 1,
+        Some("long") => 2,
+        _ => 0,
+    };
+    let code = match mark.name() {
+        "falloff" => return Some((MOD_FALL, how_far)),
+        "doit" => return Some((MOD_DOIT, how_far)),
+        "scoop" => MOD_SCOOP,
+        "plop" => MOD_PLOP,
+        "wavy-line" if mark.get("type") == Some("start") => MOD_WAVY,
+        "bend" => {
+            let alter = mark.inside().iter().find(|e| e.is("bend-alter"))?;
+            let alter = parsed::<f32>(Some(alter.text())).filter(|a| *a > 0.0)?;
+            return Some((MOD_BEND, (2.0 * alter).round() as i8));
+        }
         "trill-mark" => 11,
         "accent" => 12,
         "strong-accent" => 13,
@@ -2683,7 +2701,8 @@ fn mod_code(mark: &El) -> Option<u8> {
         }
         "fingering" => parsed::<u8>(Some(mark.text())).filter(|n| *n <= 9)?,
         _ => return None,
-    })
+    };
+    Some((code, 0))
 }
 
 /// `default-y` as half-lines below the top of the staff

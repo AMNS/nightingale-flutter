@@ -13,6 +13,7 @@ use crate::defs::{DYNAMIC_TYPE, FIRSTHAIRPIN_DYNAM};
 use crate::ngl::interpret::{InterpretedScore, ObjData};
 use crate::obj_types::{ADynamic, AModNr, ANote, Dynamic, SubObjHeader, XSTD_OFFSET};
 use crate::objects::VoiceRole;
+use crate::ornaments::MOD_WAVY;
 use crate::pitch_utils::clef_middle_c_half_ln;
 use crate::time_stamps::end_meas_search;
 use crate::utility::nflags;
@@ -249,6 +250,24 @@ pub fn add_modifier(
     Ok(())
 }
 
+/// Attach a modifier that has data, where such ones go.
+pub fn add_with_data(
+    score: &mut InterpretedScore,
+    at: NoteRef,
+    code: u8,
+    data: i8,
+) -> Result<(), EditError> {
+    add_modifier(score, at, code, None)?;
+    if data != 0 {
+        // Only slashes go to another note, and they have none.
+        let first = note_at(score, at)?.first_mod;
+        if let Some(m) = score.modnrs.get_mut(&first).and_then(|m| m.last_mut()) {
+            m.data = data;
+        }
+    }
+    Ok(())
+}
+
 /// Delete one of the modifiers of a note.
 pub fn remove_modifier(
     score: &mut InterpretedScore,
@@ -295,7 +314,7 @@ pub(super) fn main_note(score: &InterpretedScore, key: Link, voice: i8) -> Optio
 fn modifier_info(code: u8) -> (bool, bool, i16, i16) {
     match code {
         0..=9 => (false, false, 2, -2),
-        10 | 11 | 18..=20 | 31 => (false, true, 0, -2),
+        10 | 11 | 18..=20 | 31 | MOD_WAVY => (false, true, 0, -2),
         12 => (false, false, 2, -1),
         13 | 30 => (false, false, 3, -2),
         17 | 22 | 23 => (false, true, 0, -3),
@@ -312,6 +331,10 @@ pub fn modifier_level(score: &InterpretedScore, at: NoteRef, code: u8) -> i16 {
     });
     let Some(main) = main else { return 0 };
     let ctx = get_context_at(score, at.sync, main.header.staffn);
+    if crate::ornaments::is_beside_note(code) {
+        let note = note_at(score, at).map_or(main, |n| n);
+        return note.yqpit as i16 + 2 * clef_middle_c_half_ln(ctx.clef_type as u8);
+    }
     let stem_down = main.yd <= main.ystem;
     let (top, bottom) = match ctx.show_lines {
         // Only the middle line shows, or none.

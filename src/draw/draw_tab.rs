@@ -6,6 +6,7 @@
 //! and that of the lower one below, wherever the tuning says others are.
 
 use super::draw_nrgr::{draw_multibar_rest, draw_rest};
+use super::draw_ornament::{draw_ornament, At};
 use super::draw_utils::flag_glyph;
 use super::helpers::{d2r_sum, d2r_sum3, lnspace_for_staff};
 use super::view::voice_color;
@@ -257,6 +258,17 @@ pub(super) fn draw_frets(
         renderer.line_horizontal_thick(middle, up, middle, down, width + 0.3 * space);
         renderer.set_color(voice_color(score, &ctx.view, note.voice));
         renderer.text_string(middle - width / 2.0, down, &text, &font);
+        let mods = score.modnrs.get(&note.first_mod);
+        for m in mods.into_iter().flatten().filter(|m| m.visible) {
+            let at = At {
+                left: middle - width / 2.0,
+                right: middle + width / 2.0,
+                y,
+                top: ddist_to_render(staff.staff_top) - music_size(ctx) / 4.0,
+                space: music_size(ctx) / 4.0,
+            };
+            draw_ornament(m, &at, renderer);
+        }
     }
     renderer.set_color(Color::BLACK);
 }

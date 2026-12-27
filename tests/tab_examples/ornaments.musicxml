@@ -1,0 +1,52 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<score-partwise version="4.0">
+<work><work-title>Ornaments</work-title></work>
+<part-list><score-part id="P1"><part-name>Guitar</part-name></score-part></part-list>
+<part id="P1">
+<measure number="1">
+<attributes><divisions>1</divisions><key><fifths>0</fifths></key><time><beats>4</beats><beat-type>4</beat-type></time><staves>2</staves><clef number="1"><sign>G</sign><line>2</line></clef><clef number="2"><sign>G</sign><line>2</line></clef></attributes>
+<note><pitch><step>C</step><octave>4</octave></pitch><duration>1</duration><voice>1</voice><type>quarter</type><staff>1</staff><notations><articulations><falloff line-length="short"/></articulations></notations></note>
+<note><pitch><step>D</step><octave>4</octave></pitch><duration>1</duration><voice>1</voice><type>quarter</type><staff>1</staff><notations><articulations><falloff line-length="medium"/></articulations></notations></note>
+<note><pitch><step>E</step><octave>4</octave></pitch><duration>1</duration><voice>1</voice><type>quarter</type><staff>1</staff><notations><articulations><falloff line-length="long"/></articulations></notations></note>
+<note><rest/><duration>1</duration><voice>1</voice><type>quarter</type><staff>1</staff></note>
+<backup><duration>4</duration></backup>
+<note><pitch><step>C</step><octave>4</octave></pitch><duration>1</duration><voice>2</voice><type>quarter</type><staff>2</staff><notations><articulations><falloff line-length="short"/></articulations></notations></note>
+<note><pitch><step>D</step><octave>4</octave></pitch><duration>1</duration><voice>2</voice><type>quarter</type><staff>2</staff><notations><articulations><falloff line-length="medium"/></articulations></notations></note>
+<note><pitch><step>E</step><octave>4</octave></pitch><duration>1</duration><voice>2</voice><type>quarter</type><staff>2</staff><notations><articulations><falloff line-length="long"/></articulations></notations></note>
+<note><rest/><duration>1</duration><voice>2</voice><type>quarter</type><staff>2</staff></note>
+</measure>
+<measure number="2">
+<note><pitch><step>G</step><octave>4</octave></pitch><duration>1</duration><voice>1</voice><type>quarter</type><staff>1</staff><notations><articulations><doit line-length="short"/></articulations></notations></note>
+<note><pitch><step>A</step><octave>4</octave></pitch><duration>1</duration><voice>1</voice><type>quarter</type><staff>1</staff><notations><articulations><doit line-length="medium"/></articulations></notations></note>
+<note><pitch><step>B</step><octave>4</octave></pitch><duration>1</duration><voice>1</voice><type>quarter</type><staff>1</staff><notations><articulations><doit line-length="long"/></articulations></notations></note>
+<note><rest/><duration>1</duration><voice>1</voice><type>quarter</type><staff>1</staff></note>
+<backup><duration>4</duration></backup>
+<note><pitch><step>G</step><octave>4</octave></pitch><duration>1</duration><voice>2</voice><type>quarter</type><staff>2</staff><notations><articulations><doit line-length="short"/></articulations></notations></note>
+<note><pitch><step>A</step><octave>4</octave></pitch><duration>1</duration><voice>2</voice><type>quarter</type><staff>2</staff><notations><articulations><doit line-length="medium"/></articulations></notations></note>
+<note><pitch><step>B</step><octave>4</octave></pitch><duration>1</duration><voice>2</voice><type>quarter</type><staff>2</staff><notations><articulations><doit line-length="long"/></articulations></notations></note>
+<note><rest/><duration>1</duration><voice>2</voice><type>quarter</type><staff>2</staff></note>
+</measure>
+<measure number="3">
+<note><pitch><step>C</step><octave>5</octave></pitch><duration>1</duration><voice>1</voice><type>quarter</type><staff>1</staff><notations><articulations><scoop/></articulations></notations></note>
+<note><pitch><step>A</step><octave>4</octave></pitch><duration>1</duration><voice>1</voice><type>quarter</type><staff>1</staff><notations><articulations><plop/></articulations></notations></note>
+<note><pitch><step>G</step><octave>4</octave></pitch><duration>1</duration><voice>1</voice><type>quarter</type><staff>1</staff><notations><ornaments><trill-mark/><wavy-line type="start"/><wavy-line type="stop"/></ornaments></notations></note>
+<note><pitch><step>E</step><octave>4</octave></pitch><duration>1</duration><voice>1</voice><type>quarter</type><staff>1</staff><notations><ornaments><wavy-line type="start"/><wavy-line type="stop"/></ornaments></notations></note>
+<backup><duration>4</duration></backup>
+<note><pitch><step>C</step><octave>5</octave></pitch><duration>1</duration><voice>2</voice><type>quarter</type><staff>2</staff><notations><articulations><scoop/></articulations></notations></note>
+<note><pitch><step>A</step><octave>4</octave></pitch><duration>1</duration><voice>2</voice><type>quarter</type><staff>2</staff><notations><articulations><plop/></articulations></notations></note>
+<note><pitch><step>G</step><octave>4</octave></pitch><duration>1</duration><voice>2</voice><type>quarter</type><staff>2</staff><notations><ornaments><trill-mark/><wavy-line type="start"/><wavy-line type="stop"/></ornaments></notations></note>
+<note><pitch><step>E</step><octave>4</octave></pitch><duration>1</duration><voice>2</voice><type>quarter</type><staff>2</staff><notations><ornaments><wavy-line type="start"/><wavy-line type="stop"/></ornaments></notations></note>
+</measure>
+<measure number="4">
+<note><pitch><step>G</step><octave>4</octave></pitch><duration>1</duration><voice>1</voice><type>quarter</type><staff>1</staff><notations><technical><bend><bend-alter>0.5</bend-alter></bend></technical></notations></note>
+<note><pitch><step>A</step><octave>4</octave></pitch><duration>1</duration><voice>1</voice><type>quarter</type><staff>1</staff><notations><technical><bend><bend-alter>1</bend-alter></bend></technical></notations></note>
+<note><pitch><step>B</step><octave>4</octave></pitch><duration>1</duration><voice>1</voice><type>quarter</type><staff>1</staff><notations><technical><bend><bend-alter>2</bend-alter></bend></technical></notations></note>
+<note><pitch><step>D</step><octave>5</octave></pitch><duration>1</duration><voice>1</voice><type>quarter</type><staff>1</staff><notations><technical><bend><bend-alter>3</bend-alter></bend></technical></notations></note>
+<backup><duration>4</duration></backup>
+<note><pitch><step>G</step><octave>4</octave></pitch><duration>1</duration><voice>2</voice><type>quarter</type><staff>2</staff><notations><technical><bend><bend-alter>0.5</bend-alter></bend></technical></notations></note>
+<note><pitch><step>A</step><octave>4</octave></pitch><duration>1</duration><voice>2</voice><type>quarter</type><staff>2</staff><notations><technical><bend><bend-alter>1</bend-alter></bend></technical></notations></note>
+<note><pitch><step>B</step><octave>4</octave></pitch><duration>1</duration><voice>2</voice><type>quarter</type><staff>2</staff><notations><technical><bend><bend-alter>2</bend-alter></bend></technical></notations></note>
+<note><pitch><step>D</step><octave>5</octave></pitch><duration>1</duration><voice>2</voice><type>quarter</type><staff>2</staff><notations><technical><bend><bend-alter>3</bend-alter></bend></technical></notations></note>
+</measure>
+</part>
+</score-partwise>
