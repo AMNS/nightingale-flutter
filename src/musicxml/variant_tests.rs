@@ -86,7 +86,7 @@ fn clefs() {
         ("F", 3, 0, ("F", 3, 0)),
         ("F", 4, 0, ("F", 4, 0)),
         ("F", 4, -1, ("F", 4, -1)),
-        ("TAB", 5, 0, ("G", 2, -1)),
+        ("TAB", 5, 0, ("TAB", 5, 0)),
     ];
     for (sign, line, octave, (s, l, o)) in all {
         let clef = format!(
