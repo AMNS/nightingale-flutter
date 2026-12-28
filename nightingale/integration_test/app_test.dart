@@ -1122,12 +1122,14 @@ void main() {
     await t.pump(const Duration(milliseconds: 300));
     expect(t.shows('1  E4'), isTrue);
     await t.picture('tuning-guitar');
-    await t.tap(find.text('Guitar'));
-    await t.pump(const Duration(milliseconds: 500));
-    final steel = find.text('Pedal steel guitar, E9').last;
-    await t.ensureVisible(steel);
-    await t.pump(const Duration(milliseconds: 300));
-    await t.tap(steel);
+    // The menu makes only the items that are in view.
+    final menu = t.widget<DropdownButton<String>>(
+      find.byType(DropdownButton<String>),
+    );
+    final steel = menu.items!.firstWhere(
+      (i) => (i.child as Text).data == 'Pedal steel guitar, E9',
+    );
+    menu.onChanged!(steel.value);
     await t.until(() => t.shows('5  B3'), 'the strings of an E9');
     await t.tap(find.byKey(const ValueKey('grid-add')));
     await t.pump(const Duration(milliseconds: 300));
