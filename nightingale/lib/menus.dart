@@ -13,6 +13,7 @@ const _help = 'Nightingale Help…';
 const _browser = 'Nightingale in a Browser…';
 const _report = 'Report a Problem…';
 const _request = 'Request a Feature…';
+const _email = 'Email a Report…';
 
 /// Codes of the original's menu commands that do something here: 100 times the menu,
 /// plus the place in it.
@@ -22,6 +23,7 @@ abstract final class Command {
   static const browser = 103;
   static const report = 104;
   static const request = 105;
+  static const email = 106;
   static const newScore = 201;
   static const open = 202;
   static const openReadOnly = 203;
@@ -297,6 +299,11 @@ List<Widget> windowMenus(List<MenuDto> menus, Map<int, MenuCommand> commands) {
           onPressed: commands[Command.request]?.run,
           child: const Text(_request),
         ),
+        MenuItemButton(
+          key: const ValueKey('menu-${Command.email}'),
+          onPressed: commands[Command.email]?.run,
+          child: const Text(_email),
+        ),
       ],
       child: const Text('Help'),
     ),
@@ -378,6 +385,10 @@ List<PlatformMenuItem> platformMenus(
         PlatformMenuItem(
           label: _request,
           onSelected: commands[Command.request]?.run,
+        ),
+        PlatformMenuItem(
+          label: _email,
+          onSelected: commands[Command.email]?.run,
         ),
       ],
     ),
