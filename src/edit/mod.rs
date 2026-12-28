@@ -121,10 +121,12 @@ pub enum EditOp {
         l_dur: i8,
         ndots: u8,
     },
-    /// Tie or slur a note to the sync `to`, or to the next in its voice.
+    /// Tie or slur a note to the sync `to`, or to the next in its voice. With a letter it is a
+    /// slur: see `slurs::letter_slur`.
     AddSlur {
         note: NoteRef,
         to: Option<Link>,
+        letter: Option<u8>,
     },
     /// Enter a clef on a staff.
     InsertClef {
@@ -445,10 +447,15 @@ fn apply_to(score: &mut InterpretedScore, op: EditOp) -> Result<Option<NoteRef>,
         EditOp::SetNoteDuration { note, l_dur, ndots } => {
             set_note_duration(score, note, l_dur, ndots).map(|_| Some(note))
         }
-        EditOp::AddSlur { note, to } => {
+        EditOp::AddSlur { note, to, letter } => {
             let voice = note_at(score, note)?.voice;
             let to = to.or_else(|| slurs::next_in_voice(score, note.sync, voice));
-            slurs::add_slur(score, note, to.ok_or(EditError::NoSlurEnd)?).map(|_| Some(note))
+            let to = to.ok_or(EditError::NoSlurEnd)?;
+            match letter {
+                Some(letter) => slurs::letter_slur(score, note, to, letter)?,
+                None => slurs::add_slur(score, note, to)?,
+            }
+            Ok(Some(note))
         }
         EditOp::RemoveNote { note } => remove_note(score, note).map(|_| None),
         EditOp::InsertDynamic {

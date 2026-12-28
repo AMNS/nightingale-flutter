@@ -3,6 +3,7 @@
 //! Ports `symtable` (OG Headers/vars.h:177), and the parts of
 //! CFilesBoth/ToolPalette.cp that map cells and keys to tools.
 
+use crate::edit::slurs::{HAMMER, PULL};
 use crate::ornaments::*;
 use crate::prefs;
 use serde::Deserialize;
@@ -24,8 +25,8 @@ pub enum ToolKind {
     Grace(i8),
     /// Add a dot to a note, rest or chord.
     AugmentationDot,
-    /// Draw a tie or slur from one note to another.
-    Slur,
+    /// Draw a tie or slur from one note to another, or a slur with a letter from `slurs`.
+    Slur(Option<u8>),
     /// Move notes up and down.
     Drag,
     /// Enter a clef of this type, from `ClefType`.
@@ -143,7 +144,7 @@ pub const TOOLS: &[Tool] = &[
     tool(b'>', "Diminuendo hairpin", Dynamic(22)),
     tool(b'<', "Crescendo hairpin", Dynamic(23)),
     tool(b'6', "Chord slash", ToolKind::ChordSlash),
-    tool(b'`', "Slur or tie", Slur),
+    tool(b'`', "Slur or tie", Slur(None)),
     tool(b'U', "Fermata", Modifier(10)),
     tool(b'u', "Trill", Modifier(11)),
     tool(b'\'', "Accent", Modifier(12)),
@@ -189,8 +190,8 @@ pub const TOOLS: &[Tool] = &[
     tool(b'\\', "Fall", Modifier(MOD_FALL)),
     tool(b'J', "Doit", Modifier(MOD_DOIT)),
     tool(b'n', "Bend", Modifier(MOD_BEND)),
-    tool(b'(', "Hammer-on", Modifier(MOD_HAMMER)),
-    tool(b')', "Pull-off", Modifier(MOD_PULL)),
+    tool(b'(', "Hammer-on", Slur(Some(HAMMER))),
+    tool(b')', "Pull-off", Slur(Some(PULL))),
     tool(b'*', "Muted", ToolKind::Muted),
 ];
 

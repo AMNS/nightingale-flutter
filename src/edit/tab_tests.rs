@@ -809,9 +809,6 @@ fn ornaments_are_tools() {
         assert_eq!(e.form(info).unwrap().answers()[2], answer);
         click_on(&mut e, rect);
     }
-    // Hammer-ons need tablature.
-    let alert = use_tool(&mut e, b'(', rect).unwrap_err();
-    assert!(alert.contains("tablature"), "{alert}");
 }
 
 /// A score with a note of tablature selected, and whether that is so

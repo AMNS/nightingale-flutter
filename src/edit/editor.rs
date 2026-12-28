@@ -679,7 +679,7 @@ impl Editor {
             // The front end asks which, or says all that it was dragged over.
             ToolKind::Patch | ToolKind::Pan | ToolKind::Threader => return Ok(None),
             ToolKind::AugmentationDot => return self.add_dot(mouse.down),
-            ToolKind::Slur => return self.add_slur(mouse),
+            ToolKind::Slur(letter) => return self.add_slur(mouse, letter),
             ToolKind::Drag => return self.drag(mouse),
             ToolKind::Note(l_dur) => (l_dur, false, false),
             ToolKind::Rest(l_dur) => (l_dur, true, false),
@@ -887,7 +887,7 @@ impl Editor {
     }
 
     /// `InsertSlur`. A click without dragging goes to the next note in the voice.
-    fn add_slur(&mut self, mouse: MouseDrag) -> Result<Option<usize>, String> {
+    fn add_slur(&mut self, mouse: MouseDrag, letter: Option<u8>) -> Result<Option<usize>, String> {
         let Some(note) = place::slur_start(self.score(), mouse.down) else {
             return Ok(None);
         };
@@ -900,13 +900,16 @@ impl Editor {
         let voice = place::notes_of(self.score(), note.sync).get(note.index);
         let voice = voice.map_or(0, |n| n.voice);
         let last = to.or_else(|| super::slurs::next_in_voice(self.score(), note.sync, voice));
-        if last.is_some_and(|l| super::slurs::ties_carry_accidentals(self.score(), note, l)) {
+        let may_tie = letter.is_none();
+        if may_tie
+            && last.is_some_and(|l| super::slurs::ties_carry_accidentals(self.score(), note, l))
+        {
             // `ACCIDENTAL_TIE_ALRT`
             self.tie_at = Some((note, to, mouse.down.page));
             self.next = Some(commands::code::CARRY_TIE);
             return Ok(None);
         }
-        self.apply(EditOp::AddSlur { note, to }, mouse.down.page)?;
+        self.apply(EditOp::AddSlur { note, to, letter }, mouse.down.page)?;
         Ok(Some(mouse.down.page))
     }
 
@@ -923,7 +926,8 @@ impl Editor {
         let Some((note, to, page)) = self.tie_at.take() else {
             return Ok(Done::default());
         };
-        let page = self.apply(EditOp::AddSlur { note, to }, page);
+        let letter = None;
+        let page = self.apply(EditOp::AddSlur { note, to, letter }, page);
         Ok(Done {
             page: Some(page.map_err(PasteProblem::Alert)?),
             ..Done::default()
@@ -989,9 +993,6 @@ impl Editor {
         if ornaments::is_ours(code) || is_harmonic {
             if super::note_at(self.score(), note).is_ok_and(|n| n.rest) {
                 return Ok(None);
-            }
-            if ornaments::needs_tab(code) && !self.shows_on_tab(note) {
-                return Err(ornaments::ONLY_TAB.into());
             }
             let q_level = moved.map(|half_ln| 2 * half_ln);
             let page = mouse.down.page;

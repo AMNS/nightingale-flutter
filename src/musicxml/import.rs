@@ -127,6 +127,8 @@ struct Note {
     beams: Vec<String>,
     /// Whether each starts or stops, and its number
     slurs: Vec<(bool, String)>,
+    /// A hammer-on or pull-off to the next note
+    letter: Option<u8>,
     /// Lines to other notes: whether they start here, and their numbers
     glissandi: Vec<(bool, String)>,
     /// Codes, with their data
@@ -2310,6 +2312,17 @@ impl Music {
                 lose("slurs");
             }
         }
+        // They are slurs with letters here, also if the file has no slurs for them.
+        for (n, at) in self.notes.iter().zip(refs) {
+            let (Some(letter), Some(at)) = (n.letter, *at) else {
+                continue;
+            };
+            let voice = crate::edit::note_at(score, at).map_or(0, |n| n.voice);
+            let to = slurs::next_in_voice(score, at.sync, voice);
+            if to.is_none_or(|to| slurs::letter_slur(score, at, to, letter).is_err()) {
+                lose("hammer-ons and pull-offs");
+            }
+        }
     }
 
     fn add_directions(
@@ -2797,6 +2810,12 @@ fn read_notations(note: &mut Note, xml: &El) {
             "non-arpeggiate" => note.arpeggio = Some(true),
             "articulations" | "ornaments" | "technical" => {
                 for mark in e.inside() {
+                    let starts = mark.get("type") != Some("stop");
+                    match mark.name() {
+                        "hammer-on" if starts => note.letter = Some(slurs::HAMMER),
+                        "pull-off" if starts => note.letter = Some(slurs::PULL),
+                        _ => {}
+                    }
                     note.mods.extend(mod_code(mark));
                 }
                 if let Some(string) = e.first("string") {
@@ -2847,8 +2866,6 @@ fn mod_code(mark: &El) -> Option<(u8, i8)> {
         "inverted-mordent" => 18,
         "turn" | "delayed-turn" => 19,
         "stopped" => 20,
-        "hammer-on" if mark.get("type") != Some("stop") => MOD_HAMMER,
-        "pull-off" if mark.get("type") != Some("stop") => MOD_PULL,
         "harmonic" | "open-string" => 21,
         "up-bow" => 22,
         "down-bow" => 23,

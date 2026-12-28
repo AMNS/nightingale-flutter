@@ -17,6 +17,10 @@ use crate::space_time::{stdist_to_ddist, sync_width_right, STD_LINEHT_F};
 use crate::time_stamps::measure_of;
 use std::collections::{HashMap, HashSet};
 
+/// Letters of slurs, for hammer-ons and pull-offs
+pub const HAMMER: u8 = b'H';
+pub const PULL: u8 = b'P';
+
 /// `config.slurCurvature` and `config.tieCurvature` in the 5.6 application's CNFG
 /// resource, in percent.
 const SLUR_CURVATURE: i32 = 100;
@@ -155,6 +159,57 @@ fn matching(
 /// Between chords, a tie joins each pair of notes that match.
 pub fn add_slur(score: &mut InterpretedScore, note: NoteRef, last: Link) -> Result<(), EditError> {
     connect(score, note, last, true)
+}
+
+/// Slur a note to the sync `last` with a letter, for a hammer-on or pull-off. A slur that is there
+/// already gets the letter, or loses it if it has the same one.
+pub fn letter_slur(
+    score: &mut InterpretedScore,
+    note: NoteRef,
+    last: Link,
+    letter: u8,
+) -> Result<(), EditError> {
+    let voice = super::note_at(score, note)?.voice;
+    let mut ends = [note.sync, last];
+    ends.sort_by_key(|l| score.walk().position(|o| o.index == *l));
+    if let Some(key) = slur_from(score, ends[0], voice, Some(ends[1])) {
+        for s in score.slurs.get_mut(&key).into_iter().flatten() {
+            s.reserved = if letter_of(s) == Some(letter) {
+                0
+            } else {
+                letter as i32
+            };
+        }
+        return Ok(());
+    }
+    connect(score, note, last, false)?;
+    let key = slur_from(score, ends[0], voice, None).ok_or(EditError::NoSlurHere)?;
+    for s in score.slurs.get_mut(&key).into_iter().flatten() {
+        s.reserved = letter as i32;
+    }
+    Ok(())
+}
+
+/// The subobjects of the slur of a voice that starts at a sync. One to the next system is two
+/// objects, of which this is the first, and only that has a letter.
+fn slur_from(score: &InterpretedScore, first: Link, voice: i8, last: Option<Link>) -> Option<Link> {
+    let mut all = score.walk().filter_map(|o| match &o.data {
+        ObjData::Slur(s) if !s.tie && s.voice == voice => Some((o.header.first_sub_obj, s)),
+        _ => None,
+    });
+    let (key, slur) = all.find(|(_, s)| s.first_sync_l == first)?;
+    let end = match slur.cross_system != 0 {
+        true => all.next().map(|(_, s)| s.last_sync_l),
+        false => Some(slur.last_sync_l),
+    };
+    (last.is_none() || last == end).then_some(key)
+}
+
+/// The letter of a slur, `H` or `P`. OG has a field "for later expansion" there, which is always
+/// 0, and which it keeps in its files.
+pub(crate) fn letter_of(slur: &ASlur) -> Option<u8> {
+    let letter = u8::try_from(slur.reserved).ok()?;
+    [HAMMER, PULL].contains(&letter).then_some(letter)
 }
 
 /// `HandleTie`: whether `add_slur` would make ties to notes that only have the same pitch if
