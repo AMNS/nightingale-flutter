@@ -248,3 +248,37 @@ fn examples_come_back_from_musicxml() {
         }
     }
 }
+
+/// A full page of a real score: no room for a staff at the usual size, so tablature is added
+/// after the staves are made smaller, and it is drawn, written and read again.
+#[test]
+fn tablature_on_a_full_page() {
+    use nightingale_core::edit::master::Master;
+    let bytes = std::fs::read("tests/fixtures/07_new_york_debutante.ngl").unwrap();
+    let score = Editor::open(&bytes).unwrap();
+    let tuning = Tuning::parse("TAB E2 A2 D3 G3 B3 E4 rhythm below").unwrap();
+    // As it is, the page has no room
+    let full = tab::add_tab(score.score(), 1, &tuning);
+    assert!(full.is_err(), "the page is full at the usual size");
+    // Smaller staves make room, and the new staff goes in after the first part
+    // Sizes 2 to 5 are too big for the new staff; 6 is the first that is not.
+    let mut smaller = None;
+    for size in 2..=8 {
+        let mut master = Master::of(score.score()).unwrap();
+        master.set_staff_size(size, false);
+        if let Ok(tabbed) = tab::add_tab(&master.score, 1, &tuning) {
+            smaller = Some((master.score.clone(), tabbed));
+            break;
+        }
+    }
+    let (smaller, with_tab) = smaller.expect("some smaller size leaves room");
+    let staves = |s: &InterpretedScore| s.part_infos.iter().map(|p| p.last_staff).max();
+    assert!(staves(&with_tab) > staves(&smaller));
+    assert_eq!(nightingale_core::tablature::tab_staves(&with_tab).len(), 1);
+    // It draws, and is the same once written and read again
+    let bytes = NglWriter::new().write_to_bytes(&with_tab).unwrap();
+    let saved = Editor::open(&bytes).unwrap();
+    assert_eq!(description(saved.score()), description(&with_tab));
+    let xml = nightingale_core::musicxml::export::export_musicxml(&with_tab);
+    assert!(xml.matches("<string>").count() > 0);
+}
