@@ -22,6 +22,8 @@ use crate::basic_types::{KsInfo, Link, Rect};
 use crate::defs::*;
 use crate::ngl::interpret::{InterpretedObject, InterpretedScore, ObjData};
 use crate::obj_types::{Context, SHOW_ALL_LINES};
+use crate::tablature::{tab_staves, Holds, Tuning};
+use std::sync::Arc;
 
 /// ContextState: holds context for all staves at a specific point in the score.
 ///
@@ -34,8 +36,10 @@ pub struct ContextState {
     num_staves: usize,
     /// What to show specially on the screen
     pub view: crate::draw::view::View,
-    /// The staves that are tablature
-    pub tabs: Vec<(i8, crate::tablature::Tuning)>,
+    /// The staves that are tablature, with the pedals that are down
+    pub tabs: Vec<(i8, Tuning)>,
+    /// Where these go down and up
+    holds: Arc<Holds>,
 }
 
 impl ContextState {
@@ -62,11 +66,46 @@ impl ContextState {
             num_staves,
             view: Default::default(),
             tabs: Vec::new(),
+            holds: Arc::default(),
         }
     }
 
+    /// At the start of a score, for all of its staves. Tunings are known from there on, since
+    /// staves look like tablature before the objects that have them.
+    pub fn of(score: &InterpretedScore) -> Self {
+        let tabs = tab_staves(score);
+        Self {
+            holds: Arc::new(Holds::of(score, &tabs)),
+            tabs,
+            ..Self::new(crate::draw::helpers::count_staves(score))
+        }
+    }
+
+    /// As it is at an object
+    pub fn at(score: &InterpretedScore, link: Link) -> Self {
+        let mut state = Self::of(score);
+        for staffn in 1..=state.num_staves as i8 {
+            if let Some(ctx) = state.get_mut(staffn) {
+                *ctx = get_context_at(score, link, staffn);
+            }
+        }
+        if !state.holds.is_empty() {
+            for obj in score.walk() {
+                state.hold(obj.index);
+                if obj.index == link {
+                    break;
+                }
+            }
+        }
+        state
+    }
+
+    fn hold(&mut self, link: Link) {
+        self.holds.reach(link, &mut self.tabs);
+    }
+
     /// The tuning of a staff, if it is one of tablature
-    pub fn tuning(&self, staffn: i8) -> Option<&crate::tablature::Tuning> {
+    pub fn tuning(&self, staffn: i8) -> Option<&Tuning> {
         self.tabs.iter().find(|t| t.0 == staffn).map(|t| &t.1)
     }
 
@@ -119,6 +158,7 @@ impl ContextState {
     /// * `obj` - The object to process
     /// * `score` - The full score (for accessing subobjects)
     pub fn update_from_object(&mut self, obj: &InterpretedObject, score: &InterpretedScore) {
+        self.hold(obj.index);
         match &obj.data {
             ObjData::System(system) => {
                 // System object updates system geometry for all staves

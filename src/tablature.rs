@@ -594,6 +594,10 @@ impl Holds {
         Self(all)
     }
 
+    pub fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+
     /// Going through the score, let tunings be as they are from an object on.
     pub fn reach(&self, link: Link, tabs: &mut [(i8, Tuning)]) {
         for (staffn, moves) in self.0.get(&link).into_iter().flatten() {

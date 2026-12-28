@@ -74,16 +74,17 @@ class ToolPalette extends StatefulWidget {
     this.onSwapped,
   });
 
-  /// The original has 8, and nothing that is in the last one.
-  static const int maxAcross = 9;
-  static const int maxDown = 12;
+  static const int maxAcross = 8;
+
+  /// The original has 12.
+  static const int maxDown = 13;
 
   // Cells in the original's palette, including the line on their right and below. In
   // tool_palette.png, made from tool_palette.svg, they are 8 times as large.
   static const double _cellWidth = 17;
   static const double _cellHeight = 25;
-  static const double _imageWidth = 152;
-  static const double _imageHeight = 299;
+  static const double _imageWidth = 135;
+  static const double _imageHeight = 324;
   static const double _scale = 1.5;
 
   @override

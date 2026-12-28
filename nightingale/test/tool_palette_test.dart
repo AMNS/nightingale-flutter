@@ -54,7 +54,7 @@ void main() {
     await mouse.moveTo(to);
     await mouse.up();
     await tester.sendKeyUpEvent(LogicalKeyboardKey.altLeft);
-    expect(swapped, [(27, 31)]);
+    expect(swapped, [(24, 28)]);
     expect(picked, isEmpty);
   });
 

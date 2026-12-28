@@ -875,15 +875,10 @@ pub fn flip(score: &mut InterpretedScore, slur: Link, index: usize) {
 /// Where the curve of a slur starts and ends on its page.
 fn ends_of(score: &InterpretedScore, slur: Link, index: usize) -> Option<((i32, i32), (i32, i32))> {
     let obj = score.get(slur)?;
-    let ObjData::Slur(s) = &obj.data else {
+    if !matches!(obj.data, ObjData::Slur(_)) {
         return None;
-    };
-    let mut context = crate::context::ContextState::new(crate::draw::helpers::count_staves(score));
-    for staffn in [s.ext_header.staffn, s.ext_header.staffn + 1] {
-        if let Some(ctx) = context.get_mut(staffn) {
-            *ctx = get_context_at(score, slur, staffn);
-        }
     }
+    let context = crate::context::ContextState::at(score, slur);
     let curves = crate::draw::draw_object::slur_curves(score, obj, &context);
     let (_, points, _) = curves.into_iter().find(|c| c.0 == index)?;
     let at = |p: &crate::render::types::Point| ((p.x * 16.0) as i32, (p.y * 16.0) as i32);

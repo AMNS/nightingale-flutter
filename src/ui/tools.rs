@@ -183,7 +183,7 @@ pub const TOOLS: &[Tool] = &[
     tool(b'!', "Ending", ToolKind::Ending),
     tool(b'd', "Threader", ToolKind::Threader),
     tool(b'j', "Drag", Drag),
-    // OG doesn't have these. They are in a column of their own.
+    // OG doesn't have these. They are in cells that it leaves empty, and in a row below.
     tool(b',', "Scoop", Modifier(MOD_SCOOP)),
     tool(b':', "Plop", Modifier(MOD_PLOP)),
     tool(b'\\', "Fall", Modifier(MOD_FALL)),
@@ -215,9 +215,9 @@ fn data() -> &'static PaletteData {
     })
 }
 
-/// Columns and rows of the palette: `maxAcross` and `maxDown`. OG has 8 columns.
-pub const ACROSS: usize = 9;
-pub const DOWN: usize = 12;
+/// Columns and rows of the palette: `maxAcross` and `maxDown`. OG has 12 rows.
+pub const ACROSS: usize = 8;
+pub const DOWN: usize = 13;
 
 /// The usual cell that is in each place of the palette, row by row, now
 fn order() -> Vec<usize> {

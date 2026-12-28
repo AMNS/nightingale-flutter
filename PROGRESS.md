@@ -308,8 +308,8 @@ steps are the cheapest, and the most use while composing.
 - [ ] Ornaments that OG doesn't have, on notation and tablature (`src/ornaments.rs`): modifiers with
       new codes, which OG says are illegal when it draws them
    - [x] Falls and doits of three lengths, scoops, plops, bends, wavy lines, in MusicXML too
-   - [x] Tools for them, and for hammer-ons, pull-offs and muted notes, in a ninth column of the
-         palette, which can be hidden like the others. A second click takes one off. Modifier Info has
+   - [x] Tools for them, and for hammer-ons, pull-offs and muted notes, in the four cells of the
+         palette that OG leaves empty and in a 13th row, which can be hidden like the others. A second click takes one off. Modifier Info has
          their lengths and how far bends go
    - [ ] Room for those before notes and after them
    - [ ] Wavy lines and slides from note to note. Bends that are let go, and before the note

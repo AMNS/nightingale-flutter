@@ -1,6 +1,8 @@
 // A table to type in, for the pedals and levers of a tuning. It looks like tablature: a line for
 // each string, and what is typed interrupts it.
 
+import 'dart:math' as math;
+
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -126,7 +128,8 @@ class _GridFieldState extends State<GridField> {
     final cells = Row(
       children: [
         for (var i = 0; i < _cells[row].length; i++) _cell(row, i),
-        const SizedBox(width: _cellWidth),
+        // Lines go on after the last, and are long enough to look like strings.
+        SizedBox(width: _cellWidth * math.max(1, 5 - _cells[row].length)),
       ],
     );
     return SizedBox(
