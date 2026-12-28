@@ -23,6 +23,8 @@ pub mod code {
     pub const ORNAMENT: i32 = 2711;
     pub const HAMMER: i32 = 2712;
     pub const PULL: i32 = 2713;
+    pub const HARMONIC: i32 = 2714;
+    pub const MUTED: i32 = 2715;
 }
 
 const RHYTHMS: [Rhythm; 3] = [Rhythm::Hidden, Rhythm::Below, Rhythm::Above];
@@ -45,7 +47,7 @@ impl Editor {
     }
 
     /// Which of these commands can be done now
-    pub(super) fn tab_commands(&self) -> [(i32, bool); 11] {
+    pub(super) fn tab_commands(&self) -> [(i32, bool); 13] {
         let notes = !self.pitched().is_empty();
         let frets = !self.on_tab().is_empty();
         [
@@ -60,6 +62,8 @@ impl Editor {
             (code::ORNAMENT, notes),
             (code::HAMMER, frets),
             (code::PULL, frets),
+            (code::HARMONIC, frets),
+            (code::MUTED, frets),
         ]
     }
 
@@ -372,7 +376,7 @@ impl Editor {
 
     /// Mark the selected notes on tablature as hammered on or pulled off, or unmark them if they
     /// all are already. A note is one or the other.
-    pub(super) fn set_tab_mark(&mut self, code: u8) -> Result<Done, PasteProblem> {
+    pub(super) fn set_tab_mark(&mut self, code: u8, group: &[u8]) -> Result<Done, PasteProblem> {
         let notes = self.on_tab();
         let marked = |score: &InterpretedScore, at: NoteRef| {
             let first = crate::edit::note_at(score, at).map_or(0, |n| n.first_mod);
@@ -382,7 +386,7 @@ impl Editor {
                 .is_some_and(|mods| mods.iter().any(|m| m.mod_code == code))
         };
         let all = notes.iter().all(|at| marked(self.score(), *at));
-        let marks = [MOD_HAMMER, MOD_PULL];
+        let marks = group;
         self.change_notes(&notes, |score, at| {
             let first = crate::edit::note_at(score, at)?.first_mod;
             let mods = score.modnrs.get(&first).into_iter().flatten().enumerate();

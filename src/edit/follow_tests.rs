@@ -248,3 +248,31 @@ fn it_marks_hammer_ons_and_pull_offs() {
     e.undo();
     assert_eq!(letters(e.score()), 0);
 }
+
+/// A harmonic is the fret in angle brackets, and a muted note an `x`, on tablature.
+#[test]
+fn it_marks_harmonics_and_muted_notes() {
+    let mut e = selected_tab();
+    e.command(2714, false).unwrap();
+    assert!(e
+        .score()
+        .modnrs
+        .values()
+        .flatten()
+        .any(|m| m.mod_code == crate::ornaments::MOD_HARMONIC));
+    e.command(2715, false).unwrap();
+    assert!(e
+        .score()
+        .modnrs
+        .values()
+        .flatten()
+        .any(|m| m.mod_code == crate::ornaments::MOD_MUTED));
+    e.undo();
+    e.undo();
+    assert!(e
+        .score()
+        .modnrs
+        .values()
+        .flatten()
+        .all(|m| m.mod_code != crate::ornaments::MOD_MUTED));
+}

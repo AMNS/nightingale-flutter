@@ -15,7 +15,7 @@ use crate::defs::{HALF_L_DUR, WHOLEMR_L_DUR, WHOLE_L_DUR};
 use crate::ngl::interpret::{InterpretedObject, InterpretedScore, ObjData};
 use crate::obj_types::{ANote, Context};
 use crate::objects::VoiceRole;
-use crate::ornaments::{MOD_HAMMER, MOD_PULL};
+use crate::ornaments::{MOD_HAMMER, MOD_HARMONIC, MOD_MUTED, MOD_PULL};
 use crate::render::text_width::text_width;
 use crate::render::types::{ddist_to_render, Color, MusicGlyph, TextFont};
 use crate::render::MusicRenderer;
@@ -247,6 +247,19 @@ pub(super) fn draw_frets(
         let (string, text) = match place {
             Some(p) => (p.string, tuning.label(p, &asked.changes)),
             None => (tuning.nearest(asked), "?".into()),
+        };
+        let mark = |code: u8| {
+            score
+                .modnrs
+                .get(&note.first_mod)
+                .is_some_and(|mods| mods.iter().any(|m| m.mod_code == code && m.visible))
+        };
+        let text = if mark(MOD_MUTED) {
+            "x".into()
+        } else if mark(MOD_HARMONIC) {
+            format!("<{text}>")
+        } else {
+            text
         };
         let text = if again { format!("({text})") } else { text };
         let middle = d2r_sum3(staff.measure_left, obj.header.xd, note.xd) + head_width / 2.0;

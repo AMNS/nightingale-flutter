@@ -18,6 +18,10 @@ pub const MOD_WAVY: u8 = 71;
 /// notation they are silent. The slur between the notes is one of its own.
 pub const MOD_HAMMER: u8 = 72;
 pub const MOD_PULL: u8 = 73;
+/// A harmonic at the fret: it is written in angle brackets, `<12>`.
+pub const MOD_HARMONIC: u8 = 76;
+/// A muted note: the fret is written as an `x`.
+pub const MOD_MUTED: u8 = 77;
 
 /// The usual length of a wavy line, in half-spaces
 pub(crate) const USUAL_WAVY: i8 = 6;
