@@ -53,7 +53,7 @@ pub(super) fn music_size(ctx: &ContextState) -> f32 {
 }
 
 /// Whether a beam, slur or the like isn't drawn, since it is on tablature: beams and tuplets if
-/// that has no rhythm or they go to another staff, and slurs and octave signs always.
+/// that has no rhythm or they go to another staff, and octave signs always.
 pub(super) fn is_left_out(obj: &InterpretedObject, ctx: &ContextState) -> bool {
     let has_rhythm = |t: &Tuning| t.rhythm != Rhythm::Hidden;
     match &obj.data {
@@ -69,7 +69,6 @@ pub(super) fn is_left_out(obj: &InterpretedObject, ctx: &ContextState) -> bool {
         ObjData::Tuplet(o) => ctx
             .tuning(o.ext_header.staffn)
             .is_some_and(|t| !has_rhythm(t)),
-        ObjData::Slur(o) => ctx.tuning(o.ext_header.staffn).is_some(),
         ObjData::Ottava(o) => ctx.tuning(o.ext_header.staffn).is_some(),
         _ => false,
     }

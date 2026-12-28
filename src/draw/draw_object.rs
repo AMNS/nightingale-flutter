@@ -1113,6 +1113,46 @@ pub fn slur_curves(
                 // As far as the end of the staff
                 None => system_right - 64,
             };
+            // On tablature, slurs go over the frets, however they were shaped for notation.
+            // Ties are parentheses there.
+            if let Some(tuning) = ctx.tuning(staffn) {
+                if slur.tie {
+                    continue;
+                }
+                let line =
+                    staff_ctx.staff_height as i32 / (staff_ctx.staff_lines as i32 - 1).max(1);
+                let fret_y = |sync, n: Option<&crate::obj_types::ANote>| {
+                    let n = n?;
+                    let notes = score.get_notes(score.get(sync)?.header.first_sub_obj);
+                    let same = |m: &&crate::obj_types::ANote| {
+                        (m.header.staffn, m.voice, m.note_num) == (staffn, n.voice, n.note_num)
+                    };
+                    let string = tuning.string_of(score, notes.iter().find(same)?, &notes);
+                    Some(staff_ctx.staff_top as i32 + (string as i32 - 1) * line - line / 2)
+                };
+                let a = fret_y(slur.first_sync_l, first.as_ref());
+                let b = fret_y(slur.last_sync_l, last.as_ref());
+                let (Some(y0), Some(y3)) = (a.or(b), b.or(a)) else {
+                    continue;
+                };
+                // Middles of frets
+                let x0 = x_first + line * 3 / 8;
+                let x3 = x_last + line * 3 / 8;
+                let (c0, c1) =
+                    crate::edit::slurs::control_points(x3 - x0, y3 - y0, line, false, true, 0);
+                let point = |x: i32, y: i32| Point {
+                    x: ddist_wide_to_render(x),
+                    y: ddist_wide_to_render(y),
+                };
+                let curve = [
+                    point(x0, y0),
+                    point(x0 + c0.h as i32, y0 + c0.v as i32),
+                    point(x3 + c1.h as i32, y3 + c1.v as i32),
+                    point(x3, y3),
+                ];
+                curves.push((index, curve, aslur.dashed));
+                continue;
+            }
             let mut y_first = y(&first_ctx, first.as_ref().unwrap_or(any));
             let mut y_last = y(&last_ctx, last.as_ref().unwrap_or(any));
             // To or from a rest, it is horizontal.

@@ -123,7 +123,7 @@ pub(crate) fn separate(score: &mut InterpretedScore, staffn: i8) {
     }
 }
 
-/// Copy the notes of a staff with their beams and tuplets to another, in voices of their own.
+/// Copy the notes of a staff with their beams, slurs and tuplets to another, in voices of their own.
 fn copy(score: &mut InterpretedScore, from: i8, to: i8) {
     let sizes = [from, to].map(|s| tab::staff_size(score, s));
     let transpose = {
@@ -229,6 +229,21 @@ fn copy(score: &mut InterpretedScore, from: i8, to: i8) {
                 insert_object(score, link, kind, new, n, |header| {
                     (b.header, b.ext_header.staffn, b.voice) = (header, to, voice);
                     ObjData::BeamSet(b)
+                });
+            }
+            // Ties are shown by the frets.
+            ObjData::Slur(s) if s.ext_header.staffn == from && !s.tie && s.cross_staff == 0 => {
+                let Some(&voice) = voices.get(&s.voice) else {
+                    continue;
+                };
+                let mut s = s.clone();
+                let subs = score.slurs.get(&key).cloned().unwrap_or_default();
+                let (n, new) = (subs.len(), score.slurs.keys().max().map_or(1, |k| k + 1));
+                score.slurs.insert(new, subs);
+                let kind = s.header.obj_type as u8;
+                insert_object(score, link, kind, new, n, |header| {
+                    (s.header, s.ext_header.staffn, s.voice) = (header, to, voice);
+                    ObjData::Slur(s)
                 });
             }
             ObjData::Tuplet(t) if t.ext_header.staffn == from => {
