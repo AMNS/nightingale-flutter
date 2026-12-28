@@ -99,7 +99,17 @@ pub struct Change {
     alters: Vec<(u8, i8)>,
 }
 
+/// Whether a pedal or lever can be called this: anything that the texts can say
+pub(crate) fn is_name(name: &str) -> bool {
+    !name.is_empty() && !name.contains(|c: char| c.is_whitespace() || c == ',' || c == '=')
+}
+
 impl Change {
+    pub fn new(name: &str, alters: Vec<(u8, i8)>) -> Self {
+        let name = name.into();
+        Self { name, alters }
+    }
+
     /// Each string that it changes, from 1 on, and by how many semitones
     pub fn alters(&self) -> &[(u8, i8)] {
         &self.alters
@@ -137,7 +147,7 @@ impl Asked {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct Tuning {
     /// MIDI numbers of the open strings without a capo, from the lowest string on
     strings: Vec<u8>,
@@ -198,8 +208,7 @@ impl Tuning {
                 };
             } else if let Some((name, alters)) = word.split_once('=') {
                 let alters: Option<Vec<_>> = alters.split(',').map(alter).collect();
-                let is_name = !name.is_empty() && name.chars().all(char::is_alphabetic);
-                let alters = alters.filter(|_| is_name).ok_or(format!(
+                let alters = alters.filter(|_| is_name(name)).ok_or(format!(
                     "\"{word}\" is no pedal or lever. They are like A=5+2,10+2, which raises the \
                      5th and 10th strings by two semitones."
                 ))?;
@@ -240,6 +249,17 @@ impl Tuning {
             letters: false,
             ..self.clone()
         }
+    }
+
+    /// Only the open strings, and whether frets are letters: what makes it one instrument or
+    /// another, whatever its pedals do
+    pub fn open_text(&self) -> String {
+        let open = Self {
+            changes: Vec::new(),
+            letters: self.letters,
+            ..self.of_strings()
+        };
+        open.to_string().trim_start_matches(WORD).trim().into()
     }
 
     pub fn held(&self) -> &[u8] {
@@ -486,136 +506,6 @@ fn alter(text: &str) -> Option<(u8, i8)> {
     Some((string, by.parse().ok().filter(|b| (-24..=24).contains(b))?))
 }
 
-/// A tuning as a grid, as in a copedent: the open pitch of each string, and a column of cells for
-/// each pedal or lever, one row for each string.
-#[derive(Debug, Clone, PartialEq)]
-pub struct Grid {
-    pub open: Vec<String>,
-    pub names: Vec<String>,
-    pub cells: Vec<Vec<String>>,
-}
-
-/// The spare pedal and lever names that a grid has after those of the tuning
-const SPARE_NAMES: &str = "ABCDEF";
-
-impl Tuning {
-    /// This tuning as a grid, with spare columns for more pedals and levers
-    pub fn grid(&self) -> Grid {
-        let open = self.strings.iter().map(|s| note_name(*s)).collect();
-        let mut names: Vec<String> = self.changes.iter().map(|c| c.name.clone()).collect();
-        for letter in SPARE_NAMES.chars() {
-            if names.len() >= SPARE_NAMES.len() / 2 {
-                break;
-            }
-            let name = letter.to_string();
-            if !names.contains(&name) {
-                names.push(name);
-            }
-        }
-        let cells = (0..self.strings.len())
-            .map(|row| {
-                names
-                    .iter()
-                    .map(|name| {
-                        let change = self.changes.iter().find(|c| &c.name == name);
-                        let by = change
-                            .and_then(|c| c.alters().iter().find(|a| a.0 as usize == row + 1));
-                        by.map_or(String::new(), |(_, by)| shorthand(*by))
-                    })
-                    .collect()
-            })
-            .collect();
-        Grid { open, names, cells }
-    }
-}
-
-/// A change in semitones as a grid cell: `+` for one, `++` for two, and so on for the drops
-fn shorthand(by: i8) -> String {
-    match by {
-        1 => "+".into(),
-        2 => "++".into(),
-        -1 => "-".into(),
-        -2 => "--".into(),
-        _ => format!("{by:+}"),
-    }
-}
-
-/// The tuning that a grid says, with `capo` and `rhythm` as the tuning text has them
-pub fn tuning_from_grid(grid: &Grid, capo: u8, rhythm: Rhythm) -> Result<Tuning, String> {
-    let text = grid_text(&grid.open, &grid.names, &grid.cells)?;
-    let mut tuning = Tuning::parse(&text)?;
-    tuning.set_capo(capo);
-    tuning.rhythm = rhythm;
-    Ok(tuning)
-}
-
-/// What a grid cell does to a string, as semitones: `+` and `-` are one, `++` and `--` two, and a
-/// number like `+3` is itself. A blank cell does nothing.
-pub fn shift_of(cell: &str) -> Result<Option<i8>, String> {
-    let cell = cell.trim();
-    let bad = || format!("\"{cell}\" is no change. Use + or - (or ++, --), or a number like +3.");
-    if cell.is_empty() {
-        return Ok(None);
-    }
-    let sign = if cell.starts_with('-') { -1 } else { 1 };
-    let body = cell.trim_start_matches(['+', '-']);
-    let by: i8 = if body.is_empty() {
-        // Only `+`s or `-`s: the number of them.
-        let signs = cell.len();
-        if !cell
-            .chars()
-            .all(|c| c == cell.chars().next().unwrap_or('+'))
-        {
-            return Err(bad());
-        }
-        signs as i8
-    } else {
-        body.parse().map_err(|_| bad())?
-    };
-    let by = sign * by;
-    if (-24..=24).contains(&by) && by != 0 {
-        Ok(Some(by))
-    } else {
-        Err(bad())
-    }
-}
-
-/// The tuning text for a grid: `strings` are the open strings from the lowest, and `columns` the
-/// pedal or lever names, each with its cells by string. `cells[row][column]`, as in a copedent.
-pub fn grid_text(
-    strings: &[String],
-    columns: &[String],
-    cells: &[Vec<String>],
-) -> Result<String, String> {
-    let mut text = WORD.to_string();
-    for string in strings {
-        text += " ";
-        text += string.trim();
-    }
-    for (c, name) in columns.iter().enumerate() {
-        let name = name.trim();
-        if name.is_empty() || !name.chars().all(char::is_alphabetic) {
-            return Err(format!(
-                "\"{name}\" is no pedal or lever name. Use letters, like A or LKL."
-            ));
-        }
-        if columns[..c].iter().any(|other| other.trim() == name) {
-            return Err(format!("\"{name}\" is named twice."));
-        }
-        let mut entries = Vec::new();
-        for (row, cell) in cells.iter().enumerate() {
-            let cell = cell.get(c).map_or("", String::as_str);
-            if let Some(by) = shift_of(cell)? {
-                entries.push(format!("{}{:+}", row + 1, by));
-            }
-        }
-        if !entries.is_empty() {
-            text += &format!(" {name}={}", entries.join(","));
-        }
-    }
-    Ok(text)
-}
-
 impl ANote {
     /// The string that its bits say. `Asked` has what it is altogether.
     fn string_bits(&self) -> u8 {
@@ -816,7 +706,7 @@ mod tests {
             "TAB E2 A=1",
             "TAB E2 A=0+1",
             "TAB E2 A=1+25",
-            "TAB E2 A1=1+2",
+            "TAB E2 A,B=1+2",
             "TAB E2 rhythm E2",
         ] {
             assert!(Tuning::parse(text).is_err(), "{text}");
@@ -971,89 +861,5 @@ mod lute_tests {
         assert_eq!(guitar.label(place(1, 2), &[]), "2");
         // Notation about the instrument is what is kept
         assert!(!lute.of_strings().letters);
-    }
-}
-
-#[cfg(test)]
-mod grid_tests {
-    use super::*;
-
-    #[test]
-    fn a_tuning_round_trips_through_its_grid() {
-        let tuning = Tuning::parse("TAB E2 A2 D3 A=1+2,3+1 B=2-2").unwrap();
-        let grid = tuning.grid();
-        assert_eq!(grid.open, ["E2", "A2", "D3"]);
-        assert_eq!(grid.names[..2], ["A".to_string(), "B".to_string()]);
-        assert_eq!(grid.cells[0][0], "++");
-        assert_eq!(grid.cells[2][0], "+");
-        assert_eq!(grid.cells[2][1], "");
-        assert_eq!(grid.cells[1][1], "--");
-        let again = tuning_from_grid(&grid, 0, Rhythm::Hidden).unwrap();
-        assert_eq!(again.to_string(), tuning.to_string());
-    }
-
-    #[test]
-    fn a_plain_tuning_has_spare_columns() {
-        let grid = Tuning::parse("TAB E2").unwrap().grid();
-        assert_eq!(grid.names, ["A", "B", "C"]);
-        assert_eq!(grid.cells, vec![vec![String::new(); 3]]);
-    }
-
-    #[test]
-    fn capo_and_rhythm_come_with_the_grid() {
-        let grid = Tuning::parse("TAB E2 A2").unwrap().grid();
-        let tuning = tuning_from_grid(&grid, 2, Rhythm::Below).unwrap();
-        assert_eq!(tuning.capo(), 2);
-        assert_eq!(tuning.rhythm, Rhythm::Below);
-    }
-
-    fn cells(rows: &[&[&str]]) -> Vec<Vec<String>> {
-        rows.iter()
-            .map(|r| r.iter().map(|c| c.to_string()).collect())
-            .collect()
-    }
-
-    fn names(list: &[&str]) -> Vec<String> {
-        list.iter().map(|s| s.to_string()).collect()
-    }
-
-    #[test]
-    fn shorthand_cells_mean_semitones() {
-        assert_eq!(shift_of("").unwrap(), None);
-        assert_eq!(shift_of("+").unwrap(), Some(1));
-        assert_eq!(shift_of("++").unwrap(), Some(2));
-        assert_eq!(shift_of("-").unwrap(), Some(-1));
-        assert_eq!(shift_of("--").unwrap(), Some(-2));
-        assert_eq!(shift_of("+3").unwrap(), Some(3));
-        assert_eq!(shift_of(" -1 ").unwrap(), Some(-1));
-        assert!(shift_of("+-").is_err());
-        assert!(shift_of("x").is_err());
-        assert!(shift_of("+0").is_err());
-    }
-
-    #[test]
-    fn a_grid_becomes_a_tuning_text_that_parses() {
-        let strings = names(&["E2", "A2", "C#3"]);
-        let columns = names(&["A", "B"]);
-        let grid = cells(&[&["+", ""], &["", "--"], &["+2", ""]]);
-        let text = grid_text(&strings, &columns, &grid).unwrap();
-        assert_eq!(text, "TAB E2 A2 C#3 A=1+1,3+2 B=2-2");
-        let tuning = Tuning::parse(&text).unwrap();
-        assert_eq!(tuning.changes.len(), 2);
-    }
-
-    #[test]
-    fn a_blank_grid_is_the_plain_tuning() {
-        let text = grid_text(&names(&["E2"]), &names(&["A"]), &cells(&[&[""]])).unwrap();
-        assert_eq!(text, "TAB E2");
-    }
-
-    #[test]
-    fn names_must_be_letters_and_unique() {
-        let strings = names(&["E2"]);
-        let row = cells(&[&["+", "+"]]);
-        assert!(grid_text(&strings, &names(&["LKL1"]), &row).is_err());
-        assert!(grid_text(&strings, &names(&[""]), &row).is_err());
-        assert!(grid_text(&strings, &names(&["A", "A"]), &row).is_err());
     }
 }

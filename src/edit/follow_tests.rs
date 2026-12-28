@@ -18,7 +18,7 @@ fn all_kinds() -> Editor {
 /// Four quarter notes, C5 to F5, with tablature for a guitar below their part of two staves
 fn followed() -> Editor {
     let mut e = Editor::of(super::record_tests::four_notes().score().clone());
-    submit(&mut e, 2703, &["1", "0", "", "0", "1"]).unwrap();
+    submit(&mut e, 2703, &["1", "0", "", "", "0", "1"]).unwrap();
     e
 }
 
@@ -112,7 +112,9 @@ fn notes_are_entered_above_it() {
 #[test]
 fn it_stays_with_its_staff() {
     let mut e = followed();
-    submit(&mut e, 2703, &["1", "3", "", "0", "0"]).unwrap();
+    let bass = crate::tablature::TUNINGS.iter().position(|t| t.0 == "Bass");
+    let bass = bass.unwrap().to_string();
+    submit(&mut e, 2703, &["1", &bass, "", "", "0", "0"]).unwrap();
     // The bass has gone in between, and both follow the first.
     let tabs: Vec<_> = tab_staves(e.score())
         .into_iter()
@@ -164,7 +166,7 @@ fn it_can_be_on_its_own() {
         (3, followed()),
         (2, {
             let mut e = all_kinds();
-            submit(&mut e, 2703, &["1", "0", "", "0", "1"]).unwrap();
+            submit(&mut e, 2703, &["1", "0", "", "", "0", "1"]).unwrap();
             e
         }),
     ] {

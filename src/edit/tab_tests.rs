@@ -357,6 +357,110 @@ fn guitar() -> (Editor, i8) {
     (Editor::of(score), 2)
 }
 
+/// The answers of a command's form after the one at `which` has changed
+fn changed(e: &Editor, code: i32, answers: &[&str], which: usize) -> Vec<String> {
+    let answers: Vec<String> = answers.iter().map(|a| a.to_string()).collect();
+    e.changed_form(code, &answers, which).unwrap().answers()
+}
+
+fn strs(all: &[String]) -> Vec<&str> {
+    all.iter().map(|a| a.as_str()).collect()
+}
+
+/// The dialog for tunings: a preset fills in its strings and pedals, other strings are another
+/// instrument, new pedals get names, and what is typed stays.
+#[test]
+fn the_tuning_dialog_follows_what_is_chosen() {
+    let e = guitar().0;
+    let place = |name: &str| {
+        let all = &crate::tablature::TUNINGS;
+        all.iter().position(|t| t.0 == name).unwrap().to_string()
+    };
+    let (e9, other) = (place("Pedal steel guitar, E9"), "15");
+    let steel = changed(&e, 2701, &["1", &e9, "", "", "2", "1"], 1);
+    assert_eq!(steel[2], "B2 D3 E3 F#3 G#3 B3 E4 G#4 D#4 F#4");
+    let rows: Vec<&str> = steel[3].split('\n').collect();
+    assert_eq!(rows[0], "\tA\tB\tC\tE\tF");
+    assert_eq!(
+        (rows[1], rows[5]),
+        ("1  F#4\t\t\t\t\t", "5  B3\t++\t\t++\t\t")
+    );
+    assert_eq!(steel[4..], ["2", "1"], "the rest stays");
+    // A new column, and one that is other than usual: still an E9
+    let mut wide = steel.clone();
+    wide[3] = steel[3].lines().map(|l| format!("{l}\t\n")).collect();
+    wide[3] = wide[3].replace("5  B3\t++", "5  B3\t+");
+    let wide = changed(&e, 2701, &strs(&wide), 3);
+    assert_eq!(wide[1], e9);
+    assert!(wide[3].starts_with("\tA\tB\tC\tE\tF\tD\n"), "{}", wide[3]);
+    assert!(wide[3].contains("5  B3\t+\t"));
+    // Typing strings: while they make no sense, the pedals stay. Then they are for the new ones.
+    let mut typed = steel.clone();
+    typed[2] = "B2 D3 E3 F#3 G#3 B3 E4 G#4 D#4 F".into();
+    let half = changed(&e, 2701, &strs(&typed), 2);
+    assert_eq!((&half[1], &half[2]), (&other.to_string(), &typed[2]));
+    assert!(half[3].contains("\t++\t\t++\t\t"));
+    let mut typed = half;
+    typed[2] += "4";
+    let done = changed(&e, 2701, &strs(&typed), 2);
+    assert!(done[3].contains("1  F4\t") && done[3].contains("5  B3\t++\t\t++\t\t"));
+    // Typing those of a preset is choosing it.
+    typed[2] = "E1 A1 D2 G2".into();
+    assert_eq!(changed(&e, 2701, &strs(&typed), 2)[1], place("Bass"));
+    // Letters are part of the instrument.
+    let lute = changed(
+        &e,
+        2701,
+        &["1", &place("Lute, letters"), "", "", "0", "0"],
+        1,
+    );
+    assert_eq!(lute[2], "G2 C3 F3 A3 D4 G4 letters");
+}
+
+/// Notes keep their pedals, and texts theirs, when the pedals of a tuning move, are renamed or
+/// go.
+#[test]
+fn pedals_stay_what_they_are_in_another_tuning() {
+    let xml = include_bytes!("../../tests/musicxml_examples/guitar.musicxml");
+    let score = Editor::open_musicxml(xml).unwrap().0.score().clone();
+    let tuning = |pedals: &str| {
+        Tuning::parse(&format!("TAB B2 D3 E3 F#3 G#3 B3 E4 G#4 D#4 F#4 {pedals}")).unwrap()
+    };
+    let e = Editor::of(make_tab(&score, 2, &tuning("A=5+2,10+2 B=3+1,6+1")).unwrap());
+    let mut score = e.score().clone();
+    let (note, _) = on_staff(&e, 2)[1];
+    set_changes(&mut score, note, &[2]).unwrap();
+    hold(&mut score, note.sync, 2, &[1]).unwrap();
+    let now = |pedals: &str| {
+        let new = make_tab(&score, 2, &tuning(pedals)).unwrap();
+        assert!(faults(&new).is_empty(), "{:?}", faults(&new));
+        let e = Editor::of(new);
+        let (new, note) = (e.score(), on_staff(&e, 2)[1].0);
+        let n = super::note_at(new, note).unwrap();
+        let own = crate::tablature::Asked::of(new, n).changes;
+        let at = crate::tablature::tuning_at(new, 2, note.sync, true).unwrap();
+        (own, at.held().to_vec())
+    };
+    assert_eq!(now("A=5+2,10+2 B=3+1,6+1"), (vec![2], vec![1]));
+    assert_eq!(
+        now("A=5+1 B=3+1"),
+        (vec![2], vec![1]),
+        "they do something else"
+    );
+    assert_eq!(
+        now("B=3+1,6+1 A=5+2,10+2"),
+        (vec![1], vec![2]),
+        "they change places"
+    );
+    assert_eq!(
+        now("P1=5+2,10+2 B=3+1,6+1"),
+        (vec![2], vec![1]),
+        "a new name"
+    );
+    assert_eq!(now("B=3+1,6+1"), (vec![1], vec![]), "without A");
+    assert_eq!(now("A=5+2"), (vec![], vec![1]), "without B");
+}
+
 pub(super) fn submit(
     e: &mut Editor,
     code: i32,
@@ -534,7 +638,9 @@ fn fret_string_and_pedals_are_asked_for() {
         .position(|t| t.0.contains("E9"))
         .unwrap()
         .to_string();
-    submit(&mut e, 2701, &["2", &steel, "", "0", "1"]).unwrap();
+    // The preset fills in the table of its pedals.
+    let form = changed(&e, 2701, &["2", &steel, "", "", "0", "1"], 1);
+    submit(&mut e, 2701, &strs(&form)).unwrap();
     let tuning = tab_staves(e.score())[0].1.clone();
     assert_eq!((tuning.strings(), tuning.changes.len()), (10, 5));
     assert_eq!(tuning.rhythm, crate::tablature::Rhythm::Below);
@@ -558,14 +664,20 @@ fn staves_are_made_tablature_and_back() {
     let mut e = Editor::open_musicxml(xml).unwrap().0;
     let before = drawn(e.score()).len();
     let other = crate::tablature::TUNINGS.len().to_string();
-    assert!(submit(&mut e, 2701, &["1", &other, "E2 X", "0", "0"]).is_err());
-    assert!(submit(&mut e, 2701, &["1", &other, "", "0", "0"]).is_err());
-    submit(&mut e, 2701, &["1", &other, "E1 A1 D2 G2 C3 F3", "2", "2"]).unwrap();
+    assert!(submit(&mut e, 2701, &["1", &other, "E2 X", "", "0", "0"]).is_err());
+    assert!(submit(&mut e, 2701, &["1", &other, "", "", "0", "0"]).is_err());
+    submit(
+        &mut e,
+        2701,
+        &["1", &other, "E1 A1 D2 G2 C3 F3", "", "2", "2"],
+    )
+    .unwrap();
     let text = tab_staves(e.score())[0].1.to_string();
     assert_eq!(text, "TAB E1 A1 D2 G2 C3 F3 capo 2 rhythm above");
     // The dialog starts with what there is.
     let answers = e.form(2701).unwrap().answers();
-    assert_eq!(answers, ["1", &other, "E1 A1 D2 G2 C3 F3", "2", "2"]);
+    let table = "\n1  F3\n2  C3\n3  G2\n4  D2\n5  A1\n6  E1";
+    assert_eq!(answers, ["1", &other, "E1 A1 D2 G2 C3 F3", table, "2", "2"]);
     assert!(!e.commands().contains(&2703));
     e.command(2702, false).unwrap();
     assert!(tab_staves(e.score()).is_empty());
@@ -586,7 +698,7 @@ fn tablature_is_added_below() {
             p.notes.len()
         };
         let before = (on_staff(&e, staffn).len(), played(&e));
-        submit(&mut e, 2703, &[&staffn.to_string(), "0", "", "0", "0"]).unwrap();
+        submit(&mut e, 2703, &[&staffn.to_string(), "0", "", "", "0", "0"]).unwrap();
         assert_eq!(tab_staves(e.score())[0].0, new);
         assert_eq!((on_staff(&e, staffn).len(), played(&e)), before);
         assert_eq!(on_staff(&e, new).len(), before.0);
@@ -615,7 +727,7 @@ fn voices_of_added_tablature_have_their_sides() {
     let xml = include_bytes!("../../tests/tab_examples/two_voices.musicxml");
     let mut e = Editor::open_musicxml(xml).unwrap().0;
     let stems_before = stems(e.score()).len();
-    submit(&mut e, 2703, &["1", "0", "", "0", "1"]).unwrap();
+    submit(&mut e, 2703, &["1", "0", "", "", "0", "1"]).unwrap();
     let of = |s: &InterpretedScore| {
         let voices = on_staff(&e, 2).into_iter();
         let voices = voices.map(|n| super::note_at(s, n.0).unwrap().voice);

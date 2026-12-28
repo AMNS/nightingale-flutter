@@ -28,6 +28,7 @@ pub mod beam;
 pub mod chord_frame;
 pub mod comparison;
 pub mod context;
+pub mod copedent;
 pub mod defs;
 pub mod doc_types;
 pub mod draw;

@@ -2,6 +2,7 @@
 
 use super::{Done, EditError, Editor, PasteProblem};
 use crate::basic_types::Link;
+use crate::copedent::Copedent;
 use crate::edit::form::{Answers, Form};
 use crate::edit::place::{self, NoteClick};
 use crate::edit::select::Selected;
@@ -9,7 +10,9 @@ use crate::edit::{marks, tab, NoteRef};
 use crate::follow;
 use crate::ngl::interpret::InterpretedScore;
 use crate::ornaments::*;
-use crate::tablature::{is_tab, tab_staves, tuning_at, tuning_on, Place, Rhythm, Tuning, TUNINGS};
+use crate::tablature::{
+    is_tab, note_name, tab_staves, tuning_at, tuning_on, Place, Rhythm, Tuning, TUNINGS,
+};
 
 pub mod code {
     pub const MAKE: i32 = 2701;
@@ -119,48 +122,46 @@ impl Editor {
             _ => self.tab_staff(),
         };
         let old = tuning_on(self.score(), staffn);
-        let strings = |t: &Tuning| t.of_strings().to_string();
-        let now = old.as_ref().map_or(TUNINGS[0].1.to_string(), strings);
-        let mut names: Vec<String> = TUNINGS.iter().map(|t| t.0.to_string()).collect();
-        let chosen = TUNINGS.iter().position(|t| t.1 == now);
-        let chosen = chosen.unwrap_or(names.len());
-        names.push("Other".into());
+        let tuning = old.unwrap_or_else(|| preset(0).unwrap_or_default());
+        self.form_of(code, &AskedTuning::of(staffn, &tuning))
+    }
+
+    /// The form after the answer at `changed` is another one: a preset has strings and pedals,
+    /// and other strings are another instrument.
+    pub(super) fn changed_tab_form(&self, code: i32, answers: Answers, changed: usize) -> Form {
+        self.form_of(code, &AskedTuning::read(answers, Some(changed)))
+    }
+
+    fn form_of(&self, code: i32, asked: &AskedTuning) -> Form {
         let staves = crate::draw::helpers::count_staves(self.score()) as i32;
         let (title, ok, staff) = match code {
             code::ADD => ("Add Tablature Below", "Add", "Below staff"),
+            _ if is_tab(self.score(), asked.staffn) => ("Tuning", "OK", "Staff"),
             _ => ("Make Staff Tablature", "Make", "Staff"),
         };
-        let rhythm = old.as_ref().map_or(Rhythm::Hidden, |t| t.rhythm);
-        let rhythm = RHYTHMS.iter().position(|r| *r == rhythm).unwrap_or(0);
-        Form::new(title)
-            .number(staff, staffn as i32, 1, staves)
-            .menu("Instrument", names, chosen)
-            .text("Strings of others", now.trim_start_matches("TAB "))
-            .note(
-                "From the lowest string on. C4 is middle C. Pedals and levers come after them: \
-                 A=5+2 raises the 5th string by two semitones.",
+        let names = TUNINGS.iter().map(|t| t.0).chain(["Other"]);
+        let rhythm = RHYTHMS.iter().position(|r| *r == asked.rhythm).unwrap_or(0);
+        let mut form = Form::new(title)
+            .number(staff, asked.staffn as i32, 1, staves)
+            .menu(
+                "Instrument",
+                names.map(String::from).collect(),
+                asked.instrument,
             )
-            .number("Capo at fret", old.map_or(0, |t| t.capo() as i32), 0, 23)
+            .refreshes()
+            .text("Strings, from the lowest", &asked.strings)
+            .refreshes()
+            .grid("Pedals and levers", asked.pedals.table(&asked.rows()));
+        if !asked.pedals.names.is_empty() {
+            form = form.note("+ and - are up and down a semitone, ++ and -- are two.");
+        }
+        form.number("Capo at fret", asked.capo as i32, 0, 23)
             .radio("Rhythm", &["not shown", "below", "above"], rhythm)
             .ok(ok)
     }
 
-    fn asked_tuning(asked: &mut Answers) -> Result<(i8, Tuning), PasteProblem> {
-        let staffn = asked.number() as i8;
-        let choice = asked.choice();
-        let text = asked.text().trim();
-        let text = match TUNINGS.get(choice) {
-            Some((_, text)) => text.to_string(),
-            None => format!("TAB {}", text.trim_start_matches("TAB ")),
-        };
-        let mut tuning = Tuning::parse(&text).map_err(PasteProblem::Alert)?;
-        tuning.set_capo(asked.number() as u8);
-        tuning.rhythm = RHYTHMS[asked.choice().min(2)];
-        Ok((staffn, tuning))
-    }
-
-    pub(super) fn make_tab(&mut self, mut asked: Answers) -> Result<Done, PasteProblem> {
-        let (staffn, tuning) = Self::asked_tuning(&mut asked)?;
+    pub(super) fn make_tab(&mut self, asked: Answers) -> Result<Done, PasteProblem> {
+        let (staffn, tuning) = AskedTuning::read(asked, None).tuning()?;
         let new = tab::make_tab(self.score(), staffn, &tuning).map_err(|e| self.alert_of(e))?;
         self.replace_all(new)
     }
@@ -180,8 +181,8 @@ impl Editor {
     }
 
     /// A new part below that of a staff, which shows the notes of that
-    pub(super) fn add_tab(&mut self, mut asked: Answers) -> Result<Done, PasteProblem> {
-        let (staffn, tuning) = Self::asked_tuning(&mut asked)?;
+    pub(super) fn add_tab(&mut self, asked: Answers) -> Result<Done, PasteProblem> {
+        let (staffn, tuning) = AskedTuning::read(asked, None).tuning()?;
         let new = tab::add_tab(self.score(), staffn, &tuning);
         self.replace_all(new.map_err(PasteProblem::Alert)?)
     }
@@ -471,6 +472,99 @@ impl Editor {
             }
         })
     }
+}
+
+/// Where answers that others depend on are in the form
+const INSTRUMENT: usize = 1;
+const STRINGS: usize = 2;
+
+/// The tuning of a preset, or `None` for "Other"
+fn preset(which: usize) -> Option<Tuning> {
+    Tuning::parse(TUNINGS.get(which)?.1).ok()
+}
+
+fn parse_strings(text: &str) -> Result<Tuning, String> {
+    Tuning::parse(&format!("TAB {}", text.trim().trim_start_matches("TAB ")))
+}
+
+/// What the dialog for a tuning has in its fields
+struct AskedTuning {
+    staffn: i8,
+    /// In `TUNINGS`, or after them if it is another
+    instrument: usize,
+    strings: String,
+    pedals: Copedent,
+    capo: u8,
+    rhythm: Rhythm,
+}
+
+impl AskedTuning {
+    fn of(staffn: i8, tuning: &Tuning) -> Self {
+        let strings = tuning.open_text();
+        Self {
+            staffn,
+            instrument: instrument_of(&strings),
+            strings,
+            pedals: Copedent::of(tuning),
+            capo: tuning.capo(),
+            rhythm: tuning.rhythm,
+        }
+    }
+
+    /// The answers, if the one at `changed` is new. A preset has strings and pedals, and with
+    /// other strings it is another instrument. Pedals can be changed without that.
+    fn read(mut asked: Answers, changed: Option<usize>) -> Self {
+        let staffn = asked.number() as i8;
+        let mut instrument = asked.choice().min(TUNINGS.len());
+        let mut strings = asked.text().to_string();
+        let preset = preset(instrument).filter(|_| changed != Some(STRINGS));
+        if let Some(preset) = &preset {
+            strings = preset.open_text();
+        }
+        let open = parse_strings(&strings);
+        if preset.is_none() {
+            let text = open.as_ref().map_or(String::new(), |t| t.open_text());
+            instrument = instrument_of(&text);
+        }
+        // While strings are typed, the pedals of those that aren't there yet stay.
+        let mut pedals = Copedent::read(asked.text(), open.ok().map(|t| t.strings()));
+        match (changed, &preset) {
+            (Some(INSTRUMENT), Some(preset)) => pedals = Copedent::of(preset),
+            (Some(_), _) => pedals.name_new(),
+            _ => {}
+        }
+        Self {
+            staffn,
+            instrument,
+            strings,
+            pedals,
+            capo: asked.number() as u8,
+            rhythm: RHYTHMS[asked.choice().min(2)],
+        }
+    }
+
+    /// What is beside each row: the string and its pitch, from the highest
+    fn rows(&self) -> Vec<String> {
+        let open = parse_strings(&self.strings).unwrap_or_default();
+        let all = (1..).zip(open.open_strings().iter().rev());
+        all.map(|(i, midi)| format!("{i}  {}", note_name(*midi)))
+            .collect()
+    }
+
+    fn tuning(&self) -> Result<(i8, Tuning), PasteProblem> {
+        let mut tuning = parse_strings(&self.strings).map_err(PasteProblem::Alert)?;
+        let pedals = self.pedals.changes().map_err(PasteProblem::Alert)?;
+        tuning.changes.extend(pedals);
+        tuning.set_capo(self.capo);
+        tuning.rhythm = self.rhythm;
+        Ok((self.staffn, tuning))
+    }
+}
+
+/// Which of the presets has these open strings, or the place after them
+fn instrument_of(strings: &str) -> usize {
+    let is_it = |i: &usize| preset(*i).is_some_and(|t| t.open_text() == strings);
+    (0..TUNINGS.len()).find(is_it).unwrap_or(TUNINGS.len())
 }
 
 /// The pedals and levers that aren't held down, by number and name. Notes can have them.

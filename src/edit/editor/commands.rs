@@ -287,6 +287,17 @@ impl Editor {
         }
     }
 
+    /// The form of a command after the answer at `changed` has become another one, if others
+    /// depend on it. The answers are those of the form as it was.
+    pub fn changed_form(&self, code: i32, answers: &[String], changed: usize) -> Option<Form> {
+        match code {
+            tab::MAKE | tab::ADD => {
+                Some(self.changed_tab_form(code, Answers::new(answers), changed))
+            }
+            _ => None,
+        }
+    }
+
     /// Do a menu command with the answers to its form.
     pub fn submit(&mut self, code: i32, answers: &[String]) -> Result<Done, PasteProblem> {
         self.doing_command(code);

@@ -26,7 +26,8 @@ pub fn make_tab(
         return Err(EditError::NoSuchPlace);
     }
     let mut tuning = tuning.clone();
-    tuning.follows |= tuning_on(score, staffn).is_some_and(|t| t.follows);
+    let before = tuning_on(score, staffn);
+    tuning.follows |= before.as_ref().is_some_and(|t| t.follows);
     // Fewer than two are no lines with a space between them.
     master.set_tab_lines(staffn, tuning.strings().max(2) as i8);
     let old = staff_size(score, staffn);
@@ -37,6 +38,9 @@ pub fn make_tab(
     let old = score.walk().find(is_old).map(|o| o.index);
     if let Some(old) = old {
         texts::set_text(&mut score, old, &tuning.to_string())?;
+        if let Some(before) = before {
+            keep_pedals(&mut score, staffn, &before, &tuning)?;
+        }
         return Ok(score);
     }
     let is_measure = |o: &&InterpretedObject| matches!(o.data, ObjData::Measure(_));
@@ -48,6 +52,66 @@ pub fn make_tab(
         tuning.to_string(),
     )?;
     Ok(score)
+}
+
+/// Notes know pedals and levers by their numbers, and texts by their names: keep them as they
+/// were in another tuning. One with a new name in the place of an old one is that one.
+fn keep_pedals(
+    score: &mut InterpretedScore,
+    staffn: i8,
+    old: &Tuning,
+    new: &Tuning,
+) -> Result<(), EditError> {
+    let place = |all: &Tuning, name: &str| all.changes.iter().position(|c| c.name == name);
+    let now = |i: usize| -> Option<usize> {
+        let name = &old.changes.get(i)?.name;
+        let renamed = || new.changes.get(i).filter(|c| place(old, &c.name).is_none());
+        place(new, name).or_else(|| renamed().map(|_| i))
+    };
+    if (0..old.changes.len())
+        .all(|i| now(i) == Some(i) && old.changes[i].name == new.changes[i].name)
+    {
+        return Ok(());
+    }
+    // The notes of a staff that follows another are on that one.
+    let mut followers = follow::followers(score).into_iter();
+    let on = followers.find(|f| f.1 == staffn).map_or(staffn, |f| f.0);
+    let mut notes = Vec::new();
+    for sync in (score.walk()).filter(|o| matches!(o.data, ObjData::Sync(_))) {
+        let all = score.notes.get(&sync.header.first_sub_obj);
+        let all = all.into_iter().flatten().enumerate();
+        notes.extend(
+            all.filter(|(_, n)| n.header.staffn == on)
+                .map(|(index, n)| {
+                    let sync = sync.index;
+                    (NoteRef { sync, index }, Asked::of(score, n).changes)
+                }),
+        );
+    }
+    for (at, changes) in notes.into_iter().filter(|n| !n.1.is_empty()) {
+        let changes = changes
+            .iter()
+            .filter_map(|c| now((*c as usize).checked_sub(1)?));
+        let changes: Vec<i8> = changes.map(|i| i as i8 + 1).collect();
+        set_changes(score, at, &changes)?;
+    }
+    let held = score.walk().filter_map(|o| {
+        let (_, _, moves) = moves_of(score, o).filter(|m| m.1 == staffn)?;
+        let moves = moves
+            .into_iter()
+            .filter_map(|(name, down)| match place(old, &name) {
+                Some(i) => Some((new.changes[now(i)?].name.clone(), down)),
+                None => Some((name, down)),
+            });
+        Some((o.index, moves.collect::<Vec<_>>()))
+    });
+    for (text, moves) in held.collect::<Vec<_>>() {
+        match moves.is_empty() {
+            true => super::unlink(score, text),
+            false => texts::set_text(score, text, &moves_text(&moves))?,
+        }
+    }
+    Ok(())
 }
 
 /// Add a text about a staff of tablature at an object. It is like a chord frame's, so that OG
