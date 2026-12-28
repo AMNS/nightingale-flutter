@@ -49,9 +49,12 @@ const HIGHEST_FRET: i16 = 24;
 const WORD: &str = "TAB";
 
 /// What the dialog has to choose from
-pub const TUNINGS: [(&str, &str); 12] = [
+pub const TUNINGS: [(&str, &str); 15] = [
     ("Guitar", "TAB E2 A2 D3 G3 B3 E4"),
     ("Guitar, drop D", "TAB D2 A2 D3 G3 B3 E4"),
+    ("Guitar, DADGAD", "TAB D2 A2 D3 G3 A3 D4"),
+    ("Guitar, open G", "TAB D2 G2 D3 G3 B3 D4"),
+    ("Guitar, half step down", "TAB D#2 G#2 C#3 F#3 A#3 D#4"),
     ("Guitar, 7 strings", "TAB B1 E2 A2 D3 G3 B3 E4"),
     ("Bass", "TAB E1 A1 D2 G2"),
     ("Bass, 5 strings", "TAB B0 E1 A1 D2 G2"),
