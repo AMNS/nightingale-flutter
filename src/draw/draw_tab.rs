@@ -263,7 +263,7 @@ pub(super) fn draw_frets(
         };
         let text = if again { format!("({text})") } else { text };
         let middle = d2r_sum3(staff.measure_left, obj.header.xd, note.xd) + head_width / 2.0;
-        let y = d2r_sum(staff.staff_top, 0) + (string - 1) as f32 * space;
+        let y = d2r_sum(staff.staff_top, 0) + tuning.row(string) as f32 * space;
         let width = text_width(&text, &font);
         // A gap in the line
         renderer.set_color(Color::rgb(1.0, 1.0, 1.0));
@@ -309,7 +309,7 @@ pub(crate) fn fret_box(
     let string = tuning.string_of(score, note, notes);
     let space = space(staff);
     let left = d2r_sum3(staff.measure_left, obj.header.xd, note.xd);
-    let y = d2r_sum(staff.staff_top, 0) + (string - 1) as f32 * space;
+    let y = d2r_sum(staff.staff_top, 0) + tuning.row(string) as f32 * space;
     let width = 1.125 * space / LINES_APART;
     Some([left, left + width, y - space / 2.0, y + space / 2.0])
 }

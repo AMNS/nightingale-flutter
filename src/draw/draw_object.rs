@@ -1128,7 +1128,8 @@ pub fn slur_curves(
                         (m.header.staffn, m.voice, m.note_num) == (staffn, n.voice, n.note_num)
                     };
                     let string = tuning.string_of(score, notes.iter().find(same)?, &notes);
-                    Some(staff_ctx.staff_top as i32 + (string as i32 - 1) * line - line / 2)
+                    let row = tuning.row(string) as i32;
+                    Some(staff_ctx.staff_top as i32 + row * line - line / 2)
                 };
                 let a = fret_y(slur.first_sync_l, first.as_ref());
                 let b = fret_y(slur.last_sync_l, last.as_ref());
