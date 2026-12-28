@@ -1134,8 +1134,9 @@ void main() {
     // Fret and String, and a bend from the palette
     expect(await t.give(2706), isTrue);
     last = t.page.image;
+    final fret = t.page.selection.single.center;
     await t.type(LogicalKeyboardKey.keyN, 'n');
-    await t.click(at + const Offset(180, 0));
+    await t.click(fret);
     await t.until(() => t.page.image != last, 'an ornament');
     await t.picture('tablature-ornament');
   });
