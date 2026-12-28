@@ -76,7 +76,7 @@ impl Random {
                 }
                 Kind::Check => self.up_to(2).to_string(),
                 Kind::Radio(all) | Kind::Menu(all) => self.up_to(all.len()).to_string(),
-                Kind::Text | Kind::Lines | Kind::Note => f.value.clone(),
+                Kind::Text | Kind::Lines | Kind::Note | Kind::Grid => f.value.clone(),
             }
         };
         asked.map(&mut answer).collect()

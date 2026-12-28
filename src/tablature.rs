@@ -49,9 +49,12 @@ const HIGHEST_FRET: i16 = 24;
 const WORD: &str = "TAB";
 
 /// What the dialog has to choose from
-pub const TUNINGS: [(&str, &str); 12] = [
+pub const TUNINGS: [(&str, &str); 15] = [
     ("Guitar", "TAB E2 A2 D3 G3 B3 E4"),
     ("Guitar, drop D", "TAB D2 A2 D3 G3 B3 E4"),
+    ("Guitar, DADGAD", "TAB D2 A2 D3 G3 A3 D4"),
+    ("Guitar, open G", "TAB D2 G2 D3 G3 B3 D4"),
+    ("Guitar, half step down", "TAB D#2 G#2 C#3 F#3 A#3 D#4"),
     ("Guitar, 7 strings", "TAB B1 E2 A2 D3 G3 B3 E4"),
     ("Bass", "TAB E1 A1 D2 G2"),
     ("Bass, 5 strings", "TAB B0 E1 A1 D2 G2"),
@@ -96,6 +99,23 @@ pub struct Change {
     alters: Vec<(u8, i8)>,
 }
 
+/// Whether a pedal or lever can be called this: anything that the texts can say
+pub(crate) fn is_name(name: &str) -> bool {
+    !name.is_empty() && !name.contains(|c: char| c.is_whitespace() || c == ',' || c == '=')
+}
+
+impl Change {
+    pub fn new(name: &str, alters: Vec<(u8, i8)>) -> Self {
+        let name = name.into();
+        Self { name, alters }
+    }
+
+    /// Each string that it changes, from 1 on, and by how many semitones
+    pub fn alters(&self) -> &[(u8, i8)] {
+        &self.alters
+    }
+}
+
 /// A note that needs a place
 #[derive(Debug, Clone, Default)]
 pub struct Asked {
@@ -127,7 +147,7 @@ impl Asked {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct Tuning {
     /// MIDI numbers of the open strings without a capo, from the lowest string on
     strings: Vec<u8>,
@@ -188,8 +208,7 @@ impl Tuning {
                 };
             } else if let Some((name, alters)) = word.split_once('=') {
                 let alters: Option<Vec<_>> = alters.split(',').map(alter).collect();
-                let is_name = !name.is_empty() && name.chars().all(char::is_alphabetic);
-                let alters = alters.filter(|_| is_name).ok_or(format!(
+                let alters = alters.filter(|_| is_name(name)).ok_or(format!(
                     "\"{word}\" is no pedal or lever. They are like A=5+2,10+2, which raises the \
                      5th and 10th strings by two semitones."
                 ))?;
@@ -230,6 +249,17 @@ impl Tuning {
             letters: false,
             ..self.clone()
         }
+    }
+
+    /// Only the open strings, and whether frets are letters: what makes it one instrument or
+    /// another, whatever its pedals do
+    pub fn open_text(&self) -> String {
+        let open = Self {
+            changes: Vec::new(),
+            letters: self.letters,
+            ..self.of_strings()
+        };
+        open.to_string().trim_start_matches(WORD).trim().into()
     }
 
     pub fn held(&self) -> &[u8] {
@@ -676,7 +706,7 @@ mod tests {
             "TAB E2 A=1",
             "TAB E2 A=0+1",
             "TAB E2 A=1+25",
-            "TAB E2 A1=1+2",
+            "TAB E2 A,B=1+2",
             "TAB E2 rhythm E2",
         ] {
             assert!(Tuning::parse(text).is_err(), "{text}");

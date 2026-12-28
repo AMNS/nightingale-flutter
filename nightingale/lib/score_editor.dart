@@ -606,7 +606,13 @@ class ScoreEditorState extends State<ScoreEditor>
     List<String>? answers;
     while (true) {
       if (!mounted) return;
-      answers = await askForm(context, form, before: answers);
+      answers = await askForm(
+        context,
+        form,
+        before: answers,
+        changed: (answers, changed) =>
+            editorChangedForm(code: code, answers: answers, changed: changed),
+      );
       if (answers == null) break;
       final given = answers;
       var refused = false;

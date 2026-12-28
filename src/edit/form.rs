@@ -18,6 +18,8 @@ pub struct Field {
     /// What is there to begin with. For a check box, "1" is on; for a choice, its place in
     /// the list.
     pub value: String,
+    /// Whether other fields depend on it. See `Editor::changed_form`.
+    pub refreshes: bool,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -41,6 +43,10 @@ pub enum Kind {
     Radio(Vec<String>),
     /// One of many, in a menu.
     Menu(Vec<String>),
+    /// A table to type in. The value is its lines, with tabs between the cells. The first line
+    /// has names for the columns, which can be typed too, and what begins each line is only to
+    /// read. The user can add columns, which come without a name: see `Editor::changed_form`.
+    Grid,
 }
 
 impl Form {
@@ -63,6 +69,7 @@ impl Form {
             after: String::new(),
             kind,
             value,
+            refreshes: false,
         });
         self
     }
@@ -98,6 +105,18 @@ impl Form {
 
     pub fn menu(self, label: &str, options: Vec<String>, chosen: usize) -> Self {
         self.with(label, Kind::Menu(options), chosen.to_string())
+    }
+
+    pub fn grid(self, label: &str, value: String) -> Self {
+        self.with(label, Kind::Grid, value)
+    }
+
+    /// Have others depend on the last field.
+    pub fn refreshes(mut self) -> Self {
+        if let Some(field) = self.fields.last_mut() {
+            field.refreshes = true;
+        }
+        self
     }
 
     /// Put something after the last field.

@@ -681,7 +681,8 @@ pub struct FormDto {
 #[derive(Debug, Clone)]
 pub struct FieldDto {
     /// 0 for text to read, 1 for a whole number, 2 for any number, 3 for text, 4 for a check
-    /// box, 5 for a few choices and 6 for a menu of them.
+    /// box, 5 for a few choices, 6 for a menu of them, 7 for text of several
+    /// lines and 8 for a table: see `Kind::Grid`.
     pub kind: i32,
     pub label: String,
     pub after: String,
@@ -690,12 +691,23 @@ pub struct FieldDto {
     pub options: Vec<String>,
     pub min: f64,
     pub max: f64,
+    /// Whether other fields depend on this one, so that `editor_changed_form` has to be asked
+    pub refreshes: bool,
 }
 
 /// What a menu command asks for before it does anything, or null.
 #[flutter_rust_bridge::frb(sync)]
 pub fn editor_form(code: i32) -> Option<FormDto> {
     editor().as_ref()?.form(code).map(form_dto)
+}
+
+/// The form of a command after the answer at `changed` has become another one, if others depend
+/// on it
+#[flutter_rust_bridge::frb(sync)]
+pub fn editor_changed_form(code: i32, answers: Vec<String>, changed: i32) -> Option<FormDto> {
+    let changed = usize::try_from(changed).ok()?;
+    let form = editor().as_ref()?.changed_form(code, &answers, changed);
+    form.map(form_dto)
 }
 
 /// What to ask before a MIDI file is imported, or what is wrong with it.
@@ -748,6 +760,7 @@ fn form_dto(form: Form) -> FormDto {
                 options = all;
                 6
             }
+            Kind::Grid => 8,
         };
         FieldDto {
             kind,
@@ -757,6 +770,7 @@ fn form_dto(form: Form) -> FormDto {
             options,
             min: range.0,
             max: range.1,
+            refreshes: f.refreshes,
         }
     };
     FormDto {

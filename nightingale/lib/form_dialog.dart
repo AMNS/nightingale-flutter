@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'dialog_keys.dart';
+import 'grid_field.dart';
 import 'src/rust/api/editor.dart';
 
 /// The kinds of fields: see [FieldDto.kind].
@@ -19,7 +20,14 @@ abstract final class FieldKind {
 
   /// Text of several lines
   static const lines = 7;
+
+  /// A table to type in
+  static const grid = 8;
 }
+
+/// The form with these answers after one of them has changed, if others depend on it. It asks
+/// for the same things, but what they have can be different.
+typedef ChangedForm = FormDto? Function(List<String> answers, int changed);
 
 /// Show a form. The answers are one for each field that is not just text to read, or null
 /// if it was cancelled. [before] are the answers to begin with, instead of the form's.
@@ -28,10 +36,16 @@ Future<List<String>?> askForm(
   FormDto form, {
   List<String>? before,
   VoidCallback? onInfo,
+  ChangedForm? changed,
 }) {
   return showDialog<List<String>>(
     context: context,
-    builder: (_) => FormDialog(form: form, before: before, onInfo: onInfo),
+    builder: (_) => FormDialog(
+      form: form,
+      before: before,
+      onInfo: onInfo,
+      changed: changed,
+    ),
   );
 }
 
@@ -41,12 +55,14 @@ class FormDialog extends StatefulWidget {
 
   /// For an “Info…” button, if there is one
   final VoidCallback? onInfo;
+  final ChangedForm? changed;
 
   const FormDialog({
     super.key,
     required this.form,
     this.before,
     this.onInfo,
+    this.changed,
   });
 
   @override
@@ -54,15 +70,18 @@ class FormDialog extends StatefulWidget {
 }
 
 class _FormDialogState extends State<FormDialog> {
-  late final List<FieldDto> _asked = [
-    for (final field in widget.form.fields)
-      if (field.kind != FieldKind.note) field,
-  ];
+  late FormDto _form = widget.form;
+  late List<FieldDto> _asked = _fieldsOf(_form);
   late final List<String> _values = [
     for (final (i, field) in _asked.indexed) widget.before?[i] ?? field.value,
   ];
   late final List<TextEditingController> _texts = [
     for (final value in _values) TextEditingController(text: value),
+  ];
+
+  static List<FieldDto> _fieldsOf(FormDto form) => [
+    for (final field in form.fields)
+      if (field.kind != FieldKind.note) field,
   ];
 
   @override
@@ -90,7 +109,24 @@ class _FormDialogState extends State<FormDialog> {
     if (_allValid) Navigator.of(context).pop(_values);
   }
 
-  void _set(int i, String value) => setState(() => _values[i] = value);
+  void _set(int i, String value) {
+    setState(() => _values[i] = value);
+    if (_asked[i].refreshes && _isValid(i)) _refresh(i);
+  }
+
+  /// Have the other fields follow what field [i] has now.
+  void _refresh(int i) {
+    final form = widget.changed?.call(_values, i);
+    if (form == null) return;
+    setState(() {
+      _form = form;
+      _asked = _fieldsOf(form);
+      for (final (j, field) in _asked.indexed) {
+        _values[j] = field.value;
+        if (_texts[j].text != field.value) _texts[j].text = field.value;
+      }
+    });
+  }
 
   /// How a limit is written.
   String _limit(FieldDto field, double limit) =>
@@ -207,6 +243,16 @@ class _FormDialogState extends State<FormDialog> {
             if (field.after.isNotEmpty) Text(field.after),
           ],
         );
+      case FieldKind.grid:
+        return GridField(
+          label: field.label,
+          value: _values[i],
+          onChanged: (value) => _set(i, value),
+          onAdded: (value) {
+            _set(i, value);
+            _refresh(i);
+          },
+        );
       default:
         return _typed(i);
     }
@@ -225,7 +271,7 @@ class _FormDialogState extends State<FormDialog> {
                 option.split('\t').last: () => _set(i, '$n'),
       },
       child: AlertDialog(
-        title: widget.form.title.isEmpty ? null : Text(widget.form.title),
+        title: _form.title.isEmpty ? null : Text(_form.title),
         content: SizedBox(
           width: 420,
           child: SingleChildScrollView(
@@ -233,7 +279,7 @@ class _FormDialogState extends State<FormDialog> {
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                for (final field in widget.form.fields)
+                for (final field in _form.fields)
                   Padding(
                     padding: const EdgeInsets.symmetric(vertical: 4),
                     child: field.kind == FieldKind.note
@@ -255,7 +301,7 @@ class _FormDialogState extends State<FormDialog> {
           TextButton(
             autofocus: !_asked.any(_isTyped),
             onPressed: _allValid ? _done : null,
-            child: Text(widget.form.ok),
+            child: Text(_form.ok),
           ),
         ],
       ),
