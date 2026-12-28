@@ -73,6 +73,11 @@ pub fn shown(score: &InterpretedScore) -> Cow<'_, InterpretedScore> {
 
 /// The note that one of the score as `shown` is
 pub fn real(score: &InterpretedScore, at: NoteRef) -> NoteRef {
+    real_of(score, &followers(score), at)
+}
+
+/// The same for many notes, with the `followers` of the score
+pub(crate) fn real_of(score: &InterpretedScore, followers: &[(i8, i8)], at: NoteRef) -> NoteRef {
     let notes = place::notes_of(score, at.sync);
     let Some(copy) = at.index.checked_sub(notes.len()) else {
         return at;
@@ -82,7 +87,7 @@ pub fn real(score: &InterpretedScore, at: NoteRef) -> NoteRef {
         all.filter(move |(_, n)| n.header.staffn == staffn)
             .map(|(i, _)| i)
     };
-    let mut copies = followers(score).into_iter().flat_map(|(from, _)| on(from));
+    let mut copies = followers.iter().flat_map(|(from, _)| on(*from));
     copies.nth(copy).map_or(at, |index| NoteRef {
         sync: at.sync,
         index,

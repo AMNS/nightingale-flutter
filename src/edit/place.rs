@@ -109,7 +109,7 @@ pub fn page_of(score: &InterpretedScore, link: Link) -> usize {
 
 /// `SetCurrentSystem`.
 pub(super) fn system_at(score: &InterpretedScore, p: PagePoint) -> Option<SystemHere> {
-    let mut context = ContextState::new(crate::draw::helpers::count_staves(score));
+    let mut context = ContextState::of(score);
     let mut page = None;
     let mut objects = score.walk();
     let link = objects.by_ref().find_map(|obj| {
@@ -220,19 +220,21 @@ pub(super) fn head_rect(
 pub(super) fn click_rect(
     score: &InterpretedScore,
     (sync, note, notes): (&InterpretedObject, &ANote, &[ANote]),
-    ctx: &Context,
+    context: &ContextState,
     page: usize,
-) -> PageRect {
+) -> Option<PageRect> {
     /// `WIDEN_GRAPH_SEL`
     const MORE: f32 = 1.0;
-    if let Some([left, right, top, bottom]) = fret_box(score, (sync, note, notes), ctx) {
-        return PageRect {
+    let ctx = context.get(note.header.staffn)?;
+    if let Some(tuning) = context.tuning(note.header.staffn).filter(|_| !note.rest) {
+        let [left, right, top, bottom] = fret_box(score, (sync, note, notes), (ctx, tuning));
+        return Some(PageRect {
             page,
             left,
             top,
             right,
             bottom,
-        };
+        });
     }
     let mut rect = head_rect(sync, note, notes, ctx, page);
     let is_sync = matches!(sync.data, ObjData::Sync(_));
@@ -240,7 +242,7 @@ pub(super) fn click_rect(
         let width = graph_width_pt(note.header.sub_type, ln_space(ctx));
         rect.right = rect.left + width + MORE;
     }
-    rect
+    Some(rect)
 }
 
 /// `FindStaffSetSys`: the staff whose half of the space between staves this is.
@@ -294,7 +296,7 @@ fn pitch_level(system: &SystemHere, score: &InterpretedScore, staffn: i8, y: f32
 /// The level that notes can be at: any line or space, but on tablature only lines
 fn note_level(system: &SystemHere, score: &InterpretedScore, staffn: i8, y: f32) -> Option<i16> {
     let level = pitch_level(system, score, staffn, y)?;
-    if !crate::tablature::is_tab(score, staffn) {
+    if system.context.tuning(staffn).is_none() {
         return Some(level);
     }
     let ctx = system.context.get(staffn)?;
@@ -839,11 +841,10 @@ fn shown_note_at(score: &InterpretedScore, p: PagePoint) -> Option<NoteRef> {
         if matches!(obj.data, ObjData::Sync(_) | ObjData::GrSync(_)) {
             let notes = notes_of(score, cur);
             for (index, n) in notes.iter().enumerate().filter(|(_, n)| n.header.visible) {
-                let Some(ctx) = context.get(n.header.staffn) else {
+                let Some(mut r) = click_rect(score, (obj, n, notes), &context, p.page) else {
                     continue;
                 };
                 // OG makes noteheads a pixel wider on each side, to be easier to hit.
-                let mut r = click_rect(score, (obj, n, notes), ctx, p.page);
                 r.left -= 1.0;
                 r.right += 1.0;
                 if found.is_none() && r.contains(p) {
@@ -1033,7 +1034,7 @@ pub fn sign_at_point(score: &InterpretedScore, p: PagePoint) -> Option<SignRef> 
     };
     let first_system = s.system_num == 1;
     // As it is at the system, not at its end.
-    let mut context = ContextState::new(crate::draw::helpers::count_staves(score));
+    let mut context = ContextState::of(score);
     let mut inside = false;
     let mut started = false;
     for obj in score.walk() {
@@ -1306,8 +1307,10 @@ pub(super) fn mark_rects(
                     continue;
                 };
                 let space = ln_space(ctx);
-                let head = click_rect(score, (obj, n, notes), ctx, page);
-                let on_tab = crate::tablature::is_tab(score, n.header.staffn);
+                let Some(head) = click_rect(score, (obj, n, notes), context, page) else {
+                    continue;
+                };
+                let on_tab = context.tuning(n.header.staffn).is_some();
                 let above =
                     |m: &crate::obj_types::AModNr| m.ystdpit as f32 * space / 8.0 <= pt(n.yd);
                 for (index, m) in mods.iter().enumerate().filter(|(_, m)| m.visible) {
@@ -1587,7 +1590,7 @@ pub fn caret_rect(score: &InterpretedScore, before: Link, staffn: i8) -> Option<
             bottom: top + 1.5 * height,
         }
     };
-    let mut context = ContextState::new(crate::draw::helpers::count_staves(score));
+    let mut context = ContextState::of(score);
     let mut page = None;
     // Left edge of the last object, and whether the insertion point is behind us
     let mut last = 0.0;

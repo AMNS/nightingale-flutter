@@ -77,24 +77,13 @@ fn is_line(score: &InterpretedScore, link: Link) -> bool {
         Some(ObjData::Graphic(g)) if g.graphic_type == GraphicType::GrDraw as i8)
 }
 
-fn context_for(score: &InterpretedScore, link: Link) -> ContextState {
-    let count = crate::draw::helpers::count_staves(score);
-    let mut context = ContextState::new(count);
-    for staffn in 1..=count as i8 {
-        if let Some(ctx) = context.get_mut(staffn) {
-            *ctx = get_context_at(score, link, staffn);
-        }
-    }
-    context
-}
-
 fn space_of(ctx: &Context) -> f32 {
     ctx.staff_height as f32 / 16.0 / (ctx.staff_lines as f32 - 1.0).max(1.0)
 }
 
 /// Around everything that is drawn for a tuplet or octave sign
 fn drawn_rect(score: &InterpretedScore, obj: &InterpretedObject, page: usize) -> Option<PageRect> {
-    let context = context_for(score, obj.index);
+    let context = ContextState::at(score, obj.index);
     let mut drawing = CommandRenderer::new();
     match obj.data {
         ObjData::Tuplet(_) => {
@@ -276,7 +265,7 @@ pub fn handles(score: &InterpretedScore, thing: Thing) -> Vec<(Grip, PagePoint)>
             let Some(obj) = score.get(link) else {
                 return Vec::new();
             };
-            let context = context_for(score, link);
+            let context = ContextState::at(score, link);
             let curves = crate::draw::draw_object::slur_curves(score, obj, &context);
             let Some((_, points, _)) = curves.into_iter().find(|c| c.0 == index) else {
                 return Vec::new();
@@ -314,7 +303,7 @@ pub fn handles(score: &InterpretedScore, thing: Thing) -> Vec<(Grip, PagePoint)>
             let Some(obj) = score.get(link) else {
                 return Vec::new();
             };
-            let context = context_for(score, link);
+            let context = ContextState::at(score, link);
             let mut drawing = CommandRenderer::new();
             crate::draw::draw_object::draw_graphic(score, obj, &context, &mut drawing);
             let ends = drawing.commands().iter().find_map(|c| match c {

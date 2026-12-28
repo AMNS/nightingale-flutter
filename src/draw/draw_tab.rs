@@ -19,7 +19,7 @@ use crate::ornaments::{MOD_CIRCLE, MOD_HAMMER, MOD_PULL};
 use crate::render::text_width::text_width;
 use crate::render::types::{ddist_to_render, Color, MusicGlyph, TextFont};
 use crate::render::MusicRenderer;
-use crate::tablature::{tuning_at, Asked, Rhythm, Tuning};
+use crate::tablature::{Asked, Rhythm, Tuning};
 
 /// SMuFL's `6stringTabClef` and `4stringTabClef`, with how high they are and how far that goes
 /// up in Bravura, where 1 is the size of the font
@@ -297,19 +297,16 @@ pub(super) fn draw_frets(
     renderer.set_color(Color::BLACK);
 }
 
-/// Where the fret of a note is: its left and right edge, top and bottom. `None` if its staff
-/// isn't tablature, or for a rest.
+/// Where the fret of a note is on tablature: its left and right edge, top and bottom
 pub(crate) fn fret_box(
     score: &InterpretedScore,
     (obj, note, notes): (&InterpretedObject, &ANote, &[ANote]),
-    staff: &Context,
-) -> Option<[f32; 4]> {
-    let staffn = note.header.staffn;
-    let tuning = tuning_at(score, staffn, obj.index, true).filter(|_| !note.rest)?;
+    (staff, tuning): (&Context, &Tuning),
+) -> [f32; 4] {
     let string = tuning.string_of(score, note, notes);
     let space = space(staff);
     let left = d2r_sum3(staff.measure_left, obj.header.xd, note.xd);
     let y = d2r_sum(staff.staff_top, 0) + tuning.row(string) as f32 * space;
     let width = 1.125 * space / LINES_APART;
-    Some([left, left + width, y - space / 2.0, y + space / 2.0])
+    [left, left + width, y - space / 2.0, y + space / 2.0]
 }

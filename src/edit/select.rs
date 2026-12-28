@@ -58,13 +58,14 @@ pub fn items(score: &InterpretedScore, only_page: Option<usize>) -> Vec<Item> {
     let mut found = items_of(&shown, only_page);
     if matches!(shown, std::borrow::Cow::Owned(_)) {
         // On tablature that shows the notes of another staff, only those are there to select.
-        let is_copy = |at: NoteRef| crate::follow::real(score, at) != at;
+        let followers = crate::follow::followers(score);
+        let real = |at: NoteRef| crate::follow::real_of(score, &followers, at);
         found.retain_mut(|i| match &mut i.what {
             Selected::Note(at) => {
-                *at = crate::follow::real(score, *at);
+                *at = real(*at);
                 true
             }
-            Selected::Mark(MarkRef::Modifier(at, _)) => !is_copy(*at),
+            Selected::Mark(MarkRef::Modifier(at, _)) => real(*at) == *at,
             _ => score.get(i.link).is_some(),
         });
     }
@@ -73,7 +74,7 @@ pub fn items(score: &InterpretedScore, only_page: Option<usize>) -> Vec<Item> {
 
 fn items_of(score: &InterpretedScore, only_page: Option<usize>) -> Vec<Item> {
     let mut found = Vec::new();
-    let mut context = ContextState::new(crate::draw::helpers::count_staves(score));
+    let mut context = ContextState::of(score);
     let mut page = None;
     let mut system = 0;
     let (mut first_system, mut started) = (false, false);
@@ -104,9 +105,8 @@ fn items_of(score: &InterpretedScore, only_page: Option<usize>) -> Vec<Item> {
         if matches!(obj.data, ObjData::Sync(_) | ObjData::GrSync(_)) {
             let notes = notes_of(score, obj.index);
             for (index, n) in notes.iter().enumerate().filter(|(_, n)| n.header.visible) {
-                if let Some(ctx) = context.get(n.header.staffn) {
+                if let Some(rect) = click_rect(score, (obj, n, notes), &context, page) {
                     let sync = obj.index;
-                    let rect = click_rect(score, (obj, n, notes), ctx, page);
                     add(
                         Selected::Note(NoteRef { sync, index }),
                         n.header.staffn,
