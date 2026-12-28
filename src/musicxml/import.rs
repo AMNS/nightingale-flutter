@@ -2847,6 +2847,8 @@ fn mod_code(mark: &El) -> Option<(u8, i8)> {
         "inverted-mordent" => 18,
         "turn" | "delayed-turn" => 19,
         "stopped" => 20,
+        "hammer-on" if mark.get("type") != Some("stop") => MOD_HAMMER,
+        "pull-off" if mark.get("type") != Some("stop") => MOD_PULL,
         "harmonic" | "open-string" => 21,
         "up-bow" => 22,
         "down-bow" => 23,

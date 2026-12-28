@@ -290,13 +290,15 @@ steps are the cheapest, and the most use while composing.
    - [x] Slurs, over the frets, on linked tablature too
    - [ ] Octave signs and beams to other staves: left out for now (#147)
    - [x] Hammer-ons and pull-offs: a letter over the fret, from the Tab menu. The slur is drawn
-         separately. Not in MusicXML yet, and silent on notation
-   - [x] Harmonics (`<12>`) and muted notes (`x`), from the Tab menu
+         separately. MusicXML has them as hammer-on and pull-off, silent on notation
+   - [x] Harmonics (`<12>`) and muted notes (`x`), from the Tab menu. MusicXML has them as OG's
+         harmonic and stopped marks, so they come back without the brackets and the `x`
    - [x] Slides: OG's own free line graphic does them, not attached to notes for now
    - [ ] Slides attached to notes, which they should be
    - [ ] OG's own marks
-   - [ ] Lutes: letters for frets, courses below the lines, the highest string at the bottom. Signs for
-         rhythm only where it changes
+   - [x] Lutes: letters for frets (`letters` in the tuning), the highest course on top as in French
+         tablature: `a` is open, skipping j, v and w. Not yet: signs for rhythm only where it changes,
+         and letters in MusicXML, which has no place for them
 - [ ] Ornaments that OG doesn't have, on notation and tablature (`src/ornaments.rs`): modifiers with
       new codes, which OG says are illegal when it draws them
    - [x] Falls and doits of three lengths, scoops, plops, bends, wavy lines, in MusicXML too
