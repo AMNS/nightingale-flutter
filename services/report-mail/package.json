@@ -1,0 +1,12 @@
+{
+  "name": "nightingale-report-mail",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test",
+    "deploy": "npx wrangler@4 deploy"
+  },
+  "dependencies": {
+    "postal-mime": "4.3.1"
+  }
+}

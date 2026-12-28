@@ -2,6 +2,7 @@
 
 import 'dart:io';
 
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:nightingale/about.dart';
@@ -26,7 +27,34 @@ void main() {
     expect(systemName(), startsWith(Platform.operatingSystem));
   });
 
+  test('emails are as the Worker that gets them expects', () {
+    final worker = File('../services/report-mail/worker.js').readAsStringSync();
+    expect(worker, contains("const NOTICE = '$reportNotice';"));
+    expect(worker, contains('/^Nightingale (problem|request):/i'));
+    for (final (problem, word) in [(true, 'problem'), (false, 'request')]) {
+      final mail = reportMail(problem: problem, system: 'A & B 1.0');
+      expect(mail, isNot(contains('+')));
+      final at = Uri.parse(mail);
+      expect((at.scheme, at.path), ('mailto', reportEmail));
+      expect(at.queryParameters['subject'], 'Nightingale $word: ');
+      final body = at.queryParameters['body']!;
+      expect(body, startsWith('$reportNotice\r\n'));
+      expect(body, contains('\nVersion: $appVersion'));
+      expect(body.contains('\nSystem: A & B 1.0'), problem);
+    }
+  });
+
   testWidgets('the form opens while the click is handled', (tester) async {
+    String? copied;
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      SystemChannels.platform,
+      (call) async {
+        if (call.method == 'Clipboard.setData') {
+          copied = (call.arguments as Map)['text'] as String;
+        }
+        return null;
+      },
+    );
     for (final problem in [true, false]) {
       final opened = <String>[];
       await tester.pumpWidget(
@@ -55,9 +83,17 @@ void main() {
 
       await tester.tap(find.text('Report'));
       await tester.pumpAndSettle();
+      await tester.tap(find.text('Copy'));
       await tester.tap(find.text('Cancel'));
       await tester.pumpAndSettle();
       expect(opened, hasLength(1));
+
+      await tester.tap(find.text('Report'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Write an Email'));
+      expect(opened.last, reportMail(problem: problem));
+      await tester.pumpAndSettle();
+      expect(copied, reportEmail);
     }
   });
 }
