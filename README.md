@@ -13,6 +13,9 @@
 > The browser version is new and experimental. For everyday work,
 > [download the application](https://github.com/AMNS/nightingale-flutter/releases) for macOS,
 > Windows or Linux.
+>
+> Something wrong, or missing? [Tell us](https://github.com/AMNS/nightingale-flutter/issues/new/choose),
+> or use the Help menu.
 
 Nightingale is a music notation editor for the Mac, developed from 1988 through
 the mid-2020s, largely by Don Byrd from the software's inception until not long before his death.
