@@ -68,7 +68,7 @@ fn it_follows_every_change() {
     assert_eq!(pitch(&e, second), 64 + 11);
     assert_eq!(shown(e.score()), ["8", "11", "12", "13"]);
     // To the next string, as it sounds
-    e.command(2708, false).unwrap();
+    e.move_strings(false).unwrap();
     assert_eq!(shown(e.score()), ["8", "16", "12", "13"]);
     assert_eq!(pitch(&e, second), 64 + 11);
     // From the notation: a note is changed, and another goes away.
@@ -199,7 +199,7 @@ fn it_can_be_on_its_own() {
 #[test]
 fn it_goes_through_musicxml() {
     let mut e = selected_tab();
-    e.command(2708, false).unwrap();
+    e.move_strings(false).unwrap();
     let xml = e.to_musicxml("Follows");
     assert_eq!(xml.matches("<string>").count(), 4);
     let (again, lost) = Editor::open_musicxml(xml.as_bytes()).unwrap();
@@ -234,10 +234,10 @@ fn it_marks_hammer_ons_and_pull_offs() {
     };
     let mut e = selected_tab();
     assert_eq!(letters(e.score()), 0);
-    e.command(2712, false).unwrap();
+    e.command(2710, false).unwrap();
     assert_eq!(letters(e.score()), 1);
     // A pull-off replaces the hammer-on on the same note
-    e.command(2713, false).unwrap();
+    e.command(2711, false).unwrap();
     assert_eq!(letters(e.score()), 1);
     // Notation is silent
     let mut notation = e.score().clone();
@@ -253,14 +253,14 @@ fn it_marks_hammer_ons_and_pull_offs() {
 #[test]
 fn it_marks_harmonics_and_muted_notes() {
     let mut e = selected_tab();
-    e.command(2714, false).unwrap();
+    e.command(2712, false).unwrap();
     assert!(e
         .score()
         .modnrs
         .values()
         .flatten()
         .any(|m| m.mod_code == crate::ornaments::MOD_HARMONIC));
-    e.command(2715, false).unwrap();
+    e.command(2713, false).unwrap();
     assert!(e
         .score()
         .modnrs
@@ -282,7 +282,7 @@ fn it_marks_harmonics_and_muted_notes() {
 #[test]
 fn it_goes_through_musicxml_with_its_marks() {
     let mut e = selected_tab();
-    e.command(2712, false).unwrap();
+    e.command(2710, false).unwrap();
     let xml = e.to_musicxml("Marks");
     assert!(xml.contains("<hammer-on type=\"start\" number=\"1\">H</hammer-on>"));
     let (again, _) = Editor::open_musicxml(xml.as_bytes()).unwrap();
@@ -296,8 +296,8 @@ fn it_goes_through_musicxml_with_its_marks() {
     assert!(codes.contains(&crate::ornaments::MOD_HAMMER));
     // Harmonics and muted notes
     let mut e = selected_tab();
-    e.command(2714, false).unwrap();
-    e.command(2715, false).unwrap();
+    e.command(2712, false).unwrap();
+    e.command(2713, false).unwrap();
     let xml = e.to_musicxml("Marks");
     assert!(xml.contains("<natural/>"));
     assert!(xml.contains("<stopped/>"));

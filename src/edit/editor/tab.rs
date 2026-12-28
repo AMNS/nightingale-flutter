@@ -17,14 +17,12 @@ pub mod code {
     pub const ADD: i32 = 2703;
     pub const SEPARATE: i32 = 2704;
     pub const FRET: i32 = 2706;
-    pub const HIGHER: i32 = 2707;
-    pub const LOWER: i32 = 2708;
-    pub const PEDALS: i32 = 2709;
-    pub const ORNAMENT: i32 = 2711;
-    pub const HAMMER: i32 = 2712;
-    pub const PULL: i32 = 2713;
-    pub const HARMONIC: i32 = 2714;
-    pub const MUTED: i32 = 2715;
+    pub const PEDALS: i32 = 2707;
+    pub const ORNAMENT: i32 = 2709;
+    pub const HAMMER: i32 = 2710;
+    pub const PULL: i32 = 2711;
+    pub const HARMONIC: i32 = 2712;
+    pub const MUTED: i32 = 2713;
 }
 
 const RHYTHMS: [Rhythm; 3] = [Rhythm::Hidden, Rhythm::Below, Rhythm::Above];
@@ -47,7 +45,7 @@ impl Editor {
     }
 
     /// Which of these commands can be done now
-    pub(super) fn tab_commands(&self) -> [(i32, bool); 13] {
+    pub(super) fn tab_commands(&self) -> [(i32, bool); 11] {
         let notes = !self.pitched().is_empty();
         let frets = !self.on_tab().is_empty();
         [
@@ -56,8 +54,6 @@ impl Editor {
             (code::ADD, !is_tab(self.score(), self.first_staff())),
             (code::SEPARATE, self.follower().is_some()),
             (code::FRET, frets),
-            (code::HIGHER, frets),
-            (code::LOWER, frets),
             (code::PEDALS, self.pedals().is_some()),
             (code::ORNAMENT, notes),
             (code::HAMMER, frets),
@@ -289,8 +285,10 @@ impl Editor {
         })
     }
 
-    /// Move notes to the next string up or down, as they sound.
-    pub(super) fn move_strings(&mut self, higher: bool) -> Result<Done, PasteProblem> {
+    /// Move notes to the next string up or down, as they sound. The menu no longer offers this:
+    /// dragging does it.
+    #[cfg(test)]
+    pub(crate) fn move_strings(&mut self, higher: bool) -> Result<Done, PasteProblem> {
         let mut notes = self.on_tab();
         let string = |at: &NoteRef| tab::played(self.score(), *at).map_or(0, |p| p.0);
         // Those of a chord make room for each other.

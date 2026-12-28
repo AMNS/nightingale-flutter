@@ -313,11 +313,11 @@ fn pedals_are_held() {
 fn held_pedals_count_for_what_is_entered() {
     let score = tab(four_notes().score(), &format!("{GUITAR} A=1+2 B=2+1"));
     let mut e = Editor::of(score);
-    assert!(!e.commands().contains(&2709));
+    assert!(!e.commands().contains(&2707));
     let (second, rect) = on_staff(&e, 1)[1];
     click_on(&mut e, rect);
-    submit(&mut e, 2709, &["1", "0"]).unwrap();
-    assert_eq!(e.form(2709).unwrap().answers(), ["1", "0"]);
+    submit(&mut e, 2707, &["1", "0"]).unwrap();
+    assert_eq!(e.form(2707).unwrap().answers(), ["1", "0"]);
     assert_eq!(shown(e.score()), ["8", "8A", "10A", "11A"]);
     // The dialog for a note has only the other pedal.
     assert_eq!(e.form(2706).unwrap().answers(), ["1", "8", "0"]);
@@ -328,9 +328,9 @@ fn held_pedals_count_for_what_is_entered() {
     // The first has none, and the fourth lets it go.
     let notes = on_staff(&e, 1);
     click_on(&mut e, notes[0].1);
-    assert_eq!(e.form(2709).unwrap().answers(), ["0", "0"]);
+    assert_eq!(e.form(2707).unwrap().answers(), ["0", "0"]);
     click_on(&mut e, notes[3].1);
-    submit(&mut e, 2709, &["0", "0"]).unwrap();
+    submit(&mut e, 2707, &["0", "0"]).unwrap();
     assert_eq!(shown(e.score()), ["8", "3A", "10A", "13"]);
     e.undo();
     e.undo();
@@ -499,11 +499,11 @@ fn notes_go_to_other_strings() {
     // G3 on the open 3rd string
     let (string, fret, pitch) = now(&e);
     assert_eq!((string, fret), (3, Some(0)));
-    e.command(2708, false).unwrap();
+    e.move_strings(false).unwrap();
     assert_eq!(now(&e), (4, Some(5), pitch));
-    e.command(2708, false).unwrap();
+    e.move_strings(false).unwrap();
     assert_eq!(now(&e), (5, Some(10), pitch));
-    e.command(2707, false).unwrap();
+    e.move_strings(true).unwrap();
     assert_eq!(now(&e), (4, Some(5), pitch));
     // By dragging, back to the 3rd, and not to the 2nd, which is too high
     let drag = crate::ui::tools::tool_for_code(b'j').unwrap();
@@ -522,7 +522,6 @@ fn notes_go_to_other_strings() {
     m.pitch_y = to(1.0).y;
     e.click(drag, m).unwrap();
     assert_eq!(now(&e), (3, Some(0), pitch));
-    assert!(e.command(2707, false).is_err());
     assert_eq!(now(&e), (3, Some(0), pitch));
 }
 
@@ -650,13 +649,13 @@ fn ornaments_are_asked_for() {
         (5, (70, 6)),
         (6, (71, 9)),
     ] {
-        submit(&mut e, 2711, &[&choice.to_string(), "2", "5", "9"]).unwrap();
+        submit(&mut e, 2709, &[&choice.to_string(), "2", "5", "9"]).unwrap();
         // It takes the place of the one before, and the dialog knows it.
         assert_eq!(mods(&e), [expected]);
-        assert_eq!(e.form(2711).unwrap().answers()[0], choice.to_string());
+        assert_eq!(e.form(2709).unwrap().answers()[0], choice.to_string());
         assert!(faults(e.score()).is_empty());
     }
-    submit(&mut e, 2711, &["0", "0", "0", "6"]).unwrap();
+    submit(&mut e, 2709, &["0", "0", "0", "6"]).unwrap();
     assert!(mods(&e).is_empty());
 }
 
