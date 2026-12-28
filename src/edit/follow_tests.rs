@@ -276,3 +276,29 @@ fn it_marks_harmonics_and_muted_notes() {
         .flatten()
         .all(|m| m.mod_code != crate::ornaments::MOD_MUTED));
 }
+
+/// Hammer-ons and pull-offs go to MusicXML as their own elements and come back. Harmonics and
+/// muted notes come back as OG's harmonic and stopped marks, which is what MusicXML has for them.
+#[test]
+fn it_goes_through_musicxml_with_its_marks() {
+    let mut e = selected_tab();
+    e.command(2712, false).unwrap();
+    let xml = e.to_musicxml("Marks");
+    assert!(xml.contains("<hammer-on type=\"start\" number=\"1\">H</hammer-on>"));
+    let (again, _) = Editor::open_musicxml(xml.as_bytes()).unwrap();
+    let codes: Vec<u8> = again
+        .score()
+        .modnrs
+        .values()
+        .flatten()
+        .map(|m| m.mod_code)
+        .collect();
+    assert!(codes.contains(&crate::ornaments::MOD_HAMMER));
+    // Harmonics and muted notes
+    let mut e = selected_tab();
+    e.command(2714, false).unwrap();
+    e.command(2715, false).unwrap();
+    let xml = e.to_musicxml("Marks");
+    assert!(xml.contains("<natural/>"));
+    assert!(xml.contains("<stopped/>"));
+}

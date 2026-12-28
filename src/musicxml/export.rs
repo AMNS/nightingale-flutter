@@ -2044,6 +2044,22 @@ impl<'a> Exporter<'a> {
                 19 => (0, el("turn")),
                 20 => (1, el("stopped")),
                 21 => (1, el("harmonic")),
+                // Tablature: `<natural/>` is the harmonic at the fret
+                MOD_HARMONIC => (1, el("harmonic").with([el("natural")])),
+                // Muted on tablature, which MusicXML has as a stopped note
+                MOD_MUTED => (1, el("stopped")),
+                MOD_HAMMER => (
+                    1,
+                    text("hammer-on", "H")
+                        .attr("type", "start")
+                        .attr("number", "1"),
+                ),
+                MOD_PULL => (
+                    1,
+                    text("pull-off", "P")
+                        .attr("type", "start")
+                        .attr("number", "1"),
+                ),
                 22 => (1, el("up-bow")),
                 23 => (1, el("down-bow")),
                 n @ 24..=29 => (0, text("tremolo", n - 23).attr("type", "single")),
