@@ -191,9 +191,9 @@ impl Default for Recording {
 pub struct Palette {
     pub across: usize,
     pub down: usize,
-    /// How many there were when this was kept. Before there was a ninth, this wasn't.
-    #[serde(default = "og_columns")]
-    pub columns: usize,
+    /// How many rows there were when this was kept. Before there was a 13th, this wasn't.
+    #[serde(default = "og_rows")]
+    pub rows: usize,
     /// Where it floats in the window
     pub left: i32,
     pub top: i32,
@@ -202,28 +202,24 @@ pub struct Palette {
     pub order: Vec<usize>,
 }
 
-fn og_columns() -> usize {
-    8
+fn og_rows() -> usize {
+    12
 }
 
 impl Palette {
-    /// Make room for a new column: show it if all were shown, and leave tools where they are.
-    fn widen(&mut self) {
-        let (old, new) = (self.columns, crate::ui::tools::ACROSS);
-        if old == 0 || old >= new {
+    /// Make room for new rows: show them if all were shown, and leave tools where they are.
+    fn lengthen(&mut self) {
+        use crate::ui::tools::{ACROSS, DOWN};
+        if self.rows >= DOWN {
             return;
         }
-        if self.across >= old {
-            self.across = new;
+        if self.down >= self.rows {
+            self.down = DOWN;
         }
-        let place = |cell: usize| cell / old * new + cell % old;
-        let mut order: Vec<usize> = Vec::new();
-        for (row, cells) in self.order.chunks(old).enumerate() {
-            order.extend(cells.iter().map(|c| place(*c)));
-            order.extend((old..new).map(|column| row * new + column));
+        if !self.order.is_empty() {
+            self.order.extend(self.rows * ACROSS..DOWN * ACROSS);
         }
-        self.order = order;
-        self.columns = new;
+        self.rows = DOWN;
     }
 }
 
@@ -232,7 +228,7 @@ impl Default for Palette {
         Self {
             across: crate::ui::tools::ACROSS,
             down: crate::ui::tools::DOWN,
-            columns: crate::ui::tools::ACROSS,
+            rows: crate::ui::tools::DOWN,
             left: 8,
             top: 8,
             order: Vec::new(),
@@ -316,7 +312,7 @@ pub fn load(path: &Path) -> Result<(), String> {
     };
     let mut new: Preferences =
         toml::from_str(&text).map_err(|e| format!("The preferences can't be read: {e}"))?;
-    new.palette.widen();
+    new.palette.lengthen();
     *NOW.write().unwrap_or_else(|e| e.into_inner()) = Some(new);
     Ok(())
 }
@@ -362,13 +358,13 @@ pub fn usual_place() -> Option<PathBuf> {
 mod tests {
     use super::*;
 
-    /// Palettes that were kept before there was a ninth column show it, with tools where they
-    /// were. Those that were made smaller stay so.
+    /// Palettes that were kept before there was a 13th row show it, with tools where they were.
+    /// Those that were made smaller stay so.
     #[test]
-    fn old_palettes_get_the_new_column() {
+    fn old_palettes_get_the_new_row() {
         let read = |text: &str| {
             let mut palette: Palette = toml::from_str(text).unwrap();
-            palette.widen();
+            palette.lengthen();
             palette
         };
         assert_eq!(read("across = 8\ndown = 12"), Palette::default());
@@ -377,9 +373,13 @@ mod tests {
         let mut order: Vec<usize> = (0..96).collect();
         order.swap(1, 95);
         let swapped = read(&format!("across = 8\ndown = 12\norder = {order:?}"));
-        let mut expected: Vec<usize> = (0..108).collect();
-        expected.swap(1, 11 * 9 + 7);
+        let mut expected: Vec<usize> = (0..104).collect();
+        expected.swap(1, 95);
         assert_eq!(swapped.order, expected);
+        // For a day there were 9 columns. What doesn't fit is shown as usual.
+        let order: Vec<usize> = (0..108).collect();
+        let wide = format!("across = 9\ndown = 12\ncolumns = 9\norder = {order:?}");
+        assert_eq!(read(&wide).down, crate::ui::tools::DOWN);
         // What is kept now is read as it is.
         let kept = toml::to_string(&swapped).unwrap();
         assert_eq!(read(&kept), swapped);
