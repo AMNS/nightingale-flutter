@@ -1,7 +1,7 @@
 # Reports by email
 
 A Cloudflare Email Worker for `report@ngale.app`, so that people can report problems without a GitHub
-account. Help > Email a Report in the app begins such an email.
+account. Report a Problem and Request a Feature, in the app's Help menu, can begin such an email.
 
 - Every message is forwarded to `FORWARD_TO`, first of all. Answer people from there: they can't see
   comments on GitHub.

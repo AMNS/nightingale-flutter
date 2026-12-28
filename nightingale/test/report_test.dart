@@ -44,8 +44,7 @@ void main() {
     }
   });
 
-  testWidgets('an email is begun, or its address copied', (tester) async {
-    final opened = <String>[];
+  testWidgets('the form opens while the click is handled', (tester) async {
     String? copied;
     tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
       SystemChannels.platform,
@@ -56,29 +55,45 @@ void main() {
         return null;
       },
     );
-    await tester.pumpWidget(
-      MaterialApp(
-        home: Builder(
-          builder: (context) => TextButton(
-            onPressed: () => showDialog<void>(
-              context: context,
-              builder: (_) =>
-                  ReportMailBox(open: (address) async => opened.add(address)),
+    for (final problem in [true, false]) {
+      final opened = <String>[];
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Builder(
+            builder: (context) => TextButton(
+              onPressed: () => showDialog<void>(
+                context: context,
+                builder: (_) => ReportBox(
+                  problem: problem,
+                  open: (address) async => opened.add(address),
+                ),
+              ),
+              child: const Text('Report'),
             ),
-            child: const Text('Open'),
           ),
         ),
-      ),
-    );
-    for (final kind in ['Report a Problem', 'Request a Feature']) {
-      await tester.tap(find.text('Open'));
+      );
+      await tester.tap(find.text('Report'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Open GitHub'));
+      // Without another frame, or Safari opens nothing
+      expect(opened, [reportAddress(problem: problem)]);
+      await tester.pumpAndSettle();
+      expect(find.byType(ReportBox), findsNothing);
+
+      await tester.tap(find.text('Report'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Copy'));
-      await tester.tap(find.text(kind));
+      await tester.tap(find.text('Cancel'));
       await tester.pumpAndSettle();
-      expect(find.byType(ReportMailBox), findsNothing);
+      expect(opened, hasLength(1));
+
+      await tester.tap(find.text('Report'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Write an Email'));
+      expect(opened.last, reportMail(problem: problem));
+      await tester.pumpAndSettle();
+      expect(copied, reportEmail);
     }
-    expect(copied, reportEmail);
-    expect(opened, [reportMail(problem: true), reportMail(problem: false)]);
   });
 }

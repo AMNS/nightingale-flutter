@@ -158,7 +158,7 @@ void main() {
   testWidgets('Help is the last menu, with the forms for reports', (tester) async {
     final done = <int>[];
     final commands = {
-      for (final code in [Command.report, Command.request, Command.email])
+      for (final code in [Command.report, Command.request])
         code: MenuCommand(() => done.add(code)),
     };
     await tester.pumpWidget(
@@ -166,7 +166,7 @@ void main() {
         home: Scaffold(body: MenuBar(children: windowMenus(_menus, commands))),
       ),
     );
-    for (final item in ['Report a Problem…', 'Request a Feature…', 'Email a Report…']) {
+    for (final item in ['Report a Problem…', 'Request a Feature…']) {
       await tester.tap(find.text('Help'));
       await tester.pumpAndSettle();
       await tester.tap(find.text(item));
@@ -177,6 +177,6 @@ void main() {
     for (final item in help.menus) {
       item.onSelected!();
     }
-    expect(done, [104, 105, 106, 104, 105, 106]);
+    expect(done, [104, 105, 104, 105]);
   });
 }
