@@ -369,3 +369,56 @@ fn it_goes_through_musicxml_with_its_marks() {
     let again = Editor::open_musicxml(bare.as_bytes()).unwrap().0;
     assert_eq!((marks(&again), slurs(&again)), (marks(&e), 2));
 }
+
+/// One that goes to the next system is two slurs in OG, and has one letter.
+#[test]
+fn a_hammer_on_can_go_to_the_next_system() {
+    use crate::edit::slurs::{letter_slur, next_in_voice, HAMMER};
+    let ngl = include_bytes!("../../tests/fixtures/01_me_and_lucy.ngl");
+    let mut score = Editor::open(ngl).unwrap().score().clone();
+    let slurs = |s: &InterpretedScore| {
+        let is_slur =
+            |o: &&crate::ngl::interpret::InterpretedObject| matches!(o.data, ObjData::Slur(_));
+        s.walk().filter(is_slur).count()
+    };
+    let letters = |s: &InterpretedScore| {
+        let all = s.slurs.values().flatten();
+        all.filter(|s| crate::edit::slurs::letter_of(s).is_some())
+            .count()
+    };
+    let before = slurs(&score);
+    let mut system = 0;
+    let mut syncs = Vec::new();
+    for o in score.walk() {
+        match &o.data {
+            ObjData::System(s) => system = s.system_num,
+            ObjData::Sync(_) => syncs.push((o.index, system)),
+            _ => {}
+        }
+    }
+    let on = |link| syncs.iter().find(|s| s.0 == link).map(|s| s.1);
+    let across = syncs.iter().flat_map(|&(sync, system)| {
+        let notes = super::place::notes_of(&score, sync).iter().enumerate();
+        let score = &score;
+        notes
+            .filter(|(_, n)| !n.rest)
+            .filter_map(move |(index, n)| {
+                let to = next_in_voice(score, sync, n.voice)?;
+                (on(to) != Some(system)).then_some((NoteRef { sync, index }, to))
+            })
+    });
+    let across: Vec<_> = across.collect();
+    let done = across.into_iter().find(|(note, to)| {
+        let mut new = score.clone();
+        let is_new = letter_slur(&mut new, *note, *to, HAMMER).is_ok();
+        let is_new = is_new && slurs(&new) == before + 2;
+        if is_new {
+            score = new;
+        }
+        is_new
+    });
+    let (note, to) = done.expect("two notes with no slur between them");
+    assert_eq!(letters(&score), 1);
+    letter_slur(&mut score, note, to, HAMMER).unwrap();
+    assert_eq!((letters(&score), slurs(&score)), (0, before + 2));
+}

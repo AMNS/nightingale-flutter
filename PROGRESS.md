@@ -289,8 +289,9 @@ steps are the cheapest, and the most use while composing.
          are in modifiers with new codes. OG says these are illegal when it draws them
    - [x] Slurs, over the frets, on linked tablature too
    - [ ] Octave signs and beams to other staves: left out for now (#147)
-   - [x] Hammer-ons and pull-offs: a letter over the fret. The slur is drawn separately. They show on
-         tablature only
+   - [x] Hammer-ons and pull-offs: slurs with a letter, `H` or `P`, on notation and tablature. It is in
+         `reserved` of OG's slurs (`src/edit/slurs.rs`), which is always 0 in OG. Their tools are its
+         slur tool with a letter
    - [x] Harmonics (`<12>`) are OG's circle on notation, and muted notes have its x-shaped
          head on both, so that each staff shows what is usual there, and both come back from MusicXML
    - [x] Slides: OG's own free line graphic does them, not attached to notes for now
@@ -308,7 +309,7 @@ steps are the cheapest, and the most use while composing.
 - [ ] Ornaments that OG doesn't have, on notation and tablature (`src/ornaments.rs`): modifiers with
       new codes, which OG says are illegal when it draws them
    - [x] Falls and doits of three lengths, scoops, plops, bends, wavy lines, in MusicXML too
-   - [x] Tools for them, and for hammer-ons, pull-offs and muted notes, in the four cells of the
+   - [x] Tools for them, and for muted notes, in the four cells of the
          palette that OG leaves empty and in a 13th row, which can be hidden like the others. A second click takes one off. Modifier Info has
          their lengths and how far bends go
    - [ ] Room for those before notes and after them
