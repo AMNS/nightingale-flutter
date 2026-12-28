@@ -200,10 +200,10 @@ class _ScoreBrowserState extends State<ScoreBrowser> {
           () => unawaited(showBrowserNotes(context)),
         ),
       Command.report: MenuCommand(
-        () => unawaited(openInViewer(reportAddress(problem: true))),
+        () => unawaited(showReport(context, problem: true)),
       ),
       Command.request: MenuCommand(
-        () => unawaited(openInViewer(reportAddress(problem: false))),
+        () => unawaited(showReport(context, problem: false)),
       ),
       Command.newScore: MenuCommand(_newScore),
       Command.open: MenuCommand(_openFile),
