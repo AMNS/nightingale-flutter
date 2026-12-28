@@ -216,3 +216,35 @@ fn it_goes_through_musicxml() {
     assert!(followers(again.score()).is_empty());
     assert!(notes(again.score()) > notes(e.score()));
 }
+
+/// A hammer-on or a pull-off is a letter over the fret of a note on tablature, and nothing on
+/// notation. Both show on a linked staff, and go again when they are undone.
+#[test]
+fn it_marks_hammer_ons_and_pull_offs() {
+    use crate::draw::render_score;
+    use crate::render::{CommandRenderer, RenderCommand};
+    let letters = |score: &InterpretedScore| {
+        let mut r = CommandRenderer::new();
+        render_score(score, &mut r);
+        let texts = r.commands().iter().filter_map(|c| match c {
+            RenderCommand::TextString { text, .. } => Some(text.clone()),
+            _ => None,
+        });
+        texts.filter(|t| t == "h" || t == "p").count()
+    };
+    let mut e = selected_tab();
+    assert_eq!(letters(e.score()), 0);
+    e.command(2712, false).unwrap();
+    assert_eq!(letters(e.score()), 1);
+    // A pull-off replaces the hammer-on on the same note
+    e.command(2713, false).unwrap();
+    assert_eq!(letters(e.score()), 1);
+    // Notation is silent
+    let mut notation = e.score().clone();
+    separate(&mut notation, 3);
+    assert_eq!(faults(&notation), Vec::<String>::new());
+    e.undo();
+    assert_eq!(letters(e.score()), 1);
+    e.undo();
+    assert_eq!(letters(e.score()), 0);
+}

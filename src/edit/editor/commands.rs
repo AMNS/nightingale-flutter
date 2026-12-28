@@ -20,6 +20,7 @@ use crate::edit::{marks, ottavas, place, slurs, spans, MarkRef, NoteRef};
 use crate::midi::performance;
 use crate::ngl::interpret::{InterpretedScore, ObjData};
 use crate::obj_types::{GraphicType, PartInfo};
+use crate::ornaments::{MOD_HAMMER, MOD_PULL};
 use crate::time_stamps::measure_of;
 use crate::ui::move_meas_sys::{move_meas_sys_state, MoveFacts, MoveMeasSysState};
 use std::collections::BTreeMap;
@@ -420,6 +421,8 @@ impl Editor {
             }
             tab::UNMAKE => self.unmake_tab(),
             tab::SEPARATE => self.separate_tab(),
+            tab::HAMMER => self.set_tab_mark(MOD_HAMMER),
+            tab::PULL => self.set_tab_mark(MOD_PULL),
             tab::HIGHER => self.move_strings(true),
             tab::LOWER => self.move_strings(false),
             code::REMOVE_MODIFIERS => self.remove_modifiers(),

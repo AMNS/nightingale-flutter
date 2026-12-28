@@ -14,6 +14,11 @@ pub const MOD_BEND: u8 = 70;
 /// usual one.
 pub const MOD_WAVY: u8 = 71;
 
+/// Hammer-on and pull-off, written as a letter over the fret of a note. Tablature only: on
+/// notation they are silent. The slur between the notes is one of its own.
+pub const MOD_HAMMER: u8 = 72;
+pub const MOD_PULL: u8 = 73;
+
 /// The usual length of a wavy line, in half-spaces
 pub(crate) const USUAL_WAVY: i8 = 6;
 
