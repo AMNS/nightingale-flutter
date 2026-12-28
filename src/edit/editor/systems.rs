@@ -94,7 +94,7 @@ impl Editor {
         })
     }
 
-    fn alert_of(&self, error: EditError) -> PasteProblem {
+    pub(super) fn alert_of(&self, error: EditError) -> PasteProblem {
         PasteProblem::Alert(self.alert(error))
     }
 
@@ -357,6 +357,23 @@ impl Editor {
                 .menu("into", names, target - 1)
                 .number("staff", staff(target, into), i32::MIN, i32::MAX),
         )
+    }
+
+    /// Copy all music of a staff into another that is empty: `Double` for the whole of it, so that
+    /// nothing goes on outside of what is copied.
+    pub(crate) fn double_staff(&mut self, from: i8, into: i8) -> Result<(), EditError> {
+        let all = select::items(self.score(), None).into_iter();
+        let chosen = all.filter(|i| i.staffn == from && !matches!(i.what, Selected::Sign(_)));
+        let chosen: Vec<Selected> = chosen.map(|i| i.what).collect();
+        if chosen.is_empty() {
+            return Ok(());
+        }
+        let clip = clipboard::copy(self.score(), &chosen)?;
+        self.session.change(|score| {
+            let new = merge::double(score, &clip, into - from)?;
+            pitches::delete_redundant(score, &new, true);
+            Ok(())
+        })
     }
 
     /// `Double`

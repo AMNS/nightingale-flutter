@@ -81,6 +81,39 @@ pub struct BarMenu {
     pub items: Vec<Item>,
 }
 
+/// A menu that OG doesn't have, with its commands. Empty names are for separators.
+const TAB: (i32, &str, [&str; 9]) = (
+    2700,
+    "Tab",
+    [
+        "Make Staff Tablature…",
+        "Make Staff Notation",
+        "Add Tablature Below…",
+        "",
+        "Fret and String…",
+        "Move to Higher String",
+        "Move to Lower String",
+        "",
+        "Ornament…",
+    ],
+);
+
+fn tab_menu() -> BarMenu {
+    let (first, title, names) = TAB;
+    let item = |(i, text): (usize, &str)| Item {
+        code: first + 1 + i as i32,
+        text: text.to_owned(),
+        key: None,
+        shift: false,
+        option: false,
+        submenu: Vec::new(),
+    };
+    BarMenu {
+        title: title.to_owned(),
+        items: names.into_iter().enumerate().map(item).collect(),
+    }
+}
+
 /// The Master Page menu and that of Work on Page Format, which take the place of Play/Record
 /// while they are on.
 pub fn other_menus() -> Vec<BarMenu> {
@@ -89,7 +122,9 @@ pub fn other_menus() -> Vec<BarMenu> {
 
 /// The menu bar.
 pub fn bar() -> Vec<BarMenu> {
-    menus(&BAR)
+    let mut all = menus(&BAR);
+    all.push(tab_menu());
+    all
 }
 
 fn menus(ids: &[i16]) -> Vec<BarMenu> {
@@ -145,6 +180,7 @@ mod tests {
             "Groups",
             "View",
             "Play/Rec",
+            "Tab",
         ];
         assert_eq!(titles, expected);
         let item = |code: i32| {

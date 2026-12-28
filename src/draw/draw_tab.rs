@@ -272,3 +272,21 @@ pub(super) fn draw_frets(
     }
     renderer.set_color(Color::BLACK);
 }
+
+/// Where the fret of a note is: its left and right edge, top and bottom. `None` if its staff
+/// isn't tablature, or for a rest.
+pub(crate) fn fret_box(
+    score: &InterpretedScore,
+    (obj, note, notes): (&InterpretedObject, &ANote, &[ANote]),
+    staff: &Context,
+) -> Option<[f32; 4]> {
+    let staffn = note.header.staffn;
+    let tabs = crate::tablature::tab_staves(score);
+    let (_, tuning) = tabs.iter().find(|t| t.0 == staffn && !note.rest)?;
+    let string = tuning.string_of(score, note, notes);
+    let space = space(staff);
+    let left = d2r_sum3(staff.measure_left, obj.header.xd, note.xd);
+    let y = d2r_sum(staff.staff_top, 0) + (string - 1) as f32 * space;
+    let width = 1.125 * space / LINES_APART;
+    Some([left, left + width, y - space / 2.0, y + space / 2.0])
+}

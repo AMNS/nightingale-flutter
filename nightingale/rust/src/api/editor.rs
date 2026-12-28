@@ -87,6 +87,8 @@ pub struct EditorStateDto {
     pub can_beam: bool,
     pub has_beamed: bool,
     pub has_tupled: bool,
+    /// Whether digits are for the frets of what is selected
+    pub takes_frets: bool,
     /// Whether any selected note is in an octave sign.
     pub has_octave_signs: bool,
     /// The menu commands that `editor_command` can do now, by their codes.
@@ -243,6 +245,7 @@ fn act(action: impl FnOnce(&mut Editor) -> Result<Option<usize>, String>) -> Edi
         can_beam: open.is_some_and(|e| e.can_beam()),
         has_beamed: open.is_some_and(|e| e.would_unbeam()),
         has_tupled: open.is_some_and(|e| e.has_tupled()),
+        takes_frets: open.is_some_and(|e| e.takes_frets()),
         has_octave_signs: open.is_some_and(|e| e.has_octave_signs()),
         commands: open.map_or(Vec::new(), |e| e.commands()),
         checked: open.map_or(Vec::new(), |e| e.checked()),
@@ -487,6 +490,12 @@ pub fn editor_grab(page: i32, x: f64, y: f64, option: bool) -> bool {
     let mut guard = editor();
     let grabbed = guard.as_mut().map(|e| e.grab(point(page, x, y), option));
     grabbed.unwrap_or(false)
+}
+
+/// A digit for the fret of what is selected, if `takes_frets`. `soon` after another it is the
+/// second digit.
+pub fn editor_type_fret(digit: u8, soon: bool) -> AskedDto {
+    act_or_ask(|e| e.type_fret(digit, soon).unwrap_or_else(|| Ok(Done::default())))
 }
 
 /// The arrow keys with the Command key: move what is selected by a pixel, at this zoom.

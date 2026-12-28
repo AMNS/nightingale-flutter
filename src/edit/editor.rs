@@ -27,6 +27,7 @@ mod settings;
 mod status;
 mod step;
 mod systems;
+pub(crate) mod tab;
 mod take;
 mod view;
 mod windows;
@@ -155,6 +156,8 @@ pub struct Editor {
     /// What each of them was, and what is being done now, for the Undo command
     undo_names: Vec<String>,
     redo_names: Vec<String>,
+    /// The notes whose fret was typed last, and that
+    typed_fret: Option<(Vec<NoteRef>, u8)>,
     doing: String,
     /// What is to be brought into view
     bring: Option<PageRect>,
@@ -263,7 +266,7 @@ impl Editor {
         Ok(Self::of(score))
     }
 
-    fn of(score: InterpretedScore) -> Self {
+    pub(crate) fn of(score: InterpretedScore) -> Self {
         let view = view::saved(&score);
         let auto_respace = respace::is_automatic(&score);
         Self {
@@ -275,6 +278,7 @@ impl Editor {
             redo_pages: Vec::new(),
             undo_names: Vec::new(),
             redo_names: Vec::new(),
+            typed_fret: None,
             doing: String::new(),
             bring: None,
             extracted: Vec::new(),
@@ -684,6 +688,9 @@ impl Editor {
             by_position: self.by_position,
             voice: self.look.map(|l| l.voice),
         };
+        if let Some(done) = self.click_string(&click) {
+            return done;
+        }
         match place::note_entry(self.score(), &click) {
             Some(op) => {
                 let done = self.apply(op, page)?;
@@ -1240,6 +1247,9 @@ impl Editor {
         }
         let half_ln = place::half_line_at(self.score(), mouse.down, staffn, mouse.pitch_y);
         let half_ln = half_ln.ok_or("That note is no longer there.")?;
+        if crate::tablature::is_tab(self.score(), staffn) {
+            return self.drag_string(note, half_ln, mouse.down.page);
+        }
         let op = EditOp::SetNotePitch {
             note,
             half_ln,
@@ -2049,6 +2059,10 @@ impl Editor {
             }
             EditError::PitchRange => {
                 "Transposing would lead to MIDI note number(s) below 1 or above 127.".into()
+            }
+            EditError::NoFret => "That can't be played on that string.".into(),
+            EditError::StringTaken => {
+                "There is another note of the chord on that string already.".into()
             }
             EditError::DurationInTuplet => {
                 "You can't Set notated Duration of notes in tuplets.".into()

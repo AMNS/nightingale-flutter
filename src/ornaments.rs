@@ -15,7 +15,7 @@ pub const MOD_BEND: u8 = 70;
 pub const MOD_WAVY: u8 = 71;
 
 /// The usual length of a wavy line, in half-spaces
-const USUAL_WAVY: i8 = 6;
+pub(crate) const USUAL_WAVY: i8 = 6;
 
 /// Those that are beside the note, wherever that is
 pub fn is_beside_note(code: u8) -> bool {
