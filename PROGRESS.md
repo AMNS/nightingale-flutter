@@ -267,10 +267,13 @@ steps are the cheapest, and the most use while composing.
    - [x] Tunings of any number of strings, a capo, strings for chords, and drawing: clef, frets, room
          between the lines. `make_tab` (`src/edit/tab.rs`) turns a staff into one
    - [x] The Tab menu, after those of OG (`src/edit/editor/tab.rs`): make a staff tablature or
-         notation, add tablature below a staff with its music, which is silent, fret, string and pedals,
+         notation, add tablature below a staff, which follows it, separate the two, fret, string and pedals,
          next string, ornaments. Note tools enter notes on the string clicked on, dragging moves them
          to another, and digits typed are the fret of what is selected
-   - [ ] What is added to one staff goes to its tablature too. Now it is a copy
+   - [x] Tablature that follows notation (`src/follow.rs`): its staff has no notes of its own. Those of
+         the staff above are shown there to draw, click and export, so every change shows at once. A
+         hidden text on that staff says `TABLATURE BELOW`, and the tuning says `follows`. Separate from
+         Notation gives it notes of its own, which are silent
    - [x] MusicXML: the clef, tuning, capo, strings, frets and stems. MuseScore 3 shows the example
          `rhythm` as we do; not tried in others
    - [x] Pedals and levers held down (Pedals and Levers in the Tab menu): another tuning for a while,

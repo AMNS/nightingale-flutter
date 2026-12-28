@@ -129,6 +129,8 @@ pub struct Tuning {
     capo: u8,
     pub changes: Vec<Change>,
     pub rhythm: Rhythm,
+    /// Whether the staff shows the notes of one above it. See `follow`.
+    pub follows: bool,
     /// The changes that are held down now, counting from 1. This is not in the text: it is
     /// another tuning for a while, for all strings that they alter.
     held: Vec<u8>,
@@ -155,6 +157,7 @@ impl Tuning {
             capo: 0,
             changes: Vec::new(),
             rhythm: Rhythm::Hidden,
+            follows: false,
             held: Vec::new(),
         };
         while let Some(word) = words.next() {
@@ -165,6 +168,8 @@ impl Tuning {
                     "A capo is at a fret from 0 to {}.",
                     HIGHEST_FRET - 1
                 ))?;
+            } else if word == "follows" {
+                tuning.follows = true;
             } else if word == "rhythm" {
                 tuning.rhythm = match words.next() {
                     Some("below") => Rhythm::Below,
@@ -211,6 +216,7 @@ impl Tuning {
         Self {
             capo: 0,
             rhythm: Rhythm::Hidden,
+            follows: false,
             ..self.clone()
         }
     }
@@ -409,10 +415,14 @@ impl fmt::Display for Tuning {
             write!(f, " capo {}", self.capo)?;
         }
         match self.rhythm {
-            Rhythm::Hidden => Ok(()),
-            Rhythm::Below => write!(f, " rhythm below"),
-            Rhythm::Above => write!(f, " rhythm above"),
+            Rhythm::Hidden => {}
+            Rhythm::Below => write!(f, " rhythm below")?,
+            Rhythm::Above => write!(f, " rhythm above")?,
         }
+        if self.follows {
+            write!(f, " follows")?;
+        }
+        Ok(())
     }
 }
 
@@ -456,6 +466,15 @@ impl ANote {
 
 /// The tuning that a GRAPHIC has, and its staff
 pub(crate) fn tuning_of(score: &InterpretedScore, obj: &InterpretedObject) -> Option<(i8, Tuning)> {
+    let (staffn, text) = staff_text(score, obj)?;
+    Some((staffn, Tuning::parse(text).ok()?))
+}
+
+/// The staff and text of a GRAPHIC of the type that says things about tablature
+pub(crate) fn staff_text<'a>(
+    score: &'a InterpretedScore,
+    obj: &InterpretedObject,
+) -> Option<(i8, &'a str)> {
     let ObjData::Graphic(g) = &obj.data else {
         return None;
     };
@@ -463,7 +482,7 @@ pub(crate) fn tuning_of(score: &InterpretedScore, obj: &InterpretedObject) -> Op
         return None;
     }
     let text = score.graphic_strings.get(&obj.header.first_sub_obj)?;
-    Some((g.ext_header.staffn, Tuning::parse(text).ok()?))
+    Some((g.ext_header.staffn, text))
 }
 
 pub fn is_tab(score: &InterpretedScore, staffn: i8) -> bool {
@@ -535,14 +554,11 @@ pub(crate) fn moves_of(
     score: &InterpretedScore,
     obj: &InterpretedObject,
 ) -> Option<(Link, i8, Moves)> {
+    let (staffn, text) = staff_text(score, obj)?;
     let ObjData::Graphic(g) = &obj.data else {
         return None;
     };
-    if g.graphic_type != GraphicType::GrChordFrame as i8 {
-        return None;
-    }
-    let text = score.graphic_strings.get(&obj.header.first_sub_obj)?;
-    Some((g.first_obj, g.ext_header.staffn, parse_moves(text)?))
+    Some((g.first_obj, staffn, parse_moves(text)?))
 }
 
 fn parse_moves(text: &str) -> Option<Moves> {

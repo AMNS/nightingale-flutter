@@ -151,7 +151,7 @@ pub(super) fn set_style(score: &mut InterpretedScore, graphic: Link, style: u8, 
 }
 
 /// Give a graphic another text.
-pub(super) fn set_text(
+pub(crate) fn set_text(
     score: &mut InterpretedScore,
     graphic: Link,
     text: &str,

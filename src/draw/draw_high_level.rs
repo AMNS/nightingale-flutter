@@ -43,9 +43,10 @@ pub fn render_score(score: &InterpretedScore, renderer: &mut dyn MusicRenderer) 
 
 /// Render a score as the View menu says.
 pub fn render_view(score: &InterpretedScore, view: &View, renderer: &mut dyn MusicRenderer) {
+    let score = crate::follow::shown(score);
     match view.invisibles {
-        true => render(&with_invisibles(score), view, renderer),
-        false => render(score, view, renderer),
+        true => render(&with_invisibles(&score), view, renderer),
+        false => render(&score, view, renderer),
     }
 }
 

@@ -308,12 +308,12 @@ fn monkeys() {
     let seeds: u64 = std::env::var("MONKEYS").map_or(2, |n| n.parse().unwrap());
     let mut problems = Vec::new();
     let steps: usize = std::env::var("MONKEY_STEPS").map_or(40, |n| n.parse().unwrap());
-    let steel = concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/tests/tab_examples/pedal_steel.ngl"
-    );
-    // Pedals are held in it, which hardly comes about by chance.
-    let all = crate::test_scores::some().into_iter().chain([steel.into()]);
+    // Pedals that are held, and tablature that follows a staff, hardly come about by chance.
+    let tabs = ["pedal_steel", "follows"].map(|name| {
+        let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/tab_examples/");
+        format!("{dir}{name}.ngl").into()
+    });
+    let all = crate::test_scores::some().into_iter().chain(tabs);
     for path in all {
         let name = path.file_stem().unwrap().to_string_lossy();
         let bytes = std::fs::read(&path).unwrap();

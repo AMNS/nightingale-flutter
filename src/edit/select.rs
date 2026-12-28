@@ -54,6 +54,24 @@ pub struct Item {
 /// Signs that only show what is in effect at the start of a system are left out, as is
 /// each system's first, invisible barline.
 pub fn items(score: &InterpretedScore, only_page: Option<usize>) -> Vec<Item> {
+    let shown = crate::follow::shown(score);
+    let mut found = items_of(&shown, only_page);
+    if matches!(shown, std::borrow::Cow::Owned(_)) {
+        // On tablature that shows the notes of another staff, only those are there to select.
+        let is_copy = |at: NoteRef| crate::follow::real(score, at) != at;
+        found.retain_mut(|i| match &mut i.what {
+            Selected::Note(at) => {
+                *at = crate::follow::real(score, *at);
+                true
+            }
+            Selected::Mark(MarkRef::Modifier(at, _)) => !is_copy(*at),
+            _ => score.get(i.link).is_some(),
+        });
+    }
+    found
+}
+
+fn items_of(score: &InterpretedScore, only_page: Option<usize>) -> Vec<Item> {
     let mut found = Vec::new();
     let mut context = ContextState::new(crate::draw::helpers::count_staves(score));
     let mut page = None;

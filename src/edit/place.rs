@@ -818,6 +818,18 @@ pub fn barline_place(score: &InterpretedScore, p: PagePoint) -> Option<Link> {
 
 /// `CheckSYNC` and `CheckGRSYNC`: the note, rest or grace note at a point.
 pub fn note_at_point(score: &InterpretedScore, p: PagePoint) -> Option<NoteRef> {
+    note_on_staff(score, p).map(|n| n.0)
+}
+
+/// The same with the staff that it is shown on. Tablature can show the notes of another.
+fn note_on_staff(score: &InterpretedScore, p: PagePoint) -> Option<(NoteRef, i8)> {
+    let shown = crate::follow::shown(score);
+    let at = shown_note_at(&shown, p)?;
+    let staffn = notes_of(&shown, at.sync).get(at.index)?.header.staffn;
+    Some((crate::follow::real(score, at), staffn))
+}
+
+fn shown_note_at(score: &InterpretedScore, p: PagePoint) -> Option<NoteRef> {
     let system = system_at(score, p)?;
     let mut context = system.context;
     let mut found = None;
@@ -846,9 +858,9 @@ pub fn note_at_point(score: &InterpretedScore, p: PagePoint) -> Option<NoteRef> 
 
 /// The note a drag that starts at `p` moves, and its staff. Rests are left out.
 pub fn draggable(score: &InterpretedScore, p: PagePoint) -> Option<(NoteRef, i8)> {
-    let at = note_at_point(score, p)?;
+    let (at, staffn) = note_on_staff(score, p)?;
     let note = notes_of(score, at.sync).get(at.index)?;
-    (!note.rest).then_some((at, note.header.staffn))
+    (!note.rest).then_some((at, staffn))
 }
 
 /// The line or space at height `y` on a staff of the system at `p`.

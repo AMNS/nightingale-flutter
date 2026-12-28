@@ -2153,7 +2153,8 @@ pub fn draw_graphic(
     // The frets show what pedals do.
     let is_hold =
         || crate::tablature::moves_of(score, obj).is_some_and(|m| ctx.tuning(m.1).is_some());
-    if crate::tablature::tuning_of(score, obj).is_some() || is_hold() {
+    let is_followed = || crate::follow::is_followed(score, obj);
+    if crate::tablature::tuning_of(score, obj).is_some() || is_hold() || is_followed() {
         return;
     }
     // One of OG's own is a character of its font, which is all there is to show without that.

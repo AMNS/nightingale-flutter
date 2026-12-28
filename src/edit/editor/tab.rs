@@ -2,12 +2,12 @@
 
 use super::{Done, EditError, Editor, PasteProblem};
 use crate::basic_types::Link;
-use crate::edit::clipboard::notes_mut;
 use crate::edit::form::{Answers, Form};
 use crate::edit::place::{self, NoteClick};
 use crate::edit::select::Selected;
 use crate::edit::{marks, tab, NoteRef};
-use crate::ngl::interpret::{InterpretedScore, ObjData};
+use crate::follow;
+use crate::ngl::interpret::InterpretedScore;
 use crate::ornaments::*;
 use crate::tablature::{is_tab, tab_staves, tuning_at, tuning_on, Place, Rhythm, Tuning, TUNINGS};
 
@@ -15,11 +15,12 @@ pub mod code {
     pub const MAKE: i32 = 2701;
     pub const UNMAKE: i32 = 2702;
     pub const ADD: i32 = 2703;
-    pub const FRET: i32 = 2705;
-    pub const HIGHER: i32 = 2706;
-    pub const LOWER: i32 = 2707;
-    pub const PEDALS: i32 = 2708;
-    pub const ORNAMENT: i32 = 2710;
+    pub const SEPARATE: i32 = 2704;
+    pub const FRET: i32 = 2706;
+    pub const HIGHER: i32 = 2707;
+    pub const LOWER: i32 = 2708;
+    pub const PEDALS: i32 = 2709;
+    pub const ORNAMENT: i32 = 2711;
 }
 
 const RHYTHMS: [Rhythm; 3] = [Rhythm::Hidden, Rhythm::Below, Rhythm::Above];
@@ -42,13 +43,14 @@ impl Editor {
     }
 
     /// Which of these commands can be done now
-    pub(super) fn tab_commands(&self) -> [(i32, bool); 8] {
+    pub(super) fn tab_commands(&self) -> [(i32, bool); 9] {
         let notes = !self.pitched().is_empty();
         let frets = !self.on_tab().is_empty();
         [
             (code::MAKE, true),
-            (code::UNMAKE, is_tab(self.score(), self.first_staff())),
+            (code::UNMAKE, is_tab(self.score(), self.tab_staff())),
             (code::ADD, !is_tab(self.score(), self.first_staff())),
+            (code::SEPARATE, self.follower().is_some()),
             (code::FRET, frets),
             (code::HIGHER, frets),
             (code::LOWER, frets),
@@ -57,13 +59,40 @@ impl Editor {
         ]
     }
 
+    /// The first staff that something is selected on. That is tablature if it was clicked on,
+    /// though its notes are those of another.
+    fn tab_staff(&self) -> i8 {
+        let staffn = self.first_staff();
+        let tab = self
+            .clicked_tab
+            .then(|| follow::tab_for(self.score(), staffn));
+        tab.flatten().unwrap_or(staffn)
+    }
+
+    /// The first staff, if it is tablature that follows another
+    fn follower(&self) -> Option<i8> {
+        let staffn = self.tab_staff();
+        let all = follow::followers(self.score());
+        all.iter().any(|f| f.1 == staffn).then_some(staffn)
+    }
+
+    /// Give tablature that follows a staff notes of its own.
+    pub(super) fn separate_tab(&mut self) -> Result<Done, PasteProblem> {
+        let Some(staffn) = self.follower() else {
+            return Ok(Done::default());
+        };
+        let mut new = self.score().clone();
+        follow::separate(&mut new, staffn);
+        self.replace_all(new)
+    }
+
     /// The notes that are selected, without rests and grace notes
     fn pitched(&self) -> Vec<NoteRef> {
         let is_note = |at: &NoteRef| crate::edit::note_at(self.score(), *at).is_ok_and(|n| !n.rest);
         self.selected_notes().into_iter().filter(is_note).collect()
     }
 
-    /// Those that are on tablature
+    /// Those that are on tablature, or on a staff that it follows
     fn on_tab(&self) -> Vec<NoteRef> {
         let tabs = tab_staves(self.score());
         if tabs.is_empty() {
@@ -72,7 +101,7 @@ impl Editor {
         let staffn =
             |at: &NoteRef| crate::edit::note_at(self.score(), *at).map(|n| n.header.staffn);
         let mut notes = self.pitched();
-        notes.retain(|at| staffn(at).is_ok_and(|s| tabs.iter().any(|t| t.0 == s)));
+        notes.retain(|at| staffn(at).is_ok_and(|s| follow::tab_for(self.score(), s).is_some()));
         notes
     }
 
@@ -81,7 +110,10 @@ impl Editor {
     /// What Make Staff Tablature and Add Tablature Below ask. If a staff is tablature already,
     /// they start with what it has.
     pub(super) fn tab_form(&self, code: i32) -> Form {
-        let staffn = self.first_staff();
+        let staffn = match code {
+            code::ADD => self.first_staff(),
+            _ => self.tab_staff(),
+        };
         let old = tuning_on(self.score(), staffn);
         let strings = |t: &Tuning| t.of_strings().to_string();
         let now = old.as_ref().map_or(TUNINGS[0].1.to_string(), strings);
@@ -130,7 +162,7 @@ impl Editor {
     }
 
     pub(super) fn unmake_tab(&mut self) -> Result<Done, PasteProblem> {
-        let new = tab::make_notation(self.score(), self.first_staff());
+        let new = tab::make_notation(self.score(), self.tab_staff());
         self.replace_all(new.map_err(|e| self.alert_of(e))?)
     }
 
@@ -143,8 +175,7 @@ impl Editor {
         })
     }
 
-    /// A new part below that of a staff, with the same music: what Add Part, Double and Make
-    /// Staff Tablature do. Its notes are silent, since the others are heard.
+    /// A new part below that of a staff, which shows the notes of that
     pub(super) fn add_tab(&mut self, mut asked: Answers) -> Result<Done, PasteProblem> {
         let (staffn, tuning) = Self::asked_tuning(&mut asked)?;
         let new = tab::add_tab(self.score(), staffn, &tuning);
@@ -186,7 +217,7 @@ impl Editor {
     /// The staff of a note, and its tuning there
     fn tuning_of(&self, at: NoteRef) -> Option<(i8, Tuning)> {
         let note = crate::edit::note_at(self.score(), at).ok()?;
-        let staffn = note.header.staffn;
+        let staffn = follow::tab_for(self.score(), note.header.staffn)?;
         Some((staffn, tuning_at(self.score(), staffn, at.sync, true)?))
     }
 
@@ -272,8 +303,9 @@ impl Editor {
 
     /// Whether all that is selected is notes of tablature, so that digits are for their frets
     pub fn takes_frets(&self) -> bool {
+        // Elsewhere digits choose tools, also if tablature shows the note too.
         let notes = self.on_tab().len();
-        self.mode() == 0 && notes > 0 && notes == self.selected.len()
+        self.mode() == 0 && self.clicked_tab && notes > 0 && notes == self.selected.len()
     }
 
     /// A digit was typed: notes of tablature that are selected go to that fret. `soon` after
@@ -407,17 +439,4 @@ impl Editor {
 fn free_changes(tuning: &Tuning) -> Vec<(u8, String)> {
     let all = (1..).zip(tuning.changes.iter().map(|c| c.name.clone()));
     all.filter(|(i, _)| !tuning.held().contains(i)).collect()
-}
-
-/// Make the notes of a staff silent.
-pub(crate) fn silence(score: &mut InterpretedScore, staffn: i8) {
-    let syncs = score.walk().filter(|o| matches!(o.data, ObjData::Sync(_)));
-    let syncs: Vec<_> = syncs.map(|o| o.index).collect();
-    for sync in syncs {
-        for n in notes_mut(score, sync).into_iter().flatten() {
-            if n.header.staffn == staffn {
-                n.on_velocity = 0;
-            }
-        }
-    }
 }
