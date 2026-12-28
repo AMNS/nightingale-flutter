@@ -289,7 +289,12 @@ steps are the cheapest, and the most use while composing.
          are in modifiers with new codes. OG says these are illegal when it draws them
    - [x] Slurs, over the frets, on linked tablature too
    - [ ] Octave signs and beams to other staves: left out for now (#147)
-   - [ ] Hammer-ons, pull-offs, slides, harmonics, muted notes, and OG's own marks
+   - [x] Hammer-ons and pull-offs: a letter over the fret, from the Tab menu. The slur is drawn
+         separately. Not in MusicXML yet, and silent on notation
+   - [x] Harmonics (`<12>`) and muted notes (`x`), from the Tab menu
+   - [x] Slides: OG's own free line graphic does them, not attached to notes for now
+   - [ ] Slides attached to notes, which they should be
+   - [ ] OG's own marks
    - [ ] Lutes: letters for frets, courses below the lines, the highest string at the bottom. Signs for
          rhythm only where it changes
 - [ ] Ornaments that OG doesn't have, on notation and tablature (`src/ornaments.rs`): modifiers with

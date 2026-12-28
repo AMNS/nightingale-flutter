@@ -24,7 +24,9 @@
 //! (`Holds`), so that one pedal alters all the strings that it does. A fret has the letters of
 //! those that alter its string.
 //!
-//! A lute's letters would be another `label`.
+//! A lute is tablature with letters for frets, and the highest course at the bottom, as in
+//! German lute tablature: the word `letters` after the strings. `a` is the open course, then
+//! `b`, `c`… for the frets, skipping `j`, `v` and `w`.
 
 use crate::basic_types::Link;
 use crate::midi::performance::sounding_key;
@@ -40,12 +42,14 @@ pub const MOST_STRINGS: usize = i8::MAX as usize;
 /// Codes of modifiers whose `data` is a string, and the number of a change of the tuning from 1 on
 pub const MOD_STRING: u8 = 64;
 pub const MOD_CHANGE: u8 = 65;
+/// What a lute's frets are called, from the open course: no `j`, `v` or `w`
+const LUTE_LETTERS: &str = "abcdefghiklmnopqrstuxyz";
 /// As many as guitars have, without a capo
 const HIGHEST_FRET: i16 = 24;
 const WORD: &str = "TAB";
 
 /// What the dialog has to choose from
-pub const TUNINGS: [(&str, &str); 11] = [
+pub const TUNINGS: [(&str, &str); 12] = [
     ("Guitar", "TAB E2 A2 D3 G3 B3 E4"),
     ("Guitar, drop D", "TAB D2 A2 D3 G3 B3 E4"),
     ("Guitar, 7 strings", "TAB B1 E2 A2 D3 G3 B3 E4"),
@@ -55,6 +59,7 @@ pub const TUNINGS: [(&str, &str); 11] = [
     ("Banjo", "TAB G4 D3 G3 B3 D4"),
     ("Mandolin", "TAB G3 D4 A4 E5"),
     ("Renaissance lute", "TAB G2 C3 F3 A3 D4 G4"),
+    ("Lute, letters", "TAB G2 C3 F3 A3 D4 G4 letters"),
     (
         "Pedal steel guitar, E9",
         "TAB B2 D3 E3 F#3 G#3 B3 E4 G#4 D#4 F#4 A=5+2,10+2 B=3+1,6+1 C=4+2,5+2 E=4-1,8-1 F=4+1,8+1",
@@ -131,6 +136,8 @@ pub struct Tuning {
     pub rhythm: Rhythm,
     /// Whether the staff shows the notes of one above it. See `follow`.
     pub follows: bool,
+    /// Whether frets are letters, as on a lute, with the highest string at the bottom
+    pub letters: bool,
     /// The changes that are held down now, counting from 1. This is not in the text: it is
     /// another tuning for a while, for all strings that they alter.
     held: Vec<u8>,
@@ -158,6 +165,7 @@ impl Tuning {
             changes: Vec::new(),
             rhythm: Rhythm::Hidden,
             follows: false,
+            letters: false,
             held: Vec::new(),
         };
         while let Some(word) = words.next() {
@@ -170,6 +178,8 @@ impl Tuning {
                 ))?;
             } else if word == "follows" {
                 tuning.follows = true;
+            } else if word == "letters" {
+                tuning.letters = true;
             } else if word == "rhythm" {
                 tuning.rhythm = match words.next() {
                     Some("below") => Rhythm::Below,
@@ -217,6 +227,7 @@ impl Tuning {
             capo: 0,
             rhythm: Rhythm::Hidden,
             follows: false,
+            letters: false,
             ..self.clone()
         }
     }
@@ -269,7 +280,22 @@ impl Tuning {
     /// What is written for a note at a place: its fret, and the pedals for it
     pub fn label(&self, place: Place, changes: &[u8]) -> String {
         let names = self.down(place.string, changes).map(|c| c.0);
-        format!("{}{}", place.fret, names.collect::<String>())
+        let fret = match self.letters {
+            true => LUTE_LETTERS
+                .chars()
+                .nth(place.fret as usize)
+                .map_or("?".to_string(), |c| c.to_string()),
+            false => place.fret.to_string(),
+        };
+        format!("{fret}{}", names.collect::<String>())
+    }
+
+    /// Which line of the staff a string is on, from the top: 0 for the first line
+    pub fn row(&self, string: u8) -> u8 {
+        match self.letters {
+            true => self.strings.len() as u8 - string,
+            false => string - 1,
+        }
     }
 
     /// Where a note of a sync is played, if it can be
@@ -418,6 +444,9 @@ impl fmt::Display for Tuning {
             Rhythm::Hidden => {}
             Rhythm::Below => write!(f, " rhythm below")?,
             Rhythm::Above => write!(f, " rhythm above")?,
+        }
+        if self.letters {
+            write!(f, " letters")?;
         }
         if self.follows {
             write!(f, " follows")?;
@@ -777,5 +806,33 @@ mod tests {
             [None, Some((6, 0)), None]
         );
         assert!(places(&guitar, &[]).is_empty());
+    }
+}
+
+#[cfg(test)]
+mod lute_tests {
+    use super::*;
+
+    #[test]
+    fn a_lute_has_letters_and_its_highest_course_at_the_bottom() {
+        let text = "TAB G2 C3 F3 A3 D4 G4 letters";
+        let lute = Tuning::parse(text).unwrap();
+        assert!(lute.letters);
+        assert_eq!(lute.to_string(), text);
+        let place = |string, fret| Place { string, fret };
+        // The open highest course is `a`, and the frets go on through the letters, which skip j
+        assert_eq!(lute.label(place(1, 0), &[]), "a");
+        assert_eq!(lute.label(place(1, 2), &[]), "c");
+        assert_eq!(lute.label(place(1, 9), &[]), "k");
+        assert_eq!(lute.label(place(6, 0), &[]), "a");
+        // Its highest string is at the bottom line, and the lowest at the top
+        assert_eq!(lute.row(1), 5);
+        assert_eq!(lute.row(6), 0);
+        // A guitar has the other way round and numbers
+        let guitar = Tuning::parse("TAB G2 C3 F3 A3 D4 G4").unwrap();
+        assert_eq!(guitar.row(1), 0);
+        assert_eq!(guitar.label(place(1, 2), &[]), "2");
+        // Notation about the instrument is what is kept
+        assert!(!lute.of_strings().letters);
     }
 }

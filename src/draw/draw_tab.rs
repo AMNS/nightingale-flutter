@@ -15,6 +15,7 @@ use crate::defs::{HALF_L_DUR, WHOLEMR_L_DUR, WHOLE_L_DUR};
 use crate::ngl::interpret::{InterpretedObject, InterpretedScore, ObjData};
 use crate::obj_types::{ANote, Context};
 use crate::objects::VoiceRole;
+use crate::ornaments::{MOD_HAMMER, MOD_HARMONIC, MOD_MUTED, MOD_PULL};
 use crate::render::text_width::text_width;
 use crate::render::types::{ddist_to_render, Color, MusicGlyph, TextFont};
 use crate::render::MusicRenderer;
@@ -247,9 +248,22 @@ pub(super) fn draw_frets(
             Some(p) => (p.string, tuning.label(p, &asked.changes)),
             None => (tuning.nearest(asked), "?".into()),
         };
+        let mark = |code: u8| {
+            score
+                .modnrs
+                .get(&note.first_mod)
+                .is_some_and(|mods| mods.iter().any(|m| m.mod_code == code && m.visible))
+        };
+        let text = if mark(MOD_MUTED) {
+            "x".into()
+        } else if mark(MOD_HARMONIC) {
+            format!("<{text}>")
+        } else {
+            text
+        };
         let text = if again { format!("({text})") } else { text };
         let middle = d2r_sum3(staff.measure_left, obj.header.xd, note.xd) + head_width / 2.0;
-        let y = d2r_sum(staff.staff_top, 0) + (string - 1) as f32 * space;
+        let y = d2r_sum(staff.staff_top, 0) + tuning.row(string) as f32 * space;
         let width = text_width(&text, &font);
         // A gap in the line
         renderer.set_color(Color::rgb(1.0, 1.0, 1.0));
@@ -258,6 +272,17 @@ pub(super) fn draw_frets(
         renderer.set_color(voice_color(score, &ctx.view, note.voice));
         renderer.text_string(middle - width / 2.0, down, &text, &font);
         let mods = score.modnrs.get(&note.first_mod);
+        // Hammer-ons and pull-offs are letters above the fret, where the slur is.
+        let letter = mods.into_iter().flatten().find_map(|m| match m.mod_code {
+            MOD_HAMMER => Some("h"),
+            MOD_PULL => Some("p"),
+            _ => None,
+        });
+        if let Some(letter) = letter.filter(|_| note.header.visible) {
+            let width = text_width(letter, &font);
+            let baseline = up - 0.3 * space;
+            renderer.text_string(middle - width / 2.0, baseline, letter, &font);
+        }
         for m in mods.into_iter().flatten().filter(|m| m.visible) {
             let at = At {
                 left: middle - width / 2.0,
@@ -284,7 +309,7 @@ pub(crate) fn fret_box(
     let string = tuning.string_of(score, note, notes);
     let space = space(staff);
     let left = d2r_sum3(staff.measure_left, obj.header.xd, note.xd);
-    let y = d2r_sum(staff.staff_top, 0) + (string - 1) as f32 * space;
+    let y = d2r_sum(staff.staff_top, 0) + tuning.row(string) as f32 * space;
     let width = 1.125 * space / LINES_APART;
     Some([left, left + width, y - space / 2.0, y + space / 2.0])
 }

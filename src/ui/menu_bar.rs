@@ -82,7 +82,7 @@ pub struct BarMenu {
 }
 
 /// A menu that OG doesn't have, with its commands. Empty names are for separators.
-const TAB: (i32, &str, [&str; 11]) = (
+const TAB: (i32, &str, [&str; 15]) = (
     2700,
     "Tab",
     [
@@ -97,6 +97,10 @@ const TAB: (i32, &str, [&str; 11]) = (
         "Pedals and Levers…",
         "",
         "Ornament…",
+        "Hammer-on",
+        "Pull-off",
+        "Harmonic",
+        "Muted",
     ],
 );
 
