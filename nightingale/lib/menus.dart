@@ -11,6 +11,8 @@ import 'system.dart';
 const _about = 'About Nightingale…';
 const _help = 'Nightingale Help…';
 const _browser = 'Nightingale in a Browser…';
+const _report = 'Report a Problem…';
+const _request = 'Request a Feature…';
 
 /// Codes of the original's menu commands that do something here: 100 times the menu,
 /// plus the place in it.
@@ -18,6 +20,8 @@ abstract final class Command {
   static const about = 101;
   static const help = 102;
   static const browser = 103;
+  static const report = 104;
+  static const request = 105;
   static const newScore = 201;
   static const open = 202;
   static const openReadOnly = 203;
@@ -282,6 +286,17 @@ List<Widget> windowMenus(List<MenuDto> menus, Map<int, MenuCommand> commands) {
             onPressed: browser.run,
             child: const Text(_browser),
           ),
+        const Divider(height: 8),
+        MenuItemButton(
+          key: const ValueKey('menu-${Command.report}'),
+          onPressed: commands[Command.report]?.run,
+          child: const Text(_report),
+        ),
+        MenuItemButton(
+          key: const ValueKey('menu-${Command.request}'),
+          onPressed: commands[Command.request]?.run,
+          child: const Text(_request),
+        ),
       ],
       child: const Text('Help'),
     ),
@@ -353,6 +368,19 @@ List<PlatformMenuItem> platformMenus(
             ),
         ],
       ),
+    PlatformMenu(
+      label: 'Help',
+      menus: [
+        PlatformMenuItem(
+          label: _report,
+          onSelected: commands[Command.report]?.run,
+        ),
+        PlatformMenuItem(
+          label: _request,
+          onSelected: commands[Command.request]?.run,
+        ),
+      ],
+    ),
   ];
 }
 

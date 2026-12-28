@@ -419,6 +419,7 @@ impl Editor {
                 Ok(Done::default())
             }
             tab::UNMAKE => self.unmake_tab(),
+            tab::SEPARATE => self.separate_tab(),
             tab::HIGHER => self.move_strings(true),
             tab::LOWER => self.move_strings(false),
             code::REMOVE_MODIFIERS => self.remove_modifiers(),

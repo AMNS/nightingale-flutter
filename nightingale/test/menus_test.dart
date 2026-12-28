@@ -100,7 +100,7 @@ void main() {
 
   test('all of the items are there, but only some can be chosen', () {
     final bar = platformMenus(_menus, commands).cast<PlatformMenu>();
-    expect(bar.map((m) => m.label), ['Nightingale', 'File', 'View']);
+    expect(bar.map((m) => m.label), ['Nightingale', 'File', 'View', 'Help']);
     final items = <String, bool>{};
     void visit(PlatformMenuItem item) {
       if (item is PlatformMenuItemGroup) {
@@ -153,5 +153,30 @@ void main() {
     await tester.tap(find.text('Save it'));
     await tester.pumpAndSettle();
     expect(done, ['saved']);
+  });
+
+  testWidgets('Help is the last menu, with the forms for reports', (tester) async {
+    final done = <int>[];
+    final commands = {
+      for (final code in [Command.report, Command.request])
+        code: MenuCommand(() => done.add(code)),
+    };
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(body: MenuBar(children: windowMenus(_menus, commands))),
+      ),
+    );
+    for (final item in ['Report a Problem…', 'Request a Feature…']) {
+      await tester.tap(find.text('Help'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(item));
+      await tester.pumpAndSettle();
+    }
+    final help = platformMenus(_menus, commands).last as PlatformMenu;
+    expect(help.label, 'Help');
+    for (final item in help.menus) {
+      item.onSelected!();
+    }
+    expect(done, [104, 105, 104, 105]);
   });
 }

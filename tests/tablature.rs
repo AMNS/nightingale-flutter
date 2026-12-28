@@ -127,6 +127,28 @@ fn examples_look_as_they_did() {
     }
 }
 
+/// The same music as `two_voices`, shown on tablature below it that has no notes itself
+#[test]
+fn tablature_follows_notation() {
+    let xml = std::fs::read(file("two_voices", "musicxml")).unwrap();
+    let score = Editor::open_musicxml(&xml).unwrap().0;
+    let tuning = Tuning::parse("TAB E2 A2 D3 G3 B3 E4 rhythm below").unwrap();
+    let score = tab::add_tab(score.score(), 1, &tuning).unwrap();
+    let bytes = NglWriter::new().write_to_bytes(&score).unwrap();
+    if std::env::var("REGENERATE_REFS").is_ok() {
+        std::fs::write(file("follows", "ngl"), &bytes).unwrap();
+    }
+    let saved = Editor::open(&std::fs::read(file("follows", "ngl")).unwrap()).unwrap();
+    assert_eq!(description(saved.score()), description(&score));
+    insta::assert_snapshot!("tab_follows", description(&score));
+    let mut pdf = PdfRenderer::new(612.0, 792.0);
+    pdf.load_music_font_file(Path::new("assets/fonts/Bravura.otf"));
+    render_score(&score, &mut pdf);
+    let out = Path::new(env!("CARGO_MANIFEST_DIR")).join("test-output/tab");
+    std::fs::create_dir_all(&out).unwrap();
+    std::fs::write(out.join("follows.pdf"), pdf.finish()).unwrap();
+}
+
 /// Grace notes have small frets, and no stems or beams.
 #[test]
 fn grace_notes_are_small() {
@@ -192,6 +214,7 @@ fn ornaments_come_back_from_musicxml() {
 fn examples_come_back_from_musicxml() {
     // The strings and frets of each chord
     let places = |score: &InterpretedScore, staffn: i8| -> Vec<Vec<_>> {
+        let score = &*nightingale_core::follow::shown(score);
         let tuning = tuning_on(score, staffn).unwrap();
         let chords = syncs(score).into_iter().map(|sync| {
             let all = &score.notes[&score.get(sync).unwrap().header.first_sub_obj];

@@ -49,6 +49,7 @@ pub fn export_musicxml(score: &InterpretedScore) -> String {
 
 /// `title` is for a score that has none of its own on its first page, such as the file's name.
 pub fn export_with_title(score: &InterpretedScore, title: &str) -> String {
+    let score = &*crate::follow::shown(score);
     let mut out = String::from(
         "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n\
          <!DOCTYPE score-partwise PUBLIC \"-//Recordare//DTD MusicXML 4.0 Partwise//EN\" \

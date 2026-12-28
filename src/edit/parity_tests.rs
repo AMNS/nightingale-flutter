@@ -72,6 +72,7 @@ fn every_command_can_be_given() {
     let (tab, selected) = super::tab_tests::with_a_fret_selected();
     assert!(selected);
     can.extend(tab.commands());
+    can.extend(super::follow_tests::selected_tab().commands());
     let (bar, other) = (bar(), other_menus());
     let all = bar.iter().chain(&other).flat_map(|m| commands(&m.items));
     let missing: Vec<_> = all.filter(|(code, _)| !can.contains(code)).collect();

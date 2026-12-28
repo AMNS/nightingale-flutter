@@ -158,6 +158,8 @@ pub struct Editor {
     redo_names: Vec<String>,
     /// The notes whose fret was typed last, and that
     typed_fret: Option<(Vec<NoteRef>, u8)>,
+    /// Whether the last click was on a staff of tablature
+    clicked_tab: bool,
     doing: String,
     /// What is to be brought into view
     bring: Option<PageRect>,
@@ -279,6 +281,7 @@ impl Editor {
             undo_names: Vec::new(),
             redo_names: Vec::new(),
             typed_fret: None,
+            clicked_tab: false,
             doing: String::new(),
             bring: None,
             extracted: Vec::new(),
@@ -644,6 +647,8 @@ impl Editor {
             _ => {}
         }
         let page = mouse.down.page;
+        let clicked = place::clicked_staff(self.score(), mouse.down);
+        self.clicked_tab = clicked.is_some_and(|s| crate::tablature::is_tab(self.score(), s));
         let (l_dur, rest, grace) = match tool.kind {
             ToolKind::Arrow => {
                 self.select(mouse);
@@ -2060,6 +2065,9 @@ impl Editor {
             EditError::PitchRange => {
                 "Transposing would lead to MIDI note number(s) below 1 or above 127.".into()
             }
+            EditError::Follows => "This tablature shows the notes of the staff above it. Enter and \
+                 change them there, or choose Separate from Notation in the Tab menu."
+                .into(),
             EditError::NoFret => "That can't be played on that string.".into(),
             EditError::StringTaken => {
                 "There is another note of the chord on that string already.".into()

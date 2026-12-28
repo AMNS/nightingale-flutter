@@ -218,6 +218,10 @@ pub(crate) struct Music {
     page: Page,
     /// Staves with a clef for tablature
     tabs: BTreeSet<i8>,
+    /// Those that show the notes of others, with these. They have none themselves then.
+    follows: BTreeMap<i8, i8>,
+    /// Where the first stem on each is, if any is up or down
+    tab_stems: BTreeMap<i8, bool>,
     /// How many lines staves have, and their tunings as `Tuning` has them, if the file says.
     /// Staves of notation can have them too.
     tunings: BTreeMap<i8, (usize, Option<String>)>,
@@ -284,6 +288,7 @@ impl Music {
             return Err("There are no measures in it.".into());
         }
         new.time_bars();
+        new.follow_notation();
         new.give_accidentals(&root);
         new.number_voices();
         new.join_tuplets();
@@ -974,6 +979,48 @@ impl Music {
                     (n.time, n.dur) = (0, bar.len);
                 }
             }
+        }
+    }
+
+    /// Where tablature has the same notes as a staff of notation above it, let it show those.
+    /// Only the strings are its own.
+    fn follow_notation(&mut self) {
+        for n in &self.notes {
+            if let Some(up) = n.stem_up.filter(|_| self.tabs.contains(&n.staffn)) {
+                self.tab_stems.entry(n.staffn).or_insert(up);
+            }
+        }
+        for &tab in &self.tabs {
+            let on = |staffn: i8| {
+                let all = self.notes.iter().enumerate();
+                let all = all.filter(|(_, n)| n.staffn == staffn && !n.rest);
+                let mut all: Vec<_> = all
+                    .map(|(i, n)| {
+                        let up = self.parts[n.part].transpose.map_or(0, |t| t.0 as i16);
+                        let sounds = pitch_to_midi(n.place, 0) + n.alter as i16 + up;
+                        ((n.bar, n.time, n.grace, sounds, n.dur, n.tied_l), i)
+                    })
+                    .collect();
+                all.sort_unstable();
+                all
+            };
+            let ours = on(tab);
+            let mut above = (1..tab).rev().filter(|s| !self.tabs.contains(s));
+            let same = |s: &i8| on(*s).iter().map(|n| n.0).eq(ours.iter().map(|n| n.0));
+            let from = above.find(same).filter(|_| !ours.is_empty());
+            let Some(from) = from else { continue };
+            let theirs = on(from);
+            for ((_, to), (_, own)) in theirs.into_iter().zip(ours) {
+                self.notes[to].string = self.notes[own].string;
+                let own: Vec<_> = self.notes[own].mods.clone();
+                for m in own {
+                    if !self.notes[to].mods.contains(&m) {
+                        self.notes[to].mods.push(m);
+                    }
+                }
+            }
+            self.notes.retain(|n| n.staffn != tab);
+            self.follows.insert(tab, from);
         }
     }
 
@@ -1966,7 +2013,12 @@ impl Music {
         for staffn in &self.tabs {
             let tuning = self.tuning(*staffn);
             match tuning.and_then(|t| tab::make_tab(score, *staffn, &t).ok()) {
-                Some(new) => *score = new,
+                Some(new) => {
+                    *score = new;
+                    if let Some(from) = self.follows.get(staffn) {
+                        let _ = tab::follow(score, *from);
+                    }
+                }
                 None => *lost.entry("tablature").or_insert(0) += 1,
             }
         }
@@ -1981,7 +2033,7 @@ impl Music {
         for (n, at) in self.notes.iter().zip(&refs) {
             let Some(at) = *at else { continue };
             if n.string > 0
-                && self.tabs.contains(&n.staffn)
+                && crate::follow::tab_for(score, n.staffn).is_some()
                 && tab::set_string(score, at, n.string).is_err()
             {
                 lose("strings");
@@ -2024,8 +2076,8 @@ impl Music {
             Some(text) => Tuning::parse(&text).ok()?,
             None => usual(if lines == 0 { 6 } else { lines })?,
         };
-        let mut notes = self.notes.iter().filter(|n| n.staffn == staffn);
-        tuning.rhythm = match notes.find_map(|n| n.stem_up) {
+        tuning.follows = self.follows.contains_key(&staffn);
+        tuning.rhythm = match self.tab_stems.get(&staffn) {
             Some(true) => Rhythm::Above,
             Some(false) => Rhythm::Below,
             None => Rhythm::Hidden,

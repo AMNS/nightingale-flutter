@@ -819,6 +819,17 @@ impl Master {
         self.vertical = true;
     }
 
+    /// Move a staff and those below it down by the height of one, or let the system be that much
+    /// higher if there is no such staff.
+    pub(super) fn make_room(&mut self, staffn: i8) {
+        let more = self.staff_height();
+        for top in self.tops.iter_mut().skip(staffn as usize - 1) {
+            *top += more;
+        }
+        self.height += more;
+        self.moved();
+    }
+
     /// Give a staff the lines of tablature, which are further apart than others to have room for
     /// numerals. What is below it moves out of the way.
     pub(super) fn set_tab_lines(&mut self, staffn: i8, lines: i8) {

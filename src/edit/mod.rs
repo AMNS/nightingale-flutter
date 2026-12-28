@@ -246,6 +246,8 @@ pub enum EditOp {
 /// Why an edit could not be applied. The score is left unchanged.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum EditError {
+    /// Notes can't be put on tablature that shows those of another staff.
+    Follows,
     /// On tablature, a string doesn't have that note or fret.
     NoFret,
     /// There is another note of the chord on that string.
@@ -384,6 +386,9 @@ impl EditSession {
     ) -> Result<T, EditError> {
         let mut score = self.score.clone();
         let result = change(&mut score)?;
+        if crate::follow::has_strays(&score) {
+            return Err(EditError::Follows);
+        }
         // The raw heap bytes from the file no longer match the objects. Without
         // them the writer rebuilds the heaps.
         score.heaps_raw = None;
@@ -768,7 +773,7 @@ fn beam_of(score: &InterpretedScore, at: NoteRef, note: &ANote) -> Option<Link> 
 
 /// `InsertNode`: put a new object before `before`, with `n_entries` subobjects
 /// under `key`.
-fn insert_object(
+pub(crate) fn insert_object(
     score: &mut InterpretedScore,
     before: Link,
     obj_type: u8,
@@ -1090,6 +1095,8 @@ mod cross_beam_tests;
 mod drag_tests;
 #[cfg(test)]
 mod durations_tests;
+#[cfg(test)]
+mod follow_tests;
 #[cfg(test)]
 mod mark_tests;
 #[cfg(test)]

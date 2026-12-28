@@ -82,13 +82,14 @@ pub struct BarMenu {
 }
 
 /// A menu that OG doesn't have, with its commands. Empty names are for separators.
-const TAB: (i32, &str, [&str; 10]) = (
+const TAB: (i32, &str, [&str; 11]) = (
     2700,
     "Tab",
     [
         "Make Staff Tablature…",
         "Make Staff Notation",
         "Add Tablature Below…",
+        "Separate from Notation",
         "",
         "Fret and String…",
         "Move to Higher String",
