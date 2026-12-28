@@ -291,8 +291,8 @@ steps are the cheapest, and the most use while composing.
    - [ ] Octave signs and beams to other staves: left out for now (#147)
    - [x] Hammer-ons and pull-offs: a letter over the fret. The slur is drawn separately. They show on
          tablature only
-   - [x] Harmonics (`<12>`) are OG's circle on notation, and muted notes (`x`) its x-shaped head, so
-         that each staff shows what is usual there, and both come back from MusicXML
+   - [x] Harmonics (`<12>`) are OG's circle on notation, and muted notes have its x-shaped
+         head on both, so that each staff shows what is usual there, and both come back from MusicXML
    - [x] Slides: OG's own free line graphic does them, not attached to notes for now
    - [ ] Slides attached to notes, which they should be
    - [ ] OG's own marks

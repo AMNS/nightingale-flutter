@@ -237,20 +237,24 @@ fn it_goes_through_musicxml() {
     assert!(notes(again.score()) > notes(e.score()));
 }
 
-/// What is written on tablature
+/// What is written on tablature, and `x` for each head of that shape on any staff
 fn written(score: &InterpretedScore) -> Vec<String> {
+    use crate::render::types::MusicGlyph;
     use crate::render::{CommandRenderer, RenderCommand};
     let mut r = CommandRenderer::new();
     crate::draw::render_score(score, &mut r);
     let texts = r.commands().iter().filter_map(|c| match c {
         RenderCommand::TextString { text, .. } => Some(text.clone()),
+        RenderCommand::MusicChar { glyph, .. } => {
+            (*glyph == MusicGlyph::smufl(0xE0A9)).then(|| "x".to_string())
+        }
         _ => None,
     });
     texts.collect()
 }
 
 /// The marks of guitar music are on both staves, whichever is clicked on: a harmonic is a circle
-/// on notation and `<5>` on tablature, a muted note has an x-shaped head and is `x`, and
+/// on notation and `<5>` on tablature, a muted note has the same x-shaped head on both, and
 /// hammer-ons and pull-offs are letters over the frets.
 #[test]
 fn it_shows_the_marks_of_its_staff() {
@@ -265,7 +269,8 @@ fn it_shows_the_marks_of_its_staff() {
         for (tool, what) in [(b'(', "h"), (b')', "p"), (b'o', "<"), (b'*', "x")] {
             let before = count(&e, what);
             use_tool(&mut e, tool, rect).unwrap();
-            assert_eq!(count(&e, what), before + 1, "{what} from staff {staffn}");
+            let new = if what == "x" { 2 } else { 1 };
+            assert_eq!(count(&e, what), before + new, "{what} from staff {staffn}");
             assert!(faults(e.score()).is_empty());
         }
         assert_eq!(count(&e, "h"), 0, "a pull-off takes its place");
