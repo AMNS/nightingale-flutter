@@ -117,6 +117,10 @@ impl Editor {
         };
         let names = TUNINGS.iter().map(|t| t.0).chain(["Other"]);
         let rhythm = RHYTHMS.iter().position(|r| *r == asked.rhythm).unwrap_or(0);
+        let pedals = match asked.pedals.names.is_empty() {
+            true => "",
+            false => "Pedals and levers",
+        };
         let mut form = Form::new(title)
             .number(staff, asked.staffn as i32, 1, staves)
             .menu(
@@ -127,8 +131,8 @@ impl Editor {
             .refreshes()
             .text("Strings, from the lowest", &asked.strings)
             .refreshes()
-            .grid("Pedals and levers", asked.pedals.table(&asked.rows()));
-        if !asked.pedals.names.is_empty() {
+            .grid(pedals, asked.pedals.table(&asked.rows()));
+        if !pedals.is_empty() {
             form = form.note("+ and - are up and down a semitone, ++ and -- are two.");
         }
         form.number("Capo at fret", asked.capo as i32, 0, 23)
@@ -348,8 +352,7 @@ impl Editor {
     }
 }
 
-/// Where answers that others depend on are in the form
-const INSTRUMENT: usize = 1;
+/// Where the strings are in the answers
 const STRINGS: usize = 2;
 
 /// The tuning of a preset, or `None` for "Other"
@@ -361,7 +364,7 @@ fn parse_strings(text: &str) -> Result<Tuning, String> {
     let tuning = Tuning::parse(&format!("TAB {}", text.trim().trim_start_matches("TAB ")))?;
     match tuning.changes.is_empty() {
         true => Ok(tuning),
-        false => Err("Pedals and levers go in the table, not with the strings.".into()),
+        false => Err("Only instruments in the menu can have pedals and levers for now.".into()),
     }
 }
 
@@ -390,7 +393,8 @@ impl AskedTuning {
     }
 
     /// The answers, if the one at `changed` is new. A preset has strings and pedals, and with
-    /// other strings it is another instrument. Pedals can be changed without that.
+    /// other strings it is another instrument, which has no pedals. Those that a staff has
+    /// already stay until then.
     fn read(mut asked: Answers, changed: Option<usize>) -> Self {
         let staffn = asked.number() as i8;
         let mut instrument = asked.choice().min(TUNINGS.len());
@@ -404,12 +408,13 @@ impl AskedTuning {
             let text = open.as_ref().map_or(String::new(), |t| t.open_text());
             instrument = instrument_of(&text);
         }
-        // While strings are typed, the pedals of those that aren't there yet stay.
-        let mut pedals = Copedent::read(asked.text(), open.ok().map(|t| t.strings()));
-        match (changed, &preset) {
-            (Some(INSTRUMENT), Some(preset)) => pedals = Copedent::of(preset),
-            (Some(_), _) => pedals.name_new(),
-            _ => {}
+        let rows = open.map_or(0, |t| t.strings());
+        let mut pedals = Copedent::read(asked.text(), rows);
+        if changed.is_some() {
+            pedals = Copedent::of(&self::preset(instrument).unwrap_or_default());
+            pedals
+                .cells
+                .resize(rows, vec![String::new(); pedals.names.len()]);
         }
         Self {
             staffn,

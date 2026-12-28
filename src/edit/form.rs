@@ -43,9 +43,8 @@ pub enum Kind {
     Radio(Vec<String>),
     /// One of many, in a menu.
     Menu(Vec<String>),
-    /// A table to type in. The value is its lines, with tabs between the cells. The first line
-    /// has names for the columns, which can be typed too, and what begins each line is only to
-    /// read. The user can add columns, which come without a name: see `Editor::changed_form`.
+    /// A table to read, which comes back as an answer. The value is its lines, with tabs between
+    /// the cells. The first line has the names of the columns, and each begins with its row's.
     Grid,
 }
 

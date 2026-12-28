@@ -368,7 +368,7 @@ fn strs(all: &[String]) -> Vec<&str> {
 }
 
 /// The dialog for tunings: a preset fills in its strings and pedals, other strings are another
-/// instrument, new pedals get names, and what is typed stays.
+/// instrument, and what is typed stays.
 #[test]
 fn the_tuning_dialog_follows_what_is_chosen() {
     let e = guitar().0;
@@ -386,24 +386,17 @@ fn the_tuning_dialog_follows_what_is_chosen() {
         ("1  F#4\t\t\t\t\t", "5  B3\t++\t\t++\t\t")
     );
     assert_eq!(steel[4..], ["2", "1"], "the rest stays");
-    // A new column, and one that is other than usual: still an E9
-    let mut wide = steel.clone();
-    wide[3] = steel[3].lines().map(|l| format!("{l}\t\n")).collect();
-    wide[3] = wide[3].replace("5  B3\t++", "5  B3\t+");
-    let wide = changed(&e, 2701, &strs(&wide), 3);
-    assert_eq!(wide[1], e9);
-    assert!(wide[3].starts_with("\tA\tB\tC\tE\tF\tD\n"), "{}", wide[3]);
-    assert!(wide[3].contains("5  B3\t+\t"));
-    // Typing strings: while they make no sense, the pedals stay. Then they are for the new ones.
+    // Other strings are another instrument, without pedals, also while they make no sense.
     let mut typed = steel.clone();
-    typed[2] = "B2 D3 E3 F#3 G#3 B3 E4 G#4 D#4 F".into();
-    let half = changed(&e, 2701, &strs(&typed), 2);
-    assert_eq!((&half[1], &half[2]), (&other.to_string(), &typed[2]));
-    assert!(half[3].contains("\t++\t\t++\t\t"));
-    let mut typed = half;
-    typed[2] += "4";
-    let done = changed(&e, 2701, &strs(&typed), 2);
-    assert!(done[3].contains("1  F4\t") && done[3].contains("5  B3\t++\t\t++\t\t"));
+    for (text, rows) in [("B2 D3 E3 F", 0), ("B2 D3 E3 F3", 4)] {
+        typed[2] = text.into();
+        let now = changed(&e, 2701, &strs(&typed), 2);
+        assert_eq!((&*now[1], &*now[2]), (other, text));
+        assert_eq!(
+            (now[3].lines().count().max(1), now[3].contains('+')),
+            (rows + 1, false)
+        );
+    }
     // Typing those of a preset is choosing it.
     typed[2] = "E1 A1 D2 G2".into();
     assert_eq!(changed(&e, 2701, &strs(&typed), 2)[1], place("Bass"));
@@ -412,7 +405,7 @@ fn the_tuning_dialog_follows_what_is_chosen() {
     let mut free = guitar.clone();
     free[1] = other.into();
     assert_eq!(changed(&e, 2701, &strs(&free), 1)[1..3], free[1..3]);
-    // Pedals are in the table only.
+    // Only presets have pedals.
     free[2] += " A=5+2";
     let mut asked = Editor::of(e.score().clone());
     assert!(submit(&mut asked, 2701, &strs(&free)).is_err());
@@ -787,7 +780,6 @@ fn ornaments_are_tools() {
         (b'J', vec![]),
         (b'n', vec![(70, 4)]),
         (b'n', vec![]),
-        (b'$', vec![(71, 0)]),
     ] {
         use_tool(&mut e, tool, rect).unwrap();
         assert_eq!(mods(&e), now, "after {}", tool as char);
@@ -797,7 +789,7 @@ fn ornaments_are_tools() {
     assert!(e.can_undo());
     // From the dialog, on what is selected
     click_on(&mut e, rect);
-    for (code, data, answer, then) in [(66, 0, "2", 2), (70, 4, "5", 6), (71, 0, "9", 9)] {
+    for (code, data, answer, then) in [(66, 0, "2", 2), (70, 4, "5", 6)] {
         while !mods(&e).is_empty() {
             e.add_modifiers(mods(&e)[0].0).unwrap();
         }

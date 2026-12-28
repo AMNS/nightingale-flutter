@@ -189,7 +189,6 @@ pub const TOOLS: &[Tool] = &[
     tool(b'\\', "Fall", Modifier(MOD_FALL)),
     tool(b'J', "Doit", Modifier(MOD_DOIT)),
     tool(b'n', "Bend", Modifier(MOD_BEND)),
-    tool(b'$', "Wavy line", Modifier(MOD_WAVY)),
     tool(b'(', "Hammer-on", Modifier(MOD_HAMMER)),
     tool(b')', "Pull-off", Modifier(MOD_PULL)),
     tool(b'*', "Muted", ToolKind::Muted),
