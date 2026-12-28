@@ -1,0 +1,30 @@
+name: Request a feature
+description: Something that you would like Nightingale to do
+labels: [enhancement]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you! One idea for each request, please. Requests are public.
+  - type: textarea
+    id: need
+    attributes:
+      label: What are you trying to do?
+      description: The music or the task, rather than the button. What do you do now instead?
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: How could it work?
+      description: If you have an idea. How it looks in print, or in other programs, helps too.
+  - type: textarea
+    id: examples
+    attributes:
+      label: Examples
+      description: Drag in pictures of notation that you may share, or link to some.
+  - type: input
+    id: version
+    attributes:
+      label: Version of Nightingale
+      description: The app fills this in if you came from its menu.

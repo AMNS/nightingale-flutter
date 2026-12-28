@@ -16,7 +16,7 @@ const _copyright =
     'Copyright © 1993–2026 Avian Music Notation Foundation.\n'
     'Under the Mozilla Public License, version 2.0';
 
-const _source = 'https://github.com/AMNS/nightingale-flutter';
+const appSource = 'https://github.com/AMNS/nightingale-flutter';
 const _original = 'https://github.com/AMNS/Nightingale';
 
 /// What the app has besides Flutter's packages, whose licenses Flutter collects itself.
@@ -123,7 +123,7 @@ class AboutBox extends StatelessWidget {
                 Wrap(
                   alignment: WrapAlignment.center,
                   children: [
-                    _link('This version on GitHub', _source),
+                    _link('This version on GitHub', appSource),
                     _link('The original on GitHub', _original),
                   ],
                 ),
@@ -142,7 +142,7 @@ class AboutBox extends StatelessWidget {
               context: context,
               applicationName: 'Nightingale',
               applicationVersion: appVersion,
-              applicationLegalese: '$_copyright\nSource code: $_source',
+              applicationLegalese: '$_copyright\nSource code: $appSource',
             ),
             child: const Text('Licenses…'),
           ),
