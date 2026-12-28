@@ -24,9 +24,9 @@
 //! (`Holds`), so that one pedal alters all the strings that it does. A fret has the letters of
 //! those that alter its string.
 //!
-//! A lute is tablature with letters for frets, and the highest course at the bottom, as in
-//! German lute tablature: the word `letters` after the strings. `a` is the open course, then
-//! `b`, `c`… for the frets, skipping `j`, `v` and `w`.
+//! A lute is tablature with letters for frets, as in French lute tablature: the word `letters`
+//! after the strings. `a` is the open course, then `b`, `c`… for the frets, skipping `j`, `v` and
+//! `w`. The highest course is on the top line, as the strings are on a guitar.
 
 use crate::basic_types::Link;
 use crate::midi::performance::sounding_key;
@@ -292,10 +292,7 @@ impl Tuning {
 
     /// Which line of the staff a string is on, from the top: 0 for the first line
     pub fn row(&self, string: u8) -> u8 {
-        match self.letters {
-            true => self.strings.len() as u8 - string,
-            false => string - 1,
-        }
+        string - 1
     }
 
     /// Where a note of a sync is played, if it can be
@@ -814,7 +811,7 @@ mod lute_tests {
     use super::*;
 
     #[test]
-    fn a_lute_has_letters_and_its_highest_course_at_the_bottom() {
+    fn a_lute_has_letters_and_its_highest_course_on_top() {
         let text = "TAB G2 C3 F3 A3 D4 G4 letters";
         let lute = Tuning::parse(text).unwrap();
         assert!(lute.letters);
@@ -825,10 +822,10 @@ mod lute_tests {
         assert_eq!(lute.label(place(1, 2), &[]), "c");
         assert_eq!(lute.label(place(1, 9), &[]), "k");
         assert_eq!(lute.label(place(6, 0), &[]), "a");
-        // Its highest string is at the bottom line, and the lowest at the top
-        assert_eq!(lute.row(1), 5);
-        assert_eq!(lute.row(6), 0);
-        // A guitar has the other way round and numbers
+        // Its highest course is on the top line, as in French lute tablature
+        assert_eq!(lute.row(1), 0);
+        assert_eq!(lute.row(6), 5);
+        // A guitar has numbers, on the same lines
         let guitar = Tuning::parse("TAB G2 C3 F3 A3 D4 G4").unwrap();
         assert_eq!(guitar.row(1), 0);
         assert_eq!(guitar.label(place(1, 2), &[]), "2");
