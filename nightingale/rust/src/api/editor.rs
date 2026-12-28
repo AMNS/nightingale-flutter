@@ -681,7 +681,8 @@ pub struct FormDto {
 #[derive(Debug, Clone)]
 pub struct FieldDto {
     /// 0 for text to read, 1 for a whole number, 2 for any number, 3 for text, 4 for a check
-    /// box, 5 for a few choices and 6 for a menu of them.
+    /// box, 5 for a few choices, 6 for a menu of them, 7 for lines of text and 8 for a grid. A
+    /// grid's `options` are its columns, then its rows, and `min` is how many columns there are.
     pub kind: i32,
     pub label: String,
     pub after: String,
@@ -747,6 +748,13 @@ fn form_dto(form: Form) -> FormDto {
             Kind::Menu(all) => {
                 options = all;
                 6
+            }
+            Kind::Grid { columns, rows } => {
+                // The columns, then the rows; `min` says how many columns there are.
+                range = (columns.len() as f64, 0.0);
+                options = columns;
+                options.extend(rows);
+                8
             }
         };
         FieldDto {

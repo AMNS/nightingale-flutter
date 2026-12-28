@@ -299,6 +299,12 @@ steps are the cheapest, and the most use while composing.
    - [x] Lutes: letters for frets (`letters` in the tuning), the highest course on top as in French
          tablature: `a` is open, skipping j, v and w. Not yet: signs for rhythm only where it changes,
          and letters in MusicXML, which has no place for them
+   - [ ] Tuning grid (`src/edit/form.rs` `Kind::Grid`, `grid_text` in `src/tablature.rs`): a row per
+         string and a column per pedal or lever, with cells `+`, `++`, `-`, `--` or a number, as in a
+         copedent. The cells become the tuning text (`A=1+2,3+2`), so the file format is unchanged.
+         Names are letters, as the pedal names already are. Flutter table not yet built; FFI grid
+         arrives as kind 8, options = columns then rows, `min` = number of columns. MusicXML: the tuning
+         text as a `TAB:` words direction, so pedals and levers survive a round trip.
 - [ ] Ornaments that OG doesn't have, on notation and tablature (`src/ornaments.rs`): modifiers with
       new codes, which OG says are illegal when it draws them
    - [x] Falls and doits of three lengths, scoops, plops, bends, wavy lines, in MusicXML too

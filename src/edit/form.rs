@@ -41,6 +41,12 @@ pub enum Kind {
     Radio(Vec<String>),
     /// One of many, in a menu.
     Menu(Vec<String>),
+    /// Cells in rows and columns, such as the strings of a tuning and what each pedal does to
+    /// them. The value is the rows, each with its cells after tabs.
+    Grid {
+        columns: Vec<String>,
+        rows: Vec<String>,
+    },
 }
 
 impl Form {
@@ -100,6 +106,26 @@ impl Form {
         self.with(label, Kind::Menu(options), chosen.to_string())
     }
 
+    /// A grid of text cells. `cells` has a row for each of `rows`, and a cell for each column.
+    pub fn grid(
+        self,
+        label: &str,
+        columns: &[String],
+        rows: &[String],
+        cells: &[Vec<String>],
+    ) -> Self {
+        let value = cells
+            .iter()
+            .map(|row| row.join("\t"))
+            .collect::<Vec<_>>()
+            .join("\n");
+        let kind = Kind::Grid {
+            columns: columns.to_vec(),
+            rows: rows.to_vec(),
+        };
+        self.with(label, kind, value)
+    }
+
     /// Put something after the last field.
     pub fn after(mut self, text: &str) -> Self {
         if let Some(field) = self.fields.last_mut() {
@@ -146,5 +172,54 @@ impl<'a> Answers<'a> {
 
     pub fn choice(&mut self) -> usize {
         self.text().parse().unwrap_or(0)
+    }
+
+    /// The cells of a grid with `rows` rows, each row padded or cut to `columns` cells.
+    pub fn grid(&mut self, rows: usize, columns: usize) -> Vec<Vec<String>> {
+        let mut lines = self.text().split('\n');
+        (0..rows)
+            .map(|_| {
+                let mut cells: Vec<String> = lines
+                    .next()
+                    .unwrap_or("")
+                    .split('\t')
+                    .map(|c| c.trim().to_string())
+                    .collect();
+                cells.resize(columns, String::new());
+                cells
+            })
+            .collect()
+    }
+}
+
+#[cfg(test)]
+mod grid_form_tests {
+    use super::*;
+
+    #[test]
+    fn a_grid_answer_comes_back_as_rows_of_cells() {
+        let columns = vec!["A".to_string(), "B".to_string()];
+        let rows = vec!["E2".to_string(), "A2".to_string()];
+        let cells = vec![
+            vec!["+".to_string(), "".to_string()],
+            vec!["".to_string(), "--".to_string()],
+        ];
+        let form = Form::new("Tuning").grid("Pedals", &columns, &rows, &cells);
+        let answers = form.answers();
+        let mut asked = Answers::new(&answers);
+        assert_eq!(asked.grid(2, 2), cells);
+    }
+
+    #[test]
+    fn short_rows_are_padded() {
+        let values = vec!["x".to_string()];
+        let mut asked = Answers::new(&values);
+        assert_eq!(
+            asked.grid(2, 2),
+            vec![
+                vec!["x".to_string(), String::new()],
+                vec![String::new(), String::new()]
+            ]
+        );
     }
 }

@@ -476,6 +476,73 @@ fn alter(text: &str) -> Option<(u8, i8)> {
     Some((string, by.parse().ok().filter(|b| (-24..=24).contains(b))?))
 }
 
+/// What a grid cell does to a string, as semitones: `+` and `-` are one, `++` and `--` two, and a
+/// number like `+3` is itself. A blank cell does nothing.
+pub fn shift_of(cell: &str) -> Result<Option<i8>, String> {
+    let cell = cell.trim();
+    let bad = || format!("\"{cell}\" is no change. Use + or - (or ++, --), or a number like +3.");
+    if cell.is_empty() {
+        return Ok(None);
+    }
+    let sign = if cell.starts_with('-') { -1 } else { 1 };
+    let body = cell.trim_start_matches(['+', '-']);
+    let by: i8 = if body.is_empty() {
+        // Only `+`s or `-`s: the number of them.
+        let signs = cell.len();
+        if !cell
+            .chars()
+            .all(|c| c == cell.chars().next().unwrap_or('+'))
+        {
+            return Err(bad());
+        }
+        signs as i8
+    } else {
+        body.parse().map_err(|_| bad())?
+    };
+    let by = sign * by;
+    if (-24..=24).contains(&by) && by != 0 {
+        Ok(Some(by))
+    } else {
+        Err(bad())
+    }
+}
+
+/// The tuning text for a grid: `strings` are the open strings from the lowest, and `columns` the
+/// pedal or lever names, each with its cells by string. `cells[row][column]`, as in a copedent.
+pub fn grid_text(
+    strings: &[String],
+    columns: &[String],
+    cells: &[Vec<String>],
+) -> Result<String, String> {
+    let mut text = WORD.to_string();
+    for string in strings {
+        text += " ";
+        text += string.trim();
+    }
+    for (c, name) in columns.iter().enumerate() {
+        let name = name.trim();
+        if name.is_empty() || !name.chars().all(char::is_alphabetic) {
+            return Err(format!(
+                "\"{name}\" is no pedal or lever name. Use letters, like A or LKL."
+            ));
+        }
+        if columns[..c].iter().any(|other| other.trim() == name) {
+            return Err(format!("\"{name}\" is named twice."));
+        }
+        let mut entries = Vec::new();
+        for (row, cell) in cells.iter().enumerate() {
+            let cell = cell.get(c).map_or("", String::as_str);
+            if let Some(by) = shift_of(cell)? {
+                entries.push(format!("{}{:+}", row + 1, by));
+            }
+        }
+        if !entries.is_empty() {
+            text += &format!(" {name}={}", entries.join(","));
+        }
+    }
+    Ok(text)
+}
+
 impl ANote {
     /// The string that its bits say. `Asked` has what it is altogether.
     fn string_bits(&self) -> u8 {
@@ -831,5 +898,60 @@ mod lute_tests {
         assert_eq!(guitar.label(place(1, 2), &[]), "2");
         // Notation about the instrument is what is kept
         assert!(!lute.of_strings().letters);
+    }
+}
+
+#[cfg(test)]
+mod grid_tests {
+    use super::*;
+
+    fn cells(rows: &[&[&str]]) -> Vec<Vec<String>> {
+        rows.iter()
+            .map(|r| r.iter().map(|c| c.to_string()).collect())
+            .collect()
+    }
+
+    fn names(list: &[&str]) -> Vec<String> {
+        list.iter().map(|s| s.to_string()).collect()
+    }
+
+    #[test]
+    fn shorthand_cells_mean_semitones() {
+        assert_eq!(shift_of("").unwrap(), None);
+        assert_eq!(shift_of("+").unwrap(), Some(1));
+        assert_eq!(shift_of("++").unwrap(), Some(2));
+        assert_eq!(shift_of("-").unwrap(), Some(-1));
+        assert_eq!(shift_of("--").unwrap(), Some(-2));
+        assert_eq!(shift_of("+3").unwrap(), Some(3));
+        assert_eq!(shift_of(" -1 ").unwrap(), Some(-1));
+        assert!(shift_of("+-").is_err());
+        assert!(shift_of("x").is_err());
+        assert!(shift_of("+0").is_err());
+    }
+
+    #[test]
+    fn a_grid_becomes_a_tuning_text_that_parses() {
+        let strings = names(&["E2", "A2", "C#3"]);
+        let columns = names(&["A", "B"]);
+        let grid = cells(&[&["+", ""], &["", "--"], &["+2", ""]]);
+        let text = grid_text(&strings, &columns, &grid).unwrap();
+        assert_eq!(text, "TAB E2 A2 C#3 A=1+1,3+2 B=2-2");
+        let tuning = Tuning::parse(&text).unwrap();
+        assert_eq!(tuning.changes.len(), 2);
+    }
+
+    #[test]
+    fn a_blank_grid_is_the_plain_tuning() {
+        let text = grid_text(&names(&["E2"]), &names(&["A"]), &cells(&[&[""]])).unwrap();
+        assert_eq!(text, "TAB E2");
+    }
+
+    #[test]
+    fn names_must_be_letters_and_unique() {
+        let strings = names(&["E2"]);
+        let row = cells(&[&["+", "+"]]);
+        assert!(grid_text(&strings, &names(&["LKL1"]), &row).is_err());
+        assert!(grid_text(&strings, &names(&[""]), &row).is_err());
+        assert!(grid_text(&strings, &names(&["A", "A"]), &row).is_err());
     }
 }

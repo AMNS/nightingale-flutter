@@ -85,6 +85,7 @@ fn answers(form: &Form, thorough: bool) -> Vec<Vec<String>> {
             Kind::Text | Kind::Lines => ["", "7", "C#m", "one two- three\nfour", "Ж", "x32010"]
                 .map(String::from)
                 .into(),
+            Kind::Grid { .. } => Vec::new(),
             Kind::Note => Vec::new(),
         };
         for other in others.into_iter().filter(|o| *o != field.value) {
