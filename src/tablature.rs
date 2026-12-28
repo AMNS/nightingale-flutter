@@ -61,6 +61,11 @@ const NAMES: [&str; 12] = [
     "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B",
 ];
 
+/// A pitch's name as a tuning writes it, such as `F#3`
+pub fn note_name(midi: u8) -> String {
+    format!("{}{}", NAMES[midi as usize % 12], midi as i16 / 12 - 1)
+}
+
 /// Where stems are, and whether rhythm is shown at all. What it is, the notes say as on other
 /// staves: durations, dots, beams and tuplets.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -177,6 +182,11 @@ impl Tuning {
         }
     }
 
+    /// MIDI numbers of the open strings, from the lowest
+    pub fn open_strings(&self) -> &[u8] {
+        &self.strings
+    }
+
     pub fn capo(&self) -> u8 {
         self.capo
     }
@@ -224,13 +234,23 @@ impl Tuning {
         format!("{}{}", place.fret, names.collect::<String>())
     }
 
-    /// The string that a note of a sync is shown on
-    pub fn string_of(&self, score: &InterpretedScore, note: &ANote, notes: &[ANote]) -> u8 {
+    /// Where a note of a sync is played, if it can be
+    pub fn place_of(
+        &self,
+        score: &InterpretedScore,
+        note: &ANote,
+        notes: &[ANote],
+    ) -> Option<Place> {
         let here = |n: &&ANote| n.header.staffn == note.header.staffn && !n.rest;
         let all: Vec<_> = notes.iter().filter(here).collect();
         let asked: Vec<_> = all.iter().map(|n| Asked::of(score, n)).collect();
         let at = all.iter().position(|n| std::ptr::eq(*n, note));
-        let place = at.and_then(|i| self.places(&asked)[i]);
+        at.and_then(|i| self.places(&asked)[i])
+    }
+
+    /// The string that a note of a sync is shown on
+    pub fn string_of(&self, score: &InterpretedScore, note: &ANote, notes: &[ANote]) -> u8 {
+        let place = self.place_of(score, note, notes);
         place.map_or_else(|| self.nearest(&Asked::of(score, note)), |p| p.string)
     }
 

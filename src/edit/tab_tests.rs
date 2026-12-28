@@ -566,3 +566,77 @@ fn heights_fit_the_lines() {
     let drawn_y = |s: &InterpretedScore| drawn(s).len();
     assert_eq!(drawn_y(&back), drawn_y(old));
 }
+
+/// What a file says, not only that we read what we write: lines of the staff count from the
+/// bottom one, and strings from the highest.
+#[test]
+fn musicxml_has_strings_and_frets() {
+    let score = tab(
+        four_notes().score(),
+        "TAB D2 A2 D3 G3 A#3 E4 capo 2 rhythm above",
+    );
+    let xml = crate::musicxml::export_musicxml(&score);
+    let xml: String = xml.split_whitespace().collect();
+    let lines = [
+        ("D", "", 2),
+        ("A", "", 2),
+        ("D", "", 3),
+        ("G", "", 3),
+        ("A", "<tuning-alter>1</tuning-alter>", 3),
+        ("E", "", 4),
+    ];
+    let lines = (1..).zip(lines).map(|(line, (step, alter, octave))| {
+        format!(
+            "<staff-tuningline=\"{line}\"><tuning-step>{step}</tuning-step>{alter}\
+             <tuning-octave>{octave}</tuning-octave></staff-tuning>"
+        )
+    });
+    let details = format!(
+        "<staff-lines>6</staff-lines>{}<capo>2</capo>",
+        lines.collect::<String>()
+    );
+    assert!(xml.contains(&details), "{xml}");
+    assert_eq!(xml.matches("<sign>TAB</sign>").count(), 1);
+    // C5 and the others on the highest string, from the capo
+    for fret in [6, 8, 10, 11] {
+        let place = format!("<string>1</string><fret>{fret}</fret>");
+        assert!(xml.contains(&place), "{fret}");
+    }
+    assert!(xml.contains("<stem>up</stem>"));
+}
+
+#[test]
+fn tablature_comes_back_from_musicxml() {
+    let tunings = [
+        GUITAR,
+        "TAB D2 A2 D3 G3 A#3 E4 capo 2 rhythm above",
+        "TAB G4 D3 G3 B3 D4 rhythm below",
+    ];
+    for text in tunings {
+        let mut score = tab(four_notes().score(), text);
+        for sync in syncs(&score) {
+            set_string(&mut score, NoteRef { sync, index: 0 }, 2).unwrap();
+        }
+        let xml = crate::musicxml::export_musicxml(&score);
+        let (again, lost) = Editor::open_musicxml(xml.as_bytes()).unwrap();
+        assert_eq!(lost, "");
+        assert_eq!(tab_staves(again.score()), tab_staves(&score), "{text}");
+        assert_eq!(frets(again.score()), frets(&score), "{text}");
+        assert!(faults(again.score()).is_empty());
+    }
+}
+
+/// Other programs may give a tuning to a staff of notation, or none to one of tablature.
+#[test]
+fn only_tablature_becomes_that() {
+    let score = tab(four_notes().score(), GUITAR);
+    let xml = crate::musicxml::export_musicxml(&score);
+    let notation = xml.replace("<sign>TAB</sign>", "<sign>G</sign>");
+    let e = Editor::open_musicxml(notation.as_bytes()).unwrap().0;
+    assert!(tab_staves(e.score()).is_empty());
+
+    let (from, to) = (xml.find("<staff-details"), xml.find("</staff-details>"));
+    let bare = [&xml[..from.unwrap()], &xml[to.unwrap() + 16..]].concat();
+    let e = Editor::open_musicxml(bare.as_bytes()).unwrap().0;
+    assert_eq!(tab_staves(e.score()), tab_staves(&score));
+}

@@ -21,6 +21,7 @@ use crate::draw::draw_object::{
 use crate::duration::simple_l_dur;
 use crate::edit::barlines::is_fake;
 use crate::edit::notes::ottava_offset;
+use crate::edit::notes::voice_role;
 use crate::edit::texts::equated_beat;
 use crate::midi::performance::is_transposed;
 use crate::ngl::interpret::{InterpretedScore, ObjData};
@@ -28,9 +29,11 @@ use crate::ngl::reader::mac_roman_to_string;
 use crate::obj_types::{
     ANote, ConnectType, Context, Graphic, GraphicType, HeadShape, PartInfo, RptEndType, Tempo,
 };
+use crate::objects::VoiceRole;
 use crate::ornaments::*;
 use crate::pitch_utils::{clef_middle_c_half_ln, pitch_to_midi, qd2half_ln};
 use crate::render::types::TextFont;
+use crate::tablature::{note_name, tab_staves, Rhythm, Tuning};
 use crate::time_stamps::{object_times_with, time_sig_dur};
 use std::collections::{BTreeMap, HashMap, HashSet};
 
@@ -154,6 +157,8 @@ struct Exporter<'a> {
     arpeggios: HashMap<(Link, i8), bool>,
     /// Height of the first staff
     staff_height: Ddist,
+    /// The tunings of staves of tablature
+    tabs: HashMap<i8, Tuning>,
 }
 
 /// Numbers for slurs and the like in one part, so that no two at a time have the same
@@ -213,6 +218,7 @@ impl<'a> Exporter<'a> {
             lyrics: HashMap::new(),
             arpeggios: HashMap::new(),
             staff_height: staff_height.max().filter(|h| *h > 0).unwrap_or(24 * 16),
+            tabs: tab_staves(score).into_iter().collect(),
         };
         new.find_tuplets();
         new.find_bars();
@@ -441,7 +447,9 @@ impl<'a> Exporter<'a> {
             };
             match obj.data {
                 ObjData::Clef(_) => {
-                    for c in score.clefs.get(key).into_iter().flatten() {
+                    let clefs = score.clefs.get(key).into_iter().flatten();
+                    // Tablature has the same one throughout.
+                    for c in clefs.filter(|c| !self.tabs.contains_key(&c.header.staffn)) {
                         add(c.header.staffn, Kind::Clef(c.header.sub_type));
                     }
                 }
@@ -1419,6 +1427,37 @@ impl<'a> Exporter<'a> {
         (!line.is_empty()).then_some(line)
     }
 
+    /// A tablature clef, which MusicXML has as a sign of its own
+    fn tab_clef(part: &Part, staffn: i8) -> El {
+        let mut new = el("clef");
+        if part.last > part.first {
+            new = new.attr("number", staffn - part.first + 1);
+        }
+        new.with([text("sign", "TAB"), text("line", 5)])
+    }
+
+    /// The strings and capo of a staff of tablature. Lines count from the bottom one, which is
+    /// the lowest string, though strings count from the highest.
+    fn tab_details(number: usize, tuning: &Tuning) -> El {
+        let open = tuning.open_strings();
+        let mut details = el("staff-details").attr("number", number);
+        details.push(text("staff-lines", open.len()));
+        for (i, midi) in open.iter().enumerate() {
+            let name = note_name(*midi);
+            let mut string = el("staff-tuning").attr("line", i + 1);
+            string.push(text("tuning-step", &name[..1]));
+            if name.contains('#') {
+                string.push(text("tuning-alter", 1));
+            }
+            string.push(text("tuning-octave", *midi as i16 / 12 - 1));
+            details.push(string);
+        }
+        if tuning.capo() > 0 {
+            details.push(text("capo", tuning.capo()));
+        }
+        details
+    }
+
     fn clef(part: &Part, staffn: i8, clef: i8) -> El {
         let (sign, line, octave) = clef_to_xml(clef as u8);
         let mut new = el("clef");
@@ -1488,12 +1527,21 @@ impl<'a> Exporter<'a> {
             new.push(text("staves", part.last - part.first + 1));
         }
         for (i, c) in now.iter().enumerate() {
-            if was.is_none_or(|was| was[i].clef_type != c.clef_type) {
-                new.push(Self::clef(part, part.first + i as i8, c.clef_type));
+            let staffn = part.first + i as i8;
+            if self.tabs.contains_key(&staffn) {
+                if first {
+                    new.push(Self::tab_clef(part, staffn));
+                }
+            } else if was.is_none_or(|was| was[i].clef_type != c.clef_type) {
+                new.push(Self::clef(part, staffn, c.clef_type));
             }
         }
         if first {
             for (i, c) in now.iter().enumerate() {
+                if let Some(tuning) = self.tabs.get(&(part.first + i as i8)) {
+                    new.push(Self::tab_details(i + 1, tuning));
+                    continue;
+                }
                 // 1 is for only the middle one of five.
                 let lines = if c.show_lines == 1 { 1 } else { c.staff_lines };
                 if lines != 5 && c.staff_lines > 0 {
@@ -1762,6 +1810,17 @@ impl<'a> Exporter<'a> {
         }
     }
 
+    /// Whether the stems of a chord on tablature go up, if they are shown, as in `draw_tab`
+    fn tab_stem(&self, tuning: &Tuning, chord: &Chord) -> Option<bool> {
+        let staffn = chord.notes[0].header.staffn;
+        match (tuning.rhythm, voice_role(self.score, chord.voice, staffn)) {
+            (Rhythm::Hidden, _) => None,
+            (_, VoiceRole::Upper) => Some(true),
+            (_, VoiceRole::Lower) => Some(false),
+            (rhythm, VoiceRole::Single) => Some(rhythm == Rhythm::Above),
+        }
+    }
+
     fn chord(
         &self,
         part: &Part,
@@ -1774,6 +1833,10 @@ impl<'a> Exporter<'a> {
         // All but one have stems of no length.
         let main = chord.notes.iter().find(|n| n.ystem != n.yd);
         let up = main.map(|n| n.ystem < n.yd);
+        let up = match self.tabs.get(&chord.notes[0].header.staffn) {
+            Some(tuning) => self.tab_stem(tuning, chord),
+            None => up,
+        };
         let lyrics = self.lyrics_of(chord);
         let mut made = Vec::new();
         for (i, note) in chord.notes.iter().enumerate() {
@@ -1947,6 +2010,14 @@ impl<'a> Exporter<'a> {
         let mods = self.score.modnrs.get(&note.first_mod);
         let mods = mods.filter(|_| note.first_mod != NILINK);
         let mut groups = [el("ornaments"), el("technical"), el("articulations")];
+        // As they are drawn, whether or not the note asks for a string
+        if let Some(tuning) = self.tabs.get(&note.header.staffn).filter(|_| !note.rest) {
+            let all = crate::edit::place::notes_of(self.score, chord.sync);
+            if let Some(place) = tuning.place_of(self.score, note, all) {
+                groups[1].push(text("string", place.string));
+                groups[1].push(text("fret", place.fret));
+            }
+        }
         for m in mods.into_iter().flatten() {
             let (group, mark) = match m.mod_code {
                 n @ 0..=9 => (1, text("fingering", n)),

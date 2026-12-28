@@ -271,7 +271,10 @@ steps are the cheapest, and the most use while composing.
          next string, ornaments. Note tools enter notes on the string clicked on, dragging moves them
          to another, and digits typed are the fret of what is selected
    - [ ] What is added to one staff goes to its tablature too. Now it is a copy
-   - [ ] MusicXML: strings, frets and tunings. Import takes the clef for a tenor one now
+   - [x] MusicXML: the clef, tuning, capo, strings, frets and stems. MuseScore 3 shows the example
+         `rhythm` as we do; not tried in others
+   - [ ] Pedals in MusicXML, which has nothing for them, so that frets of steel guitars come out
+         wrong in other programs
    - [x] Rhythm, from the durations of the notes: stems, flags, beams, dots, rests, tuplets, and
          frets in parentheses for ties. The tuning says if it is below or above; if the staff has two
          voices, each has a side. `tests/tab_examples` has scores to open
