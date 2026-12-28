@@ -287,7 +287,8 @@ steps are the cheapest, and the most use while composing.
          voices, each has a side. `tests/tab_examples` has scores to open
    - [x] Pedals and levers of steel guitars (`A=5+2,10+2` in the tuning), and strings after the 15th,
          are in modifiers with new codes. OG says these are illegal when it draws them
-   - [ ] Slurs, octave signs, and beams to other staves: left out for now
+   - [x] Slurs, over the frets, on linked tablature too
+   - [ ] Octave signs and beams to other staves: left out for now (#147)
    - [ ] Hammer-ons, pull-offs, slides, harmonics, muted notes, and OG's own marks
    - [ ] Lutes: letters for frets, courses below the lines, the highest string at the bottom. Signs for
          rhythm only where it changes

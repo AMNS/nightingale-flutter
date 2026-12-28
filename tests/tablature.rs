@@ -133,7 +133,15 @@ fn tablature_follows_notation() {
     let xml = std::fs::read(file("two_voices", "musicxml")).unwrap();
     let score = Editor::open_musicxml(&xml).unwrap().0;
     let tuning = Tuning::parse("TAB E2 A2 D3 G3 B3 E4 rhythm below").unwrap();
-    let score = tab::add_tab(score.score(), 1, &tuning).unwrap();
+    // With a slur, which shows on both
+    let mut score = score.score().clone();
+    let first = syncs(&score);
+    let note = NoteRef {
+        sync: first[0],
+        index: 0,
+    };
+    nightingale_core::edit::slurs::add_slur(&mut score, note, first[1]).unwrap();
+    let score = tab::add_tab(&score, 1, &tuning).unwrap();
     let bytes = NglWriter::new().write_to_bytes(&score).unwrap();
     if std::env::var("REGENERATE_REFS").is_ok() {
         std::fs::write(file("follows", "ngl"), &bytes).unwrap();

@@ -7,7 +7,7 @@ use super::sign_tests::contradictions;
 use super::tab_tests::{on_staff, shown, submit};
 use super::NoteRef;
 use crate::follow::{followers, real, separate};
-use crate::ngl::interpret::InterpretedScore;
+use crate::ngl::interpret::{InterpretedScore, ObjData};
 use crate::tablature::tab_staves;
 
 fn all_kinds() -> Editor {
@@ -131,6 +131,31 @@ fn it_stays_with_its_staff() {
     assert_eq!(super::place::notes_of(&shown, sync).len(), 3);
     assert!(faults(&shown).is_empty(), "{:?}", faults(&shown));
     assert_eq!(contradictions(&shown), Vec::<String>::new());
+}
+
+#[test]
+fn it_shows_slurs() {
+    let mut score = followed().score().clone();
+    let (sync, _) = on_staff(&followed(), 1)[0];
+    let last = on_staff(&followed(), 1)[1].0;
+    let slurs = |s: &InterpretedScore| {
+        let all = s.walk().filter_map(|o| match &o.data {
+            ObjData::Slur(slur) => Some(slur.ext_header.staffn),
+            _ => None,
+        });
+        all.collect::<Vec<_>>()
+    };
+    let note = NoteRef {
+        sync: sync.sync,
+        index: sync.index,
+    };
+    crate::edit::slurs::add_slur(&mut score, note, last.sync).unwrap();
+    assert_eq!(slurs(&score), [1]);
+    // It is on the tablature too, and of its own when the staff is.
+    assert_eq!(slurs(&crate::follow::shown(&score)).len(), 2);
+    separate(&mut score, 3);
+    assert_eq!(slurs(&score).len(), 2);
+    assert_eq!(faults(&score), Vec::<String>::new());
 }
 
 #[test]
