@@ -425,8 +425,6 @@ impl Editor {
             tab::PULL => self.set_tab_mark(MOD_PULL, &[MOD_HAMMER, MOD_PULL]),
             tab::HARMONIC => self.set_tab_mark(MOD_HARMONIC, &[MOD_HARMONIC]),
             tab::MUTED => self.set_tab_mark(MOD_MUTED, &[MOD_MUTED]),
-            tab::HIGHER => self.move_strings(true),
-            tab::LOWER => self.move_strings(false),
             code::REMOVE_MODIFIERS => self.remove_modifiers(),
             code::FLIP_DIRECTION => self.flip_direction(),
             code::TRANSPOSED_SCORE => self.toggle_transposed(),
