@@ -209,6 +209,13 @@ fn put(
                 let to = *to;
                 let mut notes = place::notes_of(from, link).to_vec();
                 for n in &mut notes {
+                    let size = |score, link, staffn| {
+                        let c = get_context_at(score, link, staffn);
+                        (c.staff_height as i32, (c.staff_lines as i32 - 1).max(1))
+                    };
+                    let staffn = n.header.staffn;
+                    let sizes = [size(from, link, staffn), size(score, to, staffn + down)];
+                    super::tab::fit_note(n, sizes);
                     n.header.staffn += down;
                     n.header.selected = false;
                     n.voice = voices.get(&n.voice).copied().unwrap_or(n.voice);

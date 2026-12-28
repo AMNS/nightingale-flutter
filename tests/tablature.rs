@@ -52,7 +52,8 @@ fn example(name: &str) -> InterpretedScore {
     if name == "pedal_steel" {
         // The usual grip, without pedals and with the first two, at frets 0 and 7
         let pedals = [&[][..], &[1, 2], &[], &[1, 2]];
-        for (sync, changes) in syncs(&score).into_iter().zip(pedals) {
+        for (sync, down) in syncs(&score).into_iter().zip(pedals) {
+            tab::hold(&mut score, sync, *staffn, down).unwrap();
             let key = score.get(sync).unwrap().header.first_sub_obj;
             let notes = score.notes[&key].iter().enumerate();
             let notes = notes.filter(|(_, n)| n.header.staffn == *staffn && !n.rest);
@@ -61,7 +62,6 @@ fn example(name: &str) -> InterpretedScore {
             for ((_, index), string) in notes.into_iter().zip([6, 5, 4]) {
                 let at = NoteRef { sync, index };
                 tab::set_string(&mut score, at, string).unwrap();
-                tab::set_changes(&mut score, at, changes).unwrap();
             }
         }
     }

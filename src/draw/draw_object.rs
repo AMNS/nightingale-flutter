@@ -2150,7 +2150,10 @@ pub fn draw_graphic(
     let mut font = resolve_graphic_font(gfx, score, &gtype, line_space);
     font.italic |= gtype == GraphicType::GrMidiPan;
 
-    if crate::tablature::tuning_of(score, obj).is_some() {
+    // The frets show what pedals do.
+    let is_hold =
+        || crate::tablature::moves_of(score, obj).is_some_and(|m| ctx.tuning(m.1).is_some());
+    if crate::tablature::tuning_of(score, obj).is_some() || is_hold() {
         return;
     }
     // One of OG's own is a character of its font, which is all there is to show without that.

@@ -6,10 +6,11 @@ use super::{marks, notes, place, record, EditError, EditOp, NewNote, NoteRef};
 use crate::basic_types::{Ddist, Link};
 use crate::defs::{FONT_THISITEMONLY, NOONE};
 use crate::ngl::interpret::{InterpretedObject, InterpretedScore, ObjData, TextStyle};
-use crate::obj_types::{AModNr, GraphicType};
+use crate::obj_types::{AModNr, ANote, GraphicType};
 use crate::objects::VoiceRole;
 use crate::tablature::{
-    tuning_of, tuning_on, Asked, Place, Tuning, MOD_CHANGE, MOD_STRING, STRINGS_IN_BITS,
+    moves_of, moves_text, tuning_at, tuning_of, Asked, Place, Tuning, MOD_CHANGE, MOD_STRING,
+    STRINGS_IN_BITS,
 };
 
 /// Give a staff as many lines as there are strings, and this tuning. Its notes stay as they are.
@@ -36,18 +37,35 @@ pub fn make_tab(
     }
     let is_measure = |o: &&InterpretedObject| matches!(o.data, ObjData::Measure(_));
     let first = score.walk().find(is_measure).map(|o| o.index);
+    add_text(
+        &mut score,
+        first.ok_or(EditError::NoSuchPlace)?,
+        staffn,
+        tuning.to_string(),
+    )?;
+    Ok(score)
+}
+
+/// Add a text about a staff of tablature at an object. It is like a chord frame's, so that OG
+/// shows it, but we don't.
+fn add_text(
+    score: &mut InterpretedScore,
+    link: Link,
+    staffn: i8,
+    text: String,
+) -> Result<(), EditError> {
     let place = TextPlace::Object {
-        link: first.ok_or(EditError::NoSuchPlace)?,
+        link,
         staffn,
         voice: NOONE,
-        // Above the staff, where OG shows it
+        // Above the staff
         half_ln: -6,
     };
     let look = score.text_styles.first().cloned();
     let look = look.ok_or(EditError::OldHeader)?;
     let new = NewText {
         kind: GraphicType::GrChordFrame,
-        text: tuning.to_string(),
+        text,
         style: FONT_THISITEMONLY,
         look: TextStyle {
             lyric: false,
@@ -56,8 +74,34 @@ pub fn make_tab(
         },
         expanded: false,
     };
-    texts::insert_text(&mut score, place, &new)?;
-    Ok(score)
+    texts::insert_text(score, place, &new)
+}
+
+/// Say which pedals and levers are down from a sync on, each until it moves again. Notes keep
+/// their pitches, so that their frets change.
+pub fn hold(
+    score: &mut InterpretedScore,
+    sync: Link,
+    staffn: i8,
+    down: &[u8],
+) -> Result<(), EditError> {
+    let before = tuning_at(score, staffn, sync, false).ok_or(EditError::NoFret)?;
+    let is_old =
+        |o: &&InterpretedObject| moves_of(score, o).is_some_and(|m| (m.0, m.1) == (sync, staffn));
+    let old: Vec<_> = score.walk().filter(is_old).map(|o| o.index).collect();
+    for old in old {
+        super::unlink(score, old);
+    }
+    let changes = (1..).zip(&before.changes);
+    let moves = changes.filter_map(|(i, c)| {
+        let is_down = down.contains(&i);
+        (is_down != before.held().contains(&i)).then(|| (c.name.clone(), is_down))
+    });
+    let moves: Vec<_> = moves.collect();
+    if moves.is_empty() {
+        return Ok(());
+    }
+    add_text(score, sync, staffn, moves_text(&moves))
 }
 
 /// Say what string a note is on, from 1, the highest, or 0 for any.
@@ -134,19 +178,10 @@ fn fit_heights(score: &mut InterpretedScore, staffn: i8, (height, spaces): (i32,
         let to = *d as f64 * (new_height * spaces) as f64 / (height * new_spaces) as f64;
         *d = to.round() as Ddist;
     };
-    // Notes are at quarter-spaces.
-    let quarters = |d: &mut Ddist| {
-        let q = (*d as f64 * (4 * spaces) as f64 / height as f64).round() as i32;
-        *d = (q * new_height / (4 * new_spaces)) as Ddist;
-    };
+    let sizes = [(height, spaces), (new_height, new_spaces)];
     let all = score.notes.values_mut().chain(score.grnotes.values_mut());
     for n in all.flatten().filter(|n| n.header.staffn == staffn) {
-        let has_stem = n.ystem != n.yd;
-        quarters(&mut n.yd);
-        match has_stem {
-            true => scale(&mut n.ystem),
-            false => n.ystem = n.yd,
-        }
+        fit_note(n, sizes);
     }
     let dynamics = score.dynamics.values_mut().flatten();
     for d in dynamics.filter(|d| d.header.staffn == staffn) {
@@ -184,6 +219,25 @@ fn fit_heights(score: &mut InterpretedScore, staffn: i8, (height, spaces): (i32,
     }
 }
 
+/// The same for a note. `sizes` are the height of its staff and how many spaces that has, before
+/// and after.
+pub(super) fn fit_note(n: &mut ANote, sizes: [(i32, i32); 2]) {
+    let [(height, spaces), (new_height, new_spaces)] = sizes;
+    if height * new_spaces == new_height * spaces || height == 0 {
+        return;
+    }
+    let has_stem = n.ystem != n.yd;
+    // Notes are at quarter-spaces.
+    let quarters = (n.yd as f64 * (4 * spaces) as f64 / height as f64).round() as i32;
+    n.yd = (quarters * new_height / (4 * new_spaces)) as Ddist;
+    let stem = n.ystem as f64 * (new_height * spaces) as f64 / (height * new_spaces) as f64;
+    n.ystem = if has_stem {
+        stem.round() as Ddist
+    } else {
+        n.yd
+    };
+}
+
 /// Make a staff of tablature one of five lines again.
 pub fn make_notation(score: &InterpretedScore, staffn: i8) -> Result<InterpretedScore, EditError> {
     let mut master = Master::of(score)?;
@@ -191,17 +245,25 @@ pub fn make_notation(score: &InterpretedScore, staffn: i8) -> Result<Interpreted
     let old = staff_size(score, staffn);
     let mut score = master.apply();
     fit_heights(&mut score, staffn, old);
-    let is_old = |o: &&InterpretedObject| tuning_of(&score, o).is_some_and(|t| t.0 == staffn);
-    let old = score.walk().find(is_old).map(|o| o.index);
-    if let Some(old) = old {
+    let is_old = |o: &&InterpretedObject| {
+        tuning_of(&score, o).is_some_and(|t| t.0 == staffn)
+            || moves_of(&score, o).is_some_and(|m| m.1 == staffn)
+    };
+    let old: Vec<_> = score.walk().filter(is_old).map(|o| o.index).collect();
+    for old in old {
         super::unlink(&mut score, old);
     }
     Ok(score)
 }
 
-/// What a note sounds like that is entered on a string, if its staff is tablature
-pub(super) fn open_string(score: &InterpretedScore, note: &NewNote) -> Option<u8> {
-    let tuning = tuning_on(score, note.staffn)?;
+/// What a note sounds like that is entered on a string, if its staff is tablature. It goes
+/// into a sync or, if not `is_there`, before one
+pub(super) fn open_string(
+    score: &InterpretedScore,
+    note: &NewNote,
+    (at, is_there): (Link, bool),
+) -> Option<u8> {
+    let tuning = tuning_at(score, note.staffn, at, is_there)?;
     tuning.pitch(place_at(note.half_ln), &[])
 }
 
@@ -226,7 +288,7 @@ pub fn enter(score: &mut InterpretedScore, mut op: EditOp) -> Result<Option<Note
         _ => return super::apply_to(score, op),
     };
     let string = place_at(note.half_ln).string;
-    let pitch = open_string(score, note).ok_or(EditError::NoFret)?;
+    let pitch = open_string(score, note, at).ok_or(EditError::NoFret)?;
     if at.1 {
         pin(score, at.0, note.staffn)?;
         let there = strings(score, at.0, note.staffn);
@@ -244,7 +306,7 @@ pub fn enter(score: &mut InterpretedScore, mut op: EditOp) -> Result<Option<Note
 
 /// The notes of a sync on a staff, with the strings that they are shown on
 fn strings(score: &InterpretedScore, sync: Link, staffn: i8) -> Vec<(NoteRef, u8)> {
-    let Some(tuning) = tuning_on(score, staffn) else {
+    let Some(tuning) = tuning_at(score, staffn, sync, true) else {
         return Vec::new();
     };
     let notes = place::notes_of(score, sync);
@@ -262,11 +324,11 @@ fn pin(score: &mut InterpretedScore, sync: Link, staffn: i8) -> Result<(), EditE
     Ok(())
 }
 
-/// Where a note is played: its string, its fret if it can be, and which changes are down
+/// Where a note is played: its string, its fret if it can be, and which changes it has of its own
 pub fn played(score: &InterpretedScore, at: NoteRef) -> Option<(u8, Option<u8>, Vec<u8>)> {
     let notes = place::notes_of(score, at.sync);
     let note = notes.get(at.index).filter(|n| !n.rest)?;
-    let tuning = tuning_on(score, note.header.staffn)?;
+    let tuning = tuning_at(score, note.header.staffn, at.sync, true)?;
     let string = tuning.string_of(score, note, notes);
     let asked = Asked::of(score, note);
     let fret = tuning.fret(string, asked.pitch, &asked.changes);
@@ -279,7 +341,7 @@ pub fn set_place(score: &mut InterpretedScore, at: NoteRef, place: Place) -> Res
         let n = super::note_at(score, at)?;
         (n.header.staffn, n.voice, n.header.sub_type, n.ndots)
     };
-    let tuning = tuning_on(score, staffn).ok_or(EditError::NoFret)?;
+    let tuning = tuning_at(score, staffn, at.sync, true).ok_or(EditError::NoFret)?;
     let (_, _, changes) = played(score, at).ok_or(EditError::NoFret)?;
     let pitch = tuning.pitch(place, &changes).ok_or(EditError::NoFret)?;
     pin(score, at.sync, staffn)?;
@@ -313,7 +375,7 @@ pub fn move_to_string(
     string: u8,
 ) -> Result<(), EditError> {
     let staffn = super::note_at(score, at)?.header.staffn;
-    let tuning = tuning_on(score, staffn).ok_or(EditError::NoFret)?;
+    let tuning = tuning_at(score, staffn, at.sync, true).ok_or(EditError::NoFret)?;
     let asked = Asked::of(score, super::note_at(score, at)?);
     let fret = tuning.fret(string, asked.pitch, &asked.changes);
     fret.ok_or(EditError::NoFret)?;
@@ -365,8 +427,6 @@ pub fn add_tab(
         }
     }
     new.measures = old.measures;
-    // The other staff's lines can be as far apart as those of tablature.
-    fit_heights(&mut new, new_staff, staff_size(score, staffn));
     super::editor::tab::silence(&mut new, new_staff);
     copy_roles(&mut new, staffn, new_staff);
     make_tab(&new, new_staff, tuning).map_err(alert)
@@ -396,6 +456,36 @@ fn copy_roles(score: &mut InterpretedScore, from: i8, to: i8) {
 /// Let a new staff have the clefs and key signatures of another where it has its own, so that
 /// notes are written alike.
 fn copy_signs(score: &mut InterpretedScore, from: i8, to: i8) {
+    // Signs in the middle of the music can be for only one staff.
+    let mut more = Vec::new();
+    let signs = score.walk().map(|o| (o.index, o.header.first_sub_obj));
+    let signs: Vec<_> = signs.collect();
+    for (link, key) in signs {
+        macro_rules! add {
+            ($map:ident) => {{
+                let subs = score.$map.get_mut(&key).filter(|subs| {
+                    subs.iter().any(|s| s.header.staffn == from)
+                        && !subs.iter().any(|s| s.header.staffn == to)
+                });
+                if let Some(subs) = subs {
+                    let old = subs.iter().find(|s| s.header.staffn == from).cloned();
+                    subs.extend(old.map(|mut s| {
+                        s.header.staffn = to;
+                        s
+                    }));
+                    more.push((link, subs.len()));
+                }
+            }};
+        }
+        match score.get(link).map(|o| &o.data) {
+            Some(ObjData::Clef(_)) => add!(clefs),
+            Some(ObjData::KeySig(_)) => add!(keysigs),
+            _ => {}
+        }
+    }
+    for (link, n) in more {
+        super::set_n_entries(score, link, n);
+    }
     for clefs in score.clefs.values_mut() {
         let old = clefs.iter().find(|c| c.header.staffn == from).cloned();
         for c in clefs.iter_mut().filter(|c| c.header.staffn == to) {

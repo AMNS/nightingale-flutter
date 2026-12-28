@@ -308,7 +308,13 @@ fn monkeys() {
     let seeds: u64 = std::env::var("MONKEYS").map_or(2, |n| n.parse().unwrap());
     let mut problems = Vec::new();
     let steps: usize = std::env::var("MONKEY_STEPS").map_or(40, |n| n.parse().unwrap());
-    for path in crate::test_scores::some() {
+    let steel = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/tests/tab_examples/pedal_steel.ngl"
+    );
+    // Pedals are held in it, which hardly comes about by chance.
+    let all = crate::test_scores::some().into_iter().chain([steel.into()]);
+    for path in all {
         let name = path.file_stem().unwrap().to_string_lossy();
         let bytes = std::fs::read(&path).unwrap();
         for seed in 0..seeds {

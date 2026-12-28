@@ -33,7 +33,7 @@ use crate::objects::VoiceRole;
 use crate::ornaments::*;
 use crate::pitch_utils::{clef_middle_c_half_ln, pitch_to_midi, qd2half_ln};
 use crate::render::types::TextFont;
-use crate::tablature::{note_name, tab_staves, Rhythm, Tuning};
+use crate::tablature::{note_name, tab_staves, tuning_at, Rhythm, Tuning};
 use crate::time_stamps::{object_times_with, time_sig_dur};
 use std::collections::{BTreeMap, HashMap, HashSet};
 
@@ -2013,6 +2013,11 @@ impl<'a> Exporter<'a> {
         // As they are drawn, whether or not the note asks for a string
         if let Some(tuning) = self.tabs.get(&note.header.staffn).filter(|_| !note.rest) {
             let all = crate::edit::place::notes_of(self.score, chord.sync);
+            // Pedals can be down here.
+            let here = Some(tuning).filter(|t| !t.changes.is_empty());
+            let here =
+                here.and_then(|_| tuning_at(self.score, note.header.staffn, chord.sync, true));
+            let tuning = here.as_ref().unwrap_or(tuning);
             if let Some(place) = tuning.place_of(self.score, note, all) {
                 groups[1].push(text("string", place.string));
                 groups[1].push(text("fret", place.fret));

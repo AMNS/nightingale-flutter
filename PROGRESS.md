@@ -273,6 +273,10 @@ steps are the cheapest, and the most use while composing.
    - [ ] What is added to one staff goes to its tablature too. Now it is a copy
    - [x] MusicXML: the clef, tuning, capo, strings, frets and stems. MuseScore 3 shows the example
          `rhythm` as we do; not tried in others
+   - [x] Pedals and levers held down (Pedals and Levers in the Tab menu): another tuning for a while,
+         from a sync until each moves again. A hidden text says so there, `A down, E up`, and frets
+         have the letters of those that alter their string. Notes keep their pitches. One note can
+         also have pedals of its own
    - [ ] Pedals in MusicXML, which has nothing for them, so that frets of steel guitars come out
          wrong in other programs
    - [x] Rhythm, from the durations of the notes: stems, flags, beams, dots, rests, tuplets, and

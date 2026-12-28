@@ -4,7 +4,8 @@ use super::clipboard_tests::faults;
 use super::editor::Editor;
 use super::master_tests::{arrow, at, mouse};
 use super::record_tests::four_notes;
-use super::tab::{make_tab, set_changes, set_string};
+use super::sign_tests::contradictions;
+use super::tab::{hold, make_tab, set_changes, set_string};
 use super::NoteRef;
 use crate::basic_types::Link;
 use crate::draw::draw_high_level::render_score;
@@ -229,6 +230,121 @@ fn pedals_are_written_and_saved() {
     }
     assert_eq!(shown(&score), ["7", "9", "11", "12"]);
     assert!(score.modnrs.is_empty());
+}
+
+/// A pedal is held from the second note to the fourth.
+#[test]
+fn pedals_are_held() {
+    let e = four_notes();
+    // A alters two strings, and B none that is used.
+    let mut score = tab(e.score(), &format!("{GUITAR} A=1+2,2+1 B=6-1"));
+    let before = shown(&score);
+    let all = syncs(&score);
+    for (i, sync) in all.iter().enumerate() {
+        let string = [1, 1, 2, 1][i];
+        set_string(
+            &mut score,
+            NoteRef {
+                sync: *sync,
+                index: 0,
+            },
+            string,
+        )
+        .unwrap();
+    }
+    assert_eq!(frets(&score), ["8", "10", "17", "13"]);
+    hold(&mut score, all[1], 1, &[1, 2]).unwrap();
+    assert_eq!(shown(&score), ["8", "8A", "16A", "11A"]);
+    hold(&mut score, all[3], 1, &[2]).unwrap();
+    assert_eq!(shown(&score), ["8", "8A", "16A", "13"]);
+    let texts = |s: &InterpretedScore| {
+        let all = s.walk().filter_map(|o| crate::tablature::moves_of(s, o));
+        all.map(|m| (m.0, crate::tablature::moves_text(&m.2)))
+            .collect::<Vec<_>>()
+    };
+    let expected = [
+        (all[1], "A down, B down".to_string()),
+        (all[3], "A up".to_string()),
+    ];
+    assert_eq!(texts(&score), expected);
+
+    // It is in files, and MusicXML has the frets.
+    let again = super::cross_beam_tests::saved(&score);
+    assert_eq!(shown(&again), shown(&score));
+    assert!(faults(&again).is_empty());
+    let xml = crate::musicxml::export_musicxml(&score);
+    for fret in [8, 16, 13] {
+        assert!(xml.contains(&format!("<fret>{fret}</fret>")), "{fret}");
+    }
+    // A note's own pedal that is held already counts once.
+    let at = NoteRef {
+        sync: all[1],
+        index: 0,
+    };
+    set_changes(&mut score, at, &[1]).unwrap();
+    assert_eq!(shown(&score), ["8", "8A", "16A", "13"]);
+    set_changes(&mut score, at, &[]).unwrap();
+
+    // Nothing is left when they don't move.
+    hold(&mut score, all[1], 1, &[]).unwrap();
+    hold(&mut score, all[3], 1, &[]).unwrap();
+    assert!(texts(&score).is_empty());
+    for sync in &all {
+        set_string(
+            &mut score,
+            NoteRef {
+                sync: *sync,
+                index: 0,
+            },
+            0,
+        )
+        .unwrap();
+    }
+    assert_eq!(shown(&score), before);
+
+    // Nor on a staff that isn't tablature any more
+    hold(&mut score, all[1], 1, &[1]).unwrap();
+    let score = super::tab::make_notation(&score, 1).unwrap();
+    assert!(texts(&score).is_empty());
+}
+
+/// Notes are entered and typed with the pedals that are down where they are.
+#[test]
+fn held_pedals_count_for_what_is_entered() {
+    let score = tab(four_notes().score(), &format!("{GUITAR} A=1+2 B=2+1"));
+    let mut e = Editor::of(score);
+    assert!(!e.commands().contains(&2708));
+    let (second, rect) = on_staff(&e, 1)[1];
+    click_on(&mut e, rect);
+    submit(&mut e, 2708, &["1", "0"]).unwrap();
+    assert_eq!(e.form(2708).unwrap().answers(), ["1", "0"]);
+    assert_eq!(shown(e.score()), ["8", "8A", "10A", "11A"]);
+    // The dialog for a note has only the other pedal.
+    assert_eq!(e.form(2705).unwrap().answers(), ["1", "8", "0"]);
+    e.type_fret(3, false).unwrap().unwrap();
+    assert_eq!(shown(e.score()), ["8", "3A", "10A", "11A"]);
+    let n = super::note_at(e.score(), second).unwrap();
+    assert_eq!(n.note_num, 64 + 2 + 3);
+    // The first has none, and the fourth lets it go.
+    let notes = on_staff(&e, 1);
+    click_on(&mut e, notes[0].1);
+    assert_eq!(e.form(2708).unwrap().answers(), ["0", "0"]);
+    click_on(&mut e, notes[3].1);
+    submit(&mut e, 2708, &["0", "0"]).unwrap();
+    assert_eq!(shown(e.score()), ["8", "3A", "10A", "13"]);
+    e.undo();
+    e.undo();
+    e.undo();
+    assert_eq!(shown(e.score()), ["8", "10", "12", "13"]);
+}
+
+/// What is written of frets and letters
+fn shown(score: &InterpretedScore) -> Vec<String> {
+    let all = drawn(score).into_iter().filter_map(|c| match c {
+        RenderCommand::TextString { text, font, .. } if font.name == "Helvetica" => Some(text),
+        _ => None,
+    });
+    all.collect()
 }
 
 // ── Commands ────────────────────────────────────────────────────
@@ -530,19 +646,21 @@ fn ornaments_are_asked_for() {
         (5, (70, 6)),
         (6, (71, 9)),
     ] {
-        submit(&mut e, 2709, &[&choice.to_string(), "2", "5", "9"]).unwrap();
+        submit(&mut e, 2710, &[&choice.to_string(), "2", "5", "9"]).unwrap();
         // It takes the place of the one before, and the dialog knows it.
         assert_eq!(mods(&e), [expected]);
-        assert_eq!(e.form(2709).unwrap().answers()[0], choice.to_string());
+        assert_eq!(e.form(2710).unwrap().answers()[0], choice.to_string());
         assert!(faults(e.score()).is_empty());
     }
-    submit(&mut e, 2709, &["0", "0", "0", "6"]).unwrap();
+    submit(&mut e, 2710, &["0", "0", "0", "6"]).unwrap();
     assert!(mods(&e).is_empty());
 }
 
 /// A score with a note of tablature selected, and whether that is so
 pub(super) fn with_a_fret_selected() -> (Editor, bool) {
-    let (mut e, staffn) = guitar();
+    let (e, staffn) = guitar();
+    let tuning = Tuning::parse(&format!("{GUITAR} A=1+2")).unwrap();
+    let mut e = Editor::of(make_tab(e.score(), staffn, &tuning).unwrap());
     let (_, rect) = on_staff(&e, staffn)[0];
     click_on(&mut e, rect);
     let takes = e.takes_frets();
@@ -639,4 +757,22 @@ fn only_tablature_becomes_that() {
     let bare = [&xml[..from.unwrap()], &xml[to.unwrap() + 16..]].concat();
     let e = Editor::open_musicxml(bare.as_bytes()).unwrap().0;
     assert_eq!(tab_staves(e.score()), tab_staves(&score));
+}
+
+/// Lines of tablature are further apart, and Double and Add Tablature know it. A clef that only
+/// one staff has comes along.
+#[test]
+fn music_goes_between_staves_with_other_lines() {
+    let bytes = include_bytes!("../../tests/tab_examples/pedal_steel.ngl");
+    let mut score = Editor::open(bytes).unwrap().score().clone();
+    let sync = syncs(&score)[2];
+    let clef = super::EditOp::InsertClef {
+        place: super::signs::SignPlace::Before(sync),
+        staffn: 1,
+        clef: crate::defs::BASS_CLEF as i8,
+    };
+    super::apply_to(&mut score, clef).unwrap();
+    assert_eq!(contradictions(&score), Vec::<String>::new());
+    let score = super::tab::add_tab(&score, 1, &Tuning::parse(GUITAR).unwrap()).unwrap();
+    assert_eq!(contradictions(&score), Vec::<String>::new());
 }
