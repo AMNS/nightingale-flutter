@@ -38,12 +38,15 @@ const List<int> restTools = [
   0x58, 0x52, 0x54, 0x59,
 ];
 
-/// Codes of the tools for the modifiers in the original's dialog, in its order.
+/// Codes of the tools for the modifiers in the original's dialog, in its order, and
+/// of those that it doesn't have.
 const List<int> modifierTools = [
   0x3B, 0xB7, 0x27, 0x2D, 0x5E, 0xDF, // staccato to heavy accent and staccato
   0x55, 0x75, 0x6D, 0xB5, 0xA3, 0xA0, // fermata to turn
   0x30, 0x31, 0x32, 0x33, 0x34, 0x35, // fingerings
   0x56, 0x44, 0x6F, 0x2B, // up bow to plus
+  0x2C, 0x3A, 0x5C, 0x4A, 0x6E, 0x24, // scoop, plop, fall, doit, bend and wavy line
+  0x28, 0x29, 0x2A, // hammer-on, pull-off and muted
 ];
 
 /// The tool palette, drawn with the original's bitmap. As in the original, its corner can be
@@ -71,14 +74,15 @@ class ToolPalette extends StatefulWidget {
     this.onSwapped,
   });
 
-  static const int maxAcross = 8;
+  /// The original has 8, and nothing that is in the last one.
+  static const int maxAcross = 9;
   static const int maxDown = 12;
 
   // Cells in the original's palette, including the line on their right and below. In
   // tool_palette.png, made from tool_palette.svg, they are 8 times as large.
   static const double _cellWidth = 17;
   static const double _cellHeight = 25;
-  static const double _imageWidth = 135;
+  static const double _imageWidth = 152;
   static const double _imageHeight = 299;
   static const double _scale = 1.5;
 

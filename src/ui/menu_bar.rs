@@ -81,34 +81,29 @@ pub struct BarMenu {
     pub items: Vec<Item>,
 }
 
-/// A menu that OG doesn't have, with its commands. Empty names are for separators.
-const TAB: (i32, &str, [&str; 13]) = (
+/// A menu that OG doesn't have, with its commands and their keys, which take the
+/// Shift key too. Empty names are for separators.
+const TAB: (i32, &str, [(&str, Option<char>); 7]) = (
     2700,
     "Tab",
     [
-        "Make Staff Tablature…",
-        "Make Staff Notation",
-        "Add Tablature Below…",
-        "Separate from Notation",
-        "",
-        "Fret and String…",
-        "Pedals and Levers…",
-        "",
-        "Ornament…",
-        "Hammer-on",
-        "Pull-off",
-        "Harmonic",
-        "Muted",
+        ("Make Staff Tablature…", Some('M')),
+        ("Make Staff Notation", Some('N')),
+        ("Add Tablature Below…", Some('A')),
+        ("Separate from Notation", Some('U')),
+        ("", None),
+        ("Fret and String…", Some('F')),
+        ("Pedals and Levers…", Some('L')),
     ],
 );
 
 fn tab_menu() -> BarMenu {
     let (first, title, names) = TAB;
-    let item = |(i, text): (usize, &str)| Item {
+    let item = |(i, (text, key)): (usize, (&str, Option<char>))| Item {
         code: first + 1 + i as i32,
         text: text.to_owned(),
-        key: None,
-        shift: false,
+        key,
+        shift: key.is_some(),
         option: false,
         submenu: Vec::new(),
     };

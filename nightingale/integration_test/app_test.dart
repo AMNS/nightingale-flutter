@@ -1131,14 +1131,13 @@ void main() {
     expect(await t.read(Command.undo), 'Undo Set Fret');
     await t.picture('tablature');
 
-    // Fret and String, and an ornament
-    for (final code in [2706, 2709]) {
-      last = t.page.image;
-      expect(await t.give(code), isTrue);
-      if (code == 2709) {
-        await t.until(() => t.page.image != last, 'an ornament');
-      }
-    }
+    // Fret and String, and a bend from the palette
+    expect(await t.give(2706), isTrue);
+    last = t.page.image;
+    final fret = t.page.selection.single.center;
+    await t.type(LogicalKeyboardKey.keyN, 'n');
+    await t.click(fret);
+    await t.until(() => t.page.image != last, 'an ornament');
     await t.picture('tablature-ornament');
   });
 

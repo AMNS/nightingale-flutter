@@ -859,6 +859,7 @@ pub fn editor_add_octave_sign(kind: i32) -> AskedDto {
 pub fn editor_add_modifiers(tool: i32) -> AskedDto {
     act_or_ask(|e| match tools::tool_for_code(tool as u8).map(|t| t.kind) {
         Some(ToolKind::Modifier(code)) => e.add_modifiers(code),
+        Some(ToolKind::Muted) => e.mute_notes(),
         _ => Ok(Done::default()),
     })
 }

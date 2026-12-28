@@ -267,8 +267,8 @@ steps are the cheapest, and the most use while composing.
    - [x] Tunings of any number of strings, a capo, strings for chords, and drawing: clef, frets, room
          between the lines. `make_tab` (`src/edit/tab.rs`) turns a staff into one
    - [x] The Tab menu, after those of OG (`src/edit/editor/tab.rs`): make a staff tablature or
-         notation, add tablature below a staff, which follows it, separate the two, fret, string and pedals,
-         next string, ornaments. Note tools enter notes on the string clicked on, dragging moves them
+         notation, add tablature below a staff, which follows it, separate the two, fret, string and
+         pedals. Note tools enter notes on the string clicked on, dragging moves them
          to another, and digits typed are the fret of what is selected
    - [x] Tablature that follows notation (`src/follow.rs`): its staff has no notes of its own. Those of
          the staff above are shown there to draw, click and export, so every change shows at once. A
@@ -289,10 +289,10 @@ steps are the cheapest, and the most use while composing.
          are in modifiers with new codes. OG says these are illegal when it draws them
    - [x] Slurs, over the frets, on linked tablature too
    - [ ] Octave signs and beams to other staves: left out for now (#147)
-   - [x] Hammer-ons and pull-offs: a letter over the fret, from the Tab menu. The slur is drawn
-         separately. MusicXML has them as hammer-on and pull-off, silent on notation
-   - [x] Harmonics (`<12>`) and muted notes (`x`), from the Tab menu. MusicXML has them as OG's
-         harmonic and stopped marks, so they come back without the brackets and the `x`
+   - [x] Hammer-ons and pull-offs: a letter over the fret. The slur is drawn separately. They show on
+         tablature only
+   - [x] Harmonics (`<12>`) are OG's circle on notation, and muted notes have its x-shaped
+         head on both, so that each staff shows what is usual there, and both come back from MusicXML
    - [x] Slides: OG's own free line graphic does them, not attached to notes for now
    - [ ] Slides attached to notes, which they should be
    - [ ] OG's own marks
@@ -308,8 +308,10 @@ steps are the cheapest, and the most use while composing.
 - [ ] Ornaments that OG doesn't have, on notation and tablature (`src/ornaments.rs`): modifiers with
       new codes, which OG says are illegal when it draws them
    - [x] Falls and doits of three lengths, scoops, plops, bends, wavy lines, in MusicXML too
-   - [x] A dialog for them, in the Tab menu
-   - [ ] Tools for them in the palette, which is a picture of OG's. Room for those before notes and after them
+   - [x] Tools for them, and for hammer-ons, pull-offs and muted notes, in a ninth column of the
+         palette, which can be hidden like the others. A second click takes one off. Modifier Info has
+         their lengths and how far bends go
+   - [ ] Room for those before notes and after them
    - [ ] Wavy lines and slides from note to note. Bends that are let go, and before the note
    - [ ] Playing them
 - [ ] Nested tuplets, a tuplet inside another

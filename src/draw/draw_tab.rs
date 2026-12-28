@@ -7,15 +7,15 @@
 
 use super::draw_nrgr::{draw_multibar_rest, draw_rest};
 use super::draw_ornament::{draw_ornament, At};
-use super::draw_utils::flag_glyph;
+use super::draw_utils::{flag_glyph, notehead_glyph};
 use super::helpers::{d2r_sum, d2r_sum3, lnspace_for_staff};
 use super::view::voice_color;
 use crate::context::ContextState;
 use crate::defs::{HALF_L_DUR, WHOLEMR_L_DUR, WHOLE_L_DUR};
 use crate::ngl::interpret::{InterpretedObject, InterpretedScore, ObjData};
-use crate::obj_types::{ANote, Context};
+use crate::obj_types::{ANote, Context, HeadShape};
 use crate::objects::VoiceRole;
-use crate::ornaments::{MOD_HAMMER, MOD_HARMONIC, MOD_MUTED, MOD_PULL};
+use crate::ornaments::{MOD_CIRCLE, MOD_HAMMER, MOD_PULL};
 use crate::render::text_width::text_width;
 use crate::render::types::{ddist_to_render, Color, MusicGlyph, TextFont};
 use crate::render::MusicRenderer;
@@ -254,9 +254,9 @@ pub(super) fn draw_frets(
                 .get(&note.first_mod)
                 .is_some_and(|mods| mods.iter().any(|m| m.mod_code == code && m.visible))
         };
-        let text = if mark(MOD_MUTED) {
-            "x".into()
-        } else if mark(MOD_HARMONIC) {
+        // The same head as on notation
+        let muted = note.head_shape == HeadShape::XShape as u8;
+        let text = if mark(MOD_CIRCLE) {
             format!("<{text}>")
         } else {
             text
@@ -264,13 +264,21 @@ pub(super) fn draw_frets(
         let text = if again { format!("({text})") } else { text };
         let middle = d2r_sum3(staff.measure_left, obj.header.xd, note.xd) + head_width / 2.0;
         let y = d2r_sum(staff.staff_top, 0) + tuning.row(string) as f32 * space;
-        let width = text_width(&text, &font);
+        let width = match muted {
+            true => head_width,
+            false => text_width(&text, &font),
+        };
         // A gap in the line
         renderer.set_color(Color::rgb(1.0, 1.0, 1.0));
         let (up, down) = (y - height / 2.0, y + height / 2.0);
         renderer.line_horizontal_thick(middle, up, middle, down, width + 0.3 * space);
         renderer.set_color(voice_color(score, &ctx.view, note.voice));
-        renderer.text_string(middle - width / 2.0, down, &text, &font);
+        if muted {
+            let head = MusicGlyph::smufl(notehead_glyph(note.head_shape, note.header.sub_type));
+            renderer.music_char(middle - width / 2.0, y, head, 100.0 * size);
+        } else {
+            renderer.text_string(middle - width / 2.0, down, &text, &font);
+        }
         let mods = score.modnrs.get(&note.first_mod);
         // Hammer-ons and pull-offs are letters above the fret, where the slur is.
         let letter = mods.into_iter().flatten().find_map(|m| match m.mod_code {

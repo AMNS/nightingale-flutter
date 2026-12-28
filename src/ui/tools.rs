@@ -3,6 +3,7 @@
 //! Ports `symtable` (OG Headers/vars.h:177), and the parts of
 //! CFilesBoth/ToolPalette.cp that map cells and keys to tools.
 
+use crate::ornaments::*;
 use crate::prefs;
 use serde::Deserialize;
 use std::sync::OnceLock;
@@ -41,6 +42,8 @@ pub enum ToolKind {
     Dynamic(i8),
     /// Attach this to a note; from `ModCode`.
     Modifier(u8),
+    /// Have a note be muted, or not any more. OG has x-shaped heads in dialogs only.
+    Muted,
     /// Attach tremolo slashes to a note, after asking how many.
     Tremolo,
     /// Text of any kind, at the object clicked on or on the page.
@@ -180,6 +183,16 @@ pub const TOOLS: &[Tool] = &[
     tool(b'!', "Ending", ToolKind::Ending),
     tool(b'd', "Threader", ToolKind::Threader),
     tool(b'j', "Drag", Drag),
+    // OG doesn't have these. They are in a column of their own.
+    tool(b',', "Scoop", Modifier(MOD_SCOOP)),
+    tool(b':', "Plop", Modifier(MOD_PLOP)),
+    tool(b'\\', "Fall", Modifier(MOD_FALL)),
+    tool(b'J', "Doit", Modifier(MOD_DOIT)),
+    tool(b'n', "Bend", Modifier(MOD_BEND)),
+    tool(b'$', "Wavy line", Modifier(MOD_WAVY)),
+    tool(b'(', "Hammer-on", Modifier(MOD_HAMMER)),
+    tool(b')', "Pull-off", Modifier(MOD_PULL)),
+    tool(b'*', "Muted", ToolKind::Muted),
 ];
 
 /// The tool with this input code.
@@ -202,8 +215,8 @@ fn data() -> &'static PaletteData {
     })
 }
 
-/// Columns and rows of the palette: `maxAcross` and `maxDown`
-pub const ACROSS: usize = 8;
+/// Columns and rows of the palette: `maxAcross` and `maxDown`. OG has 8 columns.
+pub const ACROSS: usize = 9;
 pub const DOWN: usize = 12;
 
 /// The usual cell that is in each place of the palette, row by row, now

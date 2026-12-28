@@ -1319,6 +1319,8 @@ pub(super) fn mark_rects(
                     let y = if on_tab {
                         match m.mod_code {
                             MOD_WAVY => pt(ctx.staff_top) - space / 2.0,
+                            // Letters over the fret
+                            MOD_HAMMER | MOD_PULL => head.top - 0.6 * space,
                             _ => (head.top + head.bottom) / 2.0,
                         }
                     } else if tremolo {

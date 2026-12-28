@@ -11,6 +11,7 @@ use crate::edit::select::Selected;
 use crate::edit::{note_at, MarkRef, NoteRef};
 use crate::ngl::interpret::{InterpretedScore, ObjData};
 use crate::obj_types::{AModNr, ANote, GraphicType};
+use crate::ornaments::*;
 
 /// `XSTD_OFFSET`
 const NO_OFFSET: i32 = 16;
@@ -516,19 +517,36 @@ impl Editor {
     pub(super) fn modifier_form(&self) -> Option<Form> {
         let (note, index) = self.modifier()?;
         let m = self.modifier_at(note, index)?;
-        Some(
-            Form::new("Modifier Info")
-                .number(
-                    "Horiz.",
-                    m.xstd as i32 - NO_OFFSET,
-                    -NO_OFFSET,
-                    NO_OFFSET - 1,
+        let form = Form::new("Modifier Info")
+            .number(
+                "Horiz.",
+                m.xstd as i32 - NO_OFFSET,
+                -NO_OFFSET,
+                NO_OFFSET - 1,
+            )
+            .after("eighth-spaces")
+            .number("Vertical", m.ystdpit as i32, -127, 127)
+            .after("eighth-spaces from middle C");
+        Some(match m.mod_code {
+            MOD_FALL | MOD_DOIT => {
+                let lengths = ["Short", "Medium", "Long"].map(String::from).to_vec();
+                form.menu("Length", lengths, m.data.clamp(0, 2) as usize)
+            }
+            MOD_BEND => {
+                let all = (1..=BENDS).map(bend_label).collect();
+                form.menu(
+                    "Up by, in whole steps",
+                    all,
+                    m.data.clamp(1, BENDS) as usize - 1,
                 )
-                .after("eighth-spaces")
-                .number("Vertical", m.ystdpit as i32, -127, 127)
-                .after("eighth-spaces from middle C")
-                .number("Data", m.data as i32, -128, 127),
-        )
+            }
+            MOD_WAVY => {
+                let length = if m.data > 0 { m.data } else { USUAL_WAVY };
+                form.number("Length", length as i32, 1, 127)
+                    .after("half-spaces")
+            }
+            _ => form.number("Data", m.data as i32, -128, 127),
+        })
     }
 
     pub(super) fn set_modifier(&mut self, mut asked: Answers) -> Result<Done, PasteProblem> {
@@ -542,6 +560,8 @@ impl Editor {
             if let Some(m) = all.and_then(|m| m.get_mut(index)) {
                 m.xstd = (x + NO_OFFSET).clamp(0, 2 * NO_OFFSET - 1) as u8;
                 m.ystdpit = y.clamp(-127, 127) as i8;
+                // The first bend in the menu is up by 1.
+                let data = data + (m.mod_code == MOD_BEND) as i32;
                 m.data = data.clamp(-128, 127) as i8;
             }
             Ok(String::new())

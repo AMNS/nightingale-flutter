@@ -14,14 +14,48 @@ pub const MOD_BEND: u8 = 70;
 /// usual one.
 pub const MOD_WAVY: u8 = 71;
 
-/// Hammer-on and pull-off, written as a letter over the fret of a note. Tablature only: on
-/// notation they are silent. The slur between the notes is one of its own.
+/// A letter over the fret of a note. The slur that it is about is one of its own. Harmonics and
+/// muted notes need none of these: tablature shows OG's circle as `<12>`, and its x-shaped heads
+/// as they are.
 pub const MOD_HAMMER: u8 = 72;
 pub const MOD_PULL: u8 = 73;
-/// A harmonic at the fret: it is written in angle brackets, `<12>`.
-pub const MOD_HARMONIC: u8 = 76;
-/// A muted note: the fret is written as an `x`.
-pub const MOD_MUTED: u8 = 77;
+
+/// Whether it is one of those here, which a note has once: the tools put them on and take them
+/// off
+pub fn is_ours(code: u8) -> bool {
+    (MOD_FALL..=MOD_PULL).contains(&code)
+}
+
+/// Whether it is for tablature only
+pub fn needs_tab(code: u8) -> bool {
+    code == MOD_HAMMER || code == MOD_PULL
+}
+
+/// Those that a note can't have together: they go the same way from it, or to it
+pub(crate) fn excludes(code: u8, other: u8) -> bool {
+    const PAIRS: [[u8; 2]; 3] = [
+        [MOD_FALL, MOD_DOIT],
+        [MOD_SCOOP, MOD_PLOP],
+        [MOD_HAMMER, MOD_PULL],
+    ];
+    let both = |pair: &[u8; 2]| pair.contains(&code) && pair.contains(&other);
+    code == other || PAIRS.iter().any(both)
+}
+
+/// The `data` of a new one: a bend goes up a whole step.
+pub(crate) fn usual_data(code: u8) -> i8 {
+    match code {
+        MOD_BEND => 4,
+        _ => 0,
+    }
+}
+
+/// OG's modifier that is a circle: a harmonic, or an open string
+pub const MOD_CIRCLE: u8 = 21;
+/// The farthest that a bend can go up, in quarter tones
+pub(crate) const BENDS: i8 = 8;
+pub(crate) const ONLY_TAB: &str =
+    "Hammer-ons and pull-offs are for tablature, and for staves that some follows.";
 
 /// The usual length of a wavy line, in half-spaces
 pub(crate) const USUAL_WAVY: i8 = 6;

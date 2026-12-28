@@ -93,7 +93,7 @@ impl Editor {
                     found.push((p.sync, p.staffn));
                 }
             }
-            ToolKind::Modifier(_) | ToolKind::Tremolo | ToolKind::Arpeggio(_) => {
+            ToolKind::Modifier(_) | ToolKind::Muted | ToolKind::Tremolo | ToolKind::Arpeggio(_) => {
                 if let Some((note, staffn)) = place::modifiable(score, down) {
                     found.push((note.sync, staffn));
                 }
