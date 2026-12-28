@@ -20,6 +20,7 @@ import 'help.dart';
 import 'mac_window.dart';
 import 'menus.dart';
 import 'open_scores.dart';
+import 'report.dart';
 import 'score_editor.dart';
 import 'system.dart';
 
@@ -198,6 +199,12 @@ class _ScoreBrowserState extends State<ScoreBrowser> {
         Command.browser: MenuCommand(
           () => unawaited(showBrowserNotes(context)),
         ),
+      Command.report: MenuCommand(
+        () => unawaited(showReport(context, problem: true)),
+      ),
+      Command.request: MenuCommand(
+        () => unawaited(showReport(context, problem: false)),
+      ),
       Command.newScore: MenuCommand(_newScore),
       Command.open: MenuCommand(_openFile),
       Command.openReadOnly: MenuCommand(() => _openFile(readOnly: true)),
