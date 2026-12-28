@@ -1114,6 +1114,27 @@ void main() {
   testWidgets('tablature is made, clicked on and typed', (t) async {
     await t.start();
     final at = await t.fourNotes();
+    // The dialog has the pedals of a steel guitar, with room for another.
+    await t.tap(find.byKey(const ValueKey('menu-bar-27')));
+    await t.pump(const Duration(milliseconds: 300));
+    await t.tap(find.byKey(const ValueKey('menu-2701')));
+    await t.until(() => t.shows('Instrument'), 'the dialog');
+    await t.pump(const Duration(milliseconds: 300));
+    expect(t.shows('1  E4'), isTrue);
+    await t.picture('tuning-guitar');
+    await t.tap(find.text('Guitar'));
+    await t.pump(const Duration(milliseconds: 500));
+    final steel = find.text('Pedal steel guitar, E9').last;
+    await t.ensureVisible(steel);
+    await t.pump(const Duration(milliseconds: 300));
+    await t.tap(steel);
+    await t.until(() => t.shows('5  B3'), 'the strings of an E9');
+    await t.tap(find.byKey(const ValueKey('grid-add')));
+    await t.pump(const Duration(milliseconds: 300));
+    expect(find.byKey(const ValueKey('cell-0-5')), findsOneWidget);
+    await t.picture('tuning-steel');
+    await t.answer(ok: false);
+
     // Make Staff Tablature, as the dialog has it
     var last = t.page.image;
     expect(await t.give(2701), isTrue);

@@ -158,6 +158,24 @@ fn it_shows_slurs() {
     separate(&mut score, 3);
     assert_eq!(slurs(&score).len(), 2);
     assert_eq!(faults(&score), Vec::<String>::new());
+    // It is clicked on where it is drawn.
+    use crate::render::{CommandRenderer, RenderCommand};
+    let e = Editor::of(score);
+    let mut r = CommandRenderer::new();
+    crate::draw::render_score(e.score(), &mut r);
+    let ends = r.commands().iter().filter_map(|c| match c {
+        RenderCommand::Slur { p0, p3, .. } => Some((p0.x, p3.x, p0.y.max(p3.y))),
+        _ => None,
+    });
+    let drawn = ends.max_by(|a, b| a.2.total_cmp(&b.2)).unwrap();
+    let mut all = super::select::items(e.score(), None).into_iter();
+    let slur = super::MarkRef::Slur;
+    let rect =
+        all.find(|i| i.staffn == 3 && i.what == super::select::Selected::Mark(slur(i.link, 0)));
+    let rect = rect.unwrap().rect;
+    let near = |a: f32, b: f32| (a - b).abs() < 1.5;
+    let is_there = near(rect.left, drawn.0) && near(rect.right, drawn.1);
+    assert!(is_there && near(rect.bottom, drawn.2), "{rect:?} {drawn:?}");
 }
 
 #[test]
