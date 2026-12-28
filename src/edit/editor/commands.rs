@@ -20,7 +20,7 @@ use crate::edit::{marks, ottavas, place, slurs, spans, MarkRef, NoteRef};
 use crate::midi::performance;
 use crate::ngl::interpret::{InterpretedScore, ObjData};
 use crate::obj_types::{GraphicType, PartInfo};
-use crate::ornaments::{MOD_HAMMER, MOD_HARMONIC, MOD_MUTED, MOD_PULL};
+use crate::ornaments::{is_ours, needs_tab, ONLY_TAB};
 use crate::time_stamps::measure_of;
 use crate::ui::move_meas_sys::{move_meas_sys_state, MoveFacts, MoveMeasSysState};
 use std::collections::BTreeMap;
@@ -245,7 +245,6 @@ impl Editor {
             tab::MAKE | tab::ADD => Some(self.tab_form(code)),
             tab::FRET => self.fret_form(),
             tab::PEDALS => self.pedals_form(),
-            tab::ORNAMENT => self.ornament_form(),
             code::PATCH => Some(self.patch_form()),
             preferences::MODIFIERS => Some(self.modifiers_form()),
             code::DOUBLE => self.double_form(),
@@ -319,7 +318,6 @@ impl Editor {
             tab::ADD => self.add_tab(asked),
             tab::FRET => self.set_fret(asked),
             tab::PEDALS => self.set_pedals(asked),
-            tab::ORNAMENT => self.set_ornament(asked),
             code::PATCH => self.set_patch(asked.number()),
             preferences::MODIFIERS => self.set_modifiers(asked),
             code::ADD_SYSTEM => self.add_system(Some(match asked.choice() {
@@ -432,10 +430,6 @@ impl Editor {
             }
             tab::UNMAKE => self.unmake_tab(),
             tab::SEPARATE => self.separate_tab(),
-            tab::HAMMER => self.set_tab_mark(MOD_HAMMER, &[MOD_HAMMER, MOD_PULL]),
-            tab::PULL => self.set_tab_mark(MOD_PULL, &[MOD_HAMMER, MOD_PULL]),
-            tab::HARMONIC => self.set_tab_mark(MOD_HARMONIC, &[MOD_HARMONIC]),
-            tab::MUTED => self.set_tab_mark(MOD_MUTED, &[MOD_MUTED]),
             code::REMOVE_MODIFIERS => self.remove_modifiers(),
             code::FLIP_DIRECTION => self.flip_direction(),
             code::TRANSPOSED_SCORE => self.toggle_transposed(),
@@ -675,12 +669,49 @@ impl Editor {
         if notes.is_empty() {
             return Ok(Done::default());
         }
+        if is_ours(code) {
+            return self.toggle_ornament(notes, code);
+        }
         self.change_selected(|score| {
             for at in notes {
                 marks::add_modifier(score, at, code, None)?;
             }
             Ok(String::new())
         })
+    }
+
+    fn toggle_ornament(&mut self, mut notes: Vec<NoteRef>, code: u8) -> Result<Done, PasteProblem> {
+        if needs_tab(code) {
+            notes.retain(|at| self.shows_on_tab(*at));
+            if notes.is_empty() {
+                return Err(PasteProblem::Alert(ONLY_TAB.into()));
+            }
+        }
+        self.change_selected(|score| {
+            marks::toggle(score, &notes, code, None)?;
+            Ok(String::new())
+        })
+    }
+
+    /// Have the selected notes be muted, or not any more if they all are.
+    pub fn mute_notes(&mut self) -> Result<Done, PasteProblem> {
+        self.doing("Mute");
+        let score = self.score();
+        let mut notes = self.selected_notes();
+        notes.retain(|at| crate::edit::note_at(score, *at).is_ok_and(|n| !n.rest));
+        if notes.is_empty() {
+            return Ok(Done::default());
+        }
+        self.change_selected(|score| {
+            marks::toggle_muted(score, &notes)?;
+            Ok(String::new())
+        })
+    }
+
+    /// Whether a note is on tablature, or on a staff that some follows
+    pub(super) fn shows_on_tab(&self, at: NoteRef) -> bool {
+        let staffn = crate::edit::note_at(self.score(), at).map(|n| n.header.staffn);
+        staffn.is_ok_and(|s| crate::follow::tab_for(self.score(), s).is_some())
     }
 
     /// `NMStripModifiers`: take all modifiers off the selected notes.

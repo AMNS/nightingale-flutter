@@ -11,9 +11,9 @@ use crate::basic_types::{Ddist, Link, NILINK};
 use crate::context::get_context_at;
 use crate::defs::{DYNAMIC_TYPE, FIRSTHAIRPIN_DYNAM};
 use crate::ngl::interpret::{InterpretedScore, ObjData};
-use crate::obj_types::{ADynamic, AModNr, ANote, Dynamic, SubObjHeader, XSTD_OFFSET};
+use crate::obj_types::{ADynamic, AModNr, ANote, Dynamic, HeadShape, SubObjHeader, XSTD_OFFSET};
 use crate::objects::VoiceRole;
-use crate::ornaments::MOD_WAVY;
+use crate::ornaments::{excludes, usual_data, MOD_WAVY};
 use crate::pitch_utils::clef_middle_c_half_ln;
 use crate::time_stamps::end_meas_search;
 use crate::utility::nflags;
@@ -263,6 +263,59 @@ pub fn add_with_data(
         let first = note_at(score, at)?.first_mod;
         if let Some(m) = score.modnrs.get_mut(&first).and_then(|m| m.last_mut()) {
             m.data = data;
+        }
+    }
+    Ok(())
+}
+
+/// Put one of our ornaments on notes, instead of others like it, or take it off if they all have
+/// it. `q_level` is as for `add_modifier`.
+pub fn toggle(
+    score: &mut InterpretedScore,
+    notes: &[NoteRef],
+    code: u8,
+    q_level: Option<i16>,
+) -> Result<(), EditError> {
+    let like = |score: &InterpretedScore, at: NoteRef, is_like: &dyn Fn(u8) -> bool| {
+        let first = note_at(score, at).map_or(NILINK, |n| n.first_mod);
+        let mods = score.modnrs.get(&first).into_iter().flatten().enumerate();
+        let all = mods.filter(|(_, m)| is_like(m.mod_code)).map(|m| m.0);
+        all.collect::<Vec<usize>>()
+    };
+    let has = |at: &NoteRef| !like(score, *at, &|c| c == code).is_empty();
+    let all_have = notes.iter().all(has);
+    for &at in notes {
+        for i in like(score, at, &|c| excludes(code, c)).into_iter().rev() {
+            remove_modifier(score, at, i)?;
+        }
+        if !all_have {
+            add_modifier(score, at, code, q_level)?;
+            let first = note_at(score, at)?.first_mod;
+            if let Some(m) = score.modnrs.get_mut(&first).and_then(|m| m.last_mut()) {
+                m.data = usual_data(code);
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Give notes x-shaped heads, which mean that they are muted, or the usual ones if they all are.
+pub fn toggle_muted(score: &mut InterpretedScore, notes: &[NoteRef]) -> Result<(), EditError> {
+    let x = HeadShape::XShape as u8;
+    let is_muted = |at: &NoteRef| note_at(score, *at).is_ok_and(|n| n.head_shape == x);
+    let new = match notes.iter().all(is_muted) {
+        true => HeadShape::NormalVis as u8,
+        false => x,
+    };
+    for &at in notes {
+        // Rests have no heads.
+        note_at(score, at)
+            .ok()
+            .filter(|n| !n.rest)
+            .ok_or(EditError::NoSuchNote(at))?;
+        let notes = super::clipboard::notes_mut(score, at.sync);
+        if let Some(n) = notes.and_then(|v| v.get_mut(at.index)) {
+            n.head_shape = new;
         }
     }
     Ok(())

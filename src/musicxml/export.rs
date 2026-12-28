@@ -2044,10 +2044,6 @@ impl<'a> Exporter<'a> {
                 19 => (0, el("turn")),
                 20 => (1, el("stopped")),
                 21 => (1, el("harmonic")),
-                // Tablature: `<natural/>` is the harmonic at the fret
-                MOD_HARMONIC => (1, el("harmonic").with([el("natural")])),
-                // Muted on tablature, which MusicXML has as a stopped note
-                MOD_MUTED => (1, el("stopped")),
                 MOD_HAMMER => (
                     1,
                     text("hammer-on", "H")

@@ -4,7 +4,7 @@ use super::clipboard_tests::faults;
 use super::editor::Editor;
 use super::master_tests::{arrow, at, mouse};
 use super::sign_tests::contradictions;
-use super::tab_tests::{on_staff, shown, submit};
+use super::tab_tests::{on_staff, shown, submit, use_tool};
 use super::NoteRef;
 use crate::follow::{followers, real, separate};
 use crate::ngl::interpret::{InterpretedScore, ObjData};
@@ -219,88 +219,67 @@ fn it_goes_through_musicxml() {
     assert!(notes(again.score()) > notes(e.score()));
 }
 
-/// A hammer-on or a pull-off is a letter over the fret of a note on tablature, and nothing on
-/// notation. Both show on a linked staff, and go again when they are undone.
-#[test]
-fn it_marks_hammer_ons_and_pull_offs() {
-    use crate::draw::render_score;
+/// What is written on tablature
+fn written(score: &InterpretedScore) -> Vec<String> {
     use crate::render::{CommandRenderer, RenderCommand};
-    let letters = |score: &InterpretedScore| {
-        let mut r = CommandRenderer::new();
-        render_score(score, &mut r);
-        let texts = r.commands().iter().filter_map(|c| match c {
-            RenderCommand::TextString { text, .. } => Some(text.clone()),
-            _ => None,
-        });
-        texts.filter(|t| t == "h" || t == "p").count()
-    };
-    let mut e = selected_tab();
-    assert_eq!(letters(e.score()), 0);
-    e.command(2710, false).unwrap();
-    assert_eq!(letters(e.score()), 1);
-    // A pull-off replaces the hammer-on on the same note
-    e.command(2711, false).unwrap();
-    assert_eq!(letters(e.score()), 1);
-    // Notation is silent
-    let mut notation = e.score().clone();
-    separate(&mut notation, 3);
-    assert_eq!(faults(&notation), Vec::<String>::new());
-    e.undo();
-    assert_eq!(letters(e.score()), 1);
-    e.undo();
-    assert_eq!(letters(e.score()), 0);
+    let mut r = CommandRenderer::new();
+    crate::draw::render_score(score, &mut r);
+    let texts = r.commands().iter().filter_map(|c| match c {
+        RenderCommand::TextString { text, .. } => Some(text.clone()),
+        _ => None,
+    });
+    texts.collect()
 }
 
-/// A harmonic is the fret in angle brackets, and a muted note an `x`, on tablature.
+/// The marks of guitar music are on both staves, whichever is clicked on: a harmonic is a circle
+/// on notation and `<5>` on tablature, a muted note has an x-shaped head and is `x`, and
+/// hammer-ons and pull-offs are letters over the frets.
 #[test]
-fn it_marks_harmonics_and_muted_notes() {
-    let mut e = selected_tab();
-    e.command(2712, false).unwrap();
-    assert!(e
-        .score()
-        .modnrs
-        .values()
-        .flatten()
-        .any(|m| m.mod_code == crate::ornaments::MOD_HARMONIC));
-    e.command(2713, false).unwrap();
-    assert!(e
-        .score()
-        .modnrs
-        .values()
-        .flatten()
-        .any(|m| m.mod_code == crate::ornaments::MOD_MUTED));
-    e.undo();
-    e.undo();
-    assert!(e
-        .score()
-        .modnrs
-        .values()
-        .flatten()
-        .all(|m| m.mod_code != crate::ornaments::MOD_MUTED));
+fn it_shows_the_marks_of_its_staff() {
+    for staffn in [1, 3] {
+        let mut e = followed();
+        let count = |e: &Editor, what: &str| {
+            let all = written(e.score()).into_iter();
+            all.filter(|t| t.starts_with(what)).count()
+        };
+        let rect = on_staff(&e, staffn)[1].1;
+        let (frets, xs) = (count(&e, "<"), count(&e, "x"));
+        for (tool, what) in [(b'(', "h"), (b')', "p"), (b'o', "<"), (b'*', "x")] {
+            let before = count(&e, what);
+            use_tool(&mut e, tool, rect).unwrap();
+            assert_eq!(count(&e, what), before + 1, "{what} from staff {staffn}");
+            assert!(faults(e.score()).is_empty());
+        }
+        assert_eq!(count(&e, "h"), 0, "a pull-off takes its place");
+        if staffn == 3 {
+            // There they can be taken off by the same tools.
+            for &tool in b"*o)" {
+                use_tool(&mut e, tool, rect).unwrap();
+            }
+            assert_eq!((count(&e, "<"), count(&e, "x")), (frets, xs));
+            assert_eq!(count(&e, "p"), 0);
+        }
+    }
 }
 
-/// Hammer-ons and pull-offs go to MusicXML as their own elements and come back. Harmonics and
-/// muted notes come back as OG's harmonic and stopped marks, which is what MusicXML has for them.
+/// All of them come back from MusicXML as they were.
 #[test]
 fn it_goes_through_musicxml_with_its_marks() {
-    let mut e = selected_tab();
-    e.command(2710, false).unwrap();
+    let mut e = followed();
+    for (i, &tool) in b"()o*".iter().enumerate() {
+        let rect = on_staff(&e, 1)[i].1;
+        use_tool(&mut e, tool, rect).unwrap();
+    }
     let xml = e.to_musicxml("Marks");
-    assert!(xml.contains("<hammer-on type=\"start\" number=\"1\">H</hammer-on>"));
-    let (again, _) = Editor::open_musicxml(xml.as_bytes()).unwrap();
-    let codes: Vec<u8> = again
-        .score()
-        .modnrs
-        .values()
-        .flatten()
-        .map(|m| m.mod_code)
-        .collect();
-    assert!(codes.contains(&crate::ornaments::MOD_HAMMER));
-    // Harmonics and muted notes
-    let mut e = selected_tab();
-    e.command(2712, false).unwrap();
-    e.command(2713, false).unwrap();
-    let xml = e.to_musicxml("Marks");
-    assert!(xml.contains("<natural/>"));
-    assert!(xml.contains("<stopped/>"));
+    for what in ["<hammer-on", "<pull-off", "<harmonic", "<notehead>x<"] {
+        assert!(xml.contains(what), "{what}");
+    }
+    let again = Editor::open_musicxml(xml.as_bytes()).unwrap().0;
+    let marks = |e: &Editor| -> Vec<String> {
+        let all = written(e.score()).into_iter();
+        all.filter(|t| t.starts_with(['h', 'p', '<', 'x']))
+            .collect()
+    };
+    assert_eq!(marks(&again), marks(&e));
+    assert!(marks(&e).len() >= 4, "{:?}", marks(&e));
 }

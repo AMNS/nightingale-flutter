@@ -13,9 +13,9 @@ use super::view::voice_color;
 use crate::context::ContextState;
 use crate::defs::{HALF_L_DUR, WHOLEMR_L_DUR, WHOLE_L_DUR};
 use crate::ngl::interpret::{InterpretedObject, InterpretedScore, ObjData};
-use crate::obj_types::{ANote, Context};
+use crate::obj_types::{ANote, Context, HeadShape};
 use crate::objects::VoiceRole;
-use crate::ornaments::{MOD_HAMMER, MOD_HARMONIC, MOD_MUTED, MOD_PULL};
+use crate::ornaments::{MOD_CIRCLE, MOD_HAMMER, MOD_PULL};
 use crate::render::text_width::text_width;
 use crate::render::types::{ddist_to_render, Color, MusicGlyph, TextFont};
 use crate::render::MusicRenderer;
@@ -254,9 +254,9 @@ pub(super) fn draw_frets(
                 .get(&note.first_mod)
                 .is_some_and(|mods| mods.iter().any(|m| m.mod_code == code && m.visible))
         };
-        let text = if mark(MOD_MUTED) {
+        let text = if note.head_shape == HeadShape::XShape as u8 {
             "x".into()
-        } else if mark(MOD_HARMONIC) {
+        } else if mark(MOD_CIRCLE) {
             format!("<{text}>")
         } else {
             text

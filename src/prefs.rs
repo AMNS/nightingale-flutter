@@ -191,6 +191,9 @@ impl Default for Recording {
 pub struct Palette {
     pub across: usize,
     pub down: usize,
+    /// How many there were when this was kept. Before there was a ninth, this wasn't.
+    #[serde(default = "og_columns")]
+    pub columns: usize,
     /// Where it floats in the window
     pub left: i32,
     pub top: i32,
@@ -199,11 +202,37 @@ pub struct Palette {
     pub order: Vec<usize>,
 }
 
+fn og_columns() -> usize {
+    8
+}
+
+impl Palette {
+    /// Make room for a new column: show it if all were shown, and leave tools where they are.
+    fn widen(&mut self) {
+        let (old, new) = (self.columns, crate::ui::tools::ACROSS);
+        if old == 0 || old >= new {
+            return;
+        }
+        if self.across >= old {
+            self.across = new;
+        }
+        let place = |cell: usize| cell / old * new + cell % old;
+        let mut order: Vec<usize> = Vec::new();
+        for (row, cells) in self.order.chunks(old).enumerate() {
+            order.extend(cells.iter().map(|c| place(*c)));
+            order.extend((old..new).map(|column| row * new + column));
+        }
+        self.order = order;
+        self.columns = new;
+    }
+}
+
 impl Default for Palette {
     fn default() -> Self {
         Self {
-            across: 8,
-            down: 12,
+            across: crate::ui::tools::ACROSS,
+            down: crate::ui::tools::DOWN,
+            columns: crate::ui::tools::ACROSS,
             left: 8,
             top: 8,
             order: Vec::new(),
@@ -285,7 +314,9 @@ pub fn load(path: &Path) -> Result<(), String> {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
         Err(e) => return Err(format!("The preferences can't be read: {e}")),
     };
-    let new = toml::from_str(&text).map_err(|e| format!("The preferences can't be read: {e}"))?;
+    let mut new: Preferences =
+        toml::from_str(&text).map_err(|e| format!("The preferences can't be read: {e}"))?;
+    new.palette.widen();
     *NOW.write().unwrap_or_else(|e| e.into_inner()) = Some(new);
     Ok(())
 }
@@ -325,4 +356,32 @@ pub fn usual_place() -> Option<PathBuf> {
         config.join("nightingale")
     };
     Some(folder.join("preferences.toml"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Palettes that were kept before there was a ninth column show it, with tools where they
+    /// were. Those that were made smaller stay so.
+    #[test]
+    fn old_palettes_get_the_new_column() {
+        let read = |text: &str| {
+            let mut palette: Palette = toml::from_str(text).unwrap();
+            palette.widen();
+            palette
+        };
+        assert_eq!(read("across = 8\ndown = 12"), Palette::default());
+        let small = read("across = 3\ndown = 5");
+        assert_eq!((small.across, small.down, small.order.len()), (3, 5, 0));
+        let mut order: Vec<usize> = (0..96).collect();
+        order.swap(1, 95);
+        let swapped = read(&format!("across = 8\ndown = 12\norder = {order:?}"));
+        let mut expected: Vec<usize> = (0..108).collect();
+        expected.swap(1, 11 * 9 + 7);
+        assert_eq!(swapped.order, expected);
+        // What is kept now is read as it is.
+        let kept = toml::to_string(&swapped).unwrap();
+        assert_eq!(read(&kept), swapped);
+    }
 }

@@ -71,7 +71,7 @@ void main() {
       tester,
       (c) => askModifier(c, tools: tools, last: modifierTools.first),
       () async {
-        expect(find.byType(ToolPicture), findsNWidgets(22));
+        expect(find.byType(ToolPicture), findsNWidgets(modifierTools.length));
         await tester.tap(find.byKey(const ValueKey('modifier-39')));
         await tester.pump();
         await tester.tap(find.text('OK'));

@@ -11,6 +11,7 @@ use crate::edit::form::Form;
 use crate::edit::MarkRef;
 use crate::notelist::{Notelist, NotelistRecord};
 use crate::obj_types::GraphicType;
+use crate::ornaments;
 pub use drag::Pulled;
 mod files;
 mod format;
@@ -662,6 +663,7 @@ impl Editor {
             ToolKind::Dynamic(kind) if kind >= HAIRPINS => return self.add_hairpin(mouse, kind),
             ToolKind::Dynamic(kind) => return self.add_dynamic(mouse, kind),
             ToolKind::Modifier(code) => return self.add_modifier(mouse, code),
+            ToolKind::Muted => return self.mute_note(mouse),
             // The front end asks how many slashes, then calls `add_tremolo`. This is OG's
             // first suggestion.
             ToolKind::Tremolo => return self.add_modifier(mouse, MOD_TREMOLO1 + 1),
@@ -982,12 +984,50 @@ impl Editor {
             };
         };
         let moved = place::moved_to(self.score(), mouse.down, staffn, mouse.pitch_y);
+        // On tablature a circle is part of the fret, so that it can't be deleted otherwise.
+        let is_harmonic = code == ornaments::MOD_CIRCLE && self.clicked_tab;
+        if ornaments::is_ours(code) || is_harmonic {
+            if super::note_at(self.score(), note).is_ok_and(|n| n.rest) {
+                return Ok(None);
+            }
+            if ornaments::needs_tab(code) && !self.shows_on_tab(note) {
+                return Err(ornaments::ONLY_TAB.into());
+            }
+            let q_level = moved.map(|half_ln| 2 * half_ln);
+            let page = mouse.down.page;
+            return self.change_marks(page, |score| {
+                super::marks::toggle(score, &[note], code, q_level)
+            });
+        }
         let op = EditOp::AddModifier {
             note,
             code,
             q_level: moved.map(|half_ln| 2 * half_ln),
         };
         self.apply(op, mouse.down.page).map(Some)
+    }
+
+    /// Have the note that was clicked on be muted, or not any more.
+    fn mute_note(&mut self, mouse: MouseDrag) -> Result<Option<usize>, String> {
+        let note = place::note_at_point(self.score(), mouse.down);
+        let is_note = |n: &NoteRef| super::note_at(self.score(), *n).is_ok_and(|n| !n.rest);
+        let Some(note) = note.filter(is_note) else {
+            return Ok(None);
+        };
+        self.change_marks(mouse.down.page, |score| {
+            super::marks::toggle_muted(score, &[note])
+        })
+    }
+
+    fn change_marks(
+        &mut self,
+        page: usize,
+        change: impl Fn(&mut InterpretedScore) -> Result<(), EditError>,
+    ) -> Result<Option<usize>, String> {
+        let done = self.session.change(change);
+        done.map_err(|e| self.alert(e))?;
+        self.changed(page);
+        Ok(Some(page))
     }
 
     /// `InsertArpSign`: only at a note.

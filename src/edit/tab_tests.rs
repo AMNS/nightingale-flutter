@@ -744,31 +744,73 @@ fn voices_of_added_tablature_have_their_sides() {
     assert!(stems(e.score()).len() > stems_before);
 }
 
+/// Use a tool of the palette where something is.
+pub(super) fn use_tool(
+    e: &mut Editor,
+    code: u8,
+    rect: super::place::PageRect,
+) -> Result<Option<usize>, String> {
+    let on = at(
+        (rect.left + rect.right) / 2.0,
+        (rect.top + rect.bottom) / 2.0,
+    );
+    let tool = crate::ui::tools::tool_for_code(code).unwrap();
+    e.click(tool, mouse(on, on))
+}
+
+/// The palette has them. A second click takes one off again, some take the place of others, and
+/// Modifier Info changes how long they are or how far they go.
 #[test]
-fn ornaments_are_asked_for() {
+fn ornaments_are_tools() {
     let (mut e, _) = guitar();
     let (note, rect) = on_staff(&e, 1)[2];
-    click_on(&mut e, rect);
     let mods = |e: &Editor| -> Vec<(u8, i8)> {
         let first = super::note_at(e.score(), note).unwrap().first_mod;
         let mods = e.score().modnrs.get(&first).into_iter().flatten();
         mods.map(|m| (m.mod_code, m.data)).collect()
     };
-    for (choice, expected) in [
-        (1, (66, 2)),
-        (2, (67, 2)),
-        (3, (68, 0)),
-        (5, (70, 6)),
-        (6, (71, 9)),
+    for (tool, now) in [
+        (b'\\', vec![(66, 0)]),
+        (b'J', vec![(67, 0)]),
+        (b',', vec![(67, 0), (68, 0)]),
+        (b':', vec![(67, 0), (69, 0)]),
+        (b':', vec![(67, 0)]),
+        (b'J', vec![]),
+        (b'n', vec![(70, 4)]),
+        (b'n', vec![]),
+        (b'$', vec![(71, 0)]),
     ] {
-        submit(&mut e, 2709, &[&choice.to_string(), "2", "5", "9"]).unwrap();
-        // It takes the place of the one before, and the dialog knows it.
-        assert_eq!(mods(&e), [expected]);
-        assert_eq!(e.form(2709).unwrap().answers()[0], choice.to_string());
+        use_tool(&mut e, tool, rect).unwrap();
+        assert_eq!(mods(&e), now, "after {}", tool as char);
         assert!(faults(e.score()).is_empty());
     }
-    submit(&mut e, 2709, &["0", "0", "0", "6"]).unwrap();
-    assert!(mods(&e).is_empty());
+    // Not on rests
+    assert!(e.can_undo());
+    // From the dialog, on what is selected
+    click_on(&mut e, rect);
+    for (code, data, answer, then) in [(66, 0, "2", 2), (70, 4, "5", 6), (71, 0, "9", 9)] {
+        while !mods(&e).is_empty() {
+            e.add_modifiers(mods(&e)[0].0).unwrap();
+        }
+        e.add_modifiers(code).unwrap();
+        assert_eq!(mods(&e), [(code, data)]);
+        let all = super::select::items(e.score(), None).into_iter();
+        let mut mark = all.filter(|i| {
+            let is_it = super::MarkRef::Modifier(note, 0);
+            matches!(i.what, super::select::Selected::Mark(m) if m == is_it)
+        });
+        click_on(&mut e, mark.next_back().unwrap().rect);
+        let info = 321;
+        let mut answers = e.form(info).unwrap().answers();
+        answers[2] = answer.into();
+        e.submit(info, &answers).unwrap();
+        assert_eq!(mods(&e), [(code, then)]);
+        assert_eq!(e.form(info).unwrap().answers()[2], answer);
+        click_on(&mut e, rect);
+    }
+    // Hammer-ons need tablature.
+    let alert = use_tool(&mut e, b'(', rect).unwrap_err();
+    assert!(alert.contains("tablature"), "{alert}");
 }
 
 /// A score with a note of tablature selected, and whether that is so

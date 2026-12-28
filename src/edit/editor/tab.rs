@@ -1,4 +1,4 @@
-//! The commands for tablature and for ornaments, which OG has none of.
+//! The commands for tablature, which OG has none of.
 
 use super::{Done, EditError, Editor, PasteProblem};
 use crate::basic_types::Link;
@@ -6,10 +6,9 @@ use crate::copedent::Copedent;
 use crate::edit::form::{Answers, Form};
 use crate::edit::place::{self, NoteClick};
 use crate::edit::select::Selected;
-use crate::edit::{marks, tab, NoteRef};
+use crate::edit::{tab, NoteRef};
 use crate::follow;
 use crate::ngl::interpret::InterpretedScore;
-use crate::ornaments::*;
 use crate::tablature::{
     is_tab, note_name, tab_staves, tuning_at, tuning_on, Place, Rhythm, Tuning, TUNINGS,
 };
@@ -21,26 +20,9 @@ pub mod code {
     pub const SEPARATE: i32 = 2704;
     pub const FRET: i32 = 2706;
     pub const PEDALS: i32 = 2707;
-    pub const ORNAMENT: i32 = 2709;
-    pub const HAMMER: i32 = 2710;
-    pub const PULL: i32 = 2711;
-    pub const HARMONIC: i32 = 2712;
-    pub const MUTED: i32 = 2713;
 }
 
 const RHYTHMS: [Rhythm; 3] = [Rhythm::Hidden, Rhythm::Below, Rhythm::Above];
-/// Choices for bends, in quarter tones from 1 on
-const BENDS: i8 = 8;
-/// Those of the dialog, after "None"
-const ORNAMENTS: [(u8, &str); 6] = [
-    (MOD_FALL, "Fall"),
-    (MOD_DOIT, "Doit"),
-    (MOD_SCOOP, "Scoop"),
-    (MOD_PLOP, "Plop"),
-    (MOD_BEND, "Bend"),
-    (MOD_WAVY, "Wavy line"),
-];
-
 impl Editor {
     #[cfg(test)]
     pub(crate) fn what_is_selected(&self) -> &[Selected] {
@@ -48,8 +30,7 @@ impl Editor {
     }
 
     /// Which of these commands can be done now
-    pub(super) fn tab_commands(&self) -> [(i32, bool); 11] {
-        let notes = !self.pitched().is_empty();
+    pub(super) fn tab_commands(&self) -> [(i32, bool); 6] {
         let frets = !self.on_tab().is_empty();
         [
             (code::MAKE, true),
@@ -58,11 +39,6 @@ impl Editor {
             (code::SEPARATE, self.follower().is_some()),
             (code::FRET, frets),
             (code::PEDALS, self.pedals().is_some()),
-            (code::ORNAMENT, notes),
-            (code::HAMMER, frets),
-            (code::PULL, frets),
-            (code::HARMONIC, frets),
-            (code::MUTED, frets),
         ]
     }
 
@@ -369,108 +345,6 @@ impl Editor {
         moved.map_err(|e| self.alert(e))?;
         self.changed(page);
         Ok(Some(page))
-    }
-
-    // ── Hammer-ons and pull-offs ────────────────────────────────
-
-    /// Mark the selected notes on tablature as hammered on or pulled off, or unmark them if they
-    /// all are already. A note is one or the other.
-    pub(super) fn set_tab_mark(&mut self, code: u8, group: &[u8]) -> Result<Done, PasteProblem> {
-        let notes = self.on_tab();
-        let marked = |score: &InterpretedScore, at: NoteRef| {
-            let first = crate::edit::note_at(score, at).map_or(0, |n| n.first_mod);
-            score
-                .modnrs
-                .get(&first)
-                .is_some_and(|mods| mods.iter().any(|m| m.mod_code == code))
-        };
-        let all = notes.iter().all(|at| marked(self.score(), *at));
-        let marks = group;
-        self.change_notes(&notes, |score, at| {
-            let first = crate::edit::note_at(score, at)?.first_mod;
-            let mods = score.modnrs.get(&first).into_iter().flatten().enumerate();
-            let old: Vec<usize> = mods
-                .filter(|(_, m)| marks.contains(&m.mod_code))
-                .map(|(i, _)| i)
-                .collect();
-            for i in old.into_iter().rev() {
-                marks::remove_modifier(score, at, i)?;
-            }
-            if !all {
-                marks::add_with_data(score, at, code, 0)?;
-            }
-            Ok(())
-        })
-    }
-
-    // ── Ornaments ───────────────────────────────────────────────
-
-    pub(super) fn ornament_form(&self) -> Option<Form> {
-        let first = *self.pitched().first()?;
-        let first = crate::edit::note_at(self.score(), first).ok()?.first_mod;
-        let mods = self.score().modnrs.get(&first).into_iter().flatten();
-        let ours = |code: u8| ORNAMENTS.iter().position(|o| o.0 == code);
-        let now = mods.filter_map(|m| Some((ours(m.mod_code)?, m))).next();
-        let data = |of: &[u8], usual: i8| match now {
-            Some((_, m)) if of.contains(&m.mod_code) && m.data > 0 => m.data,
-            _ => usual,
-        };
-        let names = ["None"].into_iter().chain(ORNAMENTS.map(|o| o.1));
-        let lengths = ["Short", "Medium", "Long"].map(String::from).to_vec();
-        let bends = (1..=BENDS).map(bend_label).collect();
-        Some(
-            Form::new("Ornament")
-                .menu(
-                    "Ornament",
-                    names.map(String::from).collect(),
-                    now.map_or(1, |n| n.0 + 1),
-                )
-                .menu(
-                    "Length of a fall or doit",
-                    lengths,
-                    data(&[MOD_FALL, MOD_DOIT], 0).clamp(0, 2) as usize,
-                )
-                .menu(
-                    "Bend up by, in whole steps",
-                    bends,
-                    data(&[MOD_BEND], 4).clamp(1, BENDS) as usize - 1,
-                )
-                .number(
-                    "Length of a wavy line",
-                    data(&[MOD_WAVY], USUAL_WAVY) as i32,
-                    1,
-                    i8::MAX as i32,
-                )
-                .after("half-spaces"),
-        )
-    }
-
-    pub(super) fn set_ornament(&mut self, mut asked: Answers) -> Result<Done, PasteProblem> {
-        let choice = asked.choice().checked_sub(1);
-        let (length, bend, wavy) = (asked.choice(), asked.choice(), asked.number());
-        let new = choice.and_then(|i| ORNAMENTS.get(i)).map(|o| {
-            let data = match o.0 {
-                MOD_FALL | MOD_DOIT => length as i8,
-                MOD_BEND => bend as i8 + 1,
-                MOD_WAVY => wavy as i8,
-                _ => 0,
-            };
-            (o.0, data)
-        });
-        let notes = self.pitched();
-        self.change_notes(&notes, |score, at| {
-            let first = crate::edit::note_at(score, at)?.first_mod;
-            let mods = score.modnrs.get(&first).into_iter().flatten().enumerate();
-            let ours = mods.filter(|(_, m)| ORNAMENTS.iter().any(|o| o.0 == m.mod_code));
-            let ours: Vec<usize> = ours.map(|(i, _)| i).collect();
-            for i in ours.into_iter().rev() {
-                marks::remove_modifier(score, at, i)?;
-            }
-            match new {
-                Some((code, data)) => marks::add_with_data(score, at, code, data),
-                None => Ok(()),
-            }
-        })
     }
 }
 
