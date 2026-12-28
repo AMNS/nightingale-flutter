@@ -16,7 +16,7 @@ pub const MOD_WAVY: u8 = 71;
 
 /// A letter over the fret of a note. The slur that it is about is one of its own. Harmonics and
 /// muted notes need none of these: tablature shows OG's circle as `<12>`, and its x-shaped heads
-/// as `x`.
+/// as they are.
 pub const MOD_HAMMER: u8 = 72;
 pub const MOD_PULL: u8 = 73;
 
