@@ -3,6 +3,7 @@
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:nightingale/about.dart';
 import 'package:nightingale/report.dart';
 
@@ -23,5 +24,40 @@ void main() {
       }
     }
     expect(systemName(), startsWith(Platform.operatingSystem));
+  });
+
+  testWidgets('the form opens while the click is handled', (tester) async {
+    for (final problem in [true, false]) {
+      final opened = <String>[];
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Builder(
+            builder: (context) => TextButton(
+              onPressed: () => showDialog<void>(
+                context: context,
+                builder: (_) => ReportBox(
+                  problem: problem,
+                  open: (address) async => opened.add(address),
+                ),
+              ),
+              child: const Text('Report'),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('Report'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Open GitHub'));
+      // Without another frame, or Safari opens nothing
+      expect(opened, [reportAddress(problem: problem)]);
+      await tester.pumpAndSettle();
+      expect(find.byType(ReportBox), findsNothing);
+
+      await tester.tap(find.text('Report'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Cancel'));
+      await tester.pumpAndSettle();
+      expect(opened, hasLength(1));
+    }
   });
 }
