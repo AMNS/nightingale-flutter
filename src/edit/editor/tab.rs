@@ -1,6 +1,7 @@
 //! The commands for tablature and for ornaments, which OG has none of.
 
 use super::{Done, EditError, Editor, PasteProblem};
+use crate::basic_types::Link;
 use crate::edit::clipboard::notes_mut;
 use crate::edit::form::{Answers, Form};
 use crate::edit::place::{self, NoteClick};
@@ -8,7 +9,7 @@ use crate::edit::select::Selected;
 use crate::edit::{marks, tab, NoteRef};
 use crate::ngl::interpret::{InterpretedScore, ObjData};
 use crate::ornaments::*;
-use crate::tablature::{is_tab, tab_staves, tuning_on, Place, Rhythm, Tuning, TUNINGS};
+use crate::tablature::{is_tab, tab_staves, tuning_at, tuning_on, Place, Rhythm, Tuning, TUNINGS};
 
 pub mod code {
     pub const MAKE: i32 = 2701;
@@ -17,7 +18,8 @@ pub mod code {
     pub const FRET: i32 = 2705;
     pub const HIGHER: i32 = 2706;
     pub const LOWER: i32 = 2707;
-    pub const ORNAMENT: i32 = 2709;
+    pub const PEDALS: i32 = 2708;
+    pub const ORNAMENT: i32 = 2710;
 }
 
 const RHYTHMS: [Rhythm; 3] = [Rhythm::Hidden, Rhythm::Below, Rhythm::Above];
@@ -40,7 +42,7 @@ impl Editor {
     }
 
     /// Which of these commands can be done now
-    pub(super) fn tab_commands(&self) -> [(i32, bool); 7] {
+    pub(super) fn tab_commands(&self) -> [(i32, bool); 8] {
         let notes = !self.pitched().is_empty();
         let frets = !self.on_tab().is_empty();
         [
@@ -50,6 +52,7 @@ impl Editor {
             (code::FRET, frets),
             (code::HIGHER, frets),
             (code::LOWER, frets),
+            (code::PEDALS, self.pedals().is_some()),
             (code::ORNAMENT, notes),
         ]
     }
@@ -170,19 +173,58 @@ impl Editor {
     pub(super) fn fret_form(&self) -> Option<Form> {
         let first = *self.on_tab().first()?;
         let (string, fret, down) = tab::played(self.score(), first)?;
-        let staffn = crate::edit::note_at(self.score(), first)
-            .ok()?
-            .header
-            .staffn;
-        let tuning = tuning_on(self.score(), staffn)?;
+        let (_, tuning) = self.tuning_of(first)?;
         let mut form = Form::new("Fret and String")
             .number("String", string as i32, 1, tuning.strings() as i32)
             .number("Fret", fret.unwrap_or(0) as i32, 0, 24);
-        for (i, change) in tuning.changes.iter().enumerate() {
-            let is_down = down.contains(&(i as u8 + 1));
-            form = form.check(&format!("{} is down", change.name), is_down);
+        for (i, name) in free_changes(&tuning) {
+            form = form.check(&format!("{name} is down for these"), down.contains(&i));
         }
         Some(form)
+    }
+
+    /// The staff of a note, and its tuning there
+    fn tuning_of(&self, at: NoteRef) -> Option<(i8, Tuning)> {
+        let note = crate::edit::note_at(self.score(), at).ok()?;
+        let staffn = note.header.staffn;
+        Some((staffn, tuning_at(self.score(), staffn, at.sync, true)?))
+    }
+
+    /// The first note that is selected, if it is on a staff with pedals or levers: its sync,
+    /// staff and tuning
+    fn pedals(&self) -> Option<(Link, i8, Tuning)> {
+        let first = *self.on_tab().first()?;
+        let (staffn, tuning) = self.tuning_of(first)?;
+        // They can't move at grace notes.
+        let is_grace = crate::edit::grace::is_grace(self.score(), first.sync);
+        (!tuning.changes.is_empty() && !is_grace).then_some((first.sync, staffn, tuning))
+    }
+
+    pub(super) fn pedals_form(&self) -> Option<Form> {
+        let (_, _, tuning) = self.pedals()?;
+        let mut form = Form::new("Pedals and Levers").note(
+            "From the first selected note on, each stays as it is here until it moves again. \
+             Notes keep their pitches, and get other frets.",
+        );
+        for (i, change) in (1..).zip(&tuning.changes) {
+            form = form.check(
+                &format!("{} is down", change.name),
+                tuning.held().contains(&i),
+            );
+        }
+        Some(form)
+    }
+
+    pub(super) fn set_pedals(&mut self, mut asked: Answers) -> Result<Done, PasteProblem> {
+        let Some((sync, staffn, tuning)) = self.pedals() else {
+            return Ok(Done::default());
+        };
+        let all = 1..=tuning.changes.len() as u8;
+        let down: Vec<u8> = all.filter(|_| asked.is_on()).collect();
+        self.change_selected(|score| {
+            tab::hold(score, sync, staffn, &down)?;
+            Ok(String::new())
+        })
     }
 
     /// For the first of the notes that are selected; for others, only the pedals
@@ -195,9 +237,9 @@ impl Editor {
             string: asked.number() as u8,
             fret: asked.number() as u8,
         };
-        let staffn = crate::edit::note_at(self.score(), first).map_or(1, |n| n.header.staffn);
-        let count = tuning_on(self.score(), staffn).map_or(0, |t| t.changes.len());
-        let down: Vec<i8> = (1..=count as i8).filter(|_| asked.is_on()).collect();
+        let tuning = self.tuning_of(first).map(|t| t.1);
+        let free = tuning.iter().flat_map(free_changes).map(|c| c.0 as i8);
+        let down: Vec<i8> = free.filter(|_| asked.is_on()).collect();
         self.change_notes(&notes, |score, at| {
             // What isn't changed stays at its fret, so that it goes up and down with the pedals.
             let (string, fret, _) = tab::played(score, at).ok_or(EditError::NoFret)?;
@@ -359,6 +401,12 @@ impl Editor {
             }
         })
     }
+}
+
+/// The pedals and levers that aren't held down, by number and name. Notes can have them.
+fn free_changes(tuning: &Tuning) -> Vec<(u8, String)> {
+    let all = (1..).zip(tuning.changes.iter().map(|c| c.name.clone()));
+    all.filter(|(i, _)| !tuning.held().contains(i)).collect()
 }
 
 /// Make the notes of a staff silent.

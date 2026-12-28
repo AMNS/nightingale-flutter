@@ -71,6 +71,7 @@ fn render(score: &InterpretedScore, view: &View, renderer: &mut dyn MusicRendere
     let mut ctx = ContextState::new(num_staves);
     ctx.view = *view;
     ctx.tabs = crate::tablature::tab_staves(score);
+    let holds = crate::tablature::Holds::of(score, &ctx.tabs);
     let colored = view.color_voices != ColorVoices::None || view.look_voice.is_some();
 
     // Collect tie endpoints during the walk for post-draw tie rendering.
@@ -104,6 +105,7 @@ fn render(score: &InterpretedScore, view: &View, renderer: &mut dyn MusicRendere
     for obj in score.walk() {
         // Update context BEFORE drawing (matches C++ pipeline)
         ctx.update_from_object(obj, score);
+        holds.reach(obj.index, &mut ctx.tabs);
 
         if let ObjData::Page(page) = &obj.data {
             drawn = renderer.draws_page((page.sheet_num + 1) as u32);

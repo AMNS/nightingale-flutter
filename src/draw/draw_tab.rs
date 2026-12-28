@@ -18,7 +18,7 @@ use crate::objects::VoiceRole;
 use crate::render::text_width::text_width;
 use crate::render::types::{ddist_to_render, Color, MusicGlyph, TextFont};
 use crate::render::MusicRenderer;
-use crate::tablature::{Asked, Rhythm, Tuning};
+use crate::tablature::{tuning_at, Asked, Rhythm, Tuning};
 
 /// SMuFL's `6stringTabClef` and `4stringTabClef`, with how high they are and how far that goes
 /// up in Bravura, where 1 is the size of the font
@@ -281,8 +281,7 @@ pub(crate) fn fret_box(
     staff: &Context,
 ) -> Option<[f32; 4]> {
     let staffn = note.header.staffn;
-    let tabs = crate::tablature::tab_staves(score);
-    let (_, tuning) = tabs.iter().find(|t| t.0 == staffn && !note.rest)?;
+    let tuning = tuning_at(score, staffn, obj.index, true).filter(|_| !note.rest)?;
     let string = tuning.string_of(score, note, notes);
     let space = space(staff);
     let left = d2r_sum3(staff.measure_left, obj.header.xd, note.xd);

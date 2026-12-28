@@ -682,7 +682,7 @@ pub fn entry_pitch(score: &InterpretedScore, click: &NoteClick) -> Option<(i8, i
     if note.rest {
         return None;
     }
-    let pitch = match super::tab::open_string(score, &note) {
+    let pitch = match super::tab::open_string(score, &note, (at, is_there)) {
         Some(pitch) => pitch as i16 - transposition(score, note.staffn),
         None => pitch_at(score, at, is_there, &note),
     };

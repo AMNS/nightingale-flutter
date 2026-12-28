@@ -1132,10 +1132,10 @@ void main() {
     await t.picture('tablature');
 
     // Fret and String, and an ornament
-    for (final code in [2705, 2709]) {
+    for (final code in [2705, 2710]) {
       last = t.page.image;
       expect(await t.give(code), isTrue);
-      if (code == 2709) {
+      if (code == 2710) {
         await t.until(() => t.page.image != last, 'an ornament');
       }
     }

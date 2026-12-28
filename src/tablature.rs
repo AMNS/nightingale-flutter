@@ -16,14 +16,21 @@
 //! when it draws them, so ordinary files should have none:
 //!
 //! - `MOD_STRING`: strings after the 15th.
-//! - `MOD_CHANGE`: a pedal or lever that is down, such as a pedal steel guitar has. What they do
+//! - `MOD_CHANGE`: a pedal or lever that is down for one note, such as a pedal steel guitar has. What they do
 //!   is in the tuning, after the strings: `A=5+2,10+2` raises the 5th and 10th by two semitones.
+//!
+//! Pedals and levers that stay down for a while are the text of another such GRAPHIC, at the sync
+//! where they move: `A down, E up`. Until each moves again, the staff has another tuning
+//! (`Holds`), so that one pedal alters all the strings that it does. A fret has the letters of
+//! those that alter its string.
 //!
 //! A lute's letters would be another `label`.
 
+use crate::basic_types::Link;
 use crate::midi::performance::sounding_key;
 use crate::ngl::interpret::{InterpretedObject, InterpretedScore, ObjData};
 use crate::obj_types::{ANote, GraphicType};
+use std::collections::HashMap;
 use std::fmt;
 
 /// As many as four bits can say. Others are in a modifier.
@@ -122,6 +129,9 @@ pub struct Tuning {
     capo: u8,
     pub changes: Vec<Change>,
     pub rhythm: Rhythm,
+    /// The changes that are held down now, counting from 1. This is not in the text: it is
+    /// another tuning for a while, for all strings that they alter.
+    held: Vec<u8>,
 }
 
 /// Where a note is played
@@ -145,6 +155,7 @@ impl Tuning {
             capo: 0,
             changes: Vec::new(),
             rhythm: Rhythm::Hidden,
+            held: Vec::new(),
         };
         while let Some(word) = words.next() {
             if word == "capo" {
@@ -204,6 +215,25 @@ impl Tuning {
         }
     }
 
+    pub fn held(&self) -> &[u8] {
+        &self.held
+    }
+
+    /// Let pedals and levers go down or up. Those that the tuning hasn't got do nothing.
+    fn hold(&mut self, moves: &[(String, bool)]) {
+        for (name, down) in moves {
+            let Some(i) = self.changes.iter().position(|c| c.name == *name) else {
+                continue;
+            };
+            let which = i as u8 + 1;
+            self.held.retain(|h| *h != which);
+            if *down {
+                self.held.push(which);
+                self.held.sort_unstable();
+            }
+        }
+    }
+
     pub fn strings(&self) -> usize {
         self.strings.len()
     }
@@ -217,10 +247,12 @@ impl Tuning {
         Some(*open as i16 + self.capo as i16 + altered)
     }
 
-    /// Those of the changes that do something to a string, and what
+    /// Those of the changes that do something to a string, and what: a note's own, and those
+    /// that are held
     fn down<'a>(&'a self, string: u8, changes: &'a [u8]) -> impl Iterator<Item = (&'a str, i8)> {
-        let all = changes
-            .iter()
+        let own = changes.iter().filter(|c| !self.held.contains(c));
+        let all = (self.held.iter())
+            .chain(own)
             .filter_map(|i| self.changes.get((*i as usize).checked_sub(1)?));
         all.filter_map(move |c| {
             let (_, by) = c.alters.iter().find(|a| a.0 == string)?;
@@ -438,9 +470,100 @@ pub fn is_tab(score: &InterpretedScore, staffn: i8) -> bool {
     tab_staves(score).iter().any(|t| t.0 == staffn)
 }
 
+/// The tuning of a staff, without what pedals do to it
 pub fn tuning_on(score: &InterpretedScore, staffn: i8) -> Option<Tuning> {
     let all = tab_staves(score).into_iter();
     all.filter(|t| t.0 == staffn).map(|t| t.1).next()
+}
+
+/// The tuning of a staff at an object, with the pedals that are held down there. If not
+/// `with_it`, it is as it was just before.
+pub fn tuning_at(
+    score: &InterpretedScore,
+    staffn: i8,
+    link: Link,
+    with_it: bool,
+) -> Option<Tuning> {
+    let mut tabs = [(staffn, tuning_on(score, staffn)?)];
+    let holds = Holds::of(score, &tabs);
+    if !holds.0.is_empty() {
+        for obj in score.walk() {
+            if obj.index == link && !with_it {
+                break;
+            }
+            holds.reach(obj.index, &mut tabs);
+            if obj.index == link {
+                break;
+            }
+        }
+    }
+    let [(_, tuning)] = tabs;
+    Some(tuning)
+}
+
+/// Where pedals and levers go down and up, by the objects where they do
+#[derive(Debug, Clone, Default)]
+pub struct Holds(HashMap<Link, Vec<(i8, Moves)>>);
+
+/// Names of pedals and levers, and whether they go down
+pub type Moves = Vec<(String, bool)>;
+
+impl Holds {
+    pub fn of(score: &InterpretedScore, tabs: &[(i8, Tuning)]) -> Self {
+        let mut all = HashMap::<_, Vec<_>>::new();
+        if tabs.iter().any(|t| !t.1.changes.is_empty()) {
+            for (first, staffn, moves) in score.walk().filter_map(|o| moves_of(score, o)) {
+                all.entry(first).or_default().push((staffn, moves));
+            }
+        }
+        Self(all)
+    }
+
+    /// Going through the score, let tunings be as they are from an object on.
+    pub fn reach(&self, link: Link, tabs: &mut [(i8, Tuning)]) {
+        for (staffn, moves) in self.0.get(&link).into_iter().flatten() {
+            for (_, tuning) in tabs.iter_mut().filter(|t| t.0 == *staffn) {
+                tuning.hold(moves);
+            }
+        }
+    }
+}
+
+/// What a GRAPHIC like `A down, E up` says that pedals and levers do from an object on: that
+/// object, the staff, and the moves
+pub(crate) fn moves_of(
+    score: &InterpretedScore,
+    obj: &InterpretedObject,
+) -> Option<(Link, i8, Moves)> {
+    let ObjData::Graphic(g) = &obj.data else {
+        return None;
+    };
+    if g.graphic_type != GraphicType::GrChordFrame as i8 {
+        return None;
+    }
+    let text = score.graphic_strings.get(&obj.header.first_sub_obj)?;
+    Some((g.first_obj, g.ext_header.staffn, parse_moves(text)?))
+}
+
+fn parse_moves(text: &str) -> Option<Moves> {
+    let one = |text: &str| {
+        let (name, way) = text.trim().split_once(' ')?;
+        let down = match way {
+            "down" => true,
+            "up" => false,
+            _ => return None,
+        };
+        Some((name.to_string(), down))
+    };
+    text.split(',').map(one).collect()
+}
+
+pub fn moves_text(moves: &[(String, bool)]) -> String {
+    let one = |(name, down): &(String, bool)| {
+        let way = if *down { "down" } else { "up" };
+        format!("{name} {way}")
+    };
+    moves.iter().map(one).collect::<Vec<_>>().join(", ")
 }
 
 /// The staves of tablature, with their tunings

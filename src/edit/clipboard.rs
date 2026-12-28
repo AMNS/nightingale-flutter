@@ -863,17 +863,21 @@ pub(super) fn insert_some(
         h.selected = false;
     };
 
-    // PasteFixStfSize: heights and offsets are in proportion to the staff.
-    let old_sizes: Vec<Ddist> = clip.context.iter().map(|c| c.staff_height).collect();
-    let new_sizes: Vec<Ddist> = (1..=count_staves(score) as i8)
-        .map(|s| get_context_at(score, before, s).staff_height)
+    // PasteFixStfSize: heights and offsets are in proportion to the staff, or rather to its
+    // spaces, since a staff of tablature can have others.
+    let size = |c: &Context| (c.staff_height as i32, (c.staff_lines as i32 - 1).max(1));
+    let old_sizes: Vec<_> = clip.context.iter().map(size).collect();
+    let new_sizes: Vec<_> = (1..=count_staves(score) as i8)
+        .map(|s| size(&get_context_at(score, before, s)))
         .collect();
+    let sizes_of = |staffn: i8| {
+        let at = |sizes: &[(i32, i32)], s: i8| sizes.get((s - 1).max(0) as usize).copied();
+        Some([at(&old_sizes, staffn)?, at(&new_sizes, staffn + down)?])
+    };
     let sized = |staffn: i8, d: &mut Ddist| {
-        let at = |sizes: &[Ddist], s: i8| sizes.get((s - 1).max(0) as usize).copied();
-        let sizes = (at(&old_sizes, staffn), at(&new_sizes, staffn + down));
-        if let (Some(old), Some(new)) = sizes {
-            if old != new && old > 0 {
-                *d = (*d as i32 * new as i32 / old as i32) as Ddist;
+        if let Some([(old, spaces), (new, new_spaces)]) = sizes_of(staffn) {
+            if old * new_spaces != new * spaces && old > 0 {
+                *d = (*d as i32 * new * spaces / (old * new_spaces)) as Ddist;
             }
         }
     };
@@ -917,8 +921,12 @@ pub(super) fn insert_some(
                 let mut notes = place::notes_of(from, link).to_vec();
                 for n in &mut notes {
                     let staffn = n.header.staffn;
-                    for d in [&mut n.xd, &mut n.yd, &mut n.ystem] {
-                        sized(staffn, d);
+                    if let Some(sizes) = sizes_of(staffn) {
+                        // Lines further apart have the same music.
+                        if sizes[0].1 == sizes[1].1 {
+                            sized(staffn, &mut n.xd);
+                        }
+                        super::tab::fit_note(n, sizes);
                     }
                     on(&mut n.header);
                     n.voice = voice_for(n.voice);
