@@ -407,6 +407,15 @@ fn the_tuning_dialog_follows_what_is_chosen() {
     // Typing those of a preset is choosing it.
     typed[2] = "E1 A1 D2 G2".into();
     assert_eq!(changed(&e, 2701, &strs(&typed), 2)[1], place("Bass"));
+    // Other strings can be chosen before they are typed.
+    let guitar = changed(&e, 2701, &["1", "0", "", "", "0", "0"], 1);
+    let mut free = guitar.clone();
+    free[1] = other.into();
+    assert_eq!(changed(&e, 2701, &strs(&free), 1)[1..3], free[1..3]);
+    // Pedals are in the table only.
+    free[2] += " A=5+2";
+    let mut asked = Editor::of(e.score().clone());
+    assert!(submit(&mut asked, 2701, &strs(&free)).is_err());
     // Letters are part of the instrument.
     let lute = changed(
         &e,

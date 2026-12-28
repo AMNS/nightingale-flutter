@@ -358,7 +358,11 @@ fn preset(which: usize) -> Option<Tuning> {
 }
 
 fn parse_strings(text: &str) -> Result<Tuning, String> {
-    Tuning::parse(&format!("TAB {}", text.trim().trim_start_matches("TAB ")))
+    let tuning = Tuning::parse(&format!("TAB {}", text.trim().trim_start_matches("TAB ")))?;
+    match tuning.changes.is_empty() {
+        true => Ok(tuning),
+        false => Err("Pedals and levers go in the table, not with the strings.".into()),
+    }
 }
 
 /// What the dialog for a tuning has in its fields
@@ -396,7 +400,7 @@ impl AskedTuning {
             strings = preset.open_text();
         }
         let open = parse_strings(&strings);
-        if preset.is_none() {
+        if changed == Some(STRINGS) {
             let text = open.as_ref().map_or(String::new(), |t| t.open_text());
             instrument = instrument_of(&text);
         }
@@ -428,7 +432,7 @@ impl AskedTuning {
     fn tuning(&self) -> Result<(i8, Tuning), PasteProblem> {
         let mut tuning = parse_strings(&self.strings).map_err(PasteProblem::Alert)?;
         let pedals = self.pedals.changes().map_err(PasteProblem::Alert)?;
-        tuning.changes.extend(pedals);
+        tuning.changes = pedals;
         tuning.set_capo(self.capo);
         tuning.rhythm = self.rhythm;
         Ok((self.staffn, tuning))
