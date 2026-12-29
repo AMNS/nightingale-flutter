@@ -253,56 +253,172 @@ fn written(score: &InterpretedScore) -> Vec<String> {
     texts.collect()
 }
 
+/// How many texts there are that start so
+fn count(e: &Editor, what: &str) -> usize {
+    let all = written(e.score()).into_iter();
+    all.filter(|t| t.starts_with(what)).count()
+}
+
+/// How many slurs the score has, without the copies on tablature
+fn slurs(e: &Editor) -> usize {
+    let is_slur =
+        |o: &&crate::ngl::interpret::InterpretedObject| matches!(o.data, ObjData::Slur(_));
+    e.score().walk().filter(is_slur).count()
+}
+
 /// The marks of guitar music are on both staves, whichever is clicked on: a harmonic is a circle
-/// on notation and `<5>` on tablature, a muted note has the same x-shaped head on both, and
-/// hammer-ons and pull-offs are letters over the frets.
+/// on notation and `<5>` on tablature, and a muted note has the same x-shaped head on both.
 #[test]
 fn it_shows_the_marks_of_its_staff() {
     for staffn in [1, 3] {
         let mut e = followed();
-        let count = |e: &Editor, what: &str| {
-            let all = written(e.score()).into_iter();
-            all.filter(|t| t.starts_with(what)).count()
-        };
         let rect = on_staff(&e, staffn)[1].1;
-        let (frets, xs) = (count(&e, "<"), count(&e, "x"));
-        for (tool, what) in [(b'(', "h"), (b')', "p"), (b'o', "<"), (b'*', "x")] {
-            let before = count(&e, what);
+        for (tool, what, new) in [(b'o', "<", 1), (b'*', "x", 2)] {
             use_tool(&mut e, tool, rect).unwrap();
-            let new = if what == "x" { 2 } else { 1 };
-            assert_eq!(count(&e, what), before + new, "{what} from staff {staffn}");
+            assert_eq!(count(&e, what), new, "{what} from staff {staffn}");
             assert!(faults(e.score()).is_empty());
         }
-        assert_eq!(count(&e, "h"), 0, "a pull-off takes its place");
         if staffn == 3 {
             // There they can be taken off by the same tools.
-            for &tool in b"*o)" {
+            for &tool in b"*o" {
                 use_tool(&mut e, tool, rect).unwrap();
             }
-            assert_eq!((count(&e, "<"), count(&e, "x")), (frets, xs));
-            assert_eq!(count(&e, "p"), 0);
+            assert_eq!((count(&e, "<"), count(&e, "x")), (0, 0));
         }
     }
+}
+
+/// Hammer-ons and pull-offs are slurs with letters: drawn as slurs are, from either staff, on
+/// both, and gone with them.
+#[test]
+fn hammer_ons_are_slurs() {
+    for staffn in [1, 3] {
+        let mut e = followed();
+        let rects: Vec<_> = on_staff(&e, staffn).into_iter().map(|n| n.1).collect();
+        let middle = |i: usize| {
+            let r = rects[i];
+            at((r.left + r.right) / 2.0, (r.top + r.bottom) / 2.0)
+        };
+        let tool = |code| crate::ui::tools::tool_for_code(code).unwrap();
+        // A click is enough for the next note, and a drag goes farther.
+        use_tool(&mut e, b'(', rects[0]).unwrap();
+        assert_eq!((slurs(&e), count(&e, "H")), (1, 2), "from staff {staffn}");
+        let drag = mouse(middle(1), middle(3));
+        e.click(tool(b')'), drag).unwrap();
+        assert_eq!((slurs(&e), count(&e, "H"), count(&e, "P")), (2, 2, 2));
+        assert!(faults(e.score()).is_empty(), "{:?}", faults(e.score()));
+        // On a slur that is there, it is only about the letter.
+        use_tool(&mut e, b')', rects[0]).unwrap();
+        assert_eq!((slurs(&e), count(&e, "H"), count(&e, "P")), (2, 0, 4));
+        use_tool(&mut e, b')', rects[0]).unwrap();
+        assert_eq!((slurs(&e), count(&e, "P")), (2, 2));
+        // It is kept in files, and comes back from an undo.
+        let saved = Editor::open(&e.to_bytes().unwrap()).unwrap();
+        assert_eq!((slurs(&saved), count(&saved, "P")), (2, 2));
+        e.undo();
+        e.undo();
+        e.undo();
+        assert_eq!((slurs(&e), count(&e, "H"), count(&e, "P")), (1, 2, 0));
+        // Without it there is no letter either.
+        e.undo();
+        assert_eq!((slurs(&e), count(&e, "H")), (0, 0));
+    }
+}
+
+/// A plain slur gets a letter, and a hammer-on needs no tablature.
+#[test]
+fn slurs_get_letters() {
+    let mut e = Editor::of(super::record_tests::four_notes().score().clone());
+    let rect = on_staff(&e, 1)[0].1;
+    use_tool(&mut e, b'`', rect).unwrap();
+    assert_eq!((slurs(&e), count(&e, "H")), (1, 0));
+    use_tool(&mut e, b'(', rect).unwrap();
+    assert_eq!((slurs(&e), count(&e, "H")), (1, 1));
 }
 
 /// All of them come back from MusicXML as they were.
 #[test]
 fn it_goes_through_musicxml_with_its_marks() {
     let mut e = followed();
-    for (i, &tool) in b"()o*".iter().enumerate() {
+    for (i, tool) in [(0, b'('), (1, b')'), (2, b'o'), (3, b'*')] {
         let rect = on_staff(&e, 1)[i].1;
         use_tool(&mut e, tool, rect).unwrap();
     }
     let xml = e.to_musicxml("Marks");
-    for what in ["<hammer-on", "<pull-off", "<harmonic", "<notehead>x<"] {
+    for what in [
+        "<hammer-on type=\"start\" number=\"1\">H</hammer-on>",
+        "<hammer-on type=\"stop\"",
+        "<pull-off type=\"start\"",
+        "<harmonic",
+        "<notehead>x<",
+    ] {
         assert!(xml.contains(what), "{what}");
     }
-    let again = Editor::open_musicxml(xml.as_bytes()).unwrap().0;
     let marks = |e: &Editor| -> Vec<String> {
         let all = written(e.score()).into_iter();
-        all.filter(|t| t.starts_with(['h', 'p', '<', 'x']))
+        all.filter(|t| t.starts_with(['H', 'P', '<', 'x']))
             .collect()
     };
-    assert_eq!(marks(&again), marks(&e));
-    assert!(marks(&e).len() >= 4, "{:?}", marks(&e));
+    let again = Editor::open_musicxml(xml.as_bytes()).unwrap().0;
+    assert_eq!((marks(&again), slurs(&again)), (marks(&e), 2));
+    // Files can have them without slurs.
+    let lines = xml
+        .lines()
+        .filter(|l| !l.trim_start().starts_with("<slur "));
+    let bare = lines.collect::<Vec<_>>().join("\n");
+    let again = Editor::open_musicxml(bare.as_bytes()).unwrap().0;
+    assert_eq!((marks(&again), slurs(&again)), (marks(&e), 2));
+}
+
+/// One that goes to the next system is two slurs in OG, and has one letter.
+#[test]
+fn a_hammer_on_can_go_to_the_next_system() {
+    use crate::edit::slurs::{letter_slur, next_in_voice, HAMMER};
+    let ngl = include_bytes!("../../tests/fixtures/01_me_and_lucy.ngl");
+    let mut score = Editor::open(ngl).unwrap().score().clone();
+    let slurs = |s: &InterpretedScore| {
+        let is_slur =
+            |o: &&crate::ngl::interpret::InterpretedObject| matches!(o.data, ObjData::Slur(_));
+        s.walk().filter(is_slur).count()
+    };
+    let letters = |s: &InterpretedScore| {
+        let all = s.slurs.values().flatten();
+        all.filter(|s| crate::edit::slurs::letter_of(s).is_some())
+            .count()
+    };
+    let before = slurs(&score);
+    let mut system = 0;
+    let mut syncs = Vec::new();
+    for o in score.walk() {
+        match &o.data {
+            ObjData::System(s) => system = s.system_num,
+            ObjData::Sync(_) => syncs.push((o.index, system)),
+            _ => {}
+        }
+    }
+    let on = |link| syncs.iter().find(|s| s.0 == link).map(|s| s.1);
+    let across = syncs.iter().flat_map(|&(sync, system)| {
+        let notes = super::place::notes_of(&score, sync).iter().enumerate();
+        let score = &score;
+        notes
+            .filter(|(_, n)| !n.rest)
+            .filter_map(move |(index, n)| {
+                let to = next_in_voice(score, sync, n.voice)?;
+                (on(to) != Some(system)).then_some((NoteRef { sync, index }, to))
+            })
+    });
+    let across: Vec<_> = across.collect();
+    let done = across.into_iter().find(|(note, to)| {
+        let mut new = score.clone();
+        let is_new = letter_slur(&mut new, *note, *to, HAMMER).is_ok();
+        let is_new = is_new && slurs(&new) == before + 2;
+        if is_new {
+            score = new;
+        }
+        is_new
+    });
+    let (note, to) = done.expect("two notes with no slur between them");
+    assert_eq!(letters(&score), 1);
+    letter_slur(&mut score, note, to, HAMMER).unwrap();
+    assert_eq!((letters(&score), slurs(&score)), (0, before + 2));
 }

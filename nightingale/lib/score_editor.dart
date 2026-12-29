@@ -1587,7 +1587,7 @@ class ScoreEditorState extends State<ScoreEditor>
       }
     }
     final drag = _Drag(page, at, option && _tool == arrowTool && _state.mode == 0 ? dragTool : _tool);
-    if (drag.tool == slurTool) {
+    if (slurTools.contains(drag.tool)) {
       drag.curvesUp = editorSlurCurvesUp(page: page, x: at.dx, y: at.dy);
     }
     setState(() {
@@ -1746,7 +1746,7 @@ class ScoreEditorState extends State<ScoreEditor>
             dy: (at.dy - drag.pitchY) * widget.zoom,
           )
         : null;
-    if (drag.tool == slurTool || drag.tool == arrowTool) {
+    if (slurTools.contains(drag.tool) || drag.tool == arrowTool) {
       drag.pitchY = at.dy;
     } else if (accidental != null) {
       drag.accidental = accidental;

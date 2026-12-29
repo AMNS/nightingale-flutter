@@ -200,6 +200,7 @@ fn slurs_across_staves() {
         let slur = EditOp::AddSlur {
             note: notes[from],
             to: Some(notes[to].sync),
+            letter: None,
         };
         session.apply(slur).unwrap();
         assert_eq!(slurs(session.score()), [(1, 1, back)], "{from} {to}");
@@ -228,6 +229,7 @@ fn slurs_across_staves() {
     let slur = EditOp::AddSlur {
         note: notes[1],
         to: Some(notes[3].sync),
+        letter: None,
     };
     session.apply(slur).unwrap();
     assert_eq!(slurs(session.score()), [(2, 0, 0)]);

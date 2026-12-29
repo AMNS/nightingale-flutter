@@ -20,7 +20,7 @@ use crate::edit::{marks, ottavas, place, slurs, spans, MarkRef, NoteRef};
 use crate::midi::performance;
 use crate::ngl::interpret::{InterpretedScore, ObjData};
 use crate::obj_types::{GraphicType, PartInfo};
-use crate::ornaments::{is_ours, needs_tab, ONLY_TAB};
+use crate::ornaments::is_ours;
 use crate::time_stamps::measure_of;
 use crate::ui::move_meas_sys::{move_meas_sys_state, MoveFacts, MoveMeasSysState};
 use std::collections::BTreeMap;
@@ -680,13 +680,7 @@ impl Editor {
         })
     }
 
-    fn toggle_ornament(&mut self, mut notes: Vec<NoteRef>, code: u8) -> Result<Done, PasteProblem> {
-        if needs_tab(code) {
-            notes.retain(|at| self.shows_on_tab(*at));
-            if notes.is_empty() {
-                return Err(PasteProblem::Alert(ONLY_TAB.into()));
-            }
-        }
+    fn toggle_ornament(&mut self, notes: Vec<NoteRef>, code: u8) -> Result<Done, PasteProblem> {
         self.change_selected(|score| {
             marks::toggle(score, &notes, code, None)?;
             Ok(String::new())
@@ -706,12 +700,6 @@ impl Editor {
             marks::toggle_muted(score, &notes)?;
             Ok(String::new())
         })
-    }
-
-    /// Whether a note is on tablature, or on a staff that some follows
-    pub(super) fn shows_on_tab(&self, at: NoteRef) -> bool {
-        let staffn = crate::edit::note_at(self.score(), at).map(|n| n.header.staffn);
-        staffn.is_ok_and(|s| crate::follow::tab_for(self.score(), s).is_some())
     }
 
     /// `NMStripModifiers`: take all modifiers off the selected notes.

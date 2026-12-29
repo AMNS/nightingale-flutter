@@ -1016,9 +1016,53 @@ pub fn draw_slur(
     ctx: &ContextState,
     renderer: &mut dyn MusicRenderer,
 ) {
-    for (_, [p0, c1, c2, p3], dashed) in slur_curves(score, obj, ctx) {
+    let subs = score.slurs.get(&obj.header.first_sub_obj);
+    for (index, [p0, c1, c2, p3], dashed) in slur_curves(score, obj, ctx) {
         renderer.slur(p0, c1, c2, p3, dashed);
+        let letter = subs.and_then(|s| crate::edit::slurs::letter_of(s.get(index)?));
+        if let (Some(letter), crate::ngl::interpret::ObjData::Slur(slur)) = (letter, &obj.data) {
+            draw_slur_letter(
+                letter,
+                [p0, c1, c2, p3],
+                slur.ext_header.staffn,
+                ctx,
+                renderer,
+            );
+        }
     }
+}
+
+/// `H` or `P` at the middle of a slur, on its outer side
+fn draw_slur_letter(
+    letter: u8,
+    [p0, c1, c2, p3]: [Point; 4],
+    staffn: i8,
+    ctx: &ContextState,
+    renderer: &mut dyn MusicRenderer,
+) {
+    let Some(staff) = ctx.get(staffn) else {
+        return;
+    };
+    let lines = (staff.staff_lines as f32 - 1.0).max(1.0);
+    let space = ddist_to_render(staff.staff_height) / lines;
+    let space = match ctx.tuning(staffn) {
+        Some(_) => space / super::draw_tab::LINES_APART,
+        None => space,
+    };
+    /// How high capitals are, for the size of the font
+    const CAPITAL: f32 = 0.72;
+    let font = TextFont::new("Helvetica", 1.6 * space);
+    let text = (letter as char).to_string();
+    // The curve at its middle
+    let middle = |a: f32, b: f32, c: f32, d: f32| (a + 3.0 * b + 3.0 * c + d) / 8.0;
+    let x = middle(p0.x, c1.x, c2.x, p3.x) - text_width(&text, &font) / 2.0;
+    let y = middle(p0.y, c1.y, c2.y, p3.y);
+    let is_above = y <= (p0.y + p3.y) / 2.0;
+    let baseline = match is_above {
+        true => y - 0.4 * space,
+        false => y + 0.4 * space + CAPITAL * font.size,
+    };
+    renderer.text_string(x, baseline, &text, &font);
 }
 
 /// The curves of a slur or a set of ties: which of its subobjects each is, its points on the

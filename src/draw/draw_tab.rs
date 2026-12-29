@@ -15,7 +15,7 @@ use crate::defs::{HALF_L_DUR, WHOLEMR_L_DUR, WHOLE_L_DUR};
 use crate::ngl::interpret::{InterpretedObject, InterpretedScore, ObjData};
 use crate::obj_types::{ANote, Context, HeadShape};
 use crate::objects::VoiceRole;
-use crate::ornaments::{MOD_CIRCLE, MOD_HAMMER, MOD_PULL};
+use crate::ornaments::MOD_CIRCLE;
 use crate::render::text_width::text_width;
 use crate::render::types::{ddist_to_render, Color, MusicGlyph, TextFont};
 use crate::render::MusicRenderer;
@@ -280,17 +280,6 @@ pub(super) fn draw_frets(
             renderer.text_string(middle - width / 2.0, down, &text, &font);
         }
         let mods = score.modnrs.get(&note.first_mod);
-        // Hammer-ons and pull-offs are letters above the fret, where the slur is.
-        let letter = mods.into_iter().flatten().find_map(|m| match m.mod_code {
-            MOD_HAMMER => Some("h"),
-            MOD_PULL => Some("p"),
-            _ => None,
-        });
-        if let Some(letter) = letter.filter(|_| note.header.visible) {
-            let width = text_width(letter, &font);
-            let baseline = up - 0.3 * space;
-            renderer.text_string(middle - width / 2.0, baseline, letter, &font);
-        }
         for m in mods.into_iter().flatten().filter(|m| m.visible) {
             let at = At {
                 left: middle - width / 2.0,

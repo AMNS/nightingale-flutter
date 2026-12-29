@@ -152,6 +152,8 @@ struct Exporter<'a> {
     beams: HashMap<(Link, i8), Vec<El>>,
     /// `<slur>`s of a chord
     slurs: HashMap<(Link, i8), Vec<El>>,
+    /// Where slurs with letters start and end: `<hammer-on>` and `<pull-off>`
+    letters: HashMap<(Link, i8), Vec<El>>,
     /// `<lyric>`s by staff
     lyrics: HashMap<(Link, i8), Vec<(i8, El)>>,
     /// Arpeggio signs by voice, and whether they are non-arpeggios
@@ -216,6 +218,7 @@ impl<'a> Exporter<'a> {
             tuplets: HashMap::new(),
             beams: HashMap::new(),
             slurs: HashMap::new(),
+            letters: HashMap::new(),
             lyrics: HashMap::new(),
             arpeggios: HashMap::new(),
             staff_height: staff_height.max().filter(|h| *h > 0).unwrap_or(24 * 16),
@@ -1009,6 +1012,7 @@ impl<'a> Exporter<'a> {
             to: Link,
             above: bool,
             dashed: bool,
+            letter: Option<u8>,
         }
         let score = self.score;
         let is_note = |l| !self.notes_of(l).is_empty();
@@ -1034,6 +1038,7 @@ impl<'a> Exporter<'a> {
                 to: s.last_sync_l,
                 above: sub.seg.c0.v < 0,
                 dashed: sub.dashed,
+                letter: crate::edit::slurs::letter_of(sub),
             });
         }
         slurs.retain(|s| is_note(s.from) && is_note(s.to));
@@ -1067,6 +1072,17 @@ impl<'a> Exporter<'a> {
                 }
             };
             let (from, to) = ((s.from, voice_at(s.from)), (s.to, voice_at(s.to)));
+            if let Some(letter) = s.letter {
+                let name = match letter {
+                    crate::edit::slurs::HAMMER => "hammer-on",
+                    _ => "pull-off",
+                };
+                let mark = |of: El, what| of.attr("type", what).attr("number", number);
+                let first = mark(text(name, letter as char), "start");
+                self.letters.entry(from).or_default().push(first);
+                let last = mark(el(name), "stop");
+                self.letters.entry(to).or_default().insert(0, last);
+            }
             self.slurs.entry(from).or_default().push(start);
             self.slurs.entry(to).or_default().insert(0, slur("stop"));
         }
@@ -2011,6 +2027,11 @@ impl<'a> Exporter<'a> {
         let mods = self.score.modnrs.get(&note.first_mod);
         let mods = mods.filter(|_| note.first_mod != NILINK);
         let mut groups = [el("ornaments"), el("technical"), el("articulations")];
+        if i == 0 {
+            for letter in self.letters.get(&key).into_iter().flatten() {
+                groups[1].push(letter.clone());
+            }
+        }
         // As they are drawn, whether or not the note asks for a string
         if let Some(tuning) = self.tabs.get(&note.header.staffn).filter(|_| !note.rest) {
             let all = crate::edit::place::notes_of(self.score, chord.sync);
@@ -2044,18 +2065,6 @@ impl<'a> Exporter<'a> {
                 19 => (0, el("turn")),
                 20 => (1, el("stopped")),
                 21 => (1, el("harmonic")),
-                MOD_HAMMER => (
-                    1,
-                    text("hammer-on", "H")
-                        .attr("type", "start")
-                        .attr("number", "1"),
-                ),
-                MOD_PULL => (
-                    1,
-                    text("pull-off", "P")
-                        .attr("type", "start")
-                        .attr("number", "1"),
-                ),
                 22 => (1, el("up-bow")),
                 23 => (1, el("down-bow")),
                 n @ 24..=29 => (0, text("tremolo", n - 23).attr("type", "single")),

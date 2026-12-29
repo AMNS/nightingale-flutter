@@ -8,8 +8,11 @@ import 'src/rust/api/editor.dart';
 /// Code of the arrow tool, which selects.
 const int arrowTool = 3;
 
-/// Codes of the tie and slur tool, and of the one that moves notes.
-const int slurTool = 0x60;
+/// Codes of the tools that draw slurs: the one for ties too, and those with a letter, for
+/// hammer-ons and pull-offs.
+const Set<int> slurTools = {0x60, 0x28, 0x29};
+
+/// Code of the one that moves notes.
 const int dragTool = 0x6a;
 
 /// Codes of the one that selects what it is dragged over, and of those for MIDI patches and
@@ -46,7 +49,7 @@ const List<int> modifierTools = [
   0x30, 0x31, 0x32, 0x33, 0x34, 0x35, // fingerings
   0x56, 0x44, 0x6F, 0x2B, // up bow to plus
   0x2C, 0x3A, 0x5C, 0x4A, 0x6E, // scoop, plop, fall, doit and bend
-  0x28, 0x29, 0x2A, // hammer-on, pull-off and muted
+  0x2A, // muted
 ];
 
 /// The tool palette, drawn with the original's bitmap. As in the original, its corner can be
