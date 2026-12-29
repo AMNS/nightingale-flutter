@@ -24,6 +24,7 @@ void main() {
       'Fox Mahoney',
       'Donald Byrd',
       'Geoff Chirgwin',
+      'Avian Music Notation Foundation',
     ]);
     expect(names.skip(6).take(3), [
       'Avian Music Notation Foundation',
