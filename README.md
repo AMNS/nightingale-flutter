@@ -168,8 +168,7 @@ what is left.
 
 ## Credits
 
-**This version**: [Geoff Chirgwin](https://github.com/chirgwin), with
-[Claude](https://claude.com/claude-code) by Anthropic.
+**This version**: [Geoff Chirgwin](https://github.com/chirgwin)
 
 **The original** ([AMNS/Nightingale](https://github.com/AMNS/Nightingale)): designed and mostly
 written by Donald Byrd, with Charles Rose, Doug McKenna, John Gibson and Dave Winzler. Donald
