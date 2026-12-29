@@ -27,9 +27,9 @@ void main() {
       'Avian Music Notation Foundation',
     ]);
     expect(names.skip(6).take(3), [
-      'Avian Music Notation Foundation',
-      'Donald Byrd',
-      'Charles Rose',
+      'Donald Byrd', 
+      'Charles Rose', 
+      'Doug McKenna',
     ]);
     expect(credits.any((c) => c.text.contains(RegExp('[π∫]'))), isFalse);
   });
