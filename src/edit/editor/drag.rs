@@ -4,6 +4,7 @@
 //! While something is dragged, the score is drawn as it would be if it were let go there. OG
 //! shows only the symbol.
 
+use super::info::{ask_reach, reach_of};
 use super::settings::alert;
 use super::{Done, Editor, PasteProblem};
 use crate::basic_types::{Link, NILINK};
@@ -20,7 +21,7 @@ use crate::edit::texts::equated_beat;
 use crate::edit::{note_at, remove_all, texts, EditError, MarkRef, SignRef};
 use crate::ngl::interpret::{InterpretedScore, ObjData, TextStyle};
 use crate::obj_types::GraphicType;
-use crate::ornaments::usual_data;
+use crate::ornaments::{usual_data, MOD_BEND, MOD_DOIT, MOD_FALL};
 use crate::ui::tools::{palette, ToolKind};
 
 /// What a dynamic mark can be, in OG's order from its code 1 on
@@ -93,6 +94,15 @@ fn modifiers() -> Vec<(u8, String)> {
         _ => None,
     });
     all.collect()
+}
+
+/// What kind of modifier it is, and how far it goes if that can be chosen
+fn modifier_kind_form(code: u8, data: i8) -> Option<Form> {
+    let all = modifiers();
+    let now = all.iter().position(|m| m.0 == code)?;
+    let names = all.into_iter().map(|m| m.1).collect();
+    let form = Form::new("Modifier").menu("Change it to", names, now);
+    Some(ask_reach(form.refreshes(), code, data))
 }
 
 /// How a text looks now
@@ -287,19 +297,33 @@ impl Editor {
         all.filter_map(|s| Some((s, name(s)?))).collect()
     }
 
+    /// The code and `data` of the modifier that was double-clicked
+    fn opened_modifier(&self) -> Option<(u8, i8)> {
+        let Thing::Item(Selected::Mark(MarkRef::Modifier(at, which))) = self.opened? else {
+            return None;
+        };
+        let note = note_at(self.score(), at).ok()?;
+        let m = self.score().modnrs.get(&note.first_mod)?.get(which)?;
+        Some((m.mod_code, m.data))
+    }
+
+    /// The form after another kind of modifier is chosen in it: how far that one goes
+    pub(super) fn changed_symbol_form(&self, mut asked: Answers, changed: usize) -> Option<Form> {
+        let (now, data) = self.opened_modifier().filter(|_| changed == 0)?;
+        let code = modifiers().get(asked.choice())?.0;
+        let data = if code == now { data } else { usual_data(code) };
+        modifier_kind_form(code, data)
+    }
+
     pub(super) fn symbol_form(&self) -> Option<Form> {
         let score = self.score();
         let thing = self.opened?;
         let link = thing.link();
         let obj = score.get(link)?;
         let key = obj.header.first_sub_obj;
-        if let Thing::Item(Selected::Mark(MarkRef::Modifier(at, which))) = thing {
-            let note = note_at(score, at).ok()?;
-            let code = score.modnrs.get(&note.first_mod)?.get(which)?.mod_code;
-            let all = modifiers();
-            let now = all.iter().position(|m| m.0 == code)?;
-            let names = all.into_iter().map(|m| m.1).collect();
-            return Some(Form::new("Modifier").menu("Change it to", names, now));
+        if let Thing::Item(Selected::Mark(MarkRef::Modifier(..))) = thing {
+            let (code, data) = self.opened_modifier()?;
+            return modifier_kind_form(code, data);
         }
         Some(match (&obj.data, thing) {
             (ObjData::Dynamic(d), _) if d.dynamic_type < FIRSTHAIRPIN_DYNAM as i8 => {
@@ -439,8 +463,13 @@ impl Editor {
                 let first = note_at(new, at).map(|n| n.first_mod).unwrap_or(NILINK);
                 let m = new.modnrs.get_mut(&first).and_then(|m| m.get_mut(which));
                 if let (Some(m), Some(code)) = (m, code) {
+                    if m.mod_code != code {
+                        m.data = usual_data(code);
+                    }
                     m.mod_code = code;
-                    m.data = usual_data(code);
+                    if matches!(code, MOD_FALL | MOD_DOIT | MOD_BEND) {
+                        m.data = reach_of(code, asked.number());
+                    }
                 }
                 Ok(())
             }

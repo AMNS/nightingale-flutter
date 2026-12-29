@@ -811,6 +811,64 @@ fn ornaments_are_tools() {
     }
 }
 
+/// Double-clicking a bend asks how far it goes, and so does choosing one there.
+#[test]
+fn double_clicking_a_bend_asks_how_far() {
+    let open_symbol = 10001;
+    let (mut e, _) = guitar();
+    let (note, rect) = on_staff(&e, 1)[2];
+    let first = |e: &Editor| {
+        let key = super::note_at(e.score(), note).unwrap().first_mod;
+        let m = &e.score().modnrs[&key][0];
+        (m.mod_code, m.data)
+    };
+    let open = |e: &mut Editor| {
+        let is_it = super::MarkRef::Modifier(note, 0);
+        let mut all = super::select::items(e.score(), None).into_iter();
+        let mark = all
+            .find(|i| matches!(i.what, super::select::Selected::Mark(m) if m == is_it))
+            .unwrap();
+        let r = mark.rect;
+        let at = super::place::PagePoint {
+            page: r.page,
+            x: (r.left + r.right) / 2.0,
+            y: (r.top + r.bottom) / 2.0,
+        };
+        e.open_symbol(at).unwrap();
+        assert_eq!(e.take_next(), Some(open_symbol));
+        e.form(open_symbol).unwrap().answers()
+    };
+    use_tool(&mut e, b'n', rect).unwrap();
+    let mut answers = open(&mut e);
+    let bend = answers[0].clone();
+    assert_eq!(answers[1], "3"); // full
+    answers[1] = "11".into();
+    e.submit(open_symbol, &answers).unwrap();
+    assert_eq!(first(&e), (70, 12));
+    // OK alone changes nothing, also if it goes farther than the menu usually does.
+    let mut score = e.score().clone();
+    let key = super::note_at(&score, note).unwrap().first_mod;
+    score.modnrs.get_mut(&key).unwrap()[0].data = 14;
+    let mut e = Editor::of(score);
+    let answers = open(&mut e);
+    assert_eq!(answers[1], "13");
+    e.submit(open_symbol, &answers).unwrap();
+    assert_eq!(first(&e), (70, 14));
+    // Another kind has other choices, and going back to a bend gives those of this one.
+    open(&mut e);
+    let kinds = (0..40).filter_map(|i| {
+        let form = e.changed_form(open_symbol, &[i.to_string(), "13".into()], 0)?;
+        Some(form.answers())
+    });
+    let kinds: Vec<_> = kinds.collect();
+    // Falls and doits, and the bend
+    assert_eq!(kinds.iter().filter(|k| k.len() == 2).count(), 3);
+    assert!(kinds.contains(&vec![bend, "13".into()]));
+    let fall = kinds.iter().find(|k| k.len() == 2 && k[1] == "0").unwrap();
+    e.submit(open_symbol, fall).unwrap();
+    assert!(matches!(first(&e), (66 | 67, 0)));
+}
+
 /// A score with a note of tablature selected, and whether that is so
 pub(super) fn with_a_fret_selected() -> (Editor, bool) {
     let (e, staffn) = guitar();

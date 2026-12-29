@@ -322,6 +322,34 @@ fn place<'a>(score: &'a mut InterpretedScore, what: &Selected) -> Option<Place<'
     })
 }
 
+/// Ask how far an ornament of ours goes, if it can go farther or less far.
+pub(super) fn ask_reach(form: Form, code: u8, data: i8) -> Form {
+    match code {
+        MOD_FALL | MOD_DOIT => {
+            let lengths = ["Short", "Medium", "Long"].map(String::from).to_vec();
+            form.menu("Length", lengths, data.clamp(0, 2) as usize)
+        }
+        MOD_BEND => {
+            let data = data.max(1);
+            let all = (1..=BENDS.max(data)).map(bend_label).collect();
+            form.menu("Up by, in whole steps", all, data as usize - 1)
+        }
+        MOD_WAVY => {
+            let length = if data > 0 { data } else { USUAL_WAVY };
+            form.number("Length", length as i32, 1, 127)
+                .after("half-spaces")
+        }
+        _ => form,
+    }
+}
+
+/// The `data` of a modifier for an answer to that
+pub(super) fn reach_of(code: u8, answer: i32) -> i8 {
+    // The first bend in the menu is up by 1.
+    let data = answer + (code == MOD_BEND) as i32;
+    data.clamp(-128, 127) as i8
+}
+
 impl Editor {
     /// What Get Info is about: the first thing selected.
     fn info_about(&self) -> Option<Selected> {
@@ -528,23 +556,7 @@ impl Editor {
             .number("Vertical", m.ystdpit as i32, -127, 127)
             .after("eighth-spaces from middle C");
         Some(match m.mod_code {
-            MOD_FALL | MOD_DOIT => {
-                let lengths = ["Short", "Medium", "Long"].map(String::from).to_vec();
-                form.menu("Length", lengths, m.data.clamp(0, 2) as usize)
-            }
-            MOD_BEND => {
-                let all = (1..=BENDS).map(bend_label).collect();
-                form.menu(
-                    "Up by, in whole steps",
-                    all,
-                    m.data.clamp(1, BENDS) as usize - 1,
-                )
-            }
-            MOD_WAVY => {
-                let length = if m.data > 0 { m.data } else { USUAL_WAVY };
-                form.number("Length", length as i32, 1, 127)
-                    .after("half-spaces")
-            }
+            MOD_FALL | MOD_DOIT | MOD_BEND | MOD_WAVY => ask_reach(form, m.mod_code, m.data),
             _ => form.number("Data", m.data as i32, -128, 127),
         })
     }
@@ -560,9 +572,7 @@ impl Editor {
             if let Some(m) = all.and_then(|m| m.get_mut(index)) {
                 m.xstd = (x + NO_OFFSET).clamp(0, 2 * NO_OFFSET - 1) as u8;
                 m.ystdpit = y.clamp(-127, 127) as i8;
-                // The first bend in the menu is up by 1.
-                let data = data + (m.mod_code == MOD_BEND) as i32;
-                m.data = data.clamp(-128, 127) as i8;
+                m.data = reach_of(m.mod_code, data);
             }
             Ok(String::new())
         })
