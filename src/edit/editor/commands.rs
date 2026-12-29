@@ -293,6 +293,7 @@ impl Editor {
             tab::MAKE | tab::ADD => {
                 Some(self.changed_tab_form(code, Answers::new(answers), changed))
             }
+            OPEN_SYMBOL => self.changed_symbol_form(Answers::new(answers), changed),
             _ => None,
         }
     }

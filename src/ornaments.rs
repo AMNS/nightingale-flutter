@@ -37,8 +37,8 @@ pub(crate) fn usual_data(code: u8) -> i8 {
 
 /// OG's modifier that is a circle: a harmonic, or an open string
 pub const MOD_CIRCLE: u8 = 21;
-/// The farthest that a bend can go up, in quarter tones
-pub(crate) const BENDS: i8 = 8;
+/// The farthest that a bend can go up, in quarter tones, unless it came so from MusicXML
+pub(crate) const BENDS: i8 = 12;
 
 /// The usual length of a wavy line, in half-spaces
 pub(crate) const USUAL_WAVY: i8 = 6;
