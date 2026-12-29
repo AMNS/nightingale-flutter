@@ -21,7 +21,6 @@ void main() {
     expect(names.take(6), [
       'Nightingale for Flutter and Rust',
       'Geoff Chirgwin',
-      'with Claude, by Anthropic',
       'Fox Mahoney',
       'Donald Byrd',
       'Geoff Chirgwin',
