@@ -5,8 +5,8 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'dialog_keys.dart';
-import 'grid_field.dart';
 import 'src/rust/api/editor.dart';
+import 'strings_table.dart';
 
 /// The kinds of fields: see [FieldDto.kind].
 abstract final class FieldKind {
@@ -21,7 +21,7 @@ abstract final class FieldKind {
   /// Text of several lines
   static const lines = 7;
 
-  /// A table to type in
+  /// A table to read, which follows other fields
   static const grid = 8;
 }
 
@@ -244,15 +244,7 @@ class _FormDialogState extends State<FormDialog> {
           ],
         );
       case FieldKind.grid:
-        return GridField(
-          label: field.label,
-          value: _values[i],
-          onChanged: (value) => _set(i, value),
-          onAdded: (value) {
-            _set(i, value);
-            _refresh(i);
-          },
-        );
+        return StringsTable(label: field.label, value: _values[i]);
       default:
         return _typed(i);
     }

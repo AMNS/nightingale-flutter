@@ -299,11 +299,11 @@ steps are the cheapest, and the most use while composing.
    - [x] Lutes: letters for frets (`letters` in the tuning), the highest course on top as in French
          tablature: `a` is open, skipping j, v and w. Not yet: signs for rhythm only where it changes,
          and letters in MusicXML, which has no place for them
-   - [x] The dialog for tunings: a preset fills in the strings, and below them is a table of what each
-         pedal and lever does to them, as in a copedent (`src/copedent.rs`, `Kind::Grid`). The table is
-         another way to see the text (`A=5+2`), which is still all that is kept. Other strings are
-         another instrument. Fields that others depend on ask `Editor::changed_form`. Notes and texts
+   - [x] The dialog for tunings: a preset fills in the strings, and below them is a table to read of
+         what each pedal and lever does to them, as in a copedent (`src/copedent.rs`, `Kind::Grid`).
+         What is kept is the text (`A=5+2`). Other strings can be typed, without pedals for now. Fields that others depend on ask `Editor::changed_form`. Notes and texts
          keep their pedals when these move or are renamed (`keep_pedals`)
+   - [ ] Tunings that the user makes, with pedals and levers: the dialog for that is to be designed
    - [ ] Pedals in MusicXML: the plan is a words direction, `TAB:` and the tuning's text
 - [ ] Ornaments that OG doesn't have, on notation and tablature (`src/ornaments.rs`): modifiers with
       new codes, which OG says are illegal when it draws them
@@ -312,7 +312,9 @@ steps are the cheapest, and the most use while composing.
          palette that OG leaves empty and in a 13th row, which can be hidden like the others. A second click takes one off. Modifier Info has
          their lengths and how far bends go
    - [ ] Room for those before notes and after them
-   - [ ] Wavy lines and slides from note to note. Bends that are let go, and before the note
+   - [ ] Mordents of any length, instead of wavy lines, which look worse and have no tool any more.
+         Those from MusicXML are still drawn
+   - [ ] Slides from note to note. Bends that are let go, and before the note
    - [ ] Playing them
 - [ ] Nested tuplets, a tuplet inside another
 - [ ] Time signatures above the staff, once per bracket, and large time signatures, per layout

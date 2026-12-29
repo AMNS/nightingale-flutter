@@ -1,7 +1,7 @@
 //! A copedent: what the pedals and levers of a steel guitar do to its strings, as the usual chart
 //! of them, with a column for each and a row for each string. <https://en.wikipedia.org/wiki/Copedent>
 //!
-//! It is only another way to see and edit the changes of a `Tuning`, which keeps them.
+//! It is only another way to see the changes of a `Tuning`, which keeps them.
 
 use crate::tablature::{is_name, Change, Tuning};
 
@@ -42,31 +42,19 @@ impl Copedent {
         lines.join("\n")
     }
 
-    /// The opposite of `table`, for so many strings, or as many as it has. What is missing is
-    /// empty.
-    pub fn read(table: &str, strings: Option<usize>) -> Self {
+    /// The opposite of `table`, for so many strings. What is missing is empty.
+    pub fn read(table: &str, strings: usize) -> Self {
         let cells = |line: &str| -> Vec<String> {
             line.split('\t').skip(1).map(|c| c.trim().into()).collect()
         };
         let mut lines = table.split('\n').map(cells);
         let names = lines.next().unwrap_or_default();
         let mut cells: Vec<_> = lines.collect();
-        cells.resize(strings.unwrap_or(cells.len()), Vec::new());
+        cells.resize(strings, Vec::new());
         for row in &mut cells {
             row.resize(names.len(), String::new());
         }
         Self { names, cells }
-    }
-
-    /// Give pedals without a name the next letters that are free.
-    pub fn name_new(&mut self) {
-        for i in 0..self.names.len() {
-            if self.names[i].is_empty() {
-                let mut free = ('A'..='Z').map(String::from);
-                let name = free.find(|l| !self.names.contains(l));
-                self.names[i] = name.unwrap_or(format!("P{}", i + 1));
-            }
-        }
     }
 
     /// What it says, for a tuning, or what is wrong with it
@@ -161,9 +149,8 @@ mod tests {
             let strings = chart.cells.len();
             let labels: Vec<String> = (1..=strings).map(|s| s.to_string()).collect();
             let table = chart.table(&labels);
-            let again = Copedent::read(&table, Some(strings));
+            let again = Copedent::read(&table, strings);
             assert_eq!(again, chart, "{name}");
-            assert_eq!(Copedent::read(&table, None), chart, "{name}");
             assert_eq!(again.changes().unwrap(), tuning.changes, "{name}");
         }
     }
@@ -190,7 +177,7 @@ mod tests {
 
     #[test]
     fn names_can_be_anything_that_the_text_can_say() {
-        let one = |names: &str| Copedent::read(&format!("\t{names}\n1\t+\t+"), Some(1)).changes();
+        let one = |names: &str| Copedent::read(&format!("\t{names}\n1\t+\t+"), 1).changes();
         let names = |all: Vec<Change>| all.into_iter().map(|c| c.name).collect::<Vec<_>>();
         assert_eq!(names(one("P1\tLKL").unwrap()), ["P1", "LKL"]);
         for wrong in ["A\tA", "A\t", "A\tB C", "A\tB=", "A\tB,"] {
@@ -198,19 +185,14 @@ mod tests {
         }
         // Nobody asks for the name of one that does nothing.
         assert_eq!(
-            names(Copedent::read("\tA\t\n1\t+\t", None).changes().unwrap()),
+            names(Copedent::read("\tA\t\n1\t+\t", 1).changes().unwrap()),
             ["A"]
         );
     }
 
     #[test]
-    fn new_pedals_have_free_letters() {
-        let mut chart = Copedent::of(&e9());
-        chart.names.extend([String::new(), String::new()]);
-        chart.name_new();
-        assert_eq!(chart.names, ["A", "B", "C", "E", "F", "D", "G"]);
-        // More strings are more rows below.
-        let more = Copedent::read(&Copedent::of(&e9()).table(&[]), Some(12));
+    fn more_strings_are_more_rows() {
+        let more = Copedent::read(&Copedent::of(&e9()).table(&[]), 12);
         assert_eq!((more.cells.len(), &*more.cells[4][0]), (12, "++"));
         assert_eq!(more.changes().unwrap(), e9().changes);
     }

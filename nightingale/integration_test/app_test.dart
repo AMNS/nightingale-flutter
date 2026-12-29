@@ -1114,7 +1114,7 @@ void main() {
   testWidgets('tablature is made, clicked on and typed', (t) async {
     await t.start();
     final at = await t.fourNotes();
-    // The dialog has the pedals of a steel guitar, with room for another.
+    // The dialog has the pedals of a steel guitar, in a table to read.
     await t.tap(find.byKey(const ValueKey('menu-bar-27')));
     await t.pump(const Duration(milliseconds: 300));
     await t.tap(find.byKey(const ValueKey('menu-2701')));
@@ -1131,9 +1131,7 @@ void main() {
     );
     menu.onChanged!(steel.value);
     await t.until(() => t.shows('5  B3'), 'the strings of an E9');
-    await t.tap(find.byKey(const ValueKey('grid-add')));
-    await t.pump(const Duration(milliseconds: 300));
-    expect(find.byKey(const ValueKey('cell-0-5')), findsOneWidget);
+    expect(t.shows('++'), isTrue);
     await t.picture('tuning-steel');
     await t.answer(ok: false);
 

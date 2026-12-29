@@ -20,6 +20,7 @@ use crate::edit::texts::equated_beat;
 use crate::edit::{note_at, remove_all, texts, EditError, MarkRef, SignRef};
 use crate::ngl::interpret::{InterpretedScore, ObjData, TextStyle};
 use crate::obj_types::GraphicType;
+use crate::ornaments::usual_data;
 use crate::ui::tools::{palette, ToolKind};
 
 /// What a dynamic mark can be, in OG's order from its code 1 on
@@ -439,6 +440,7 @@ impl Editor {
                 let m = new.modnrs.get_mut(&first).and_then(|m| m.get_mut(which));
                 if let (Some(m), Some(code)) = (m, code) {
                     m.mod_code = code;
+                    m.data = usual_data(code);
                 }
                 Ok(())
             }
