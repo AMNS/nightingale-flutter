@@ -2080,9 +2080,17 @@ impl<'a> Exporter<'a> {
                 }
                 MOD_SCOOP => (2, el("scoop")),
                 MOD_PLOP => (2, el("plop")),
-                MOD_BEND => {
-                    let alter = text("bend-alter", m.data as f32 / 2.0);
-                    (1, el("bend").with([alter]))
+                code if is_bend(code) => {
+                    let alter = |by: i8| text("bend-alter", by as f32 / 2.0);
+                    let mut bend = el("bend").with([alter(m.data)]);
+                    if matches!(code, MOD_PREBEND | MOD_PREBEND_RELEASE) {
+                        bend.push(el("pre-bend"));
+                    }
+                    if matches!(code, MOD_BEND_RELEASE | MOD_PREBEND_RELEASE) {
+                        groups[1].push(bend);
+                        bend = el("bend").with([alter(-m.data), el("release")]);
+                    }
+                    (1, bend)
                 }
                 MOD_WAVY => {
                     groups[0].push(el("wavy-line").attr("type", "start"));

@@ -2437,6 +2437,8 @@ impl Music {
                         texts::insert_text(score, place, &new).map_err(|_| "pedal marks")
                     })
                 }
+                // Slides that are shown on tablature are those of the staff that it follows.
+                MarkKind::Stroke(Some(true), _) if self.follows.contains_key(&m.staffn) => Ok(()),
                 MarkKind::Stroke(Some(false), _) => Err("dashed or hooked lines"),
                 MarkKind::Stroke(Some(true), number) => self
                     .add_stroke(score, places, (i, m), number, place(false))
@@ -2816,7 +2818,20 @@ fn read_notations(note: &mut Note, xml: &El) {
                         "pull-off" if starts => note.letter = Some(slurs::PULL),
                         _ => {}
                     }
-                    note.mods.extend(mod_code(mark));
+                    // A bend that is let go is another after it.
+                    let is_release =
+                        mark.is("bend") && mark.inside().iter().any(|e| e.is("release"));
+                    match note.mods.iter_mut().rfind(|m| is_bend(m.0)) {
+                        Some(m) if is_release => {
+                            m.0 = match m.0 {
+                                MOD_BEND => MOD_BEND_RELEASE,
+                                MOD_PREBEND => MOD_PREBEND_RELEASE,
+                                code => code,
+                            }
+                        }
+                        _ if is_release => {}
+                        _ => note.mods.extend(mod_code(mark)),
+                    }
                 }
                 if let Some(string) = e.first("string") {
                     note.string = parsed::<u8>(Some(string.text())).unwrap_or(0);
@@ -2852,7 +2867,9 @@ fn mod_code(mark: &El) -> Option<(u8, i8)> {
         "bend" => {
             let alter = mark.inside().iter().find(|e| e.is("bend-alter"))?;
             let alter = parsed::<f32>(Some(alter.text())).filter(|a| *a > 0.0)?;
-            return Some((MOD_BEND, (2.0 * alter).round() as i8));
+            let before = mark.inside().iter().any(|e| e.is("pre-bend"));
+            let code = if before { MOD_PREBEND } else { MOD_BEND };
+            return Some((code, (2.0 * alter).round() as i8));
         }
         "trill-mark" => 11,
         "accent" => 12,

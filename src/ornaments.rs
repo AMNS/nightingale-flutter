@@ -13,24 +13,39 @@ pub const MOD_BEND: u8 = 70;
 /// Vibrato, or what goes on after a trill. `data` is its length in half-spaces, or 0 for the
 /// usual one.
 pub const MOD_WAVY: u8 = 71;
+/// Other bends, whose `data` is the same: up and back, up already when it is played, and that
+/// and back
+pub const MOD_BEND_RELEASE: u8 = 72;
+pub const MOD_PREBEND: u8 = 73;
+pub const MOD_PREBEND_RELEASE: u8 = 74;
+/// Those that have no tool, but are choices for a bend that is there
+pub(crate) const OTHER_BENDS: [(u8, &str); 3] = [
+    (MOD_BEND_RELEASE, "Bend and release"),
+    (MOD_PREBEND, "Prebend"),
+    (MOD_PREBEND_RELEASE, "Prebend and release"),
+];
+
+pub(crate) fn is_bend(code: u8) -> bool {
+    code == MOD_BEND || (MOD_BEND_RELEASE..=MOD_PREBEND_RELEASE).contains(&code)
+}
 
 /// Whether it is one of those here, which a note has once: the tools put them on and take them
 /// off
 pub fn is_ours(code: u8) -> bool {
-    (MOD_FALL..=MOD_WAVY).contains(&code)
+    (MOD_FALL..=MOD_PREBEND_RELEASE).contains(&code)
 }
 
 /// Those that a note can't have together: they go the same way from it, or to it
 pub(crate) fn excludes(code: u8, other: u8) -> bool {
     const PAIRS: [[u8; 2]; 2] = [[MOD_FALL, MOD_DOIT], [MOD_SCOOP, MOD_PLOP]];
     let both = |pair: &[u8; 2]| pair.contains(&code) && pair.contains(&other);
-    code == other || PAIRS.iter().any(both)
+    code == other || is_bend(code) && is_bend(other) || PAIRS.iter().any(both)
 }
 
 /// The `data` of a new one: a bend goes up a whole step.
 pub(crate) fn usual_data(code: u8) -> i8 {
     match code {
-        MOD_BEND => 4,
+        code if is_bend(code) => 4,
         _ => 0,
     }
 }
@@ -45,7 +60,7 @@ pub(crate) const USUAL_WAVY: i8 = 6;
 
 /// Those that are beside the note, wherever that is
 pub fn is_beside_note(code: u8) -> bool {
-    (MOD_FALL..=MOD_BEND).contains(&code)
+    (MOD_FALL..=MOD_BEND).contains(&code) || is_bend(code)
 }
 
 pub(crate) fn wavy_length(data: i8) -> f32 {

@@ -473,7 +473,9 @@ pub fn insert_line(
     };
     let (x1, x2, y1, y2) = if from.sync != to.sync {
         let x1 = size(from, d(TO_NOTE)) + size(from, head);
-        (x1, -size(to, d(TO_NOTE)), first.yd, last.yd)
+        let on_tab = super::tab::slide_ends(score, staffn, (from, to));
+        let [y1, y2] = on_tab.unwrap_or([first.yd, last.yd]);
+        (x1, -size(to, d(TO_NOTE)), y1, y2)
     } else {
         let x = size(from, head / 2);
         let inwards = if first.yd < last.yd {

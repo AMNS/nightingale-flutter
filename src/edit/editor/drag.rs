@@ -21,7 +21,7 @@ use crate::edit::texts::equated_beat;
 use crate::edit::{note_at, remove_all, texts, EditError, MarkRef, SignRef};
 use crate::ngl::interpret::{InterpretedScore, ObjData, TextStyle};
 use crate::obj_types::GraphicType;
-use crate::ornaments::{usual_data, MOD_BEND, MOD_DOIT, MOD_FALL};
+use crate::ornaments::{is_bend, usual_data, MOD_BEND, MOD_DOIT, MOD_FALL, OTHER_BENDS};
 use crate::ui::tools::{palette, ToolKind};
 
 /// What a dynamic mark can be, in OG's order from its code 1 on
@@ -93,7 +93,12 @@ fn modifiers() -> Vec<(u8, String)> {
         ToolKind::Modifier(code) => Some((code, t.name.to_string())),
         _ => None,
     });
-    all.collect()
+    let mut all: Vec<_> = all.collect();
+    if let Some(bend) = all.iter().position(|m| m.0 == MOD_BEND) {
+        let others = OTHER_BENDS.map(|(code, name)| (code, name.to_string()));
+        all.splice(bend + 1..bend + 1, others);
+    }
+    all
 }
 
 /// What kind of modifier it is, and how far it goes if that can be chosen
@@ -311,7 +316,8 @@ impl Editor {
     pub(super) fn changed_symbol_form(&self, mut asked: Answers, changed: usize) -> Option<Form> {
         let (now, data) = self.opened_modifier().filter(|_| changed == 0)?;
         let code = modifiers().get(asked.choice())?.0;
-        let data = if code == now { data } else { usual_data(code) };
+        let same = code == now || is_bend(code) && is_bend(now);
+        let data = if same { data } else { usual_data(code) };
         modifier_kind_form(code, data)
     }
 
@@ -467,7 +473,7 @@ impl Editor {
                         m.data = usual_data(code);
                     }
                     m.mod_code = code;
-                    if matches!(code, MOD_FALL | MOD_DOIT | MOD_BEND) {
+                    if matches!(code, MOD_FALL | MOD_DOIT) || is_bend(code) {
                         m.data = reach_of(code, asked.number());
                     }
                 }

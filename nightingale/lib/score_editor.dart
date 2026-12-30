@@ -1417,6 +1417,16 @@ class ScoreEditorState extends State<ScoreEditor>
       _act(editorRedo);
       return KeyEventResult.handled;
     }
+    // With the Option key they move notes of tablature to the next string.
+    final string = switch (key) {
+      LogicalKeyboardKey.arrowUp when keyboard.isAltPressed => Command.higherString,
+      LogicalKeyboardKey.arrowDown when keyboard.isAltPressed => Command.lowerString,
+      _ => null,
+    };
+    if (string != null && _state.commands.contains(string)) {
+      unawaited(_command(string));
+      return KeyEventResult.handled;
+    }
     if (key == LogicalKeyboardKey.backspace || key == LogicalKeyboardKey.delete) {
       // In the Master Page, it is for the selected part.
       if (_state.mode == 1) {
