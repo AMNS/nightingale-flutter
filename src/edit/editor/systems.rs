@@ -94,7 +94,7 @@ impl Editor {
         })
     }
 
-    fn alert_of(&self, error: EditError) -> PasteProblem {
+    pub(super) fn alert_of(&self, error: EditError) -> PasteProblem {
         PasteProblem::Alert(self.alert(error))
     }
 

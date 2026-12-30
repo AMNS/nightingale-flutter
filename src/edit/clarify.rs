@@ -4,7 +4,7 @@
 
 use super::spans::{for_voice, main_note, remove_beam, spans_at, voice_notes};
 use super::tuplets::{new_sync, SAME_TIME};
-use super::{find_insert_pt, notes, set_n_entries, slurs, EditError, NoteRef};
+use super::{find_insert_pt, notes, set_n_entries, signs, slurs, EditError, NoteRef};
 use crate::basic_types::{Link, NILINK};
 use crate::defs::UNKNOWN_L_DUR;
 use crate::duration::{simple_l_dur, PDURUNIT};
@@ -236,6 +236,8 @@ pub fn clarify(
     let ottava = spans_at(score, sync, voice, staffn, true).ottava;
     let end = end_meas_search(score, measure);
     set_duration(score, sync, voice, (pieces[0].1, pieces[0].2));
+    let clefs = signs::clefs_of(score, &[sync], voice);
+    let first_new = syncs.len();
     let mut last = sync;
     for &(time, code, dots) in &pieces[1..] {
         // SyncAtTime
@@ -291,6 +293,9 @@ pub fn clarify(
     if let Some(tie) = old_tie {
         move_tie(score, tie, last, voice);
     }
+    // There can be a clef before some of them. OG leaves them at the height of the first.
+    let new = &syncs[first_new..];
+    signs::follow_clefs(score, new, voice, &vec![clefs[0].clone(); new.len()]);
     notes::fix_whole_rests(score, sync);
     Ok(Clarified::Pieces(pieces.len()))
 }

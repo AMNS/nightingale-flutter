@@ -18,6 +18,8 @@ pub struct Field {
     /// What is there to begin with. For a check box, "1" is on; for a choice, its place in
     /// the list.
     pub value: String,
+    /// Whether other fields depend on it. See `Editor::changed_form`.
+    pub refreshes: bool,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -41,6 +43,9 @@ pub enum Kind {
     Radio(Vec<String>),
     /// One of many, in a menu.
     Menu(Vec<String>),
+    /// A table to read. The value is its lines, with tabs between
+    /// the cells. The first line has the names of the columns, and each begins with its row's.
+    Table,
 }
 
 impl Form {
@@ -63,6 +68,7 @@ impl Form {
             after: String::new(),
             kind,
             value,
+            refreshes: false,
         });
         self
     }
@@ -100,6 +106,18 @@ impl Form {
         self.with(label, Kind::Menu(options), chosen.to_string())
     }
 
+    pub fn table(self, label: &str, value: String) -> Self {
+        self.with(label, Kind::Table, value)
+    }
+
+    /// Have others depend on the last field.
+    pub fn refreshes(mut self) -> Self {
+        if let Some(field) = self.fields.last_mut() {
+            field.refreshes = true;
+        }
+        self
+    }
+
     /// Put something after the last field.
     pub fn after(mut self, text: &str) -> Self {
         if let Some(field) = self.fields.last_mut() {
@@ -110,12 +128,15 @@ impl Form {
 
     /// The answers if nothing is changed.
     pub fn answers(&self) -> Vec<String> {
-        let asked = self.fields.iter().filter(|f| f.kind != Kind::Note);
+        let asked = self
+            .fields
+            .iter()
+            .filter(|f| !matches!(f.kind, Kind::Note | Kind::Table));
         asked.map(|f| f.value.clone()).collect()
     }
 }
 
-/// The answers, one for each field that is not a `Note`, in order.
+/// The answers, one for each field that is not just to read, in order.
 #[derive(Clone)]
 pub struct Answers<'a> {
     values: std::slice::Iter<'a, String>,

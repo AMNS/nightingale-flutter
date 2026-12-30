@@ -153,7 +153,7 @@ fn step_record_says_how_it_is_going() {
     e.step_tool(ToolKind::Rest(4));
     e.step_midi(9000.0, &[down(8000.0, 64)]).unwrap();
     // Neither of these has a duration to use.
-    e.step_tool(ToolKind::Slur);
+    e.step_tool(ToolKind::Slur(None));
     e.step_tool(ToolKind::Note(0));
     let done = e.stop_step().unwrap();
     assert_eq!((done.page, e.selected.len()), (Some(0), 2));

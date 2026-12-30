@@ -12,9 +12,12 @@ use crate::basic_types::{Ddist, Link, NILINK};
 use crate::context::ContextState;
 use crate::defs::{AC_DBLFLAT, AC_DBLSHARP, AC_FLAT, AC_NATURAL, AC_SHARP, NOONE};
 use crate::draw::draw_nrgr::{find_stem_down, graph_width_pt};
+use crate::draw::draw_tab::fret_box;
 use crate::draw::view::GraphMode;
+use crate::midi::performance::transposition;
 use crate::ngl::interpret::{InterpretedObject, InterpretedScore, ObjData};
 use crate::obj_types::{ANote, Context};
+use crate::ornaments::*;
 use crate::render::{CommandRenderer, RenderCommand};
 use crate::time_stamps::{calc_note_l_dur, measure_of, object_times};
 use std::collections::HashMap;
@@ -49,6 +52,15 @@ pub struct PageRect {
 }
 
 impl PageRect {
+    #[cfg(test)]
+    pub(crate) fn middle(&self) -> PagePoint {
+        PagePoint {
+            page: self.page,
+            x: (self.left + self.right) / 2.0,
+            y: (self.top + self.bottom) / 2.0,
+        }
+    }
+
     pub(super) fn contains(&self, p: PagePoint) -> bool {
         self.page == p.page
             && (self.left..self.right).contains(&p.x)
@@ -106,7 +118,7 @@ pub fn page_of(score: &InterpretedScore, link: Link) -> usize {
 
 /// `SetCurrentSystem`.
 pub(super) fn system_at(score: &InterpretedScore, p: PagePoint) -> Option<SystemHere> {
-    let mut context = ContextState::new(crate::draw::helpers::count_staves(score));
+    let mut context = ContextState::of(score);
     let mut page = None;
     let mut objects = score.walk();
     let link = objects.by_ref().find_map(|obj| {
@@ -217,18 +229,29 @@ pub(super) fn head_rect(
 pub(super) fn click_rect(
     score: &InterpretedScore,
     (sync, note, notes): (&InterpretedObject, &ANote, &[ANote]),
-    ctx: &Context,
+    context: &ContextState,
     page: usize,
-) -> PageRect {
+) -> Option<PageRect> {
     /// `WIDEN_GRAPH_SEL`
     const MORE: f32 = 1.0;
+    let ctx = context.get(note.header.staffn)?;
+    if let Some(tuning) = context.tuning(note.header.staffn).filter(|_| !note.rest) {
+        let [left, right, top, bottom] = fret_box(score, (sync, note, notes), (ctx, tuning));
+        return Some(PageRect {
+            page,
+            left,
+            top,
+            right,
+            bottom,
+        });
+    }
     let mut rect = head_rect(sync, note, notes, ctx, page);
     let is_sync = matches!(sync.data, ObjData::Sync(_));
     if is_sync && !note.rest && GraphMode::of(score) != GraphMode::Normal {
         let width = graph_width_pt(note.header.sub_type, ln_space(ctx));
         rect.right = rect.left + width + MORE;
     }
-    rect
+    Some(rect)
 }
 
 /// `FindStaffSetSys`: the staff whose half of the space between staves this is.
@@ -277,6 +300,18 @@ fn pitch_level(system: &SystemHere, score: &InterpretedScore, staffn: i8, y: f32
         };
     let level = ((y - pt(ctx.staff_top)) / half_space).round() as i16;
     Some(level.max(highest).min(lowest))
+}
+
+/// The level that notes can be at: any line or space, but on tablature only lines
+fn note_level(system: &SystemHere, score: &InterpretedScore, staffn: i8, y: f32) -> Option<i16> {
+    let level = pitch_level(system, score, staffn, y)?;
+    let Some(tuning) = system.context.tuning(staffn) else {
+        return Some(level);
+    };
+    let ctx = system.context.get(staffn)?;
+    let string = ((y - pt(ctx.staff_top)) / ln_space(ctx)).round() as i16;
+    // The basses of a lute are below the staff, one after the other.
+    Some(2 * string.clamp(0, tuning.strings() as i16 - 1))
 }
 
 /// `CalcAccidental`: the accidental for a vertical drag of `dy` screen pixels (downwards
@@ -580,7 +615,7 @@ pub fn entry_feedback(
     let half_ln = if rest {
         3
     } else {
-        pitch_level(&system, score, staffn, pitch_y)?
+        note_level(&system, score, staffn, pitch_y)?
     };
     let ctx = system.context.get(staffn)?;
     let (staff_top, space) = (pt(ctx.staff_top), ln_space(ctx));
@@ -614,7 +649,9 @@ pub fn entry_feedback(
 /// it is not in a system. `USEVOICE`: with "Look at All Voices", the voice is the staff.
 pub fn note_entry(score: &InterpretedScore, click: &NoteClick) -> Option<EditOp> {
     let system = system_at(score, click.down)?;
-    let staffn = staff_at(&system, score, click.down.y)?;
+    let clicked = staff_at(&system, score, click.down.y)?;
+    // What is entered on tablature that shows the notes of another staff goes there.
+    let staffn = crate::follow::source_of(score, clicked);
     let voice = click.voice.unwrap_or(staffn);
     // ForceInMeasure: not before the system's first, invisible barline.
     let x = click.down.x.max(system.lefts.first()?.1 + 1.0);
@@ -624,7 +661,7 @@ pub fn note_entry(score: &InterpretedScore, click: &NoteClick) -> Option<EditOp>
         half_ln: if click.rest {
             0
         } else {
-            pitch_level(&system, score, staffn, click.pitch_y)?
+            note_level(&system, score, clicked, click.pitch_y)?
         },
         accident: if click.rest { 0 } else { click.accident },
         l_dur: click.l_dur,
@@ -656,7 +693,16 @@ pub fn entry_pitch(score: &InterpretedScore, click: &NoteClick) -> Option<(i8, i
         }
         _ => return None,
     };
-    (!note.rest).then(|| (note.staffn, pitch_at(score, at, is_there, &note)))
+    if note.rest {
+        return None;
+    }
+    let on_tab = crate::tablature::is_tab(score, clicked_staff(score, click.down)?);
+    let open = on_tab.then(|| super::tab::open_string(score, &note, (at, is_there)));
+    let pitch = match open.flatten() {
+        Some(pitch) => pitch as i16 - transposition(score, note.staffn),
+        None => pitch_at(score, at, is_there, &note),
+    };
+    Some((note.staffn, pitch))
 }
 
 /// The staff and the MIDI number of the note at `down` when it is dragged to the height
@@ -669,6 +715,10 @@ pub fn dragged_pitch(
 ) -> Option<(i8, i16)> {
     let (at, staffn) = draggable(score, down)?;
     let old = notes_of(score, at.sync).get(at.index)?;
+    if crate::tablature::is_tab(score, staffn) {
+        // It goes to another string and sounds the same.
+        return Some((staffn, old.note_num as i16));
+    }
     let note = NewNote {
         staffn,
         voice: old.voice,
@@ -784,6 +834,18 @@ pub fn barline_place(score: &InterpretedScore, p: PagePoint) -> Option<Link> {
 
 /// `CheckSYNC` and `CheckGRSYNC`: the note, rest or grace note at a point.
 pub fn note_at_point(score: &InterpretedScore, p: PagePoint) -> Option<NoteRef> {
+    note_on_staff(score, p).map(|n| n.0)
+}
+
+/// The same with the staff that it is shown on. Tablature can show the notes of another.
+fn note_on_staff(score: &InterpretedScore, p: PagePoint) -> Option<(NoteRef, i8)> {
+    let shown = crate::follow::shown(score);
+    let at = shown_note_at(&shown, p)?;
+    let staffn = notes_of(&shown, at.sync).get(at.index)?.header.staffn;
+    Some((crate::follow::real(score, at), staffn))
+}
+
+fn shown_note_at(score: &InterpretedScore, p: PagePoint) -> Option<NoteRef> {
     let system = system_at(score, p)?;
     let mut context = system.context;
     let mut found = None;
@@ -793,11 +855,10 @@ pub fn note_at_point(score: &InterpretedScore, p: PagePoint) -> Option<NoteRef> 
         if matches!(obj.data, ObjData::Sync(_) | ObjData::GrSync(_)) {
             let notes = notes_of(score, cur);
             for (index, n) in notes.iter().enumerate().filter(|(_, n)| n.header.visible) {
-                let Some(ctx) = context.get(n.header.staffn) else {
+                let Some(mut r) = click_rect(score, (obj, n, notes), &context, p.page) else {
                     continue;
                 };
                 // OG makes noteheads a pixel wider on each side, to be easier to hit.
-                let mut r = click_rect(score, (obj, n, notes), ctx, p.page);
                 r.left -= 1.0;
                 r.right += 1.0;
                 if found.is_none() && r.contains(p) {
@@ -812,14 +873,14 @@ pub fn note_at_point(score: &InterpretedScore, p: PagePoint) -> Option<NoteRef> 
 
 /// The note a drag that starts at `p` moves, and its staff. Rests are left out.
 pub fn draggable(score: &InterpretedScore, p: PagePoint) -> Option<(NoteRef, i8)> {
-    let at = note_at_point(score, p)?;
+    let (at, staffn) = note_on_staff(score, p)?;
     let note = notes_of(score, at.sync).get(at.index)?;
-    (!note.rest).then_some((at, note.header.staffn))
+    (!note.rest).then_some((at, staffn))
 }
 
 /// The line or space at height `y` on a staff of the system at `p`.
 pub fn half_line_at(score: &InterpretedScore, p: PagePoint, staffn: i8, y: f32) -> Option<i16> {
-    pitch_level(&system_at(score, p)?, score, staffn, y)
+    note_level(&system_at(score, p)?, score, staffn, y)
 }
 
 /// The note a slur drawn from `p` starts at. OG looks a pixel lower, to make up for
@@ -987,7 +1048,7 @@ pub fn sign_at_point(score: &InterpretedScore, p: PagePoint) -> Option<SignRef> 
     };
     let first_system = s.system_num == 1;
     // As it is at the system, not at its end.
-    let mut context = ContextState::new(crate::draw::helpers::count_staves(score));
+    let mut context = ContextState::of(score);
     let mut inside = false;
     let mut started = false;
     for obj in score.walk() {
@@ -1260,12 +1321,45 @@ pub(super) fn mark_rects(
                     continue;
                 };
                 let space = ln_space(ctx);
-                let head = head_rect(obj, n, notes, ctx, page);
+                let Some(head) = click_rect(score, (obj, n, notes), context, page) else {
+                    continue;
+                };
+                let on_tab = context.tuning(n.header.staffn).is_some();
                 let above =
                     |m: &crate::obj_types::AModNr| m.ystdpit as f32 * space / 8.0 <= pt(n.yd);
                 for (index, m) in mods.iter().enumerate().filter(|(_, m)| m.visible) {
+                    // Tablature doesn't show those that OG has.
+                    if on_tab && m.mod_code < MOD_FALL {
+                        continue;
+                    }
+                    let note = NoteRef {
+                        sync: obj.index,
+                        index: i,
+                    };
+                    // Those that OG doesn't have are before the note, or after it.
+                    if crate::ornaments::is_beside_note(m.mod_code) {
+                        let size = crate::draw::draw_tab::music_size(context);
+                        let space = size / 4.0;
+                        let x =
+                            (m.xstd as f32 - crate::obj_types::XSTD_OFFSET as f32) * space / 8.0;
+                        let at = crate::draw::draw_ornament::At {
+                            left: head.left + x,
+                            right: head.right + x,
+                            y: (head.top + head.bottom) / 2.0,
+                            top: pt(ctx.staff_top) - space,
+                            space,
+                        };
+                        let mut drawing = CommandRenderer::new();
+                        crate::draw::draw_ornament::draw_ornament(m, &at, &mut drawing);
+                        if let Some(rect) = drawn_box(&drawing, size, page) {
+                            found.push((MarkRef::Modifier(note, index), n.header.staffn, rect));
+                        }
+                        continue;
+                    }
                     let tremolo = (24..=29).contains(&m.mod_code);
-                    let y = if tremolo {
+                    let y = if on_tab {
+                        pt(ctx.staff_top) - space / 2.0
+                    } else if tremolo {
                         let along = if n.ystem > n.yd { -1.0 } else { 1.0 };
                         pt(ctx.staff_top) + pt(n.ystem) + along * space
                     } else {
@@ -1281,15 +1375,15 @@ pub(super) fn mark_rects(
                     } else {
                         0.8
                     };
-                    let note = NoteRef {
-                        sync: obj.index,
-                        index: i,
+                    let (before, after) = match m.mod_code {
+                        MOD_WAVY => (0.2, wavy_length(m.data) - 1.0),
+                        _ => (0.2, 0.2),
                     };
                     let rect = PageRect {
                         page,
-                        left: head.left - 0.2 * space,
+                        left: head.left - before * space,
                         top: y - half * space,
-                        right: head.right + 0.2 * space,
+                        right: head.right + after * space,
                         bottom: y + half * space,
                     };
                     found.push((MarkRef::Modifier(note, index), n.header.staffn, rect));
@@ -1456,6 +1550,12 @@ fn text_rect(
         _ => return None,
     }
     let space = ln_space(context.get(1)?).max(1.0);
+    drawn_box(&drawing, 4.0 * space, page)
+}
+
+/// Around text, music symbols and lines. `size` is that of the music font.
+fn drawn_box(drawing: &CommandRenderer, size: f32, page: usize) -> Option<PageRect> {
+    let space = size / 4.0;
     let boxes = drawing.commands().iter().filter_map(|c| {
         Some(match c {
             RenderCommand::TextString { x, y, text, font } => {
@@ -1468,8 +1568,9 @@ fn text_rect(
                 glyph,
                 size_percent,
             } => {
-                let size = 4.0 * space * size_percent / 100.0;
-                let extent = crate::draw::draw_chord_frame::extent(*glyph);
+                let size = size * size_percent / 100.0;
+                let extent = crate::draw::draw_chord_frame::extent(*glyph)
+                    .or_else(|| crate::draw::draw_ornament::extent(*glyph));
                 let extent = extent.map(|e| e.map(|e| e * size));
                 let usual = [0.0, 1.5 * space, 1.5 * space, 0.5 * space];
                 let [left, up, right, down] = extent.unwrap_or(usual);
@@ -1522,7 +1623,7 @@ pub fn caret_rect(score: &InterpretedScore, before: Link, staffn: i8) -> Option<
             bottom: top + 1.5 * height,
         }
     };
-    let mut context = ContextState::new(crate::draw::helpers::count_staves(score));
+    let mut context = ContextState::of(score);
     let mut page = None;
     // Left edge of the last object, and whether the insertion point is behind us
     let mut last = 0.0;

@@ -194,7 +194,7 @@ fn lines_show_what_a_symbol_is_attached_to() {
     let (top, bottom) = line.staff.unwrap();
     assert!(top < n[1].y && n[1].y < bottom);
     assert!(line.top <= n[1].y && n[1].y <= line.bottom);
-    let ends = e.attached_with(ToolKind::Slur, n[0], n[2]);
+    let ends = e.attached_with(ToolKind::Slur(None), n[0], n[2]);
     assert!(near(&ends[0], n[0]) && near(&ends[1], n[2]), "{ends:?}");
     // A new note goes with one that is there, or with nothing.
     let quarter = ToolKind::Note(4);

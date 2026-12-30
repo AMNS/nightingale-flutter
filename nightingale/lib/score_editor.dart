@@ -258,6 +258,7 @@ class ScoreEditorState extends State<ScoreEditor>
     canBeam: false,
     hasBeamed: false,
     hasTupled: false,
+    takesFrets: false,
     hasOctaveSigns: false,
     canUndo: false,
     canRedo: false,
@@ -605,7 +606,13 @@ class ScoreEditorState extends State<ScoreEditor>
     List<String>? answers;
     while (true) {
       if (!mounted) return;
-      answers = await askForm(context, form, before: answers);
+      answers = await askForm(
+        context,
+        form,
+        before: answers,
+        changed: (answers, changed) =>
+            editorChangedForm(code: code, answers: answers, changed: changed),
+      );
       if (answers == null) break;
       final given = answers;
       var refused = false;
@@ -1410,6 +1417,16 @@ class ScoreEditorState extends State<ScoreEditor>
       _act(editorRedo);
       return KeyEventResult.handled;
     }
+    // With the Option key they move notes of tablature to the next string.
+    final string = switch (key) {
+      LogicalKeyboardKey.arrowUp when keyboard.isAltPressed => Command.higherString,
+      LogicalKeyboardKey.arrowDown when keyboard.isAltPressed => Command.lowerString,
+      _ => null,
+    };
+    if (string != null && _state.commands.contains(string)) {
+      unawaited(_command(string));
+      return KeyEventResult.handled;
+    }
     if (key == LogicalKeyboardKey.backspace || key == LogicalKeyboardKey.delete) {
       // In the Master Page, it is for the selected part.
       if (_state.mode == 1) {
@@ -1427,11 +1444,30 @@ class ScoreEditorState extends State<ScoreEditor>
     }
     final character = _typed(event);
     if (character == null || character.isEmpty) return KeyEventResult.ignored;
+    if (_state.takesFrets && character.length == 1) {
+      final digit = int.tryParse(character);
+      if (digit != null) {
+        _typeFret(digit);
+        return KeyEventResult.handled;
+      }
+    }
     final code = toolCodeForKey(character: character);
     final ready = _tools.any((t) => t.code == code && t.ready);
     if (!ready) return KeyEventResult.ignored;
     _pickTool(code);
     return KeyEventResult.handled;
+  }
+
+  /// When the last digit of a fret was typed
+  DateTime? _digitAt;
+
+  /// Two digits soon after each other are one fret.
+  void _typeFret(int digit) {
+    final now = DateTime.now();
+    final last = _digitAt;
+    final soon = last != null && now.difference(last).inMilliseconds < 1000;
+    _digitAt = now;
+    unawaited(_askThen((_) => editorTypeFret(digit: digit, soon: soon)));
   }
 
   // ── Flow In Text ──────────────────────────────────────────
@@ -1561,7 +1597,7 @@ class ScoreEditorState extends State<ScoreEditor>
       }
     }
     final drag = _Drag(page, at, option && _tool == arrowTool && _state.mode == 0 ? dragTool : _tool);
-    if (drag.tool == slurTool) {
+    if (slurTools.contains(drag.tool)) {
       drag.curvesUp = editorSlurCurvesUp(page: page, x: at.dx, y: at.dy);
     }
     setState(() {
@@ -1720,7 +1756,7 @@ class ScoreEditorState extends State<ScoreEditor>
             dy: (at.dy - drag.pitchY) * widget.zoom,
           )
         : null;
-    if (drag.tool == slurTool || drag.tool == arrowTool) {
+    if (slurTools.contains(drag.tool) || drag.tool == arrowTool) {
       drag.pitchY = at.dy;
     } else if (accidental != null) {
       drag.accidental = accidental;

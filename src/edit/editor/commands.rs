@@ -4,6 +4,7 @@ use super::drag::code::OPEN_SYMBOL;
 use super::format::code as format;
 use super::master::code as master;
 use super::preferences::code as preferences;
+use super::tab::code as tab;
 use super::take::code as take;
 use super::windows::{self, Window};
 use super::{truncated_note, Caret, Done, EditError, Editor, PasteProblem};
@@ -19,6 +20,7 @@ use crate::edit::{marks, ottavas, place, slurs, spans, MarkRef, NoteRef};
 use crate::midi::performance;
 use crate::ngl::interpret::{InterpretedScore, ObjData};
 use crate::obj_types::{GraphicType, PartInfo};
+use crate::ornaments::is_ours;
 use crate::time_stamps::measure_of;
 use crate::ui::move_meas_sys::{move_meas_sys_state, MoveFacts, MoveMeasSysState};
 use std::collections::BTreeMap;
@@ -220,7 +222,7 @@ impl Editor {
             ),
         ];
         let is_score = self.window().is_none();
-        let all = all.into_iter();
+        let all = all.into_iter().chain(self.tab_commands());
         all.filter(|c| c.1 && (is_score || !windows::is_for_scores(c.0)))
             .map(|c| c.0)
             .collect()
@@ -240,6 +242,9 @@ impl Editor {
             take::MERGE_TRANSCRIBE => Some(self.transcribe_form()),
             take::METRONOME => Some(self.metronome_form()),
             OPEN_SYMBOL => self.symbol_form(),
+            tab::MAKE | tab::ADD | tab::TUNING => Some(self.tab_form(code)),
+            tab::FRET => self.fret_form(),
+            tab::PEDALS => self.pedals_form(),
             code::PATCH => Some(self.patch_form()),
             preferences::MODIFIERS => Some(self.modifiers_form()),
             code::DOUBLE => self.double_form(),
@@ -281,6 +286,18 @@ impl Editor {
         }
     }
 
+    /// The form of a command after the answer at `changed` has become another one, if others
+    /// depend on it. The answers are those of the form as it was.
+    pub fn changed_form(&self, code: i32, answers: &[String], changed: usize) -> Option<Form> {
+        match code {
+            tab::MAKE | tab::ADD | tab::TUNING => {
+                Some(self.changed_tab_form(code, Answers::new(answers), changed))
+            }
+            OPEN_SYMBOL => self.changed_symbol_form(Answers::new(answers), changed),
+            _ => None,
+        }
+    }
+
     /// Do a menu command with the answers to its form.
     pub fn submit(&mut self, code: i32, answers: &[String]) -> Result<Done, PasteProblem> {
         self.doing_command(code);
@@ -298,6 +315,9 @@ impl Editor {
             take::MERGE_TRANSCRIBE => self.merge_take(asked),
             take::METRONOME => self.set_metronome(asked),
             OPEN_SYMBOL => self.set_symbol(asked),
+            tab::MAKE | tab::ADD | tab::TUNING => self.set_tab(code, asked),
+            tab::FRET => self.set_fret(asked),
+            tab::PEDALS => self.set_pedals(asked),
             code::PATCH => self.set_patch(asked.number()),
             preferences::MODIFIERS => self.set_modifiers(asked),
             code::ADD_SYSTEM => self.add_system(Some(match asked.choice() {
@@ -384,6 +404,7 @@ impl Editor {
                 Ok(Done::default())
             }
             code::CLARIFY_RHYTHM => self.clarify_rhythm(),
+            tab::HIGHER | tab::LOWER => self.move_strings(code == tab::HIGHER),
             code::TRANSPOSE_KEY => Err(PasteProblem::Alert(
                 "To use Transpose Key, select initial clefs, key signatures, and/or time \
                  signatures in the first system (and nothing else). Every staff that has any of \
@@ -408,6 +429,8 @@ impl Editor {
                 self.check_range();
                 Ok(Done::default())
             }
+            tab::UNMAKE => self.unmake_tab(),
+            tab::UNLINK => self.unlink_tab(),
             code::REMOVE_MODIFIERS => self.remove_modifiers(),
             code::FLIP_DIRECTION => self.flip_direction(),
             code::TRANSPOSED_SCORE => self.toggle_transposed(),
@@ -647,10 +670,35 @@ impl Editor {
         if notes.is_empty() {
             return Ok(Done::default());
         }
+        if is_ours(code) {
+            return self.toggle_ornament(notes, code);
+        }
         self.change_selected(|score| {
             for at in notes {
                 marks::add_modifier(score, at, code, None)?;
             }
+            Ok(String::new())
+        })
+    }
+
+    fn toggle_ornament(&mut self, notes: Vec<NoteRef>, code: u8) -> Result<Done, PasteProblem> {
+        self.change_selected(|score| {
+            marks::toggle(score, &notes, code, None)?;
+            Ok(String::new())
+        })
+    }
+
+    /// Have the selected notes be muted, or not any more if they all are.
+    pub fn mute_notes(&mut self) -> Result<Done, PasteProblem> {
+        self.doing("Mute");
+        let score = self.score();
+        let mut notes = self.selected_notes();
+        notes.retain(|at| crate::edit::note_at(score, *at).is_ok_and(|n| !n.rest));
+        if notes.is_empty() {
+            return Ok(Done::default());
+        }
+        self.change_selected(|score| {
+            marks::toggle_muted(score, &notes)?;
             Ok(String::new())
         })
     }
@@ -1185,6 +1233,8 @@ mod tests {
                 code::FILL_EMPTY,
                 code::PART_MIDI,
                 code::TRANSPOSE_KEY,
+                tab::MAKE,
+                tab::ADD,
             ];
             whole.contains(&c) || matches!(c / 100, 7 | 8)
         };

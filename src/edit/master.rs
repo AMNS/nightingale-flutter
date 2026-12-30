@@ -30,7 +30,7 @@ const BASS_CLEF: i8 = 10;
 const SINGLE: u8 = 6;
 const GROUP: u8 = ConnLevel::GroupLevel as u8;
 const PART: u8 = ConnLevel::PartLevel as u8;
-const BRACKET: u8 = ConnectType::ConnectBracket as u8;
+pub(super) const BRACKET: u8 = ConnectType::ConnectBracket as u8;
 const CURLY: u8 = ConnectType::ConnectCurly as u8;
 
 fn d2pt(d: i32) -> i32 {
@@ -479,11 +479,19 @@ impl Master {
 
     /// `GroupIsSel`
     pub fn has_group(&self) -> bool {
+        !self.groups().is_empty()
+    }
+
+    /// The first and last staves of the groups that have anything selected
+    pub(super) fn groups(&self) -> Vec<(i8, i8)> {
         let Some((first, last)) = self.selection() else {
-            return false;
+            return Vec::new();
         };
-        let mut all = self.score.connects.values().flatten();
-        all.any(|c| c.conn_level == GROUP && c.staff_above <= last && c.staff_below >= first)
+        // All systems have the same.
+        let all = self.score.connects.values().next().into_iter().flatten();
+        all.filter(|c| c.conn_level == GROUP && c.staff_above <= last && c.staff_below >= first)
+            .map(|c| (c.staff_above, c.staff_below))
+            .collect()
     }
 
     /// `DoGroupParts`
@@ -817,6 +825,52 @@ impl Master {
         }
         self.changed = true;
         self.vertical = true;
+    }
+
+    /// Move a staff and those below it down by the height of one, or let the system be that much
+    /// higher if there is no such staff.
+    pub(super) fn make_room(&mut self, staffn: i8) {
+        let more = self.staff_height();
+        for top in self.tops.iter_mut().skip(staffn as usize - 1) {
+            *top += more;
+        }
+        self.height += more;
+        self.moved();
+    }
+
+    /// Give a staff the lines of tablature, which are further apart than others to have room for
+    /// numerals. What is below it moves out of the way.
+    pub(super) fn set_tab_lines(&mut self, staffn: i8, lines: i8) {
+        let height = self.staff_height() * 3 / 8 * (lines as i32 - 1);
+        let grows = height - self.height_of(staffn);
+        for s in self.score.staffs.values_mut().flatten() {
+            if s.staffn == staffn {
+                (s.staff_lines, s.show_lines, s.show_ledgers) = (lines, ALL_LINES, 0);
+                s.staff_height = height as Ddist;
+            }
+        }
+        for top in self.tops.iter_mut().skip(staffn as usize) {
+            *top += grows;
+        }
+        self.height += grows;
+        self.moved();
+    }
+
+    /// Undo `set_tab_lines`.
+    pub(super) fn set_notation_lines(&mut self, staffn: i8) {
+        let height = self.staff_height();
+        let grows = height - self.height_of(staffn);
+        for s in self.score.staffs.values_mut().flatten() {
+            if s.staffn == staffn {
+                (s.staff_lines, s.show_lines, s.show_ledgers) = (5, ALL_LINES, 1);
+                s.staff_height = height as Ddist;
+            }
+        }
+        for top in self.tops.iter_mut().skip(staffn as usize) {
+            *top += grows;
+        }
+        self.height += grows;
+        self.moved();
     }
 
     /// `config.titleMargin`

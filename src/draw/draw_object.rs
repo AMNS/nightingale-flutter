@@ -16,6 +16,7 @@ use crate::render::types::{ddist_to_render, BarLineType, MusicGlyph, Point, Text
 use crate::render::MusicRenderer;
 
 use super::draw_chord_frame::draw_chord_frame;
+use super::draw_tab::{draw_tab_clef, music_size};
 use super::draw_utils::{clef_glyph, clef_halfline_position, get_ks_y_offset};
 use super::helpers::{d2r_sum, d2r_sum3, lnspace_for_staff, TieEndpoint};
 
@@ -194,7 +195,10 @@ pub fn draw_staff(
                 // Reference: DrawUtils.cp:2619
                 // staffHeight in DDIST → points = staffHeight / 16.
                 // SMuFL font size = staff height in points (4 staff spaces).
-                let music_pt_size = ddist_to_render(staff_ctx.staff_height);
+                let music_pt_size = match ctx.tuning(astaff.staffn) {
+                    Some(_) => music_size(ctx),
+                    None => ddist_to_render(staff_ctx.staff_height),
+                };
                 if music_pt_size > 0.0 {
                     renderer.set_music_size(music_pt_size);
                 }
@@ -787,6 +791,11 @@ pub fn draw_clef(
                     };
                     let clef_x = d2r_sum3(base_x, obj.header.xd, aclef.xd);
 
+                    if ctx.tuning(aclef.header.staffn).is_some() {
+                        draw_tab_clef(clef_x, clef_ctx, music_size(ctx), renderer);
+                        continue;
+                    }
+
                     // Y position: staff_top + half-line offset
                     let halfline = clef_halfline_position(clef_type);
                     let lnspace = lnspace_for_staff(clef_ctx.staff_height, clef_ctx.staff_lines);
@@ -829,7 +838,10 @@ pub fn draw_keysig(
     if let Some(akeysig_list) = score.keysigs.get(&obj.header.first_sub_obj) {
         for akeysig in akeysig_list {
             if let Some(ks_ctx) = ctx.get(akeysig.header.staffn) {
-                if !ks_ctx.visible || !akeysig.header.visible {
+                if !ks_ctx.visible
+                    || !akeysig.header.visible
+                    || ctx.tuning(akeysig.header.staffn).is_some()
+                {
                     continue;
                 }
 
@@ -931,8 +943,14 @@ pub fn draw_timesig(
                     let base_x = d2r_sum3(origin_x, obj.header.xd, atimesig.xd);
 
                     // Line spacing
-                    let lnspace =
+                    let mut lnspace =
                         lnspace_for_staff(timesig_ctx.staff_height, timesig_ctx.staff_lines);
+                    let mut top = ddist_to_render(timesig_ctx.staff_top);
+                    if ctx.tuning(atimesig.header.staffn).is_some() {
+                        // In the middle, and as large as on other staves
+                        lnspace = music_size(ctx) / 4.0;
+                        top += ddist_to_render(timesig_ctx.staff_height) / 2.0 - 2.0 * lnspace;
+                    }
 
                     // Check for common time (C) or cut time (₵) — single glyph centered
                     // on staff. Port of DrawObject.cp:1074 + DrawUtils.cp FillTimeSig().
@@ -946,15 +964,13 @@ pub fn draw_timesig(
                         } else {
                             0xE08B_u32
                         };
-                        let center_y =
-                            ddist_to_render(timesig_ctx.staff_top) + (4.0 * lnspace / 2.0);
+                        let center_y = top + (4.0 * lnspace / 2.0);
                         renderer.music_char(base_x, center_y, MusicGlyph::smufl(glyph), 100.0);
                     } else {
                         // N_OVER_D (or other numeric types): draw numerator/denominator digits.
                         // Y positions: numerator at half-line 2, denominator at half-line 6
-                        let num_y = ddist_to_render(timesig_ctx.staff_top) + (2.0 * lnspace / 2.0);
-                        let denom_y =
-                            ddist_to_render(timesig_ctx.staff_top) + (6.0 * lnspace / 2.0);
+                        let num_y = top + (2.0 * lnspace / 2.0);
+                        let denom_y = top + (6.0 * lnspace / 2.0);
 
                         // Each in the middle of the width of the wider one
                         let num = numerals(atimesig.numerator as u32, false);
@@ -1000,9 +1016,53 @@ pub fn draw_slur(
     ctx: &ContextState,
     renderer: &mut dyn MusicRenderer,
 ) {
-    for (_, [p0, c1, c2, p3], dashed) in slur_curves(score, obj, ctx) {
+    let subs = score.slurs.get(&obj.header.first_sub_obj);
+    for (index, [p0, c1, c2, p3], dashed) in slur_curves(score, obj, ctx) {
         renderer.slur(p0, c1, c2, p3, dashed);
+        let letter = subs.and_then(|s| crate::edit::slurs::letter_of(s.get(index)?));
+        if let (Some(letter), crate::ngl::interpret::ObjData::Slur(slur)) = (letter, &obj.data) {
+            draw_slur_letter(
+                letter,
+                [p0, c1, c2, p3],
+                slur.ext_header.staffn,
+                ctx,
+                renderer,
+            );
+        }
     }
+}
+
+/// `H` or `P` at the middle of a slur, on its outer side
+fn draw_slur_letter(
+    letter: u8,
+    [p0, c1, c2, p3]: [Point; 4],
+    staffn: i8,
+    ctx: &ContextState,
+    renderer: &mut dyn MusicRenderer,
+) {
+    let Some(staff) = ctx.get(staffn) else {
+        return;
+    };
+    let lines = (staff.staff_lines as f32 - 1.0).max(1.0);
+    let space = ddist_to_render(staff.staff_height) / lines;
+    let space = match ctx.tuning(staffn) {
+        Some(_) => space / super::draw_tab::LINES_APART,
+        None => space,
+    };
+    /// How high capitals are, for the size of the font
+    const CAPITAL: f32 = 0.72;
+    let font = TextFont::new("Helvetica", 1.6 * space);
+    let text = (letter as char).to_string();
+    // The curve at its middle
+    let middle = |a: f32, b: f32, c: f32, d: f32| (a + 3.0 * b + 3.0 * c + d) / 8.0;
+    let x = middle(p0.x, c1.x, c2.x, p3.x) - text_width(&text, &font) / 2.0;
+    let y = middle(p0.y, c1.y, c2.y, p3.y);
+    let is_above = y <= (p0.y + p3.y) / 2.0;
+    let baseline = match is_above {
+        true => y - 0.4 * space,
+        false => y + 0.4 * space + CAPITAL * font.size,
+    };
+    renderer.text_string(x, baseline, &text, &font);
 }
 
 /// The curves of a slur or a set of ties: which of its subobjects each is, its points on the
@@ -1097,6 +1157,47 @@ pub fn slur_curves(
                 // As far as the end of the staff
                 None => system_right - 64,
             };
+            // On tablature, slurs go over the frets, however they were shaped for notation.
+            // Ties are parentheses there.
+            if let Some(tuning) = ctx.tuning(staffn) {
+                if slur.tie {
+                    continue;
+                }
+                let line =
+                    staff_ctx.staff_height as i32 / (staff_ctx.staff_lines as i32 - 1).max(1);
+                let fret_y = |sync, n: Option<&crate::obj_types::ANote>| {
+                    let n = n?;
+                    let notes = score.get_notes(score.get(sync)?.header.first_sub_obj);
+                    let same = |m: &&crate::obj_types::ANote| {
+                        (m.header.staffn, m.voice, m.note_num) == (staffn, n.voice, n.note_num)
+                    };
+                    let string = tuning.string_of(score, notes.iter().find(same)?, &notes);
+                    let row = tuning.row(string) as i32;
+                    Some(staff_ctx.staff_top as i32 + row * line - line / 2)
+                };
+                let a = fret_y(slur.first_sync_l, first.as_ref());
+                let b = fret_y(slur.last_sync_l, last.as_ref());
+                let (Some(y0), Some(y3)) = (a.or(b), b.or(a)) else {
+                    continue;
+                };
+                // Middles of frets
+                let x0 = x_first + line * 3 / 8;
+                let x3 = x_last + line * 3 / 8;
+                let (c0, c1) =
+                    crate::edit::slurs::control_points(x3 - x0, y3 - y0, line, false, true, 0);
+                let point = |x: i32, y: i32| Point {
+                    x: ddist_wide_to_render(x),
+                    y: ddist_wide_to_render(y),
+                };
+                let curve = [
+                    point(x0, y0),
+                    point(x0 + c0.h as i32, y0 + c0.v as i32),
+                    point(x3 + c1.h as i32, y3 + c1.v as i32),
+                    point(x3, y3),
+                ];
+                curves.push((index, curve, aslur.dashed));
+                continue;
+            }
             let mut y_first = y(&first_ctx, first.as_ref().unwrap_or(any));
             let mut y_last = y(&last_ctx, last.as_ref().unwrap_or(any));
             // To or from a rest, it is horizontal.
@@ -2134,6 +2235,13 @@ pub fn draw_graphic(
     let mut font = resolve_graphic_font(gfx, score, &gtype, line_space);
     font.italic |= gtype == GraphicType::GrMidiPan;
 
+    // The frets show what pedals do.
+    let is_hold =
+        || crate::tablature::moves_of(score, obj).is_some_and(|m| ctx.tuning(m.1).is_some());
+    let is_followed = || crate::follow::is_followed(score, obj);
+    if crate::tablature::tuning_of(score, obj).is_some() || is_hold() || is_followed() {
+        return;
+    }
     // One of OG's own is a character of its font, which is all there is to show without that.
     if let (GraphicType::GrChordFrame, Ok(frame)) = (&gtype, ChordFrame::parse(text)) {
         let percent = 100.0 * font.size / (4.0 * line_space as f32 / 16.0);

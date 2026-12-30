@@ -189,7 +189,7 @@ fn palette() {
     tools::set_palette_place(40, -5).unwrap();
     assert_eq!(
         (tools::palette_size(), tools::palette_place()),
-        ((3, 12), (40, -5))
+        ((3, tools::DOWN), (40, -5))
     );
     tools::set_palette_size(0, 0).unwrap();
     assert_eq!(tools::palette_size(), (1, 1));

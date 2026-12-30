@@ -26,11 +26,7 @@ fn click(at: PagePoint) -> MouseDrag {
 }
 
 fn middle(r: &PageRect) -> PagePoint {
-    PagePoint {
-        page: r.page,
-        x: (r.left + r.right) / 2.0,
-        y: (r.top + r.bottom) / 2.0,
-    }
+    r.middle()
 }
 
 fn notes(e: &Editor) -> Vec<PagePoint> {

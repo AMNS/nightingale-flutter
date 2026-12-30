@@ -5,9 +5,8 @@
 //! rests and time stamps, and respace the measure. OG does not limit how much a
 //! measure holds, and neither does this.
 //!
-//! Not handled yet: beams across staves or systems, new durations for notes in
-//! tuplets, and slurs across staves. Those edits are refused, leaving the score as
-//! it was. Undo keeps a snapshot of the whole score before each change.
+//! Not handled yet: other durations for notes in tuplets. Those edits are refused,
+//! leaving the score as it was. Undo keeps a snapshot of the whole score before each change.
 
 pub mod attached;
 pub mod barlines;
@@ -43,6 +42,7 @@ pub mod slurs;
 pub mod spans;
 mod staves;
 pub mod systems;
+pub mod tab;
 pub mod texts;
 pub mod transpose_key;
 pub mod tuplets;
@@ -121,10 +121,12 @@ pub enum EditOp {
         l_dur: i8,
         ndots: u8,
     },
-    /// Tie or slur a note to the sync `to`, or to the next in its voice.
+    /// Tie or slur a note to the sync `to`, or to the next in its voice. With a letter it is a
+    /// slur: see `slurs::letter_slur`.
     AddSlur {
         note: NoteRef,
         to: Option<Link>,
+        letter: Option<u8>,
     },
     /// Enter a clef on a staff.
     InsertClef {
@@ -246,6 +248,12 @@ pub enum EditOp {
 /// Why an edit could not be applied. The score is left unchanged.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum EditError {
+    /// Notes can't be put on tablature that shows those of another staff.
+    Follows,
+    /// On tablature, a string doesn't have that note or fret.
+    NoFret,
+    /// There is another note of the chord on that string.
+    StringTaken,
     /// The link is not a Sync object.
     NotASync(Link),
     /// The sync has no note at that index.
@@ -380,6 +388,9 @@ impl EditSession {
     ) -> Result<T, EditError> {
         let mut score = self.score.clone();
         let result = change(&mut score)?;
+        if crate::follow::has_strays(&score) {
+            return Err(EditError::Follows);
+        }
         // The raw heap bytes from the file no longer match the objects. Without
         // them the writer rebuilds the heaps.
         score.heaps_raw = None;
@@ -436,10 +447,15 @@ fn apply_to(score: &mut InterpretedScore, op: EditOp) -> Result<Option<NoteRef>,
         EditOp::SetNoteDuration { note, l_dur, ndots } => {
             set_note_duration(score, note, l_dur, ndots).map(|_| Some(note))
         }
-        EditOp::AddSlur { note, to } => {
+        EditOp::AddSlur { note, to, letter } => {
             let voice = note_at(score, note)?.voice;
             let to = to.or_else(|| slurs::next_in_voice(score, note.sync, voice));
-            slurs::add_slur(score, note, to.ok_or(EditError::NoSlurEnd)?).map(|_| Some(note))
+            let to = to.ok_or(EditError::NoSlurEnd)?;
+            match letter {
+                Some(letter) => slurs::letter_slur(score, note, to, letter)?,
+                None => slurs::add_slur(score, note, to)?,
+            }
+            Ok(Some(note))
         }
         EditOp::RemoveNote { note } => remove_note(score, note).map(|_| None),
         EditOp::InsertDynamic {
@@ -764,7 +780,7 @@ fn beam_of(score: &InterpretedScore, at: NoteRef, note: &ANote) -> Option<Link> 
 
 /// `InsertNode`: put a new object before `before`, with `n_entries` subobjects
 /// under `key`.
-fn insert_object(
+pub(crate) fn insert_object(
     score: &mut InterpretedScore,
     before: Link,
     obj_type: u8,
@@ -1066,6 +1082,8 @@ fn repeat_at(score: &InterpretedScore, link: Link) -> Option<Link> {
 }
 
 #[cfg(test)]
+mod tab_tests;
+#[cfg(test)]
 mod tests;
 
 #[cfg(test)]
@@ -1084,6 +1102,8 @@ mod cross_beam_tests;
 mod drag_tests;
 #[cfg(test)]
 mod durations_tests;
+#[cfg(test)]
+mod follow_tests;
 #[cfg(test)]
 mod mark_tests;
 #[cfg(test)]

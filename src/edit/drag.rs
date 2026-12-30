@@ -77,24 +77,13 @@ fn is_line(score: &InterpretedScore, link: Link) -> bool {
         Some(ObjData::Graphic(g)) if g.graphic_type == GraphicType::GrDraw as i8)
 }
 
-fn context_for(score: &InterpretedScore, link: Link) -> ContextState {
-    let count = crate::draw::helpers::count_staves(score);
-    let mut context = ContextState::new(count);
-    for staffn in 1..=count as i8 {
-        if let Some(ctx) = context.get_mut(staffn) {
-            *ctx = get_context_at(score, link, staffn);
-        }
-    }
-    context
-}
-
 fn space_of(ctx: &Context) -> f32 {
     ctx.staff_height as f32 / 16.0 / (ctx.staff_lines as f32 - 1.0).max(1.0)
 }
 
 /// Around everything that is drawn for a tuplet or octave sign
 fn drawn_rect(score: &InterpretedScore, obj: &InterpretedObject, page: usize) -> Option<PageRect> {
-    let context = context_for(score, obj.index);
+    let context = ContextState::at(score, obj.index);
     let mut drawing = CommandRenderer::new();
     match obj.data {
         ObjData::Tuplet(_) => {
@@ -276,7 +265,7 @@ pub fn handles(score: &InterpretedScore, thing: Thing) -> Vec<(Grip, PagePoint)>
             let Some(obj) = score.get(link) else {
                 return Vec::new();
             };
-            let context = context_for(score, link);
+            let context = ContextState::at(score, link);
             let curves = crate::draw::draw_object::slur_curves(score, obj, &context);
             let Some((_, points, _)) = curves.into_iter().find(|c| c.0 == index) else {
                 return Vec::new();
@@ -314,7 +303,7 @@ pub fn handles(score: &InterpretedScore, thing: Thing) -> Vec<(Grip, PagePoint)>
             let Some(obj) = score.get(link) else {
                 return Vec::new();
             };
-            let context = context_for(score, link);
+            let context = ContextState::at(score, link);
             let mut drawing = CommandRenderer::new();
             crate::draw::draw_object::draw_graphic(score, obj, &context, &mut drawing);
             let ends = drawing.commands().iter().find_map(|c| match c {
@@ -837,13 +826,22 @@ fn move_modifier(
     };
     let ctx = get_context_at(score, at.sync, n.header.staffn);
     // STDIST: eighths of a space
-    let eighths = |d: Ddist| (d as f32 / 16.0 / space_of(&ctx) * 8.0).round() as i32;
+    // On tablature they are as large as on other staves, though its lines are farther apart.
+    let on_tab = crate::tablature::is_tab(score, n.header.staffn);
+    let state = on_tab.then(|| crate::context::ContextState::at(score, at.sync));
+    let space = state.map_or(space_of(&ctx), |s| {
+        crate::draw::draw_tab::music_size(&s) / 4.0
+    });
+    let eighths = |d: Ddist| (d as f32 / 16.0 / space.max(1.0) * 8.0).round() as i32;
     let (x, y) = (eighths(dx), eighths(dy));
     let key = n.first_mod;
     let mods = score.modnrs.get_mut(&key);
     if let Some(m) = mods.and_then(|m| m.get_mut(which)) {
         m.xstd = (m.xstd as i32 + x).clamp(0, 31) as u8;
-        m.ystdpit = (m.ystdpit as i32 + y).clamp(-128, 127) as _;
+        // Those beside notes are always as high as the note.
+        if !crate::ornaments::is_beside_note(m.mod_code) {
+            m.ystdpit = (m.ystdpit as i32 + y).clamp(-128, 127) as _;
+        }
     }
 }
 

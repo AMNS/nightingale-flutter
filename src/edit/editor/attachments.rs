@@ -93,7 +93,7 @@ impl Editor {
                     found.push((p.sync, p.staffn));
                 }
             }
-            ToolKind::Modifier(_) | ToolKind::Tremolo | ToolKind::Arpeggio(_) => {
+            ToolKind::Modifier(_) | ToolKind::Muted | ToolKind::Tremolo | ToolKind::Arpeggio(_) => {
                 if let Some((note, staffn)) = place::modifiable(score, down) {
                     found.push((note.sync, staffn));
                 }
@@ -117,7 +117,7 @@ impl Editor {
                     found.extend(note.and_then(|n| self.of_note(n)));
                 }
             }
-            ToolKind::Slur => {
+            ToolKind::Slur(_) => {
                 let from = place::slur_start(score, down).and_then(|n| self.of_note(n));
                 found.extend(from);
                 let to = from.and_then(|_| place::slur_end(score, up));

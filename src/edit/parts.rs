@@ -47,6 +47,12 @@ pub fn extract(
     let (first, last) = (info.first_staff, info.last_staff);
     let staves = last - first + 1;
     score.heaps_raw = None;
+    // Tablature takes the notes along that it shows of a staff in another part.
+    for (from, to) in crate::follow::followers(score) {
+        if (first..=last).contains(&to) && from < first {
+            crate::follow::separate(score, to);
+        }
+    }
 
     let down = first - 1;
     drop_staves(score, |s| (first..=last).contains(&s), |s| s - down, true);

@@ -215,7 +215,7 @@ New:
 - [ ] MIDI Modifier Effects that change the notes, not only how they are played (#106)
 
 ### Priority 2: MusicXML
-**Status**: Done, but for trying it with Sibelius and Dorico
+**Status**: Done
 - [x] Export MusicXML File (`src/musicxml/export.rs`): everything but changes of patch
       and pan. All the test scores are valid by the DTD, sound the same, and open in a third program
 - [x] Open MusicXML File (`src/musicxml/import.rs`), compressed or not: the music goes through a
@@ -231,7 +231,7 @@ New:
 - [x] Staves of one line, for percussion: the line is E4 in the file, but the middle one of five here
 - [x] All our exports, and those of the two scores above, are valid by the schema of MusicXML 4.1.
       What the two lose through us: ties to nothing, wavy lines, and slurs from grace notes
-- [ ] Our files in Sibelius and Dorico themselves
+- [x] Our files open in Sibelius and Dorico themselves, and look fine (Geoff tried)
 
 ### Later: other ways to enter music
 A plan, with what trials outside of this repository showed (December 2026). All of them come in by doors
@@ -261,18 +261,79 @@ steps are the cheapest, and the most use while composing.
          they stay programs of their own. OG's own PDFs and ours can test it, since the notes are known
 
 ### Notation we don't do yet (roughly by priority; open meter is already the default)
-- [ ] Tablature (TAB staves), with guitar tab and harmonic notation. OG has no tablature, so this is
-      new work
+- [ ] Tablature, which OG doesn't have (`src/tablature.rs`). Notes are as on other staves, with a string
+      in bits that OG doesn't use, and the tuning is a text like a chord frame's, so OG can still open
+      the files (from its source: not tried)
+   - [x] Tunings of any number of strings, a capo, strings for chords, and drawing: clef, frets, room
+         between the lines. `make_tab` (`src/edit/tab.rs`) turns a staff into one
+   - [x] The Tab menu, after those of OG (`src/edit/editor/tab.rs`): make a staff tablature or
+         notation, add tablature below a staff, which follows it, separate the two, fret, string and
+         pedals. Note tools enter notes on the string clicked on, dragging moves them
+         to another, and digits typed are the fret of what is selected
+   - [x] Tablature that follows notation (`src/follow.rs`): its staff has no notes of its own. Those of
+         the staff above are shown there to draw, click and export, so every change shows at once. A
+         hidden text on that staff says `TABLATURE BELOW`, and the tuning says `follows`. The two
+         have a square bracket and barlines through both (OG's Group Parts), unless they are in a
+         group already. Unlink Tablature gives it notes of its own, which are silent, and takes the
+         bracket away
+   - [x] MusicXML: the clef, tuning, capo, strings, frets and stems. MuseScore 3 shows the example
+         `rhythm` as we do; not tried in others
+   - [x] Pedals and levers held down (Pedals and Levers in the Tab menu): another tuning for a while,
+         from a sync until each moves again. A hidden text says so there, `A down, E up`, and frets
+         have the letters of those that alter their string. Notes keep their pitches. One note can
+         also have pedals of its own
+   - [ ] Pedals in MusicXML, which has nothing for them, so that frets of steel guitars come out
+         wrong in other programs
+   - [x] Rhythm, from the durations of the notes: stems, flags, beams, dots, rests, tuplets, and
+         frets in parentheses for ties. The tuning says if it is below or above; if the staff has two
+         voices, each has a side. `tests/tab_examples` has scores to open
+   - [x] Pedals and levers of steel guitars (`A=5+2,10+2` in the tuning), and strings after the 15th,
+         are in modifiers with new codes. OG says these are illegal when it draws them
+   - [x] Slurs, over the frets, on linked tablature too
+   - [ ] Octave signs and beams to other staves: left out for now (#147)
+   - [x] Hammer-ons and pull-offs: slurs with a letter, `H` or `P`, on notation and tablature. It is in
+         `reserved` of OG's slurs (`src/edit/slurs.rs`), which is always 0 in OG. Their tools are its
+         slur tool with a letter
+   - [x] Harmonics (`<12>`) are OG's circle on notation, and muted notes have its x-shaped
+         head on both, so that each staff shows what is usual there, and both come back from MusicXML
+   - [x] Slides: OG's line from note to note, which is attached to both. Linked tablature shows
+         them from fret to fret, and so do those entered on tablature. Those into a note and out of
+         one are scoops, plops, falls and doits
+   - [x] Notes and rests entered on linked tablature go on the staff that it follows. The arrow keys
+         with Option move notes to the next string, and in another tuning notes can keep their frets
+   - [x] Slides in MusicXML: OG's lines are `slide` if they go from note to note, and `bracket` if not
+   - [ ] OG's own marks
+   - [x] Lutes: letters for frets (`letters` in the tuning), the highest course on top as in French
+         tablature: `a` is open, skipping j, v and w. Courses after the 6th have no lines: they are
+         below the staff as `a`, `/a`, `//a`, `///a`, 4, 5… Renaissance lute, Baroque lute (13
+         courses) and theorbo (14) are in the menu. MusicXML has `show-frets="letters"`, and there
+         the staff has as many lines as courses, since each needs one for its tuning. Not yet:
+         signs for rhythm only where it changes
+   - [x] The dialog for tunings: an instrument, its open strings as text, letters or numbers, capo,
+         rhythm, and whether notes keep pitches or frets. Double-clicking the clef opens it. A steel
+         guitar has a table to read of its pedals and levers (`src/copedent.rs`, `Kind::Table`)
+   - [ ] Tunings that the user makes, with pedals and levers: the dialog for that is to be designed
+   - [ ] Pedals in MusicXML: the plan is a words direction, `TAB:` and the tuning's text
+- [ ] Ornaments that OG doesn't have, on notation and tablature (`src/ornaments.rs`): modifiers with
+      new codes, which OG says are illegal when it draws them
+   - [x] Falls and doits of three lengths, scoops, plops, bends, wavy lines, in MusicXML too
+   - [x] Tools for them, and for muted notes, in the four cells of the
+         palette that OG leaves empty and in a 13th row, which can be hidden like the others. A second click takes one off. Double-clicking
+         one, or Modifier Info, asks for its length or how far a bend goes: up to 3 whole steps,
+         or farther if it came so from MusicXML. They can be clicked on wherever they are
+         drawn, also on linked tablature. Double-clicking a fret asks for its string and fret
+   - [ ] Room for those before notes and after them
+   - [ ] Mordents of any length, instead of wavy lines, which look worse and have no tool any more.
+         Those from MusicXML are still drawn
+   - [x] Bends that are let go, and that are there before the note: other kinds of a bend, chosen by
+         double-clicking it
+   - [ ] Playing them
 - [ ] Nested tuplets, a tuplet inside another
 - [ ] Time signatures above the staff, once per bracket, and large time signatures, per layout
 - [ ] Unpitched percussion notation
-- [ ] Beams across staves or systems, and slurs across staves: edits that need them are refused
-      (`src/edit/mod.rs`)
 - [ ] New durations for notes in tuplets (refused today, `src/edit/mod.rs`)
-- [ ] Mid-piece time signature changes in Notelist files: the importer takes the first one only
-      (`src/notelist/to_score.rs`, "not yet handled")
-- [ ] Barlines for Dal Segno, Da Capo and Segno repeats, and the double heavy barline
-      (`BAR_HEAVYDBL`, `src/edit/editor/info.rs`); `src/draw/draw_object.rs` skips the first three
+- [ ] D.C., D.S. and segno as objects of their own: OG has the types, but doesn't draw them either
+      (`DrawRptBar`). The double heavy barline (`BAR_HEAVYDBL`)
 - [ ] The enclosing circle, `ENCL_CIRCLE`, which OG has behind `NOTYET` (`DrawObject.cp:1523`)
 - [ ] Text in a circle, as well as a box (`TextDialog.cp:1630`, behind `NOTYET`)
 - [ ] Subito as a dynamic modifier (`DYNMOD_SUBITO_PRE` in `NObjTypes.h:498`, behind `NOTYET`)
@@ -280,10 +341,8 @@ steps are the cheapest, and the most use while composing.
       to the right of its stem (`SpaceTime.cp:167`, `:341`, behind `NOTYET`)
 - [ ] Spacing for spacer objects (`SpaceHighLevel.cp:718`, `:825`) and for voices a user wants
       left out of spacing (`:403`, `:450`), which goes with #46
-- [ ] Centering whole-measure rests (`SpaceHighLevel.cp:1556`), which goes with multibar rests
-- [ ] Combine Parts in the master page (`Menu.cp:1278`, `:1335`, behind `NOTYET`)
-- [ ] Filling empty measures when a MIDI file is opened (`MIDIFOpen.cp:2313`, behind `NOTYET`)
-- [ ] Undo for editing a text graphic (`Check.cp:1116`, behind `NOTYET`)
+- [ ] Combine Parts in the master page too (`Menu.cp:1278`, `:1335`, behind `NOTYET`)
+- [ ] Asking whether to fill empty measures when a MIDI file is opened (`MIDIFOpen.cp:2313`, behind `NOTYET`)
 - [ ] Spacing with nonstandard staff sizes (`SpaceTime.cp:411`, behind `NOTYET_FIXDRAWBUG`)
 
 Sources for these are OG's own unfinished code. Its history has the code removed behind `NOTYET`

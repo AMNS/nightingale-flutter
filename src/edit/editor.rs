@@ -11,6 +11,7 @@ use crate::edit::form::Form;
 use crate::edit::MarkRef;
 use crate::notelist::{Notelist, NotelistRecord};
 use crate::obj_types::GraphicType;
+use crate::ornaments;
 pub use drag::Pulled;
 mod files;
 mod format;
@@ -27,6 +28,7 @@ mod settings;
 mod status;
 mod step;
 mod systems;
+pub(crate) mod tab;
 mod take;
 mod view;
 mod windows;
@@ -155,6 +157,10 @@ pub struct Editor {
     /// What each of them was, and what is being done now, for the Undo command
     undo_names: Vec<String>,
     redo_names: Vec<String>,
+    /// The notes whose fret was typed last, and that
+    typed_fret: Option<(Vec<NoteRef>, u8)>,
+    /// Whether the last click was on a staff of tablature
+    clicked_tab: bool,
     doing: String,
     /// What is to be brought into view
     bring: Option<PageRect>,
@@ -263,7 +269,7 @@ impl Editor {
         Ok(Self::of(score))
     }
 
-    fn of(score: InterpretedScore) -> Self {
+    pub(crate) fn of(score: InterpretedScore) -> Self {
         let view = view::saved(&score);
         let auto_respace = respace::is_automatic(&score);
         Self {
@@ -275,6 +281,8 @@ impl Editor {
             redo_pages: Vec::new(),
             undo_names: Vec::new(),
             redo_names: Vec::new(),
+            typed_fret: None,
+            clicked_tab: false,
             doing: String::new(),
             bring: None,
             extracted: Vec::new(),
@@ -640,6 +648,8 @@ impl Editor {
             _ => {}
         }
         let page = mouse.down.page;
+        let clicked = place::clicked_staff(self.score(), mouse.down);
+        self.clicked_tab = clicked.is_some_and(|s| crate::tablature::is_tab(self.score(), s));
         let (l_dur, rest, grace) = match tool.kind {
             ToolKind::Arrow => {
                 self.select(mouse);
@@ -653,6 +663,7 @@ impl Editor {
             ToolKind::Dynamic(kind) if kind >= HAIRPINS => return self.add_hairpin(mouse, kind),
             ToolKind::Dynamic(kind) => return self.add_dynamic(mouse, kind),
             ToolKind::Modifier(code) => return self.add_modifier(mouse, code),
+            ToolKind::Muted => return self.mute_note(mouse),
             // The front end asks how many slashes, then calls `add_tremolo`. This is OG's
             // first suggestion.
             ToolKind::Tremolo => return self.add_modifier(mouse, MOD_TREMOLO1 + 1),
@@ -668,7 +679,7 @@ impl Editor {
             // The front end asks which, or says all that it was dragged over.
             ToolKind::Patch | ToolKind::Pan | ToolKind::Threader => return Ok(None),
             ToolKind::AugmentationDot => return self.add_dot(mouse.down),
-            ToolKind::Slur => return self.add_slur(mouse),
+            ToolKind::Slur(letter) => return self.add_slur(mouse, letter),
             ToolKind::Drag => return self.drag(mouse),
             ToolKind::Note(l_dur) => (l_dur, false, false),
             ToolKind::Rest(l_dur) => (l_dur, true, false),
@@ -684,6 +695,9 @@ impl Editor {
             by_position: self.by_position,
             voice: self.look.map(|l| l.voice),
         };
+        if let Some(done) = self.click_string(&click) {
+            return done;
+        }
         match place::note_entry(self.score(), &click) {
             Some(op) => {
                 let done = self.apply(op, page)?;
@@ -873,7 +887,7 @@ impl Editor {
     }
 
     /// `InsertSlur`. A click without dragging goes to the next note in the voice.
-    fn add_slur(&mut self, mouse: MouseDrag) -> Result<Option<usize>, String> {
+    fn add_slur(&mut self, mouse: MouseDrag, letter: Option<u8>) -> Result<Option<usize>, String> {
         let Some(note) = place::slur_start(self.score(), mouse.down) else {
             return Ok(None);
         };
@@ -886,13 +900,16 @@ impl Editor {
         let voice = place::notes_of(self.score(), note.sync).get(note.index);
         let voice = voice.map_or(0, |n| n.voice);
         let last = to.or_else(|| super::slurs::next_in_voice(self.score(), note.sync, voice));
-        if last.is_some_and(|l| super::slurs::ties_carry_accidentals(self.score(), note, l)) {
+        let may_tie = letter.is_none();
+        if may_tie
+            && last.is_some_and(|l| super::slurs::ties_carry_accidentals(self.score(), note, l))
+        {
             // `ACCIDENTAL_TIE_ALRT`
             self.tie_at = Some((note, to, mouse.down.page));
             self.next = Some(commands::code::CARRY_TIE);
             return Ok(None);
         }
-        self.apply(EditOp::AddSlur { note, to }, mouse.down.page)?;
+        self.apply(EditOp::AddSlur { note, to, letter }, mouse.down.page)?;
         Ok(Some(mouse.down.page))
     }
 
@@ -909,7 +926,8 @@ impl Editor {
         let Some((note, to, page)) = self.tie_at.take() else {
             return Ok(Done::default());
         };
-        let page = self.apply(EditOp::AddSlur { note, to }, page);
+        let letter = None;
+        let page = self.apply(EditOp::AddSlur { note, to, letter }, page);
         Ok(Done {
             page: Some(page.map_err(PasteProblem::Alert)?),
             ..Done::default()
@@ -970,12 +988,47 @@ impl Editor {
             };
         };
         let moved = place::moved_to(self.score(), mouse.down, staffn, mouse.pitch_y);
+        // On tablature a circle is part of the fret, so that it can't be deleted otherwise.
+        let is_harmonic = code == ornaments::MOD_CIRCLE && self.clicked_tab;
+        if ornaments::is_ours(code) || is_harmonic {
+            if super::note_at(self.score(), note).is_ok_and(|n| n.rest) {
+                return Ok(None);
+            }
+            let q_level = moved.map(|half_ln| 2 * half_ln);
+            let page = mouse.down.page;
+            return self.change_marks(page, |score| {
+                super::marks::toggle(score, &[note], code, q_level)
+            });
+        }
         let op = EditOp::AddModifier {
             note,
             code,
             q_level: moved.map(|half_ln| 2 * half_ln),
         };
         self.apply(op, mouse.down.page).map(Some)
+    }
+
+    /// Have the note that was clicked on be muted, or not any more.
+    fn mute_note(&mut self, mouse: MouseDrag) -> Result<Option<usize>, String> {
+        let note = place::note_at_point(self.score(), mouse.down);
+        let is_note = |n: &NoteRef| super::note_at(self.score(), *n).is_ok_and(|n| !n.rest);
+        let Some(note) = note.filter(is_note) else {
+            return Ok(None);
+        };
+        self.change_marks(mouse.down.page, |score| {
+            super::marks::toggle_muted(score, &[note])
+        })
+    }
+
+    fn change_marks(
+        &mut self,
+        page: usize,
+        change: impl Fn(&mut InterpretedScore) -> Result<(), EditError>,
+    ) -> Result<Option<usize>, String> {
+        let done = self.session.change(change);
+        done.map_err(|e| self.alert(e))?;
+        self.changed(page);
+        Ok(Some(page))
     }
 
     /// `InsertArpSign`: only at a note.
@@ -1240,6 +1293,9 @@ impl Editor {
         }
         let half_ln = place::half_line_at(self.score(), mouse.down, staffn, mouse.pitch_y);
         let half_ln = half_ln.ok_or("That note is no longer there.")?;
+        if crate::tablature::is_tab(self.score(), staffn) {
+            return self.drag_string(note, half_ln, mouse.down.page);
+        }
         let op = EditOp::SetNotePitch {
             note,
             half_ln,
@@ -2049,6 +2105,13 @@ impl Editor {
             }
             EditError::PitchRange => {
                 "Transposing would lead to MIDI note number(s) below 1 or above 127.".into()
+            }
+            EditError::Follows => "This tablature shows the notes of the staff above it. Do that \
+                 there, or choose Unlink Tablature in the Tab menu."
+                .into(),
+            EditError::NoFret => "That can't be played on that string.".into(),
+            EditError::StringTaken => {
+                "There is another note of the chord on that string already.".into()
             }
             EditError::DurationInTuplet => {
                 "You can't Set notated Duration of notes in tuplets.".into()

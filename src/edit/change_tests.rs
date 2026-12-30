@@ -31,11 +31,7 @@ pub(super) fn notes(e: &Editor) -> Vec<NoteRef> {
 
 fn middle(e: &Editor, at: NoteRef) -> PagePoint {
     let r = select::rects_of(e.score(), Selected::Note(at))[0];
-    PagePoint {
-        page: r.page,
-        x: (r.left + r.right) / 2.0,
-        y: (r.top + r.bottom) / 2.0,
-    }
+    r.middle()
 }
 
 /// `SSVCheck`: notes can only go to a voice that has nothing there.

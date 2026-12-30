@@ -118,7 +118,7 @@ fn y_move_dots(half_ln: i16, role: VoiceRole, stem_down: bool) -> u8 {
 }
 
 /// `voiceTab[voice].voiceRole = role`
-pub(super) fn set_voice_role(score: &mut InterpretedScore, voice: i8, role: u8) {
+pub(crate) fn set_voice_role(score: &mut InterpretedScore, voice: i8, role: u8) {
     let raw = score.score_header_raw.as_mut();
     let at = VOICE_TAB_OFFSET + 2 * voice.max(0) as usize + 1;
     if let Some(entry) = raw.and_then(|h| h.get_mut(at)) {
