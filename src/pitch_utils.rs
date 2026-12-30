@@ -21,6 +21,35 @@ pub const AC_DBLSHARP: u8 = 5;
 // Pitch conversion
 // ===========================================================================
 
+/// A note as "C4", "Bb2" or "F#5": its MIDI number, letter and accidental
+pub fn note_named(text: &str) -> Option<(i16, u8, u8)> {
+    let mut chars = text.trim().chars();
+    let letter = chars.next()?.to_ascii_uppercase();
+    let step = match letter {
+        'C' => 0,
+        'D' => 2,
+        'E' => 4,
+        'F' => 5,
+        'G' => 7,
+        'A' => 9,
+        'B' => 11,
+        _ => return None,
+    };
+    let (accidental, by) = match chars.clone().next()? {
+        '#' | '\u{266f}' => (b'#', 1),
+        'b' | '\u{266d}' => (b'b', -1),
+        _ => (b' ', 0),
+    };
+    if by != 0 {
+        chars.next();
+    }
+    let octave: i16 = chars.as_str().trim().parse().ok()?;
+    let number = (octave + 1) * 12 + step + by;
+    (0..=127)
+        .contains(&number)
+        .then_some((number, letter as u8, accidental))
+}
+
 /// Marker for invalid table entries.
 const XX: i8 = -99;
 

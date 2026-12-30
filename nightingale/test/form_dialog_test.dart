@@ -151,9 +151,9 @@ void main() {
   testWidgets('a table follows what is chosen', (tester) async {
     List<FieldDto> fields(String chosen, String table) => [
       _field(FieldKind.menu, value: chosen, options: ['bass', 'steel'], refreshes: true),
-      _field(FieldKind.grid, label: 'Pedals', value: table),
+      _field(FieldKind.table, label: 'Pedals', value: table),
     ];
-    const bass = '\n1  G2\n2  D2';
+    const bass = '\tP\n1  G2\t+\n2  D2\t';
     final asked = <(List<String>, int)>[];
     await show(
       tester,
@@ -170,13 +170,13 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('steel').last);
     await tester.pumpAndSettle();
-    expect(asked.single.$1, ['1', bass]);
+    expect(asked.single.$1, ['1']);
     expect(asked.single.$2, 0);
     expect(find.text('1  F#4'), findsOneWidget);
     expect(find.text('++'), findsOneWidget);
     expect(find.byType(TextField), findsNothing);
     await tester.tap(find.text('Do It'));
     await tester.pumpAndSettle();
-    expect(answers, ['1', '\tA\n1  F#4\t\n2  D#4\t++']);
+    expect(answers, ['1']);
   });
 }

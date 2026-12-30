@@ -32,6 +32,7 @@ use crate::basic_types::Link;
 use crate::midi::performance::sounding_key;
 use crate::ngl::interpret::{InterpretedObject, InterpretedScore, ObjData};
 use crate::obj_types::{ANote, GraphicType};
+use crate::pitch_utils::note_named;
 use std::collections::HashMap;
 use std::fmt;
 
@@ -49,7 +50,7 @@ const HIGHEST_FRET: i16 = 24;
 const WORD: &str = "TAB";
 
 /// What the dialog has to choose from
-pub const TUNINGS: [(&str, &str); 15] = [
+pub const TUNINGS: [(&str, &str); 14] = [
     ("Guitar", "TAB E2 A2 D3 G3 B3 E4"),
     ("Guitar, drop D", "TAB D2 A2 D3 G3 B3 E4"),
     ("Guitar, DADGAD", "TAB D2 A2 D3 G3 A3 D4"),
@@ -61,8 +62,10 @@ pub const TUNINGS: [(&str, &str); 15] = [
     ("Ukulele", "TAB G4 C4 E4 A4"),
     ("Banjo", "TAB G4 D3 G3 B3 D4"),
     ("Mandolin", "TAB G3 D4 A4 E5"),
-    ("Renaissance lute", "TAB G2 C3 F3 A3 D4 G4"),
-    ("Lute, letters", "TAB G2 C3 F3 A3 D4 G4 letters"),
+    (
+        "Renaissance lute",
+        "TAB G2 C3 F3 A3 D4 G4 rhythm above letters",
+    ),
     (
         "Pedal steel guitar, E9",
         "TAB B2 D3 E3 F#3 G#3 B3 E4 G#4 D#4 F#4 A=5+2,10+2 B=3+1,6+1 C=4+2,5+2 E=4-1,8-1 F=4+1,8+1",
@@ -100,7 +103,7 @@ pub struct Change {
 }
 
 /// Whether a pedal or lever can be called this: anything that the texts can say
-pub(crate) fn is_name(name: &str) -> bool {
+fn is_name(name: &str) -> bool {
     !name.is_empty() && !name.contains(|c: char| c.is_whitespace() || c == ',' || c == '=')
 }
 
@@ -156,7 +159,7 @@ pub struct Tuning {
     pub rhythm: Rhythm,
     /// Whether the staff shows the notes of one above it. See `follow`.
     pub follows: bool,
-    /// Whether frets are letters, as on a lute, with the highest string at the bottom
+    /// Whether frets are letters, as in French lute tablature
     pub letters: bool,
     /// The changes that are held down now, counting from 1. This is not in the text: it is
     /// another tuning for a while, for all strings that they alter.
@@ -179,15 +182,7 @@ impl Tuning {
         if words.next() != Some(WORD) {
             return Err(format!("A tuning starts with {WORD}."));
         }
-        let mut tuning = Self {
-            strings: Vec::new(),
-            capo: 0,
-            changes: Vec::new(),
-            rhythm: Rhythm::Hidden,
-            follows: false,
-            letters: false,
-            held: Vec::new(),
-        };
+        let mut tuning = Self::default();
         while let Some(word) = words.next() {
             if word == "capo" {
                 let fret = words.next().and_then(|w| w.parse().ok());
@@ -215,7 +210,7 @@ impl Tuning {
                 let name = name.to_string();
                 tuning.changes.push(Change { name, alters });
             } else {
-                let string = midi_number(word);
+                let string = note_named(word).map(|n| n.0 as u8);
                 tuning.strings.push(string.ok_or(format!(
                     "\"{word}\" is no string. They are like E2 or F#3, and C4 is middle C."
                 ))?);
@@ -240,26 +235,10 @@ impl Tuning {
         self.capo = fret.min(HIGHEST_FRET as u8 - 1);
     }
 
-    /// The same without what isn't about the instrument: capo and rhythm
-    pub fn of_strings(&self) -> Self {
-        Self {
-            capo: 0,
-            rhythm: Rhythm::Hidden,
-            follows: false,
-            letters: false,
-            ..self.clone()
-        }
-    }
-
-    /// Only the open strings, and whether frets are letters: what makes it one instrument or
-    /// another, whatever its pedals do
+    /// The open strings, as the text has them
     pub fn open_text(&self) -> String {
-        let open = Self {
-            changes: Vec::new(),
-            letters: self.letters,
-            ..self.of_strings()
-        };
-        open.to_string().trim_start_matches(WORD).trim().into()
+        let all: Vec<_> = self.strings.iter().map(|s| note_name(*s)).collect();
+        all.join(" ")
     }
 
     pub fn held(&self) -> &[u8] {
@@ -455,7 +434,7 @@ impl fmt::Display for Tuning {
     fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
         write!(f, "{WORD}")?;
         for s in &self.strings {
-            write!(f, " {}{}", NAMES[*s as usize % 12], *s as i16 / 12 - 1)?;
+            write!(f, " {}", note_name(*s))?;
         }
         for c in &self.changes {
             let alters = c
@@ -480,23 +459,6 @@ impl fmt::Display for Tuning {
         }
         Ok(())
     }
-}
-
-/// `C4` is 60.
-fn midi_number(name: &str) -> Option<u8> {
-    let step = name.chars().next()?;
-    let step = NAMES.iter().position(|n| *n == step.to_string())? as i32;
-    let rest = &name[1..];
-    let (alter, octave) = match rest.strip_prefix('#') {
-        Some(octave) => (1, octave),
-        None => match rest.strip_prefix('b') {
-            Some(octave) => (-1, octave),
-            None => (0, rest),
-        },
-    };
-    let octave: i32 = octave.parse().ok().filter(|o| (-1..=9).contains(o))?;
-    let number = 12 * (octave + 1) + step + alter;
-    u8::try_from(number).ok().filter(|n| *n < 128)
 }
 
 /// `5+2`: a string and how much it goes up
@@ -863,7 +825,5 @@ mod lute_tests {
         let guitar = Tuning::parse("TAB G2 C3 F3 A3 D4 G4").unwrap();
         assert_eq!(guitar.row(1), 0);
         assert_eq!(guitar.label(place(1, 2), &[]), "2");
-        // Notation about the instrument is what is kept
-        assert!(!lute.of_strings().letters);
     }
 }

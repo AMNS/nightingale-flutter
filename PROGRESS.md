@@ -303,11 +303,11 @@ steps are the cheapest, and the most use while composing.
    - [ ] OG's own marks
    - [x] Lutes: letters for frets (`letters` in the tuning), the highest course on top as in French
          tablature: `a` is open, skipping j, v and w. Not yet: signs for rhythm only where it changes,
-         and letters in MusicXML, which has no place for them
-   - [x] The dialog for tunings: a preset fills in the strings, and below them is a table to read of
-         what each pedal and lever does to them, as in a copedent (`src/copedent.rs`, `Kind::Grid`).
-         What is kept is the text (`A=5+2`). Other strings can be typed, without pedals for now. Fields that others depend on ask `Editor::changed_form`. Notes and texts
-         keep their pedals when these move or are renamed (`keep_pedals`)
+         letters in MusicXML, which has no place for them, and courses after the 6th below a staff
+         of six lines (`a`, `/a`, `//a`…): they have lines of their own
+   - [x] The dialog for tunings: an instrument, its open strings as text, letters or numbers, capo,
+         rhythm, and whether notes keep pitches or frets. Double-clicking the clef opens it. A steel
+         guitar has a table to read of its pedals and levers (`src/copedent.rs`, `Kind::Table`)
    - [ ] Tunings that the user makes, with pedals and levers: the dialog for that is to be designed
    - [ ] Pedals in MusicXML: the plan is a words direction, `TAB:` and the tuning's text
 - [ ] Ornaments that OG doesn't have, on notation and tablature (`src/ornaments.rs`): modifiers with

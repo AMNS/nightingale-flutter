@@ -21,8 +21,8 @@ abstract final class FieldKind {
   /// Text of several lines
   static const lines = 7;
 
-  /// A table to read, which follows other fields
-  static const grid = 8;
+  /// A table to read
+  static const table = 8;
 }
 
 /// The form with these answers after one of them has changed, if others depend on it. It asks
@@ -79,9 +79,13 @@ class _FormDialogState extends State<FormDialog> {
     for (final value in _values) TextEditingController(text: value),
   ];
 
+  /// Whether it asks nothing
+  static bool _isRead(FieldDto field) =>
+      field.kind == FieldKind.note || field.kind == FieldKind.table;
+
   static List<FieldDto> _fieldsOf(FormDto form) => [
     for (final field in form.fields)
-      if (field.kind != FieldKind.note) field,
+      if (!_isRead(field)) field,
   ];
 
   @override
@@ -243,8 +247,6 @@ class _FormDialogState extends State<FormDialog> {
             if (field.after.isNotEmpty) Text(field.after),
           ],
         );
-      case FieldKind.grid:
-        return StringsTable(label: field.label, value: _values[i]);
       default:
         return _typed(i);
     }
@@ -274,9 +276,14 @@ class _FormDialogState extends State<FormDialog> {
                 for (final field in _form.fields)
                   Padding(
                     padding: const EdgeInsets.symmetric(vertical: 4),
-                    child: field.kind == FieldKind.note
-                        ? Text(field.label)
-                        : _field(next++),
+                    child: switch (field.kind) {
+                      FieldKind.note => Text(field.label),
+                      FieldKind.table => StringsTable(
+                        label: field.label,
+                        value: field.value,
+                      ),
+                      _ => _field(next++),
+                    },
                   ),
               ],
             ),

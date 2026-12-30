@@ -268,7 +268,7 @@ pub(super) fn arrow() -> &'static crate::ui::tools::Tool {
 }
 
 pub(super) fn middle(r: &PageRect) -> PagePoint {
-    at((r.left + r.right) / 2.0, (r.top + r.bottom) / 2.0)
+    r.middle()
 }
 
 /// As the user does it: open it, select a part, add one, drag a staff and a margin, and

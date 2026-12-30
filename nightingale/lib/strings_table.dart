@@ -5,7 +5,7 @@ import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
 
-/// A table to read. See `Kind::Grid` in Rust for what [value] has: lines, with tabs between their
+/// A table to read. See `Kind::Table` in Rust for what [value] has: lines, with tabs between their
 /// cells. The first has the names of the columns, and each begins with the name of its row.
 class StringsTable extends StatelessWidget {
   final String label;
@@ -69,9 +69,7 @@ class StringsTable extends StatelessWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              // Without columns there are no names.
-              for (final (i, cells) in rows.indexed)
-                if (i > 0 || cells.length > 1) _row(context, i, cells),
+              for (final (i, cells) in rows.indexed) _row(context, i, cells),
             ],
           ),
         ),

@@ -83,24 +83,20 @@ pub struct BarMenu {
 
 /// A menu that OG doesn't have, with its commands and their keys, which take the
 /// Shift key too. Empty names are for separators.
-const TAB: (i32, &str, [(&str, Option<char>); 7]) = (
-    2700,
-    "Tab",
-    [
-        ("Make Staff Tablature…", Some('M')),
-        ("Make Staff Notation", Some('N')),
-        ("Add Tablature Below…", Some('A')),
-        ("Separate from Notation", Some('U')),
-        ("", None),
-        ("Fret and String…", Some('F')),
-        ("Pedals and Levers…", Some('L')),
-    ],
-);
+const TAB: [(i32, &str, Option<char>); 8] = [
+    (2701, "Make Staff Tablature…", Some('M')),
+    (2702, "Make Staff Notation", Some('N')),
+    (2703, "Add Tablature Below…", Some('A')),
+    (2704, "Separate from Notation", Some('U')),
+    (2700, "", None),
+    (2705, "Tuning…", None),
+    (2706, "Fret and String…", Some('F')),
+    (2707, "Pedals and Levers…", Some('L')),
+];
 
 fn tab_menu() -> BarMenu {
-    let (first, title, names) = TAB;
-    let item = |(i, (text, key)): (usize, (&str, Option<char>))| Item {
-        code: first + 1 + i as i32,
+    let item = |(code, text, key): (i32, &str, Option<char>)| Item {
+        code,
         text: text.to_owned(),
         key,
         shift: key.is_some(),
@@ -108,8 +104,8 @@ fn tab_menu() -> BarMenu {
         submenu: Vec::new(),
     };
     BarMenu {
-        title: title.to_owned(),
-        items: names.into_iter().enumerate().map(item).collect(),
+        title: "Tab".to_owned(),
+        items: TAB.into_iter().map(item).collect(),
     }
 }
 

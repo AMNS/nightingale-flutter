@@ -10,6 +10,7 @@
 //! `real` can say which notes they are of.
 
 use crate::basic_types::{Ddist, Link, NILINK};
+use crate::edit::clipboard::part_of;
 use crate::edit::{insert_object, notes, place, tab, NoteRef};
 use crate::ngl::interpret::{InterpretedObject, InterpretedScore, ObjData};
 use crate::obj_types::{Graphic, GraphicType};
@@ -138,15 +139,9 @@ pub(crate) fn separate(score: &mut InterpretedScore, staffn: i8) {
 /// Copy the notes of a staff with their beams, slurs, slides and tuplets to another, in voices of their own.
 fn copy(score: &mut InterpretedScore, from: i8, to: i8) {
     let sizes = [from, to].map(|s| tab::staff_size(score, s));
-    let transpose = {
-        let mut parts = score.part_infos.iter().skip(1);
-        let part = parts.find(|p| (p.first_staff..=p.last_staff).contains(&from));
-        part.map(|p| p.transpose)
-    };
-    let mut parts = score.part_infos.iter_mut().skip(1);
-    let part = parts.find(|p| (p.first_staff..=p.last_staff).contains(&to));
-    if let (Some(part), Some(transpose)) = (part, transpose) {
-        part.transpose = transpose;
+    let [source, part] = [from, to].map(|s| part_of(score, s));
+    if let Some(transpose) = score.part_infos.get(source).map(|p| p.transpose) {
+        score.part_infos[part].transpose = transpose;
     }
 
     let links: Vec<Link> = score.walk().map(|o| o.index).collect();
@@ -170,8 +165,6 @@ fn copy(score: &mut InterpretedScore, from: i8, to: i8) {
     };
     let free: Vec<i8> = (1..=MAX_VOICES).filter(is_free).collect();
     voices = voices.into_keys().zip(free).collect();
-    let part = score.part_infos.iter().skip(1);
-    let part = part.take_while(|p| p.last_staff < to).count() as u8 + 1;
     for (number, (&old, &new)) in (1..).zip(&voices) {
         let role = notes::voice_role(score, old, from);
         if let Some(raw) = score
@@ -179,7 +172,7 @@ fn copy(score: &mut InterpretedScore, from: i8, to: i8) {
             .as_mut()
             .filter(|h| h.len() > table(new) + 1)
         {
-            raw[table(new)..table(new) + 2].copy_from_slice(&[part, number]);
+            raw[table(new)..table(new) + 2].copy_from_slice(&[part as u8, number]);
         }
         let role = match role {
             VoiceRole::Upper => 3,
@@ -189,6 +182,23 @@ fn copy(score: &mut InterpretedScore, from: i8, to: i8) {
         notes::set_voice_role(score, new, role);
     }
 
+    // Another of an object with all that it has, for the other staff
+    macro_rules! again {
+        ($kind:ident, $map:ident, $object:ident, $link:ident, $key:ident) => {{
+            let Some(&voice) = voices.get(&$object.voice) else {
+                continue;
+            };
+            let mut new = $object.clone();
+            let subs = score.$map.get(&$key).cloned().unwrap_or_default();
+            let (n, at) = (subs.len(), score.$map.keys().max().map_or(1, |k| k + 1));
+            score.$map.insert(at, subs);
+            let kind = new.header.obj_type as u8;
+            insert_object(score, $link, kind, at, n, |header| {
+                (new.header, new.ext_header.staffn, new.voice) = (header, to, voice);
+                ObjData::$kind(new)
+            });
+        }};
+    }
     let mut next_mod = score.modnrs.keys().max().map_or(1, |k| k + 1);
     for link in links {
         let Some(obj) = score.get(link) else { continue };
@@ -227,50 +237,14 @@ fn copy(score: &mut InterpretedScore, from: i8, to: i8) {
             }
             // Those to another staff aren't drawn on tablature.
             ObjData::BeamSet(b) if b.ext_header.staffn == from && b.cross_staff == 0 => {
-                let Some(&voice) = voices.get(&b.voice) else {
-                    continue;
-                };
-                let mut b = b.clone();
-                let subs = score.notebeams.get(&key).cloned().unwrap_or_default();
-                let (n, new) = (
-                    subs.len(),
-                    score.notebeams.keys().max().map_or(1, |k| k + 1),
-                );
-                score.notebeams.insert(new, subs);
-                let kind = b.header.obj_type as u8;
-                insert_object(score, link, kind, new, n, |header| {
-                    (b.header, b.ext_header.staffn, b.voice) = (header, to, voice);
-                    ObjData::BeamSet(b)
-                });
+                again!(BeamSet, notebeams, b, link, key)
             }
             // Ties are shown by the frets.
             ObjData::Slur(s) if s.ext_header.staffn == from && !s.tie && s.cross_staff == 0 => {
-                let Some(&voice) = voices.get(&s.voice) else {
-                    continue;
-                };
-                let mut s = s.clone();
-                let subs = score.slurs.get(&key).cloned().unwrap_or_default();
-                let (n, new) = (subs.len(), score.slurs.keys().max().map_or(1, |k| k + 1));
-                score.slurs.insert(new, subs);
-                let kind = s.header.obj_type as u8;
-                insert_object(score, link, kind, new, n, |header| {
-                    (s.header, s.ext_header.staffn, s.voice) = (header, to, voice);
-                    ObjData::Slur(s)
-                });
+                again!(Slur, slurs, s, link, key)
             }
             ObjData::Tuplet(t) if t.ext_header.staffn == from => {
-                let Some(&voice) = voices.get(&t.voice) else {
-                    continue;
-                };
-                let mut t = t.clone();
-                let subs = score.tuplets.get(&key).cloned().unwrap_or_default();
-                let (n, new) = (subs.len(), score.tuplets.keys().max().map_or(1, |k| k + 1));
-                score.tuplets.insert(new, subs);
-                let kind = t.header.obj_type as u8;
-                insert_object(score, link, kind, new, n, |header| {
-                    (t.header, t.ext_header.staffn, t.voice) = (header, to, voice);
-                    ObjData::Tuplet(t)
-                });
+                again!(Tuplet, tuplets, t, link, key)
             }
             ObjData::Graphic(g) if g.ext_header.staffn == from => {
                 let (g, xd, yd) = (g.clone(), obj.header.xd, obj.header.yd);
