@@ -655,11 +655,7 @@ mod mouse {
 
     fn center(score: &InterpretedScore, note: NoteRef) -> PagePoint {
         let r = note_rect(score, note).expect("on a page");
-        PagePoint {
-            page: r.page,
-            x: (r.left + r.right) / 2.0,
-            y: (r.top + r.bottom) / 2.0,
-        }
+        r.middle()
     }
 
     #[test]
@@ -1102,11 +1098,7 @@ mod mouse {
 
     #[test]
     fn dynamics_hairpins_and_modifiers_are_entered_selected_and_deleted() {
-        let middle = |r: &place::PageRect| PagePoint {
-            page: r.page,
-            x: (r.left + r.right) / 2.0,
-            y: (r.top + r.bottom) / 2.0,
-        };
+        let middle = |r: &place::PageRect| r.middle();
         let use_tool = |kind| TOOLS.iter().find(|t| t.kind == kind).unwrap();
         let arrow = use_tool(ToolKind::Arrow);
         let mut editor = editor();
@@ -1203,11 +1195,7 @@ mod mouse {
         let use_tool = |kind| TOOLS.iter().find(|t| t.kind == kind).unwrap();
         let arrow = use_tool(ToolKind::Arrow);
         let mut editor = editor();
-        let middle = |r: &place::PageRect| PagePoint {
-            page: r.page,
-            x: (r.left + r.right) / 2.0,
-            y: (r.top + r.bottom) / 2.0,
-        };
+        let middle = |r: &place::PageRect| r.middle();
         let objects = |e: &Editor| e.score().walk().count();
         let before = objects(&editor);
         let sung = first(editor.score(), |n| n.header.staffn == 3 && !n.rest);

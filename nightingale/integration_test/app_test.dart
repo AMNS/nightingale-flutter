@@ -1120,7 +1120,8 @@ void main() {
     await t.tap(find.byKey(const ValueKey('menu-2701')));
     await t.until(() => t.shows('Instrument'), 'the dialog');
     await t.pump(const Duration(milliseconds: 300));
-    expect(t.shows('1  E4'), isTrue);
+    expect(t.shows('E2 A2 D3 G3 B3 E4'), isTrue);
+    expect(t.shows('Pedals and levers'), isFalse);
     await t.picture('tuning-guitar');
     // The menu makes only the items that are in view.
     final menu = t.widget<DropdownButton<String>>(

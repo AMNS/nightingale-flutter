@@ -43,9 +43,9 @@ pub enum Kind {
     Radio(Vec<String>),
     /// One of many, in a menu.
     Menu(Vec<String>),
-    /// A table to read, which comes back as an answer. The value is its lines, with tabs between
+    /// A table to read. The value is its lines, with tabs between
     /// the cells. The first line has the names of the columns, and each begins with its row's.
-    Grid,
+    Table,
 }
 
 impl Form {
@@ -106,8 +106,8 @@ impl Form {
         self.with(label, Kind::Menu(options), chosen.to_string())
     }
 
-    pub fn grid(self, label: &str, value: String) -> Self {
-        self.with(label, Kind::Grid, value)
+    pub fn table(self, label: &str, value: String) -> Self {
+        self.with(label, Kind::Table, value)
     }
 
     /// Have others depend on the last field.
@@ -128,12 +128,15 @@ impl Form {
 
     /// The answers if nothing is changed.
     pub fn answers(&self) -> Vec<String> {
-        let asked = self.fields.iter().filter(|f| f.kind != Kind::Note);
+        let asked = self
+            .fields
+            .iter()
+            .filter(|f| !matches!(f.kind, Kind::Note | Kind::Table));
         asked.map(|f| f.value.clone()).collect()
     }
 }
 
-/// The answers, one for each field that is not a `Note`, in order.
+/// The answers, one for each field that is not just to read, in order.
 #[derive(Clone)]
 pub struct Answers<'a> {
     values: std::slice::Iter<'a, String>,

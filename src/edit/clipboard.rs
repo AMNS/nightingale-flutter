@@ -371,7 +371,7 @@ impl Clip {
 }
 
 /// `Staff2Part`.
-pub(super) fn part_of(score: &InterpretedScore, staffn: i8) -> usize {
+pub(crate) fn part_of(score: &InterpretedScore, staffn: i8) -> usize {
     let has = |p: &crate::obj_types::PartInfo| (p.first_staff..=p.last_staff).contains(&staffn);
     score.part_infos.iter().position(has).unwrap_or(0)
 }

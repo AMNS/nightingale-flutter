@@ -6,7 +6,7 @@ use super::master_tests::{arrow, at, mouse};
 use super::reformat_tests::drawing;
 use super::select::Selected;
 use super::sign_tests::contradictions;
-use super::tab_tests::{on_staff, shown, submit, use_tool};
+use super::tab_tests::{on_staff, set_tuning, shown, tuning_answers, use_tool};
 use super::NoteRef;
 use crate::follow::{followers, real, separate};
 use crate::ngl::interpret::{InterpretedScore, ObjData};
@@ -17,10 +17,15 @@ fn all_kinds() -> Editor {
     Editor::open_musicxml(xml).unwrap().0
 }
 
+/// Add tablature for a guitar, with rhythm below, to a score.
+fn add_guitar(e: &mut Editor) {
+    set_tuning(e, 2703, "Guitar", ["0", "1"]);
+}
+
 /// Four quarter notes, C5 to F5, with tablature for a guitar below their part of two staves
 fn followed() -> Editor {
     let mut e = Editor::of(super::record_tests::four_notes().score().clone());
-    submit(&mut e, 2703, &["1", "0", "", "", "0", "1"]).unwrap();
+    add_guitar(&mut e);
     e
 }
 
@@ -28,10 +33,7 @@ fn followed() -> Editor {
 pub(super) fn selected_tab() -> Editor {
     let mut e = followed();
     let (_, rect) = on_staff(&e, 3)[1];
-    let middle = at(
-        (rect.left + rect.right) / 2.0,
-        (rect.top + rect.bottom) / 2.0,
-    );
+    let middle = rect.middle();
     e.click(arrow(), mouse(middle, middle)).unwrap();
     e
 }
@@ -83,10 +85,7 @@ fn it_follows_every_change() {
     super::apply_to(&mut score, up).unwrap();
     assert_eq!(shown(&score), ["10", "16", "12", "13"]);
     let rect = on_staff(&e, 1)[3].1;
-    let middle = at(
-        (rect.left + rect.right) / 2.0,
-        (rect.top + rect.bottom) / 2.0,
-    );
+    let middle = rect.middle();
     e.click(arrow(), mouse(middle, middle)).unwrap();
     // Digits choose tools here.
     assert!(!e.takes_frets());
@@ -170,7 +169,7 @@ fn slides_go_from_fret_to_fret() {
         let rects: Vec<_> = on_staff(&e, staffn).into_iter().map(|n| n.1).collect();
         let middle = |i: usize| {
             let r = rects[i];
-            at((r.left + r.right) / 2.0, (r.top + r.bottom) / 2.0)
+            r.middle()
         };
         let line = crate::ui::tools::TOOLS.iter();
         let line = { line }.find(|t| t.kind == crate::ui::tools::ToolKind::Line);
@@ -213,10 +212,6 @@ fn slides_go_from_fret_to_fret() {
 /// Notes keep their frets in another tuning if that is asked for, or their pitches.
 #[test]
 fn frets_can_stay_in_another_tuning() {
-    let half_down = crate::tablature::TUNINGS.iter();
-    let half_down = { half_down }
-        .position(|t| t.0.contains("half step"))
-        .unwrap();
     let pitches = |e: &Editor| {
         let all = on_staff(e, 1).into_iter();
         all.map(|n| super::note_at(e.score(), n.0).unwrap().note_num as i32)
@@ -225,11 +220,9 @@ fn frets_can_stay_in_another_tuning() {
     for keep in ["0", "1"] {
         let mut e = selected_tab();
         let (before, was) = (shown(e.score()), pitches(&e));
-        let mut answers = e.form(2701).unwrap().answers();
-        answers[1] = half_down.to_string();
-        let mut answers = e.changed_form(2701, &answers, 1).unwrap().answers();
+        let mut answers = tuning_answers(&e, 2705, "Guitar, half step down", ["0", "1"]);
         *answers.last_mut().unwrap() = keep.into();
-        e.submit(2701, &answers).unwrap();
+        e.submit(2705, &answers).unwrap();
         let down: Vec<_> = was.iter().map(|p| p - 1).collect();
         match keep {
             "1" => assert_eq!((shown(e.score()), pitches(&e)), (before, down)),
@@ -259,9 +252,7 @@ fn keys_change_strings() {
 #[test]
 fn it_stays_with_its_staff() {
     let mut e = followed();
-    let bass = crate::tablature::TUNINGS.iter().position(|t| t.0 == "Bass");
-    let bass = bass.unwrap().to_string();
-    submit(&mut e, 2703, &["1", &bass, "", "", "0", "0"]).unwrap();
+    set_tuning(&mut e, 2703, "Bass", ["0", "0"]);
     // The bass has gone in between, and both follow the first.
     let tabs: Vec<_> = tab_staves(e.score())
         .into_iter()
@@ -331,7 +322,7 @@ fn it_can_be_on_its_own() {
         (3, followed()),
         (2, {
             let mut e = all_kinds();
-            submit(&mut e, 2703, &["1", "0", "", "", "0", "1"]).unwrap();
+            add_guitar(&mut e);
             e
         }),
     ] {
@@ -444,7 +435,7 @@ fn hammer_ons_are_slurs() {
         let rects: Vec<_> = on_staff(&e, staffn).into_iter().map(|n| n.1).collect();
         let middle = |i: usize| {
             let r = rects[i];
-            at((r.left + r.right) / 2.0, (r.top + r.bottom) / 2.0)
+            r.middle()
         };
         let tool = |code| crate::ui::tools::tool_for_code(code).unwrap();
         // A click is enough for the next note, and a drag goes farther.
@@ -638,10 +629,7 @@ fn ornaments_open_where_they_are_drawn() {
                 );
             }
             let mut e = Editor::of(new);
-            let middle = at(
-                (rect.left + rect.right) / 2.0,
-                (rect.top + rect.bottom) / 2.0,
-            );
+            let middle = rect.middle();
             e.open_symbol(middle).unwrap();
             let next = e.take_next().expect(&what);
             assert_eq!(e.what_is_selected(), [mark], "{what}");
@@ -672,10 +660,7 @@ fn a_double_click_opens_a_fret() {
     for (staffn, next) in [(3, Some(2706)), (1, None)] {
         let mut e = followed();
         let (note, rect) = on_staff(&e, staffn)[1];
-        let middle = at(
-            (rect.left + rect.right) / 2.0,
-            (rect.top + rect.bottom) / 2.0,
-        );
+        let middle = rect.middle();
         e.open_symbol(middle).unwrap();
         assert_eq!(e.take_next(), next);
         if let Some(next) = next {

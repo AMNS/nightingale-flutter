@@ -230,7 +230,7 @@ pub(super) fn change_clef(
 }
 
 /// Set the clef a Staff or Measure object says is in effect.
-fn set_clef_context(score: &mut InterpretedScore, link: Link, staffn: i8, clef: i8) {
+pub(super) fn set_clef_context(score: &mut InterpretedScore, link: Link, staffn: i8, clef: i8) {
     let key = score.get(link).map_or(NILINK, |o| o.header.first_sub_obj);
     match score.get(link).map(|o| &o.data) {
         Some(ObjData::Staff(_)) => {
@@ -630,7 +630,7 @@ pub(super) fn later(score: &InterpretedScore, a: Link, b: Link) -> Link {
     }
 }
 
-fn set_key_context(score: &mut InterpretedScore, link: Link, staffn: i8, ks: &KsInfo) {
+pub(super) fn set_key_context(score: &mut InterpretedScore, link: Link, staffn: i8, ks: &KsInfo) {
     let key = score.get(link).map_or(NILINK, |o| o.header.first_sub_obj);
     match score.get(link).map(|o| &o.data) {
         Some(ObjData::Staff(_)) => {

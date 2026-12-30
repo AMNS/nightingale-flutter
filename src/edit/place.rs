@@ -52,6 +52,15 @@ pub struct PageRect {
 }
 
 impl PageRect {
+    #[cfg(test)]
+    pub(crate) fn middle(&self) -> PagePoint {
+        PagePoint {
+            page: self.page,
+            x: (self.left + self.right) / 2.0,
+            y: (self.top + self.bottom) / 2.0,
+        }
+    }
+
     pub(super) fn contains(&self, p: PagePoint) -> bool {
         self.page == p.page
             && (self.left..self.right).contains(&p.x)

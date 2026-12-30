@@ -294,8 +294,20 @@ impl Editor {
             self.next = Some(code::OPEN_SYMBOL);
         } else if self.takes_frets() {
             self.next = Some(super::tab::code::FRET);
+        } else if self.is_tab_clef(thing) {
+            self.next = Some(super::tab::code::TUNING);
         }
         Ok(Done::default())
+    }
+
+    fn is_tab_clef(&self, thing: Thing) -> bool {
+        let is_clef = |link| {
+            matches!(
+                self.score().get(link).map(|o| &o.data),
+                Some(ObjData::Clef(_))
+            )
+        };
+        matches!(thing, Thing::Item(Selected::Sign(s)) if self.clicked_tab && is_clef(s.link))
     }
 
     /// The styles that text can have, by name
