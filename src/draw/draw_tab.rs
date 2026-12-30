@@ -13,13 +13,13 @@ use super::view::voice_color;
 use crate::context::ContextState;
 use crate::defs::{HALF_L_DUR, WHOLEMR_L_DUR, WHOLE_L_DUR};
 use crate::ngl::interpret::{InterpretedObject, InterpretedScore, ObjData};
-use crate::obj_types::{ANote, Context, HeadShape};
+use crate::obj_types::{AModNr, ANote, Context, HeadShape, XSTD_OFFSET};
 use crate::objects::VoiceRole;
 use crate::ornaments::MOD_CIRCLE;
 use crate::render::text_width::text_width;
 use crate::render::types::{ddist_to_render, Color, MusicGlyph, TextFont};
 use crate::render::MusicRenderer;
-use crate::tablature::{Asked, Rhythm, Tuning};
+use crate::tablature::{Asked, Place, Rhythm, Tuning};
 
 /// SMuFL's `6stringTabClef` and `4stringTabClef`, with how high they are and how far that goes
 /// up in Bravura, where 1 is the size of the font
@@ -42,7 +42,7 @@ fn space(ctx: &Context) -> f32 {
 
 /// The size of the music font. All staves share it, so that of tablature counts only if there
 /// is nothing else.
-pub(super) fn music_size(ctx: &ContextState) -> f32 {
+pub(crate) fn music_size(ctx: &ContextState) -> f32 {
     let staves = 1..=ctx.num_staves() as i8;
     let others = staves.rev().filter(|s| ctx.tuning(*s).is_none());
     let other = others.filter_map(|s| ctx.get(s)).next();
@@ -243,25 +243,9 @@ pub(super) fn draw_frets(
         if again && tuning.rhythm == Rhythm::Hidden || !note.header.visible {
             continue;
         }
-        // What can't be played goes on the string that it is nearest to.
-        let (string, text) = match place {
-            Some(p) => (p.string, tuning.label(p, &asked.changes)),
-            None => (tuning.nearest(asked), "?".into()),
-        };
-        let mark = |code: u8| {
-            score
-                .modnrs
-                .get(&note.first_mod)
-                .is_some_and(|mods| mods.iter().any(|m| m.mod_code == code && m.visible))
-        };
+        let (string, text) = fret_text(score, (note, asked), place, tuning);
         // The same head as on notation
         let muted = note.head_shape == HeadShape::XShape as u8;
-        let text = if mark(MOD_CIRCLE) {
-            format!("<{text}>")
-        } else {
-            text
-        };
-        let text = if again { format!("({text})") } else { text };
         let middle = d2r_sum3(staff.measure_left, obj.header.xd, note.xd) + head_width / 2.0;
         let y = d2r_sum(staff.staff_top, 0) + tuning.row(string) as f32 * space;
         let width = match muted {
@@ -281,17 +265,47 @@ pub(super) fn draw_frets(
         }
         let mods = score.modnrs.get(&note.first_mod);
         for m in mods.into_iter().flatten().filter(|m| m.visible) {
+            let space = music_size(ctx) / 4.0;
+            // As far to the side as on notation
+            let x = middle + (m.xstd as f32 - XSTD_OFFSET as f32) * space / 8.0;
             let at = At {
-                left: middle - width / 2.0,
-                right: middle + width / 2.0,
+                left: x - width / 2.0,
+                right: x + width / 2.0,
                 y,
-                top: ddist_to_render(staff.staff_top) - music_size(ctx) / 4.0,
-                space: music_size(ctx) / 4.0,
+                top: ddist_to_render(staff.staff_top) - space,
+                space,
             };
             draw_ornament(m, &at, renderer);
         }
     }
     renderer.set_color(Color::BLACK);
+}
+
+/// The string that a note is on, and what is written there. What can't be played goes on the
+/// string that it is nearest to.
+fn fret_text(
+    score: &InterpretedScore,
+    (note, asked): (&ANote, &Asked),
+    place: Option<Place>,
+    tuning: &Tuning,
+) -> (u8, String) {
+    let (string, text) = match place {
+        Some(p) => (p.string, tuning.label(p, &asked.changes)),
+        None => (tuning.nearest(asked), "?".into()),
+    };
+    let mods = score.modnrs.get(&note.first_mod);
+    let harmonic = |m: &AModNr| m.mod_code == MOD_CIRCLE && m.visible;
+    let text = match mods.is_some_and(|mods| mods.iter().any(harmonic)) {
+        true => format!("<{text}>"),
+        false => text,
+    };
+    // Tied to one before it
+    let text = if note.tied_l {
+        format!("({text})")
+    } else {
+        text
+    };
+    (string, text)
 }
 
 /// Where the fret of a note is on tablature: its left and right edge, top and bottom
@@ -300,10 +314,19 @@ pub(crate) fn fret_box(
     (obj, note, notes): (&InterpretedObject, &ANote, &[ANote]),
     (staff, tuning): (&Context, &Tuning),
 ) -> [f32; 4] {
-    let string = tuning.string_of(score, note, notes);
+    let place = tuning.place_of(score, note, notes);
     let space = space(staff);
-    let left = d2r_sum3(staff.measure_left, obj.header.xd, note.xd);
+    let asked = Asked::of(score, note);
+    let (string, text) = fret_text(score, (note, &asked), place, tuning);
+    let font = TextFont::new("Helvetica", 0.8 * space / NUMERAL);
+    let head = 1.125 * space / LINES_APART;
+    let middle = d2r_sum3(staff.measure_left, obj.header.xd, note.xd) + head / 2.0;
     let y = d2r_sum(staff.staff_top, 0) + tuning.row(string) as f32 * space;
-    let width = 1.125 * space / LINES_APART;
-    [left, left + width, y - space / 2.0, y + space / 2.0]
+    let half = text_width(&text, &font).max(head) / 2.0;
+    [
+        middle - half,
+        middle + half,
+        y - space / 2.0,
+        y + space / 2.0,
+    ]
 }

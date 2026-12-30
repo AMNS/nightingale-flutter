@@ -288,8 +288,12 @@ impl Editor {
             self.selected = vec![what];
         }
         self.opened = Some(thing);
+        let clicked = place::clicked_staff(self.score(), at);
+        self.clicked_tab = clicked.is_some_and(|s| crate::tablature::is_tab(self.score(), s));
         if self.symbol_form().is_some() {
             self.next = Some(code::OPEN_SYMBOL);
+        } else if self.takes_frets() {
+            self.next = Some(super::tab::code::FRET);
         }
         Ok(Done::default())
     }

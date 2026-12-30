@@ -27,7 +27,7 @@ pub mod draw_chord_frame;
 pub mod draw_high_level;
 pub mod draw_nrgr;
 pub mod draw_object;
-mod draw_ornament;
+pub(crate) mod draw_ornament;
 pub(crate) mod draw_tab;
 pub mod draw_tuplet;
 pub mod draw_utils;

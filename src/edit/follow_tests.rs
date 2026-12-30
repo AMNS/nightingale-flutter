@@ -3,6 +3,7 @@
 use super::clipboard_tests::faults;
 use super::editor::Editor;
 use super::master_tests::{arrow, at, mouse};
+use super::reformat_tests::drawing;
 use super::select::Selected;
 use super::sign_tests::contradictions;
 use super::tab_tests::{on_staff, shown, submit, use_tool};
@@ -567,4 +568,122 @@ fn a_hammer_on_can_go_to_the_next_system() {
     assert_eq!(letters(&score), 1);
     letter_slur(&mut score, note, to, HAMMER).unwrap();
     assert_eq!((letters(&score), slurs(&score)), (0, before + 2));
+}
+
+/// Falls, doits, scoops, plops and bends can be clicked on wherever they are drawn, on notation,
+/// on tablature and on tablature that follows a staff. There a double click asks about them, as
+/// it does for a chord frame, and they go to the side when they are dragged.
+#[test]
+fn ornaments_open_where_they_are_drawn() {
+    use crate::ornaments::{is_bend, MOD_FALL, MOD_PREBEND_RELEASE, MOD_WAVY};
+    use crate::render::{text_width::text_width, CommandRenderer, RenderCommand};
+    // Points of what is drawn: ends of lines, the middle of text, and the origins of symbols
+    let points = |score: &InterpretedScore| {
+        let mut r = CommandRenderer::new();
+        crate::draw::render_score(score, &mut r);
+        let all = r.commands().iter().filter_map(|c| match c {
+            RenderCommand::Line { x0, y0, x1, y1, .. } => {
+                Some((x0.midpoint(*x1), y0.midpoint(*y1)))
+            }
+            RenderCommand::TextString { x, y, text, font } => {
+                Some((x + text_width(text, font) / 2.0, y - font.size / 3.0))
+            }
+            RenderCommand::MusicChar { x, y, .. } => Some((x + 0.5, *y)),
+            _ => None,
+        });
+        all.collect::<Vec<_>>()
+    };
+    let guitar = crate::tablature::Tuning::parse("TAB E2 A2 D3 G3 B3 E4").unwrap();
+    let four = super::record_tests::four_notes();
+    let own = super::tab::make_tab(four.score(), 1, &guitar).unwrap();
+    let linked = followed().score().clone();
+    let codes = (MOD_FALL..=MOD_PREBEND_RELEASE).filter(|c| *c != MOD_WAVY);
+    for (score, staffn, is_linked) in [(&own, 1, false), (&linked, 1, true), (&linked, 3, true)] {
+        for (code, data) in codes.clone().flat_map(|c| [(c, 0i8), (c, 2)]) {
+            let what = format!("{code} {data} on {staffn}");
+            let before = points(score);
+            let note = on_staff(&Editor::of(score.clone()), staffn)[1].0;
+            let mut new = score.clone();
+            super::marks::toggle(&mut new, &[note], code, None).unwrap();
+            let key = super::note_at(&new, note).unwrap().first_mod;
+            new.modnrs.get_mut(&key).unwrap()[0].data = data.max(is_bend(code) as i8);
+            let mark = Selected::Mark(super::MarkRef::Modifier(note, 0));
+            let find = |s: &InterpretedScore| {
+                let all = super::select::items(s, None).into_iter();
+                let found: Vec<_> = all
+                    .filter(|i| i.what == mark && i.staffn == staffn)
+                    .collect();
+                assert_eq!(found.len(), 1, "{what}");
+                found[0].rect
+            };
+            let rect = find(&new);
+            let half = {
+                let ctx = crate::context::get_context_at(&new, note.sync, 2);
+                (ctx.staff_top + ctx.staff_height) as f32 / 16.0
+            };
+            let drawn: Vec<_> = points(&new)
+                .into_iter()
+                .filter(|p| !before.contains(p))
+                .collect();
+            // Those of the staff that was asked about
+            let here = drawn
+                .iter()
+                .filter(|p| !is_linked || (p.1 > half) == (staffn == 3));
+            let here: Vec<_> = here.collect();
+            assert!(!here.is_empty(), "{what}");
+            for p in here {
+                assert!(
+                    rect.contains(at(p.0, p.1)),
+                    "{what}: {p:?} is outside {rect:?}"
+                );
+            }
+            let mut e = Editor::of(new);
+            let middle = at(
+                (rect.left + rect.right) / 2.0,
+                (rect.top + rect.bottom) / 2.0,
+            );
+            e.open_symbol(middle).unwrap();
+            let next = e.take_next().expect(&what);
+            assert_eq!(e.what_is_selected(), [mark], "{what}");
+            // OK alone changes nothing.
+            let was = drawing(e.score());
+            let answers = e.form(next).unwrap().answers();
+            e.submit(next, &answers).unwrap();
+            assert_eq!(drawing(e.score()), was, "{what}");
+            // Sideways only
+            let thing = super::drag::Thing::Item(mark);
+            let mut moved = e.score().clone();
+            let (from, to) = (middle, at(middle.x + 4.0, middle.y + 9.0));
+            let (whole, both) = (super::drag::Grip::Whole, super::drag::Axis::Both);
+            super::drag::drag(&mut moved, thing, whole, both, (from, to), false).unwrap();
+            let there = find(&moved);
+            assert!(
+                (there.left - rect.left - 4.0).abs() < 1.0,
+                "{what}: {rect:?} {there:?}"
+            );
+            assert_eq!((there.top, there.bottom), (rect.top, rect.bottom), "{what}");
+        }
+    }
+}
+
+/// A double click on a fret asks for its string and fret, but not one on a notehead.
+#[test]
+fn a_double_click_opens_a_fret() {
+    for (staffn, next) in [(3, Some(2706)), (1, None)] {
+        let mut e = followed();
+        let (note, rect) = on_staff(&e, staffn)[1];
+        let middle = at(
+            (rect.left + rect.right) / 2.0,
+            (rect.top + rect.bottom) / 2.0,
+        );
+        e.open_symbol(middle).unwrap();
+        assert_eq!(e.take_next(), next);
+        if let Some(next) = next {
+            let mut answers = e.form(next).unwrap().answers();
+            assert_eq!(answers[..2], ["1", "10"]);
+            answers[1] = "7".into();
+            e.submit(next, &answers).unwrap();
+            assert_eq!(super::tab::played(e.score(), note).unwrap().1, Some(7));
+        }
+    }
 }

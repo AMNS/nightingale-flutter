@@ -61,11 +61,10 @@ pub fn items(score: &InterpretedScore, only_page: Option<usize>) -> Vec<Item> {
         let followers = crate::follow::followers(score);
         let real = |at: NoteRef| crate::follow::real_of(score, &followers, at);
         found.retain_mut(|i| match &mut i.what {
-            Selected::Note(at) => {
+            Selected::Note(at) | Selected::Mark(MarkRef::Modifier(at, _)) => {
                 *at = real(*at);
                 true
             }
-            Selected::Mark(MarkRef::Modifier(at, _)) => real(*at) == *at,
             _ => score.get(i.link).is_some(),
         });
     }

@@ -19,7 +19,7 @@ const PLOP_WIDTH: f32 = 1.17;
 const WAVE_WIDTH: f32 = 0.95;
 
 /// A notehead or fret
-pub(super) struct At {
+pub(crate) struct At {
     pub left: f32,
     pub right: f32,
     pub y: f32,
@@ -28,8 +28,26 @@ pub(super) struct At {
     pub space: f32,
 }
 
+/// How far one of these goes to the left, up, to the right and down from its origin in Bravura,
+/// where 1 is the size of the font. `None` for others.
+pub(crate) fn extent(glyph: MusicGlyph) -> Option<[f32; 4]> {
+    let MusicGlyph::Smufl(code) = glyph else {
+        return None;
+    };
+    // The longer, the wider
+    let width = |least: u32| [0.32, 0.49, 1.15][(code - least) as usize];
+    Some(match code {
+        SCOOP => [0.0, 0.02, 0.32, 0.38],
+        PLOP => [0.0, 0.38, 0.3, 0.02],
+        DOIT..=0xE5D6 => [0.0, 0.36, width(DOIT), 0.04],
+        FALL..=0xE5D9 => [0.0, 0.05, width(FALL), 0.35],
+        WAVE => [0.04, 0.21, 0.27, -0.09],
+        _ => return None,
+    })
+}
+
 /// Draw one, or say that it is something else.
-pub(super) fn draw_ornament(m: &AModNr, at: &At, renderer: &mut dyn MusicRenderer) -> bool {
+pub(crate) fn draw_ornament(m: &AModNr, at: &At, renderer: &mut dyn MusicRenderer) -> bool {
     let gap = 0.2 * at.space;
     let further = m.data.clamp(0, 2) as u32;
     let mut glyph = |x: f32, y: f32, code: u32| {
