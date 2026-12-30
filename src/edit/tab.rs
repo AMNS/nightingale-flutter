@@ -1,6 +1,6 @@
 //! Making a staff one of tablature. See `tablature`.
 
-use super::master::Master;
+use super::master::{Master, BRACKET};
 use super::notes::voice_role;
 use super::texts::{self, NewText, TextPlace};
 use super::{marks, place, record, signs, EditError, EditOp, NewNote, NoteRef};
@@ -295,10 +295,36 @@ pub(crate) fn fit_note(n: &mut ANote, sizes: [(i32, i32); 2]) {
     };
 }
 
+/// Give tablature that follows a staff notes of its own, and take away the bracket that they have
+/// for that, unless there is more in it.
+pub fn unlink(score: &InterpretedScore, staffn: i8) -> Result<InterpretedScore, EditError> {
+    let from = follow::source_of(score, staffn);
+    let mut new = score.clone();
+    follow::separate(&mut new, staffn);
+    if from == staffn || follow::followers(&new).iter().any(|f| f.0 == from) {
+        return Ok(new);
+    }
+    let mut master = Master::of(&new)?;
+    let part = master.part_of(from).and_then(|p| new.part_infos.get(p));
+    let part = part.ok_or(EditError::NoSuchPlace)?;
+    master.selected = (part.first_staff..=staffn).collect();
+    let is_ours = |&(above, below): &(i8, i8)| {
+        let mut others = part.last_staff + 1..=below;
+        above == part.first_staff && others.all(|s| crate::tablature::is_tab(&new, s))
+    };
+    match master.groups()[..] {
+        [group] if is_ours(&group) => {
+            master.selected = (group.0..=group.1).collect();
+            master.ungroup();
+            Ok(master.apply())
+        }
+        _ => Ok(new),
+    }
+}
+
 /// Make a staff of tablature one of five lines again.
 pub fn make_notation(score: &InterpretedScore, staffn: i8) -> Result<InterpretedScore, EditError> {
-    let score = &mut score.clone();
-    follow::separate(score, staffn);
+    let score = &unlink(score, staffn)?;
     let mut master = Master::of(score)?;
     master.set_notation_lines(staffn);
     let old = staff_size(score, staffn);
@@ -543,6 +569,12 @@ pub fn add_tab(
     }
     master.add_parts(1, 1)?;
     let new_staff = last + 1;
+    // They have a bracket, unless they are in a group already.
+    let first = score.part_infos[part].first_staff;
+    master.selected = (first..=new_staff).collect();
+    if !master.has_group() {
+        master.group(BRACKET, true);
+    }
     // Stems need room, on the side of each voice.
     let of_two = |at: &NoteRef| {
         super::note_at(score, *at)

@@ -353,6 +353,65 @@ fn it_can_be_on_its_own() {
     assert_eq!(followers(e.score()), [(1, 3)]);
 }
 
+/// Tablature and what it follows have a bracket until they are unlinked. Other groups stay.
+#[test]
+fn a_bracket_shows_that_they_are_linked() {
+    use super::master::{Master, BRACKET};
+    let groups = |score: &InterpretedScore| {
+        let mut m = Master::of(score).unwrap();
+        m.selected = (1..=m.staves()).collect();
+        m.groups()
+    };
+    let is_right = |e: &Editor| {
+        assert_eq!(faults(e.score()), Vec::<String>::new());
+        assert_eq!(contradictions(e.score()), Vec::<String>::new());
+    };
+    let click = |e: &mut Editor, staffn: i8| {
+        let on = on_staff(e, staffn)[0].1.middle();
+        e.click(arrow(), mouse(on, on)).unwrap();
+    };
+    // A part of two staves
+    let plain = super::record_tests::four_notes();
+    let before = drawing(plain.score()).len();
+    let mut e = followed();
+    assert_eq!(groups(e.score()), [(1, 3)]);
+    is_right(&e);
+    // With MusicXML too
+    let again = Editor::open_musicxml(e.to_musicxml("Bracket").as_bytes());
+    assert_eq!(groups(again.unwrap().0.score()), [(1, 3)]);
+    // Another goes into the bracket, which goes with the last of them.
+    set_tuning(&mut e, 2703, "Bass", ["0", "0"]);
+    assert_eq!(groups(e.score()), [(1, 4)]);
+    for (staffn, then) in [(4, vec![(1, 4)]), (3, vec![])] {
+        click(&mut e, staffn);
+        e.command(2704, false).unwrap();
+        assert_eq!(groups(e.score()), then);
+        is_right(&e);
+    }
+    e.undo();
+    assert_eq!(groups(e.score()), [(1, 4)]);
+    // So it does when it becomes a staff of notation.
+    let mut e = followed();
+    click(&mut e, 3);
+    e.command(2702, false).unwrap();
+    assert_eq!(groups(e.score()), []);
+    is_right(&e);
+    assert!(drawing(e.score()).len() > before);
+    // A group that was there already is as it was, and has no other in it.
+    let mut m = Master::of(plain.score()).unwrap();
+    m.selected.clear();
+    m.add_parts(1, 1).unwrap();
+    m.selected = (1..=3).collect();
+    m.group(BRACKET, false);
+    let mut e = Editor::of(m.apply());
+    add_guitar(&mut e);
+    assert_eq!(groups(e.score()), [(1, 4)]);
+    click(&mut e, 3);
+    e.command(2704, false).unwrap();
+    assert_eq!(groups(e.score()), [(1, 4)]);
+    is_right(&e);
+}
+
 /// In MusicXML both staves have notes. If they are the same, one follows the other again.
 #[test]
 fn it_goes_through_musicxml() {

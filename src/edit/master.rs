@@ -30,7 +30,7 @@ const BASS_CLEF: i8 = 10;
 const SINGLE: u8 = 6;
 const GROUP: u8 = ConnLevel::GroupLevel as u8;
 const PART: u8 = ConnLevel::PartLevel as u8;
-const BRACKET: u8 = ConnectType::ConnectBracket as u8;
+pub(super) const BRACKET: u8 = ConnectType::ConnectBracket as u8;
 const CURLY: u8 = ConnectType::ConnectCurly as u8;
 
 fn d2pt(d: i32) -> i32 {
@@ -479,11 +479,19 @@ impl Master {
 
     /// `GroupIsSel`
     pub fn has_group(&self) -> bool {
+        !self.groups().is_empty()
+    }
+
+    /// The first and last staves of the groups that have anything selected
+    pub(super) fn groups(&self) -> Vec<(i8, i8)> {
         let Some((first, last)) = self.selection() else {
-            return false;
+            return Vec::new();
         };
-        let mut all = self.score.connects.values().flatten();
-        all.any(|c| c.conn_level == GROUP && c.staff_above <= last && c.staff_below >= first)
+        // All systems have the same.
+        let all = self.score.connects.values().next().into_iter().flatten();
+        all.filter(|c| c.conn_level == GROUP && c.staff_above <= last && c.staff_below >= first)
+            .map(|c| (c.staff_above, c.staff_below))
+            .collect()
     }
 
     /// `DoGroupParts`

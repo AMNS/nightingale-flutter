@@ -2107,7 +2107,7 @@ impl Editor {
                 "Transposing would lead to MIDI note number(s) below 1 or above 127.".into()
             }
             EditError::Follows => "This tablature shows the notes of the staff above it. Do that \
-                 there, or choose Separate from Notation in the Tab menu."
+                 there, or choose Unlink Tablature in the Tab menu."
                 .into(),
             EditError::NoFret => "That can't be played on that string.".into(),
             EditError::StringTaken => {

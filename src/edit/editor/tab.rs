@@ -15,7 +15,7 @@ pub mod code {
     pub const MAKE: i32 = 2701;
     pub const UNMAKE: i32 = 2702;
     pub const ADD: i32 = 2703;
-    pub const SEPARATE: i32 = 2704;
+    pub const UNLINK: i32 = 2704;
     pub const TUNING: i32 = 2705;
     pub const FRET: i32 = 2706;
     pub const PEDALS: i32 = 2707;
@@ -41,7 +41,7 @@ impl Editor {
             (code::UNMAKE, is_made),
             (code::TUNING, is_made),
             (code::ADD, !is_tab(self.score(), self.first_staff())),
-            (code::SEPARATE, self.follower().is_some()),
+            (code::UNLINK, self.follower().is_some()),
             (code::FRET, frets),
             (code::PEDALS, self.pedals().is_some()),
             (code::HIGHER, frets),
@@ -67,13 +67,12 @@ impl Editor {
     }
 
     /// Give tablature that follows a staff notes of its own.
-    pub(super) fn separate_tab(&mut self) -> Result<Done, PasteProblem> {
+    pub(super) fn unlink_tab(&mut self) -> Result<Done, PasteProblem> {
         let Some(staffn) = self.follower() else {
             return Ok(Done::default());
         };
-        let mut new = self.score().clone();
-        follow::separate(&mut new, staffn);
-        self.replace_all(new)
+        let new = tab::unlink(self.score(), staffn);
+        self.replace_all(new.map_err(|e| self.alert_of(e))?)
     }
 
     /// The notes that are selected, without rests and grace notes
