@@ -161,7 +161,7 @@ See `TESTING.md`.
 ## Status
 
 Nearly everything that Nightingale 6.0 could do works, from entering notes to playback, MIDI and
-printing (as PDF), and it reads and writes MusicXML besides. `PROGRESS.md` has the details, and
+printing (as PDF), and it reads and writes MusicXML and has tablature besides. `PROGRESS.md` has the details, and
 what is left.
 
 ---
