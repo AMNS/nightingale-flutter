@@ -9,9 +9,10 @@
 //! is `shown`, where such staves have copies of the notes. These are after a sync's own, so that
 //! `real` can say which notes they are of.
 
-use crate::basic_types::{Link, NILINK};
+use crate::basic_types::{Ddist, Link, NILINK};
 use crate::edit::{insert_object, notes, place, tab, NoteRef};
 use crate::ngl::interpret::{InterpretedObject, InterpretedScore, ObjData};
+use crate::obj_types::{Graphic, GraphicType};
 use crate::objects::VoiceRole;
 use crate::tablature::{staff_text, tab_staves, Tuning};
 use std::borrow::Cow;
@@ -56,6 +57,12 @@ pub fn tab_for(score: &InterpretedScore, staffn: i8) -> Option<i8> {
     }
     let all = followers(score);
     all.iter().find(|f| f.0 == staffn).map(|f| f.1)
+}
+
+/// The staff whose notes are shown on one: another that it follows, or itself
+pub(crate) fn source_of(score: &InterpretedScore, staffn: i8) -> i8 {
+    let all = followers(score);
+    all.iter().find(|f| f.1 == staffn).map_or(staffn, |f| f.0)
 }
 
 /// The score with the notes that are on the page
@@ -128,7 +135,7 @@ pub(crate) fn separate(score: &mut InterpretedScore, staffn: i8) {
     }
 }
 
-/// Copy the notes of a staff with their beams, slurs and tuplets to another, in voices of their own.
+/// Copy the notes of a staff with their beams, slurs, slides and tuplets to another, in voices of their own.
 fn copy(score: &mut InterpretedScore, from: i8, to: i8) {
     let sizes = [from, to].map(|s| tab::staff_size(score, s));
     let transpose = {
@@ -265,7 +272,53 @@ fn copy(score: &mut InterpretedScore, from: i8, to: i8) {
                     ObjData::Tuplet(t)
                 });
             }
+            ObjData::Graphic(g) if g.ext_header.staffn == from => {
+                let (g, xd, yd) = (g.clone(), obj.header.xd, obj.header.yd);
+                let Some((&voice, [y1, y2])) =
+                    voices
+                        .get(&g.voice)
+                        .zip(slide_on(score, &g, (from, to), yd))
+                else {
+                    continue;
+                };
+                let kind = g.header.obj_type as u8;
+                let new = insert_object(score, link, kind, NILINK, 0, |header| {
+                    let mut g = g;
+                    (g.header, g.ext_header.staffn, g.voice) = (header, to, voice);
+                    g.info2 = y2;
+                    // Lines are as thick as spaces on their staff say.
+                    let [here, there] = sizes.map(|(height, spaces)| height / spaces);
+                    g.gu_thickness = (g.gu_thickness as i32 * here / there.max(1)) as _;
+                    ObjData::Graphic(g)
+                });
+                if let Some(o) = score.get_mut(new) {
+                    (o.header.xd, o.header.yd) = (xd, y1);
+                }
+            }
             _ => {}
         }
     }
+}
+
+/// Where the ends of a line from note to note are on the tablature of a staff, if it is one.
+/// `yd` is where it starts on the staff itself.
+fn slide_on(
+    score: &InterpretedScore,
+    g: &Graphic,
+    (from, to): (i8, i8),
+    yd: Ddist,
+) -> Option<[Ddist; 2]> {
+    if g.graphic_type != GraphicType::GrDraw as i8 {
+        return None;
+    }
+    let (height, spaces) = tab::staff_size(score, from);
+    let space = (height / spaces) as Ddist;
+    let near = |sync: Link, y: Ddist| {
+        let all = place::notes_of(score, sync).iter().enumerate();
+        let all = all.filter(|(_, n)| n.header.staffn == from && n.voice == g.voice && !n.rest);
+        let (index, n) = all.min_by_key(|(_, n)| (n.yd as i32 - y as i32).abs())?;
+        ((n.yd as i32 - y as i32).abs() <= space as i32).then_some(NoteRef { sync, index })
+    };
+    let ends = (near(g.first_obj, yd)?, near(g.last_obj, g.info2)?);
+    tab::slide_ends(score, to, ends)
 }

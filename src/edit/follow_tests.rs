@@ -3,6 +3,7 @@
 use super::clipboard_tests::faults;
 use super::editor::Editor;
 use super::master_tests::{arrow, at, mouse};
+use super::select::Selected;
 use super::sign_tests::contradictions;
 use super::tab_tests::{on_staff, shown, submit, use_tool};
 use super::NoteRef;
@@ -97,15 +98,160 @@ fn it_follows_every_change() {
     assert_eq!(shown(e.score()), ["8", "10", "12", "13"]);
 }
 
+/// Notes and rests entered on it are those of the staff above, on the string that was clicked on.
 #[test]
-fn notes_are_entered_above_it() {
+fn notes_are_entered_on_it() {
     let mut e = followed();
-    let quarter = crate::ui::tools::tool_for_code(b'q').unwrap();
-    let rect = on_staff(&e, 3)[3].1;
-    let place = at(rect.right + 40.0, rect.top);
-    let said = e.click(quarter, mouse(place, place)).unwrap_err();
-    assert!(said.contains("staff above"), "{said}");
-    assert_eq!(shown(e.score()), ["8", "10", "12", "13"]);
+    let tool = |code| crate::ui::tools::tool_for_code(code).unwrap();
+    let on = |e: &Editor| on_staff(e, 1).len();
+    let (n, before) = (notes(e.score()), on(&e));
+    // A lower string at the first note: they are a chord.
+    let rects: Vec<_> = on_staff(&e, 3).into_iter().map(|n| n.1).collect();
+    let line = {
+        let ctx = crate::context::get_context_at(e.score(), on_staff(&e, 3)[0].0.sync, 3);
+        ctx.staff_height as f32 / 16.0 / 5.0
+    };
+    let middle = |i: usize, down: f32| {
+        let r = rects[i];
+        at(
+            (r.left + r.right) / 2.0,
+            (r.top + r.bottom) / 2.0 + down * line,
+        )
+    };
+    let place = middle(0, 2.0);
+    let heard = e.feedback_note(tool(b'q'), mouse(place, place)).unwrap();
+    e.click(tool(b'q'), mouse(place, place)).unwrap();
+    assert_eq!((notes(e.score()), on(&e)), (n + 1, before + 1));
+    assert_eq!(shown(e.score()).len(), 5);
+    // The open third string, G3, which is written an octave higher or not as the part says
+    let Selected::Note(new) = e.what_is_selected()[0] else {
+        panic!()
+    };
+    let (string, fret, _) = super::tab::played(e.score(), new).unwrap();
+    assert_eq!((string, fret), (3, Some(0)));
+    assert_eq!(super::note_at(e.score(), new).unwrap().header.staffn, 1);
+    assert_eq!(heard.key, 55);
+    // It is selected, so that its fret can be typed.
+    e.type_fret(2, false).unwrap().unwrap();
+    assert_eq!(super::tab::played(e.score(), new).unwrap().1, Some(2));
+    // That string is taken now.
+    assert!(e.click(tool(b'q'), mouse(place, place)).is_err());
+    // After the last note
+    let last = middle(3, 0.0);
+    let place = at(last.x + 40.0, last.y);
+    e.click(tool(b'q'), mouse(place, place)).unwrap();
+    assert_eq!(on(&e), before + 2);
+    e.undo();
+    assert_eq!(on(&e), before + 1);
+    assert!(faults(e.score()).is_empty(), "{:?}", faults(e.score()));
+    assert_eq!(contradictions(e.score()), Vec::<String>::new());
+}
+
+/// Straight lines that aren't level or upright, with where they end
+fn slides(score: &InterpretedScore) -> Vec<[f32; 4]> {
+    use crate::render::{CommandRenderer, RenderCommand};
+    let mut r = CommandRenderer::new();
+    crate::draw::render_score(score, &mut r);
+    let lines = r.commands().iter().filter_map(|c| match c {
+        RenderCommand::Line { x0, y0, x1, y1, .. } => Some([*x0, *y0, *x1, *y1]),
+        _ => None,
+    });
+    lines.collect()
+}
+
+/// A slide is OG's line from note to note. It is on both staves, from fret to fret on tablature,
+/// and stays with them.
+#[test]
+fn slides_go_from_fret_to_fret() {
+    for staffn in [1, 3] {
+        let mut e = followed();
+        let none = slides(e.score()).len();
+        let rects: Vec<_> = on_staff(&e, staffn).into_iter().map(|n| n.1).collect();
+        let middle = |i: usize| {
+            let r = rects[i];
+            at((r.left + r.right) / 2.0, (r.top + r.bottom) / 2.0)
+        };
+        let line = crate::ui::tools::TOOLS.iter();
+        let line = { line }.find(|t| t.kind == crate::ui::tools::ToolKind::Line);
+        e.click(line.unwrap(), mouse(middle(0), middle(1))).unwrap();
+        let all = slides(e.score());
+        assert_eq!(all.len(), none + 2, "from staff {staffn}");
+        let on_tab = |e: &Editor| {
+            let all = slides(e.score()).into_iter();
+            all.max_by(|a, b| a[1].total_cmp(&b[1])).unwrap()
+        };
+        let frets = |e: &Editor| {
+            let all = on_staff(e, 3);
+            [all[0].1, all[1].1].map(|r| (r.left, r.right, (r.top + r.bottom) / 2.0))
+        };
+        let check = |e: &Editor| {
+            let ([x1, y1, x2, y2], [a, b]) = (on_tab(e), frets(e));
+            assert!(
+                a.1 - 1.0 < x1 && x1 < x2 && x2 < b.0 + 1.0,
+                "{x1} {x2} {a:?} {b:?}"
+            );
+            assert!(
+                (y1 - a.2).abs() < 4.0 && (y2 - b.2).abs() < 4.0,
+                "{y1} {y2} {a:?} {b:?}"
+            );
+            assert!(y1 > y2, "up to the higher fret");
+        };
+        check(&e);
+        let xml = e.to_musicxml("Slides");
+        let again = Editor::open_musicxml(xml.as_bytes()).unwrap().0;
+        assert_eq!(followers(again.score()), [(1, 3)]);
+        assert_eq!(slides(again.score()).len(), all.len());
+        // Of its own, it keeps the slide.
+        let mut score = e.score().clone();
+        separate(&mut score, 3);
+        assert_eq!(slides(&score).len(), all.len());
+        assert_eq!(faults(&score), Vec::<String>::new());
+    }
+}
+
+/// Notes keep their frets in another tuning if that is asked for, or their pitches.
+#[test]
+fn frets_can_stay_in_another_tuning() {
+    let half_down = crate::tablature::TUNINGS.iter();
+    let half_down = { half_down }
+        .position(|t| t.0.contains("half step"))
+        .unwrap();
+    let pitches = |e: &Editor| {
+        let all = on_staff(e, 1).into_iter();
+        all.map(|n| super::note_at(e.score(), n.0).unwrap().note_num as i32)
+            .collect::<Vec<_>>()
+    };
+    for keep in ["0", "1"] {
+        let mut e = selected_tab();
+        let (before, was) = (shown(e.score()), pitches(&e));
+        let mut answers = e.form(2701).unwrap().answers();
+        answers[1] = half_down.to_string();
+        let mut answers = e.changed_form(2701, &answers, 1).unwrap().answers();
+        *answers.last_mut().unwrap() = keep.into();
+        e.submit(2701, &answers).unwrap();
+        let down: Vec<_> = was.iter().map(|p| p - 1).collect();
+        match keep {
+            "1" => assert_eq!((shown(e.score()), pitches(&e)), (before, down)),
+            _ => {
+                assert_eq!(pitches(&e), was);
+                assert_ne!(shown(e.score()), before);
+            }
+        }
+        assert!(faults(e.score()).is_empty());
+        assert_eq!(contradictions(e.score()), Vec::<String>::new());
+    }
+}
+
+/// The arrow keys with the Option key
+#[test]
+fn keys_change_strings() {
+    let mut e = selected_tab();
+    let before = shown(e.score());
+    assert!(e.commands().contains(&2709));
+    e.command(2709, false).unwrap();
+    assert_ne!(shown(e.score()), before);
+    e.command(2708, false).unwrap();
+    assert_eq!(shown(e.score()), before);
 }
 
 /// Staves that come and go above, below and in between

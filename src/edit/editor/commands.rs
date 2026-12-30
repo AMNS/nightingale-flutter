@@ -405,6 +405,7 @@ impl Editor {
                 Ok(Done::default())
             }
             code::CLARIFY_RHYTHM => self.clarify_rhythm(),
+            tab::HIGHER | tab::LOWER => self.move_strings(code == tab::HIGHER),
             code::TRANSPOSE_KEY => Err(PasteProblem::Alert(
                 "To use Transpose Key, select initial clefs, key signatures, and/or time \
                  signatures in the first system (and nothing else). Every staff that has any of \

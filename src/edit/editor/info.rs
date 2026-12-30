@@ -329,7 +329,7 @@ pub(super) fn ask_reach(form: Form, code: u8, data: i8) -> Form {
             let lengths = ["Short", "Medium", "Long"].map(String::from).to_vec();
             form.menu("Length", lengths, data.clamp(0, 2) as usize)
         }
-        MOD_BEND => {
+        code if is_bend(code) => {
             let data = data.max(1);
             let all = (1..=BENDS.max(data)).map(bend_label).collect();
             form.menu("Up by, in whole steps", all, data as usize - 1)
@@ -346,7 +346,7 @@ pub(super) fn ask_reach(form: Form, code: u8, data: i8) -> Form {
 /// The `data` of a modifier for an answer to that
 pub(super) fn reach_of(code: u8, answer: i32) -> i8 {
     // The first bend in the menu is up by 1.
-    let data = answer + (code == MOD_BEND) as i32;
+    let data = answer + is_bend(code) as i32;
     data.clamp(-128, 127) as i8
 }
 
@@ -556,7 +556,9 @@ impl Editor {
             .number("Vertical", m.ystdpit as i32, -127, 127)
             .after("eighth-spaces from middle C");
         Some(match m.mod_code {
-            MOD_FALL | MOD_DOIT | MOD_BEND | MOD_WAVY => ask_reach(form, m.mod_code, m.data),
+            code if matches!(code, MOD_FALL | MOD_DOIT | MOD_WAVY) || is_bend(code) => {
+                ask_reach(form, code, m.data)
+            }
             _ => form.number("Data", m.data as i32, -128, 127),
         })
     }

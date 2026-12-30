@@ -326,14 +326,14 @@ pub fn make_notation(score: &InterpretedScore, staffn: i8) -> Result<Interpreted
     Ok(score)
 }
 
-/// What a note sounds like that is entered on a string, if its staff is tablature. It goes
+/// What a note sounds like that is entered on a string, if its staff has tablature. It goes
 /// into a sync or, if not `is_there`, before one
 pub(super) fn open_string(
     score: &InterpretedScore,
     note: &NewNote,
     (at, is_there): (Link, bool),
 ) -> Option<u8> {
-    let tuning = tuning_at(score, note.staffn, at, is_there)?;
+    let tuning = tuning_for(score, note.staffn, at, is_there)?;
     tuning.pitch(place_at(note.half_ln), &[])
 }
 
@@ -412,10 +412,7 @@ pub fn played(score: &InterpretedScore, at: NoteRef) -> Option<(u8, Option<u8>, 
 
 /// Play a note at a fret of a string, which changes its pitch.
 pub fn set_place(score: &mut InterpretedScore, at: NoteRef, place: Place) -> Result<(), EditError> {
-    let (staffn, voice, l_dur, ndots) = {
-        let n = super::note_at(score, at)?;
-        (n.header.staffn, n.voice, n.header.sub_type, n.ndots)
-    };
+    let staffn = super::note_at(score, at)?.header.staffn;
     let tuning = tuning_for(score, staffn, at.sync, true).ok_or(EditError::NoFret)?;
     let (_, _, changes) = played(score, at).ok_or(EditError::NoFret)?;
     let pitch = tuning.pitch(place, &changes).ok_or(EditError::NoFret)?;
@@ -424,6 +421,19 @@ pub fn set_place(score: &mut InterpretedScore, at: NoteRef, place: Place) -> Res
     if others.any(|(other, string)| other != at && string == place.string) {
         return Err(EditError::StringTaken);
     }
+    sound(score, at, (pitch, place.string))
+}
+
+/// Let a note sound like this on a string.
+fn sound(
+    score: &mut InterpretedScore,
+    at: NoteRef,
+    (pitch, string): (u8, u8),
+) -> Result<(), EditError> {
+    let (staffn, voice, l_dur, ndots) = {
+        let n = super::note_at(score, at)?;
+        (n.header.staffn, n.voice, n.header.sub_type, n.ndots)
+    };
     let mut note = NewNote {
         staffn,
         voice,
@@ -440,7 +450,69 @@ pub fn set_place(score: &mut InterpretedScore, at: NoteRef, place: Place) -> Res
         accident: note.accident,
     };
     super::apply_to(score, op)?;
-    set_string(score, at, place.string)
+    set_string(score, at, string)
+}
+
+/// Where the ends of a slide between two notes are on a staff of tablature, from its top: at
+/// their strings, and on the same string a little higher at the higher fret.
+pub(crate) fn slide_ends(
+    score: &InterpretedScore,
+    staffn: i8,
+    (from, to): (NoteRef, NoteRef),
+) -> Option<[Ddist; 2]> {
+    let (height, spaces) = staff_size(score, staffn);
+    let end = |at: NoteRef| {
+        let notes = place::notes_of(score, at.sync);
+        let note = notes.get(at.index).filter(|n| !n.rest)?;
+        let tuning = tuning_at(score, staffn, at.sync, true)?;
+        let row = tuning.row(tuning.string_of(score, note, notes)) as i32;
+        Some((row, note.note_num as i32))
+    };
+    let ((row1, pitch1), (row2, pitch2)) = (end(from)?, end(to)?);
+    let up = match row1 == row2 {
+        true => (pitch2 - pitch1).signum() * height / spaces * 2 / 5,
+        false => 0,
+    };
+    let y = |row: i32, down: i32| (row * height / spaces + down) as Ddist;
+    Some([y(row1, up), y(row2, -up)])
+}
+
+/// The strings and frets of all notes that are shown on a staff of tablature
+fn all_places(score: &InterpretedScore, staffn: i8) -> Vec<(NoteRef, Place)> {
+    let on = follow::source_of(score, staffn);
+    let mut all = Vec::new();
+    for sync in score.walk().map(|o| o.index) {
+        for (index, n) in place::notes_of(score, sync).iter().enumerate() {
+            let at = NoteRef { sync, index };
+            if n.header.staffn == on {
+                let place = played(score, at)
+                    .and_then(|(string, fret, _)| fret.map(|fret| Place { string, fret }));
+                all.extend(place.map(|p| (at, p)));
+            }
+        }
+    }
+    all
+}
+
+/// `make_tab` for a staff that is tablature already, whose notes stay at their frets and so sound
+/// otherwise. Those that can't be played there any more keep their pitches.
+pub fn retune(
+    score: &InterpretedScore,
+    staffn: i8,
+    tuning: &Tuning,
+) -> Result<InterpretedScore, EditError> {
+    let places = all_places(score, staffn);
+    let mut new = make_tab(score, staffn, tuning)?;
+    for (at, place) in places {
+        let on = super::note_at(&new, at)?.header.staffn;
+        let changes = Asked::of(&new, super::note_at(&new, at)?).changes;
+        let tuning =
+            tuning_for(&new, on, at.sync, true).filter(|t| place.string as usize <= t.strings());
+        if let Some(pitch) = tuning.and_then(|t| t.pitch(place, &changes)) {
+            sound(&mut new, at, (pitch, place.string))?;
+        }
+    }
+    Ok(new)
 }
 
 /// Play a note on another string, with the same pitch.

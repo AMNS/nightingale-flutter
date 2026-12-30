@@ -639,7 +639,9 @@ pub fn entry_feedback(
 /// it is not in a system. `USEVOICE`: with "Look at All Voices", the voice is the staff.
 pub fn note_entry(score: &InterpretedScore, click: &NoteClick) -> Option<EditOp> {
     let system = system_at(score, click.down)?;
-    let staffn = staff_at(&system, score, click.down.y)?;
+    let clicked = staff_at(&system, score, click.down.y)?;
+    // What is entered on tablature that shows the notes of another staff goes there.
+    let staffn = crate::follow::source_of(score, clicked);
     let voice = click.voice.unwrap_or(staffn);
     // ForceInMeasure: not before the system's first, invisible barline.
     let x = click.down.x.max(system.lefts.first()?.1 + 1.0);
@@ -649,7 +651,7 @@ pub fn note_entry(score: &InterpretedScore, click: &NoteClick) -> Option<EditOp>
         half_ln: if click.rest {
             0
         } else {
-            note_level(&system, score, staffn, click.pitch_y)?
+            note_level(&system, score, clicked, click.pitch_y)?
         },
         accident: if click.rest { 0 } else { click.accident },
         l_dur: click.l_dur,
@@ -684,7 +686,9 @@ pub fn entry_pitch(score: &InterpretedScore, click: &NoteClick) -> Option<(i8, i
     if note.rest {
         return None;
     }
-    let pitch = match super::tab::open_string(score, &note, (at, is_there)) {
+    let on_tab = crate::tablature::is_tab(score, clicked_staff(score, click.down)?);
+    let open = on_tab.then(|| super::tab::open_string(score, &note, (at, is_there)));
+    let pitch = match open.flatten() {
         Some(pitch) => pitch as i16 - transposition(score, note.staffn),
         None => pitch_at(score, at, is_there, &note),
     };
@@ -1347,7 +1351,8 @@ pub(super) fn mark_rects(
                     // Those that OG doesn't have are before the note, or after it.
                     let (before, after) = match m.mod_code {
                         MOD_SCOOP | MOD_PLOP => (1.6, -1.2),
-                        MOD_FALL | MOD_DOIT | MOD_BEND => (-1.2, 1.8),
+                        MOD_FALL | MOD_DOIT | MOD_BEND | MOD_PREBEND => (-1.2, 1.8),
+                        MOD_BEND_RELEASE | MOD_PREBEND_RELEASE => (-1.2, 2.8),
                         MOD_WAVY => (0.2, wavy_length(m.data) - 1.0),
                         _ => (0.2, 0.2),
                     };

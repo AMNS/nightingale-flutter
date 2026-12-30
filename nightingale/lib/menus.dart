@@ -40,6 +40,8 @@ abstract final class Command {
   static const savePostScript = 221;
   static const saveSelectionNotelist = 222;
   static const quit = 227;
+  static const higherString = 2708;
+  static const lowerString = 2709;
   static const undo = 301;
   static const cut = 303;
   static const copy = 304;

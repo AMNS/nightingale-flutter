@@ -679,7 +679,10 @@ fn staves_are_made_tablature_and_back() {
     // The dialog starts with what there is.
     let answers = e.form(2701).unwrap().answers();
     let table = "\n1  F3\n2  C3\n3  G2\n4  D2\n5  A1\n6  E1";
-    assert_eq!(answers, ["1", &other, "E1 A1 D2 G2 C3 F3", table, "2", "2"]);
+    assert_eq!(
+        answers,
+        ["1", &other, "E1 A1 D2 G2 C3 F3", table, "2", "2", "0"]
+    );
     assert!(!e.commands().contains(&2703));
     e.command(2702, false).unwrap();
     assert!(tab_staves(e.score()).is_empty());
@@ -861,12 +864,55 @@ fn double_clicking_a_bend_asks_how_far() {
         Some(form.answers())
     });
     let kinds: Vec<_> = kinds.collect();
-    // Falls and doits, and the bend
-    assert_eq!(kinds.iter().filter(|k| k.len() == 2).count(), 3);
+    // Falls and doits, and four bends
+    assert_eq!(kinds.iter().filter(|k| k.len() == 2).count(), 6);
+    assert_eq!(
+        kinds
+            .iter()
+            .filter(|k| k.get(1).is_some_and(|d| d == "13"))
+            .count(),
+        4
+    );
     assert!(kinds.contains(&vec![bend, "13".into()]));
     let fall = kinds.iter().find(|k| k.len() == 2 && k[1] == "0").unwrap();
     e.submit(open_symbol, fall).unwrap();
     assert!(matches!(first(&e), (66 | 67, 0)));
+}
+
+/// Every kind of bend is drawn, and comes back from MusicXML.
+#[test]
+fn bends_are_of_four_kinds() {
+    use crate::ornaments::{is_bend, MOD_PREBEND_RELEASE};
+    let mut lines = Vec::new();
+    for code in (70..=MOD_PREBEND_RELEASE).filter(|c| is_bend(*c)) {
+        let (mut e, _) = guitar();
+        let (note, rect) = on_staff(&e, 1)[2];
+        use_tool(&mut e, b'n', rect).unwrap();
+        let mut score = e.score().clone();
+        let key = super::note_at(&score, note).unwrap().first_mod;
+        score.modnrs.get_mut(&key).unwrap()[0].mod_code = code;
+        let e = Editor::of(score);
+        let of = |s: &InterpretedScore| {
+            let all = s.modnrs.values().flatten();
+            let all = all
+                .filter(|m| is_bend(m.mod_code))
+                .map(|m| (m.mod_code, m.data));
+            all.collect::<Vec<_>>()
+        };
+        assert_eq!(of(e.score()), [(code, 4)]);
+        let xml = e.to_musicxml("Bends");
+        let (again, lost) = Editor::open_musicxml(xml.as_bytes()).unwrap();
+        assert_eq!((of(again.score()), &*lost), (vec![(code, 4)], ""));
+        let is_line = |c: &&RenderCommand| matches!(c, RenderCommand::Line { .. });
+        lines.push(drawn(e.score()).iter().filter(is_line).count());
+        // The tool takes a plain bend off, and makes one of the others.
+        let mut e = e;
+        use_tool(&mut e, b'n', rect).unwrap();
+        assert_eq!(of(e.score()).len(), (code != 70) as usize);
+    }
+    lines.sort();
+    lines.dedup();
+    assert_eq!(lines.len(), 4);
 }
 
 /// A score with a note of tablature selected, and whether that is so

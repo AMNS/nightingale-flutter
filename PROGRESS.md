@@ -294,8 +294,12 @@ steps are the cheapest, and the most use while composing.
          slur tool with a letter
    - [x] Harmonics (`<12>`) are OG's circle on notation, and muted notes have its x-shaped
          head on both, so that each staff shows what is usual there, and both come back from MusicXML
-   - [x] Slides: OG's own free line graphic does them, not attached to notes for now
-   - [ ] Slides attached to notes, which they should be
+   - [x] Slides: OG's line from note to note, which is attached to both. Linked tablature shows
+         them from fret to fret, and so do those entered on tablature. Those into a note and out of
+         one are scoops, plops, falls and doits
+   - [x] Notes and rests entered on linked tablature go on the staff that it follows. The arrow keys
+         with Option move notes to the next string, and in another tuning notes can keep their frets
+   - [ ] Slides in MusicXML as `slide`: they are written as lines (`bracket`)
    - [ ] OG's own marks
    - [x] Lutes: letters for frets (`letters` in the tuning), the highest course on top as in French
          tablature: `a` is open, skipping j, v and w. Not yet: signs for rhythm only where it changes,
@@ -316,7 +320,8 @@ steps are the cheapest, and the most use while composing.
    - [ ] Room for those before notes and after them
    - [ ] Mordents of any length, instead of wavy lines, which look worse and have no tool any more.
          Those from MusicXML are still drawn
-   - [ ] Slides from note to note. Bends that are let go, and before the note
+   - [x] Bends that are let go, and that are there before the note: other kinds of a bend, chosen by
+         double-clicking it
    - [ ] Playing them
 - [ ] Nested tuplets, a tuplet inside another
 - [ ] Time signatures above the staff, once per bracket, and large time signatures, per layout

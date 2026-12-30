@@ -20,6 +20,9 @@ pub mod code {
     pub const SEPARATE: i32 = 2704;
     pub const FRET: i32 = 2706;
     pub const PEDALS: i32 = 2707;
+    /// Not in the menu: the arrow keys with the Option key
+    pub const HIGHER: i32 = 2708;
+    pub const LOWER: i32 = 2709;
 }
 
 const RHYTHMS: [Rhythm; 3] = [Rhythm::Hidden, Rhythm::Below, Rhythm::Above];
@@ -30,7 +33,7 @@ impl Editor {
     }
 
     /// Which of these commands can be done now
-    pub(super) fn tab_commands(&self) -> [(i32, bool); 6] {
+    pub(super) fn tab_commands(&self) -> [(i32, bool); 8] {
         let frets = !self.on_tab().is_empty();
         [
             (code::MAKE, true),
@@ -39,6 +42,8 @@ impl Editor {
             (code::SEPARATE, self.follower().is_some()),
             (code::FRET, frets),
             (code::PEDALS, self.pedals().is_some()),
+            (code::HIGHER, frets),
+            (code::LOWER, frets),
         ]
     }
 
@@ -135,15 +140,30 @@ impl Editor {
         if !pedals.is_empty() {
             form = form.note("+ and - are up and down a semitone, ++ and -- are two.");
         }
-        form.number("Capo at fret", asked.capo as i32, 0, 23)
-            .radio("Rhythm", &["not shown", "below", "above"], rhythm)
-            .ok(ok)
+        form = form.number("Capo at fret", asked.capo as i32, 0, 23).radio(
+            "Rhythm",
+            &["not shown", "below", "above"],
+            rhythm,
+        );
+        if title == "Tuning" {
+            let keep = asked.keep_frets as usize;
+            form = form.radio(
+                "In another tuning, notes keep their",
+                &["pitches", "frets"],
+                keep,
+            );
+        }
+        form.ok(ok)
     }
 
     pub(super) fn make_tab(&mut self, asked: Answers) -> Result<Done, PasteProblem> {
-        let (staffn, tuning) = AskedTuning::read(asked, None).tuning()?;
-        let new = tab::make_tab(self.score(), staffn, &tuning).map_err(|e| self.alert_of(e))?;
-        self.replace_all(new)
+        let asked = AskedTuning::read(asked, None);
+        let (staffn, tuning) = asked.tuning()?;
+        let new = match asked.keep_frets && is_tab(self.score(), staffn) {
+            true => tab::retune(self.score(), staffn, &tuning),
+            false => tab::make_tab(self.score(), staffn, &tuning),
+        };
+        self.replace_all(new.map_err(|e| self.alert_of(e))?)
     }
 
     pub(super) fn unmake_tab(&mut self) -> Result<Done, PasteProblem> {
@@ -266,10 +286,9 @@ impl Editor {
         })
     }
 
-    /// Move notes to the next string up or down, as they sound. The menu no longer offers this:
-    /// dragging does it.
-    #[cfg(test)]
+    /// Move notes to the next string up or down, as they sound.
     pub(crate) fn move_strings(&mut self, higher: bool) -> Result<Done, PasteProblem> {
+        self.doing("Change String");
         let mut notes = self.on_tab();
         let string = |at: &NoteRef| tab::played(self.score(), *at).map_or(0, |p| p.0);
         // Those of a chord make room for each other.
@@ -377,6 +396,8 @@ struct AskedTuning {
     pedals: Copedent,
     capo: u8,
     rhythm: Rhythm,
+    /// Whether notes stay at their frets, and not at their pitches, in another tuning
+    keep_frets: bool,
 }
 
 impl AskedTuning {
@@ -389,6 +410,7 @@ impl AskedTuning {
             pedals: Copedent::of(tuning),
             capo: tuning.capo(),
             rhythm: tuning.rhythm,
+            keep_frets: false,
         }
     }
 
@@ -423,6 +445,7 @@ impl AskedTuning {
             pedals,
             capo: asked.number() as u8,
             rhythm: RHYTHMS[asked.choice().min(2)],
+            keep_frets: asked.choice() == 1,
         }
     }
 

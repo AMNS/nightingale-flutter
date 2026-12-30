@@ -46,30 +46,52 @@ pub(super) fn draw_ornament(m: &AModNr, at: &At, renderer: &mut dyn MusicRendere
                 glyph(at.left + i as f32 * WAVE_WIDTH * at.space, at.top, WAVE);
             }
         }
-        MOD_BEND => draw_bend(m.data, at, renderer),
+        code if is_bend(code) => draw_bend(code, m.data, at, renderer),
         _ => return false,
     }
     true
 }
 
-/// An arrow that curves up, and how far the note goes
-fn draw_bend(quarter_tones: i8, at: &At, renderer: &mut dyn MusicRenderer) {
+/// An arrow that curves up, or goes straight up if the note is bent before it is played; how far
+/// it goes; and an arrow back down if it is let go
+fn draw_bend(code: u8, quarter_tones: i8, at: &At, renderer: &mut dyn MusicRenderer) {
     const STEPS: i32 = 10;
     let space = at.space;
     let width = 0.12 * space;
-    let (x0, x1) = (at.right + 0.2 * space, at.right + 1.4 * space);
+    let before = matches!(code, MOD_PREBEND | MOD_PREBEND_RELEASE);
+    let x0 = at.right + if before { 0.5 } else { 0.2 } * space;
+    let x1 = if before { x0 } else { x0 + 1.2 * space };
     let (y0, y1) = (at.y, at.top.min(at.y - 2.0 * space));
     // A quarter of an ellipse
     let point = |i: i32| {
         let turn = std::f32::consts::FRAC_PI_2 * i as f32 / STEPS as f32;
         (x0 + (x1 - x0) * turn.sin(), y1 + (y0 - y1) * turn.cos())
     };
-    for i in 0..STEPS {
-        let (from, to) = (point(i), point(i + 1));
-        renderer.line(from.0, from.1, to.0, to.1, width);
+    if before {
+        renderer.line(x0, y0, x1, y1, width);
+    } else {
+        for i in 0..STEPS {
+            let (from, to) = (point(i), point(i + 1));
+            renderer.line(from.0, from.1, to.0, to.1, width);
+        }
     }
-    for side in [-0.3, 0.3] {
-        renderer.line(x1, y1, x1 + side * space, y1 + 0.5 * space, width);
+    let mut head = |x: f32, y: f32, down: f32| {
+        for side in [-0.3, 0.3] {
+            renderer.line(x, y, x + side * space, y + down * space, width);
+        }
+    };
+    head(x1, y1, 0.5);
+    if matches!(code, MOD_BEND_RELEASE | MOD_PREBEND_RELEASE) {
+        let x2 = x1 + 1.2 * space;
+        head(x2, y0, -0.5);
+        let point = |i: i32| {
+            let turn = std::f32::consts::FRAC_PI_2 * i as f32 / STEPS as f32;
+            (x1 + (x2 - x1) * turn.sin(), y0 + (y1 - y0) * turn.cos())
+        };
+        for i in 0..STEPS {
+            let (from, to) = (point(i), point(i + 1));
+            renderer.line(from.0, from.1, to.0, to.1, width);
+        }
     }
     let font = TextFont::new("Helvetica", 1.4 * space);
     let text = bend_label(quarter_tones);
