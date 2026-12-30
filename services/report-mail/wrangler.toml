@@ -3,6 +3,8 @@ name = "nightingale-report-mail"
 main = "worker.js"
 compatibility_date = "2026-12-01"
 workers_dev = false
+# `deploy` makes the rule that sends its mail here.
+addresses = ["report@ngale.app"]
 
 [vars]
 REPO = "AMNS/nightingale-flutter"

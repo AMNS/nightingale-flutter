@@ -15,12 +15,19 @@ account. Report a Problem and Request a Feature, in the app's Help menu, can beg
 
 ## Setting it up
 
-1. In the Cloudflare dashboard, for ngale.app: turn on **Email Routing**. It changes the domain's MX
-   records, so mail that the domain already gets some other way would stop.
-2. Under **Destination addresses**, add the address that reports go to, and confirm it from there.
-3. On GitHub, make a **fine-grained token** for only `AMNS/nightingale-flutter`, with **Issues: Read and
-   write** and nothing else. AMNS is the owner to choose. It expires, so note when.
-4. Here, on your computer:
+In this order, as each step needs the ones before. None of it needs this to be in `main`, only the
+branch on your computer.
+
+1. **The domain.** In the Cloudflare dashboard: Compute > Email Service > Email Routing > **Onboard
+   Domain**, `ngale.app`, and accept the records that it adds. They are only for mail, and the site
+   stays as it is. If the domain has MX records of another mail service, it refuses: that mail would
+   stop. Don't make a routing rule there. Step 4 does.
+2. **Where reports go.** In the same place, under **Destination Addresses**, add a mailbox that you
+   have already, not one at `ngale.app`. Click the link in the email that comes.
+3. **A token.** On GitHub: Settings > Developer settings > **Fine-grained tokens**. Resource owner
+   AMNS, only the repository `nightingale-flutter`, and **Issues: Read and write**. If AMNS isn't
+   offered, allow these tokens in its settings, under Personal access tokens. It expires, so note when.
+4. **The Worker**, on your computer:
 
    ```sh
    cd services/report-mail
@@ -31,11 +38,14 @@ account. Report a Problem and Request a Feature, in the app's Help menu, can beg
    npx wrangler@4 secret put GITHUB_TOKEN    # the token of step 3
    ```
 
-   The last two ask for the values, so that they are neither in a file nor in the shell's history.
-5. Under **Routing rules**, make `report@ngale.app` with the action **Send to a Worker**:
-   `nightingale-report-mail`.
-6. Send a report from the Help menu, from another address than that of step 2. It should arrive there,
-   and be an issue. If it isn't, `npx wrangler@4 tail` says why while you send another.
+   `deploy` also makes the rule that sends `report@ngale.app` here. The secrets come after it, since
+   they belong to a Worker that is there. Both commands ask for the value, so that it is neither in a
+   file nor in the shell's history.
+5. **Try it.** From another address than that of step 2, write to `report@ngale.app` with the subject
+   `Nightingale problem: a test`. It should arrive, and be an issue. If not, `npx wrangler@4 tail` says
+   why while you send another.
+
+Only then merge the button in the app that uses it.
 
 `npm test` tries it without Cloudflare or GitHub, and CI does so too. Nothing deploys it by itself: after
 a change, `npm run deploy` again.

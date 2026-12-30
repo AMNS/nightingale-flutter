@@ -4,7 +4,7 @@
   "type": "module",
   "scripts": {
     "test": "node --test",
-    "deploy": "npx wrangler@4 deploy"
+    "deploy": "npx wrangler@^4.113 deploy"
   },
   "dependencies": {
     "postal-mime": "4.3.1"
