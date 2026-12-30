@@ -302,8 +302,12 @@ impl Editor {
         self.doing("Change String");
         let mut notes = self.on_tab();
         let string = |at: &NoteRef| tab::played(self.score(), *at).map_or(0, |p| p.0);
+        let staffn =
+            |at: &NoteRef| crate::edit::note_at(self.score(), *at).map_or(0, |n| n.header.staffn);
         // Those of a chord make room for each other.
         notes.sort_by_key(|at| (at.sync, string(at)));
+        // The same note in two voices moves once.
+        notes.dedup_by_key(|at| (at.sync, string(at), staffn(at)));
         if !higher {
             notes.reverse();
         }

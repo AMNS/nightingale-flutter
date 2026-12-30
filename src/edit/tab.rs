@@ -444,16 +444,33 @@ fn pin(score: &mut InterpretedScore, sync: Link, staffn: i8) -> Result<(), EditE
     Ok(())
 }
 
-/// Whether a note can go to a string: no other can be there. These stay where they are.
+/// The notes that go where a note goes: those of other voices that are the same, on its string
+fn together(score: &InterpretedScore, at: NoteRef, staffn: i8) -> Result<Vec<NoteRef>, EditError> {
+    let asked = |at| super::note_at(score, at).map(|n| Asked::of(score, n));
+    let (note, all) = (asked(at)?, strings(score, at.sync, staffn));
+    let string = all.iter().find(|s| s.0 == at).map(|s| s.1);
+    let mut there = vec![at];
+    for (other, on) in all {
+        if other != at && Some(on) == string && asked(other)?.is_unison(&note) {
+            there.push(other);
+        }
+    }
+    Ok(there)
+}
+
+/// Whether notes can go to a string: no other can be there. These stay where they are.
 fn check_free(
     score: &mut InterpretedScore,
-    at: NoteRef,
+    notes: &[NoteRef],
     staffn: i8,
     string: u8,
 ) -> Result<(), EditError> {
-    pin(score, at.sync, staffn)?;
-    let mut all = strings(score, at.sync, staffn).into_iter();
-    match all.any(|(other, there)| other != at && there == string) {
+    let Some(first) = notes.first() else {
+        return Ok(());
+    };
+    pin(score, first.sync, staffn)?;
+    let mut all = strings(score, first.sync, staffn).into_iter();
+    match all.any(|(other, there)| !notes.contains(&other) && there == string) {
         true => Err(EditError::StringTaken),
         false => Ok(()),
     }
@@ -476,8 +493,12 @@ pub fn set_place(score: &mut InterpretedScore, at: NoteRef, place: Place) -> Res
     let tuning = tuning_for(score, staffn, at.sync, true).ok_or(EditError::NoFret)?;
     let (_, _, changes) = played(score, at).ok_or(EditError::NoFret)?;
     let pitch = tuning.pitch(place, &changes).ok_or(EditError::NoFret)?;
-    check_free(score, at, staffn, place.string)?;
-    sound(score, at, (pitch, place.string))
+    let notes = together(score, at, staffn)?;
+    check_free(score, &notes, staffn, place.string)?;
+    for at in notes {
+        sound(score, at, (pitch, place.string))?;
+    }
+    Ok(())
 }
 
 /// Let a note sound like this on a string.
@@ -578,8 +599,12 @@ pub fn move_to_string(
     let asked = Asked::of(score, super::note_at(score, at)?);
     let fret = tuning.fret(string, asked.pitch, &asked.changes);
     fret.ok_or(EditError::NoFret)?;
-    check_free(score, at, staffn, string)?;
-    set_string(score, at, string)
+    let notes = together(score, at, staffn)?;
+    check_free(score, &notes, staffn, string)?;
+    for at in notes {
+        set_string(score, at, string)?;
+    }
+    Ok(())
 }
 
 /// Put a staff of tablature below the part of a staff, which shows the notes of that. Returns why
@@ -623,7 +648,9 @@ pub fn add_tab(
     follow(&mut new, staffn).map_err(alert)?;
     let mut tuning = tuning.clone();
     tuning.follows = true;
-    make_tab(&new, new_staff, &tuning).map_err(alert)
+    let mut new = make_tab(&new, new_staff, &tuning).map_err(alert)?;
+    super::master::fit_pages(&mut new);
+    Ok(new)
 }
 
 /// Let the next staff of tablature below that follows one follow this.

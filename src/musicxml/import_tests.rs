@@ -660,3 +660,42 @@ fn percussion_on_one_line() {
     assert_eq!(steps, 2);
     assert!(again.contains("<staff-lines>1</staff-lines>"));
 }
+
+/// Three voices on a staff: the middle one has its stems as the file does, and where it has
+/// nothing, there is a rest that isn't drawn.
+#[test]
+fn middle_voices_and_gaps() {
+    let note = |step: &str, voice: i32, stem: &str| {
+        format!(
+            "<note><pitch><step>{step}</step><octave>4</octave></pitch><duration>1</duration>\
+             <voice>{voice}</voice><type>quarter</type><stem>{stem}</stem></note>"
+        )
+    };
+    let back = "<backup><duration>2</duration></backup>";
+    let skip = "<forward><duration>1</duration></forward>";
+    let measure = [
+        note("B", 1, "up") + &note("B", 1, "up") + back,
+        skip.to_owned() + &note("G", 2, "down") + back,
+        note("C", 3, "down") + &note("C", 3, "down"),
+    ];
+    let xml = format!(
+        "<score-partwise><part-list><score-part id=\"P1\"><part-name/></score-part></part-list>\
+         <part id=\"P1\"><measure number=\"1\"><attributes><divisions>1</divisions><time><beats>2\
+         </beats><beat-type>4</beat-type></time><clef><sign>G</sign><line>2</line></clef>\
+         </attributes>{}</measure></part></score-partwise>",
+        measure.concat()
+    );
+    let score = Editor::open_musicxml(xml.as_bytes()).unwrap().0;
+    let score = score.score();
+    let notes: Vec<_> = score.notes.values().flatten().collect();
+    let down: Vec<bool> = (notes.iter().filter(|n| !n.rest))
+        .map(|n| n.ystem > n.yd)
+        .collect();
+    assert_eq!(down.iter().filter(|d| **d).count(), 3, "{down:?}");
+    assert_eq!(notes.iter().filter(|n| n.rest).count(), 1);
+    let mut drawn = crate::render::CommandRenderer::new();
+    crate::draw::render_score(score, &mut drawn);
+    let drawn = format!("{:?}", drawn.commands());
+    // The rest of a quarter
+    assert!(!drawn.contains(&format!("{}", 0xE4E5)), "{drawn}");
+}

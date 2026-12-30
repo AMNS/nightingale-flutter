@@ -1082,6 +1082,24 @@ impl Master {
     }
 }
 
+/// Let systems that don't fit on their pages go on to others. If they can't, they stay there.
+pub(crate) fn fit_pages(score: &mut InterpretedScore) {
+    if Master::of(score).map(|m| m.dangling()) != Ok(Dangling::Systems) {
+        return;
+    }
+    let how = reformat::Reformat {
+        systems: false,
+        ..reformat::Reformat::usual(score)
+    };
+    let links: Vec<Link> = score.walk().map(|o| o.index).collect();
+    let mut new = score.clone();
+    if let (Some(&first), Some(&last)) = (links.first(), links.last()) {
+        if reformat::reformat(&mut new, first, last, &how).is_ok() {
+            *score = new;
+        }
+    }
+}
+
 /// `NewMasterPage`, like the score's first system
 pub fn add_master_page(score: &mut InterpretedScore) {
     let head = score

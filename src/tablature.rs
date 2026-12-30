@@ -139,9 +139,16 @@ pub struct Asked {
     pub string: u8,
     /// The changes that are down, from 1 on
     pub changes: Vec<u8>,
+    pub voice: i8,
 }
 
 impl Asked {
+    /// Whether two voices have the same note, which is played once: they can be on one string.
+    /// In one voice, two such notes are for two strings.
+    pub fn is_unison(&self, other: &Self) -> bool {
+        self.voice != other.voice && self.pitch == other.pitch && self.changes == other.changes
+    }
+
     pub fn of(score: &InterpretedScore, note: &ANote) -> Self {
         let data = |code| {
             let mods = score.modnrs.get(&note.first_mod);
@@ -158,6 +165,7 @@ impl Asked {
                 string => string,
             },
             changes: data(MOD_CHANGE).collect(),
+            voice: note.voice,
         }
     }
 }
@@ -378,7 +386,8 @@ impl Tuning {
     /// Where to play notes that sound together. Those that ask for a string get it if it is free
     /// and has them. Others get strings that are left, so that as many as possible can be
     /// played, at frets that are as low as possible. High ones count by their squares, so that
-    /// the hand needn't reach far. `None` for those that can't be played.
+    /// the hand needn't reach far. `None` for those that can't be played. A note that two voices
+    /// have is on one string, unless they ask for two.
     pub fn places(&self, notes: &[Asked]) -> Vec<Option<Place>> {
         /// More than all frets of a chord can be, and more than that
         const UNPLAYED: i64 = 1_000_000;
@@ -389,7 +398,10 @@ impl Tuning {
         };
         let mut places: Vec<Option<Place>> = Vec::new();
         for note in notes {
-            let is_free = |p: &Place| places.iter().flatten().all(|o| o.string != p.string);
+            let is_free = |p: &Place| {
+                let mut there = notes.iter().zip(&places);
+                there.all(|(n, o)| o.is_none_or(|o| o.string != p.string) || n.is_unison(note))
+            };
             let place = on(note.string, note).filter(is_free);
             places.push(place);
         }
@@ -397,7 +409,14 @@ impl Tuning {
         let free: Vec<u8> = (1..=self.strings() as u8)
             .filter(|s| !taken.contains(s))
             .collect();
-        let left: Vec<usize> = (0..notes.len()).filter(|i| places[*i].is_none()).collect();
+        // For a note without a place, the first one that is the same
+        let same = |places: &[Option<Place>], i: usize| {
+            let mut all = 0..notes.len();
+            let is_first = |j: &usize| places[*j].is_some() || *j < i;
+            all.find(|j| is_first(j) && *j != i && notes[*j].is_unison(&notes[i]))
+        };
+        let left = (0..notes.len()).filter(|i| places[*i].is_none());
+        let (again, left): (Vec<_>, Vec<_>) = left.partition(|i| same(&places, *i).is_some());
         // Each note can also have a string that isn't there.
         let cost = |i: usize, j: usize| match free.get(j) {
             Some(&string) => match on(string, &notes[left[i]]) {
@@ -409,6 +428,9 @@ impl Tuning {
         let best = assign(left.len(), free.len() + left.len(), cost);
         for (i, j) in left.iter().zip(best) {
             places[*i] = free.get(j).and_then(|s| on(*s, &notes[*i]));
+        }
+        for i in again {
+            places[i] = same(&places, i).and_then(|j| places[j]);
         }
         places
     }
@@ -660,6 +682,28 @@ mod tests {
         });
         let all = tuning.places(&notes.collect::<Vec<_>>()).into_iter();
         all.map(|p| p.map(|p| (p.string, p.fret))).collect()
+    }
+
+    #[test]
+    fn unisons_of_voices_are_on_one_string() {
+        let guitar = tuning(GUITAR);
+        let note = |pitch, string, voice| Asked {
+            pitch,
+            string,
+            voice,
+            ..Default::default()
+        };
+        let strings = |notes: &[Asked]| {
+            let all = guitar.places(notes).into_iter();
+            all.map(|p| p.map_or(0, |p| p.string)).collect::<Vec<_>>()
+        };
+        assert_eq!(strings(&[note(45, 0, 1), note(45, 0, 2)]), [5, 5]);
+        assert_eq!(strings(&[note(45, 0, 1), note(45, 6, 2)]), [6, 6]);
+        assert_eq!(strings(&[note(45, 6, 1), note(45, 6, 2)]), [6, 6]);
+        // Unless they ask for two strings, or are of one voice, or aren't the same
+        assert_eq!(strings(&[note(45, 5, 1), note(45, 6, 2)]), [5, 6]);
+        assert_eq!(strings(&[note(45, 0, 1), note(45, 0, 1)]), [5, 6]);
+        assert_eq!(strings(&[note(45, 5, 1), note(47, 5, 2)]), [5, 6]);
     }
 
     #[test]

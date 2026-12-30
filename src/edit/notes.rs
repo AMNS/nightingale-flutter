@@ -318,7 +318,7 @@ fn arrange_accs(accs: &[Option<i8>], stem_down: bool) -> Vec<u8> {
 
 /// Fix stems, notehead sides and accidental positions for one voice of a sync:
 /// `FixSyncForChord` if it has more than one note, else `FixSyncNote`.
-pub(super) fn fix_sync_voice(score: &mut InterpretedScore, sync: Link, voice: i8) {
+pub(crate) fn fix_sync_voice(score: &mut InterpretedScore, sync: Link, voice: i8) {
     fix_sync_voice_as(score, sync, voice, None);
 }
 
