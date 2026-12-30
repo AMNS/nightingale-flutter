@@ -120,6 +120,11 @@ const List<SampleScore> samples = [
   SampleScore(title: 'Tim Crawford: Ravel, Scarbo 10', file: 'tc_old_ravel_scarbo_10.ng1', format: 'ngl'),
   SampleScore(title: 'Tim Crawford: Schumann, Eusebius (play)', file: 'tc_schumann_eusebius_play.ng2', format: 'ngl'),
   SampleScore(title: 'Tim Crawford: Schumann, Reconnaissance', file: 'tc_schumann_reconnaissance.ng2', format: 'ngl'),
+  // ── Tablature ──
+  SampleScore(title: 'Tablature: Carcassi, Étude', file: 'carcassi_etude.ngl', format: 'ngl'),
+  SampleScore(title: 'Tablature: Milán, Pavana II', file: 'milan_pavana.ngl', format: 'ngl'),
+  SampleScore(title: 'Tablature: Weiss, Tombeau', file: 'weiss_tombeau.ngl', format: 'ngl'),
+  SampleScore(title: 'Tablature: Spandex Sunrise', file: 'spandex_sunrise.ngl', format: 'ngl'),
   // ── Notelist examples (classical/modern repertoire) ──
   SampleScore(title: 'Bach: Eb Sonata', file: 'BachEbSonata_20.nl', format: 'nl'),
   SampleScore(title: 'Bach: St. Anne', file: 'BachStAnne_63.nl', format: 'nl'),

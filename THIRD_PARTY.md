@@ -22,6 +22,17 @@ Nightingale > About Nightingale…) has the full texts.
 After changing a Rust dependency, run `make licenses`. CI fails if that list is out of date or a
 license isn't among those in `nightingale/rust/about.toml`.
 
+## Samples of tablature
+
+They are on the web site, from `tests/tab_samples/`. The music is in the public domain, and so are these
+editions (CC0 1.0), whose notes they have:
+
+- `carcassi_etude.ngl` and `milan_pavana.ngl`: Jeff Covey's, from the [Mutopia Project](https://www.mutopiaproject.org)
+- `weiss_tombeau.ngl`: Oehaa's, from [IMSLP](https://imslp.org). The strings of bars 1 to 20 are those of the
+  manuscript (British Library, Add. MS 30387), but for bar 9, which isn't there
+
+Their other strings and frets are ours. `spandex_sunrise.ngl` was written for Nightingale, and is CC0 too.
+
 ## Only for tests
 
 These aren't in the app.

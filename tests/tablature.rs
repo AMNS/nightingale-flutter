@@ -98,6 +98,50 @@ fn description(score: &InterpretedScore) -> String {
     out
 }
 
+/// The samples on the web site. Of three, the notes were compared with their sources.
+#[test]
+fn samples_can_be_played() {
+    let tunings = |score: &InterpretedScore| -> Vec<_> {
+        let of = |s| tuning_on(score, s).map(|t| t.to_string());
+        (1..=2).map(of).collect()
+    };
+    for (name, count) in [
+        ("carcassi_etude", 367),
+        ("milan_pavana", 204),
+        ("weiss_tombeau", 695),
+        ("spandex_sunrise", 127),
+    ] {
+        let path = format!(
+            "{}/tests/tab_samples/{name}.ngl",
+            env!("CARGO_MANIFEST_DIR")
+        );
+        let editor = Editor::open(&std::fs::read(path).unwrap()).unwrap();
+        let score = editor.score();
+        let mut all = 0;
+        for o in score.walk().filter(|o| matches!(o.data, ObjData::Sync(_))) {
+            let notes = score.notes.get(&o.header.first_sub_obj);
+            for (index, _) in notes
+                .into_iter()
+                .flatten()
+                .enumerate()
+                .filter(|n| !n.1.rest)
+            {
+                let at = NoteRef {
+                    sync: o.index,
+                    index,
+                };
+                let fret = tab::played(score, at).and_then(|p| p.1);
+                assert!(fret.is_some(), "{name}: {at:?}");
+                all += 1;
+            }
+        }
+        assert_eq!(all, count, "{name}");
+        let (again, lost) = Editor::open_musicxml(editor.to_musicxml(name).as_bytes()).unwrap();
+        assert_eq!(lost, "", "{name}");
+        assert_eq!(tunings(again.score()), tunings(score), "{name}");
+    }
+}
+
 #[test]
 fn examples_look_as_they_did() {
     let regenerate = std::env::var("REGENERATE_REFS").is_ok();
