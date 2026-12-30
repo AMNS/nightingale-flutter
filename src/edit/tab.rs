@@ -8,7 +8,7 @@ use crate::basic_types::{Ddist, Link};
 use crate::defs::{FONT_THISITEMONLY, NOONE};
 use crate::follow::{self, tab_for};
 use crate::ngl::interpret::{InterpretedObject, InterpretedScore, ObjData, TextStyle};
-use crate::obj_types::{AClef, AKeySig, AModNr, ANote, GraphicType};
+use crate::obj_types::{AClef, AKeySig, AModNr, ANote, Graphic, GraphicType};
 use crate::objects::VoiceRole;
 use crate::tablature::{
     moves_of, moves_text, tuning_at, tuning_of, tuning_on, Asked, Place, Rhythm, Tuning,
@@ -29,7 +29,7 @@ pub fn make_tab(
     let before = tuning_on(score, staffn);
     tuning.follows |= before.as_ref().is_some_and(|t| t.follows);
     // Fewer than two are no lines with a space between them.
-    master.set_tab_lines(staffn, tuning.strings().max(2) as i8);
+    master.set_tab_lines(staffn, tuning.lines().max(2) as i8);
     let old = staff_size(score, staffn);
     let mut score = master.apply();
     fit_heights(&mut score, staffn, old);
@@ -213,6 +213,36 @@ fn set_data(
         }
     }
     Ok(())
+}
+
+/// The notes that a line goes between, if its ends are at notes of its voice: a slide. `yd` is
+/// where it starts.
+pub(crate) fn slide_notes(
+    score: &InterpretedScore,
+    g: &Graphic,
+    yd: Ddist,
+) -> Option<(NoteRef, NoteRef)> {
+    if g.graphic_type != GraphicType::GrDraw as i8 || g.first_obj == g.last_obj {
+        return None;
+    }
+    let staffn = g.ext_header.staffn;
+    let (height, spaces) = staff_size(score, staffn);
+    let of = |sync: Link| {
+        let all = place::notes_of(score, sync).iter().enumerate();
+        let here = |n: &ANote| n.header.staffn == staffn && n.voice == g.voice && !n.rest;
+        all.filter(move |(_, n)| here(n))
+            .map(move |(index, n)| (NoteRef { sync, index }, n.yd))
+    };
+    let off = |(from, y1): (NoteRef, Ddist), (to, y2): (NoteRef, Ddist)| {
+        let [y1, y2] = slide_ends(score, staffn, (from, to)).unwrap_or([y1, y2]);
+        let off = |a: Ddist, b: Ddist| (a as i32 - b as i32).abs();
+        off(y1, yd).max(off(y2, g.info2))
+    };
+    let pairs = of(g.first_obj).flat_map(|a| of(g.last_obj).map(move |b| (a, b)));
+    let (off, from, to) = pairs
+        .map(|(a, b)| (off(a, b), a.0, b.0))
+        .min_by_key(|p| p.0)?;
+    (off <= height / spaces).then_some((from, to))
 }
 
 /// The height of a staff, and how many spaces it has

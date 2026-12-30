@@ -9,11 +9,10 @@
 //! is `shown`, where such staves have copies of the notes. These are after a sync's own, so that
 //! `real` can say which notes they are of.
 
-use crate::basic_types::{Ddist, Link, NILINK};
+use crate::basic_types::{Link, NILINK};
 use crate::edit::clipboard::part_of;
 use crate::edit::{insert_object, notes, place, tab, NoteRef};
 use crate::ngl::interpret::{InterpretedObject, InterpretedScore, ObjData};
-use crate::obj_types::{Graphic, GraphicType};
 use crate::objects::VoiceRole;
 use crate::tablature::{staff_text, tab_staves, Tuning};
 use std::borrow::Cow;
@@ -248,11 +247,9 @@ fn copy(score: &mut InterpretedScore, from: i8, to: i8) {
             }
             ObjData::Graphic(g) if g.ext_header.staffn == from => {
                 let (g, xd, yd) = (g.clone(), obj.header.xd, obj.header.yd);
-                let Some((&voice, [y1, y2])) =
-                    voices
-                        .get(&g.voice)
-                        .zip(slide_on(score, &g, (from, to), yd))
-                else {
+                let Some((&voice, [y1, y2])) = voices.get(&g.voice).zip(
+                    tab::slide_notes(score, &g, yd).and_then(|n| tab::slide_ends(score, to, n)),
+                ) else {
                     continue;
                 };
                 let kind = g.header.obj_type as u8;
@@ -272,27 +269,4 @@ fn copy(score: &mut InterpretedScore, from: i8, to: i8) {
             _ => {}
         }
     }
-}
-
-/// Where the ends of a line from note to note are on the tablature of a staff, if it is one.
-/// `yd` is where it starts on the staff itself.
-fn slide_on(
-    score: &InterpretedScore,
-    g: &Graphic,
-    (from, to): (i8, i8),
-    yd: Ddist,
-) -> Option<[Ddist; 2]> {
-    if g.graphic_type != GraphicType::GrDraw as i8 {
-        return None;
-    }
-    let (height, spaces) = tab::staff_size(score, from);
-    let space = (height / spaces) as Ddist;
-    let near = |sync: Link, y: Ddist| {
-        let all = place::notes_of(score, sync).iter().enumerate();
-        let all = all.filter(|(_, n)| n.header.staffn == from && n.voice == g.voice && !n.rest);
-        let (index, n) = all.min_by_key(|(_, n)| (n.yd as i32 - y as i32).abs())?;
-        ((n.yd as i32 - y as i32).abs() <= space as i32).then_some(NoteRef { sync, index })
-    };
-    let ends = (near(g.first_obj, yd)?, near(g.last_obj, g.info2)?);
-    tab::slide_ends(score, to, ends)
 }

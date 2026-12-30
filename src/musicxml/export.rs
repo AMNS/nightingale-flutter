@@ -154,6 +154,8 @@ struct Exporter<'a> {
     slurs: HashMap<(Link, i8), Vec<El>>,
     /// Where slurs with letters start and end: `<hammer-on>` and `<pull-off>`
     letters: HashMap<(Link, i8), Vec<El>>,
+    /// `<slide>`, by the sync and place of the note
+    slides: HashMap<(Link, usize), Vec<El>>,
     /// `<lyric>`s by staff
     lyrics: HashMap<(Link, i8), Vec<(i8, El)>>,
     /// Arpeggio signs by voice, and whether they are non-arpeggios
@@ -219,6 +221,7 @@ impl<'a> Exporter<'a> {
             beams: HashMap::new(),
             slurs: HashMap::new(),
             letters: HashMap::new(),
+            slides: HashMap::new(),
             lyrics: HashMap::new(),
             arpeggios: HashMap::new(),
             staff_height: staff_height.max().filter(|h| *h > 0).unwrap_or(24 * 16),
@@ -532,6 +535,7 @@ impl<'a> Exporter<'a> {
         let mut wedges: HashMap<i8, Numbers> = HashMap::new();
         let mut shifts: HashMap<i8, Numbers> = HashMap::new();
         let mut lines: HashMap<i8, Numbers> = HashMap::new();
+        let mut slides: HashMap<i8, Numbers> = HashMap::new();
         // The number of something on a staff from one place to another
         let number = |numbers: &mut HashMap<i8, Numbers>, staffn, from, to| {
             let of_part = numbers
@@ -675,6 +679,20 @@ impl<'a> Exporter<'a> {
                 ObjData::Graphic(g) if g.graphic_type == GraphicType::GrDraw as i8 => {
                     let staffn = g.ext_header.staffn;
                     let (from, to) = (self.place_of(g.first_obj), self.place_of(g.last_obj));
+                    let is_note =
+                        |l: Link| matches!(score.get(l).map(|o| &o.data), Some(ObjData::Sync(_)));
+                    let slide = crate::edit::tab::slide_notes(score, g, yd);
+                    let slide = slide.filter(|(a, b)| is_note(a.sync) && is_note(b.sync));
+                    if let Some((a, b)) = slide {
+                        let number = number(&mut slides, staffn, from, to);
+                        for (at, what) in [(a, "start"), (b, "stop")] {
+                            let new = el("slide").attr("line-type", "solid");
+                            let new = new.attr("number", number).attr("type", what);
+                            let all = self.slides.entry((at.sync, at.index)).or_default();
+                            all.push(new);
+                        }
+                        continue;
+                    }
                     let number = number(&mut lines, staffn, from, to);
                     let line = |what: &str, x: Ddist, y: Ddist| {
                         let new = el("bracket").attr("type", what).attr("number", number);
@@ -1458,6 +1476,10 @@ impl<'a> Exporter<'a> {
     fn tab_details(number: usize, tuning: &Tuning) -> El {
         let open = tuning.open_strings();
         let mut details = el("staff-details").attr("number", number);
+        if tuning.letters {
+            details = details.attr("show-frets", "letters");
+        }
+        // All strings, also those of a lute that have no line, so that none is lost
         details.push(text("staff-lines", open.len()));
         for (i, midi) in open.iter().enumerate() {
             let name = note_name(*midi);
@@ -2099,6 +2121,12 @@ impl<'a> Exporter<'a> {
                 _ => continue,
             };
             groups[group].push(mark);
+        }
+        if !self.slides.is_empty() {
+            let mut all = crate::edit::place::notes_of(self.score, chord.sync).iter();
+            let index = all.position(|n| std::ptr::eq(n, note));
+            let slides = index.and_then(|i| self.slides.get(&(chord.sync, i)));
+            new = new.with(slides.into_iter().flatten().cloned());
         }
         new = new.with(groups.into_iter().filter(|g| !g.is_empty()));
         match self.arpeggios.get(&key) {

@@ -2473,6 +2473,10 @@ impl Music {
     ) {
         let mut open: HashMap<(usize, &str, &str), usize> = HashMap::new();
         for (i, n) in self.notes.iter().enumerate() {
+            // Tablature that follows a staff shows the slides of that.
+            if self.follows.contains_key(&n.staffn) {
+                continue;
+            }
             // One can end where the next begins.
             for (is_start, number) in n.glissandi.iter().filter(|g| !g.0) {
                 debug_assert!(!is_start);
@@ -2727,6 +2731,9 @@ fn tab_tuning(details: &El) -> Option<String> {
     let capo = parsed::<u8>(details.text_of("capo")).unwrap_or(0);
     if capo > 0 {
         text += &format!(" capo {capo}");
+    }
+    if details.get("show-frets") == Some("letters") {
+        text += " letters";
     }
     Some(text)
 }

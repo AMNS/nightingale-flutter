@@ -26,7 +26,8 @@
 //!
 //! A lute is tablature with letters for frets, as in French lute tablature: the word `letters`
 //! after the strings. `a` is the open course, then `b`, `c`… for the frets, skipping `j`, `v` and
-//! `w`. The highest course is on the top line, as the strings are on a guitar.
+//! `w`. The highest course is on the top line, as the strings are on a guitar. Only six have
+//! lines. Those after them, the basses, are below the staff as `a`, `/a`, `//a`, `///a`, 4, 5…
 
 use crate::basic_types::Link;
 use crate::midi::performance::sounding_key;
@@ -43,6 +44,8 @@ pub const MOST_STRINGS: usize = i8::MAX as usize;
 /// Codes of modifiers whose `data` is a string, and the number of a change of the tuning from 1 on
 pub const MOD_STRING: u8 = 64;
 pub const MOD_CHANGE: u8 = 65;
+/// How many courses of a lute have lines
+const LUTE_LINES: usize = 6;
 /// What a lute's frets are called, from the open course: no `j`, `v` or `w`
 const LUTE_LETTERS: &str = "abcdefghiklmnopqrstuxyz";
 /// As many as guitars have, without a capo
@@ -50,7 +53,7 @@ const HIGHEST_FRET: i16 = 24;
 const WORD: &str = "TAB";
 
 /// What the dialog has to choose from
-pub const TUNINGS: [(&str, &str); 14] = [
+pub const TUNINGS: [(&str, &str); 16] = [
     ("Guitar", "TAB E2 A2 D3 G3 B3 E4"),
     ("Guitar, drop D", "TAB D2 A2 D3 G3 B3 E4"),
     ("Guitar, DADGAD", "TAB D2 A2 D3 G3 A3 D4"),
@@ -65,6 +68,15 @@ pub const TUNINGS: [(&str, &str); 14] = [
     (
         "Renaissance lute",
         "TAB G2 C3 F3 A3 D4 G4 rhythm above letters",
+    ),
+    (
+        "Baroque lute",
+        "TAB A1 B1 C2 D2 E2 F2 G2 A2 D3 F3 A3 D4 F4 rhythm above letters",
+    ),
+    // Its first two courses are an octave lower than one would think.
+    (
+        "Theorbo",
+        "TAB G1 A1 B1 C2 D2 E2 F2 G2 A2 D3 G3 B3 E3 A3 rhythm above letters",
     ),
     (
         "Pedal steel guitar, E9",
@@ -296,12 +308,28 @@ impl Tuning {
                 .map_or("?".to_string(), |c| c.to_string()),
             false => place.fret.to_string(),
         };
+        let bass = (place.string as usize).saturating_sub(self.lines() + 1);
+        let fret = match bass {
+            0..=3 => "/".repeat(bass) + &fret,
+            // They are hardly ever stopped.
+            _ if place.fret == 0 => bass.to_string(),
+            _ => format!("{bass}{fret}"),
+        };
         format!("{fret}{}", names.collect::<String>())
     }
 
-    /// Which line of the staff a string is on, from the top: 0 for the first line
+    /// How many strings have lines of the staff
+    pub fn lines(&self) -> usize {
+        match self.letters {
+            true => self.strings().min(LUTE_LINES),
+            false => self.strings(),
+        }
+    }
+
+    /// Which line of the staff a string is on, from the top: 0 for the first line. The basses of a
+    /// lute are all where the next line would be.
     pub fn row(&self, string: u8) -> u8 {
-        string - 1
+        (string - 1).min(self.lines() as u8)
     }
 
     /// Where a note of a sync is played, if it can be
@@ -821,6 +849,15 @@ mod lute_tests {
         // Its highest course is on the top line, as in French lute tablature
         assert_eq!(lute.row(1), 0);
         assert_eq!(lute.row(6), 5);
+        assert_eq!(lute.lines(), 6);
+        // The basses of a theorbo are together below its six lines.
+        let theorbo = TUNINGS.iter().find(|t| t.0 == "Theorbo").unwrap();
+        let theorbo = Tuning::parse(theorbo.1).unwrap();
+        assert_eq!((theorbo.strings(), theorbo.lines()), (14, 6));
+        let basses: Vec<_> = (6..=14).map(|s| theorbo.label(place(s, 0), &[])).collect();
+        assert_eq!(basses, ["a", "a", "/a", "//a", "///a", "4", "5", "6", "7"]);
+        assert_eq!(theorbo.label(place(8, 2), &[]), "/c");
+        assert_eq!([5, 6, 7, 8, 14].map(|s| theorbo.row(s)), [4, 5, 6, 6, 6]);
         // A guitar has numbers, on the same lines
         let guitar = Tuning::parse("TAB G2 C3 F3 A3 D4 G4").unwrap();
         assert_eq!(guitar.row(1), 0);

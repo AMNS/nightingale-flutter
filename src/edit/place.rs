@@ -305,12 +305,13 @@ fn pitch_level(system: &SystemHere, score: &InterpretedScore, staffn: i8, y: f32
 /// The level that notes can be at: any line or space, but on tablature only lines
 fn note_level(system: &SystemHere, score: &InterpretedScore, staffn: i8, y: f32) -> Option<i16> {
     let level = pitch_level(system, score, staffn, y)?;
-    if system.context.tuning(staffn).is_none() {
+    let Some(tuning) = system.context.tuning(staffn) else {
         return Some(level);
-    }
+    };
     let ctx = system.context.get(staffn)?;
     let string = ((y - pt(ctx.staff_top)) / ln_space(ctx)).round() as i16;
-    Some(2 * string.clamp(0, ctx.staff_lines as i16 - 1))
+    // The basses of a lute are below the staff, one after the other.
+    Some(2 * string.clamp(0, tuning.strings() as i16 - 1))
 }
 
 /// `CalcAccidental`: the accidental for a vertical drag of `dy` screen pixels (downwards
