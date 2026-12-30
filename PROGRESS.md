@@ -272,8 +272,10 @@ steps are the cheapest, and the most use while composing.
          to another, and digits typed are the fret of what is selected
    - [x] Tablature that follows notation (`src/follow.rs`): its staff has no notes of its own. Those of
          the staff above are shown there to draw, click and export, so every change shows at once. A
-         hidden text on that staff says `TABLATURE BELOW`, and the tuning says `follows`. Separate from
-         Notation gives it notes of its own, which are silent
+         hidden text on that staff says `TABLATURE BELOW`, and the tuning says `follows`. The two
+         have a square bracket and barlines through both (OG's Group Parts), unless they are in a
+         group already. Unlink Tablature gives it notes of its own, which are silent, and takes the
+         bracket away
    - [x] MusicXML: the clef, tuning, capo, strings, frets and stems. MuseScore 3 shows the example
          `rhythm` as we do; not tried in others
    - [x] Pedals and levers held down (Pedals and Levers in the Tab menu): another tuning for a while,

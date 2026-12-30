@@ -87,7 +87,7 @@ const TAB: [(i32, &str, Option<char>); 8] = [
     (2701, "Make Staff Tablature…", Some('M')),
     (2702, "Make Staff Notation", Some('N')),
     (2703, "Add Tablature Below…", Some('A')),
-    (2704, "Separate from Notation", Some('U')),
+    (2704, "Unlink Tablature", Some('U')),
     (2700, "", None),
     (2705, "Tuning…", None),
     (2706, "Fret and String…", Some('F')),

@@ -430,7 +430,7 @@ impl Editor {
                 Ok(Done::default())
             }
             tab::UNMAKE => self.unmake_tab(),
-            tab::SEPARATE => self.separate_tab(),
+            tab::UNLINK => self.unlink_tab(),
             code::REMOVE_MODIFIERS => self.remove_modifiers(),
             code::FLIP_DIRECTION => self.flip_direction(),
             code::TRANSPOSED_SCORE => self.toggle_transposed(),
