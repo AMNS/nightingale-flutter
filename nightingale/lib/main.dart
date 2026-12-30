@@ -251,6 +251,17 @@ class _ScoreBrowserState extends State<ScoreBrowser> {
   List<MenuDto> _menusNow(Map<int, MenuCommand> editor) =>
       withScores(menusFor(_menus, editor), [for (final s in _scores) s.title]);
 
+  /// In a browser nothing gets the keys after a menu closes, so give them to the score. If a
+  /// dialog or another menu has opened, that has them.
+  void _menuClosed() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final focus = FocusManager.instance;
+      if (mounted && focus.primaryFocus == focus.rootScope) {
+        _front?.editor.currentState?.takeKeys();
+      }
+    });
+  }
+
   /// Keys for menu commands. On a Mac, its menus only get those that nothing here takes.
   KeyEventResult _onKey(FocusNode node, KeyEvent event) {
     final keyboard = HardwareKeyboard.instance;
@@ -556,7 +567,11 @@ class _ScoreBrowserState extends State<ScoreBrowser> {
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   MenuBar(
-                    children: windowMenus(_menusNow(editor), _allCommands(editor)),
+                    children: windowMenus(
+                      _menusNow(editor),
+                      _allCommands(editor),
+                      onClose: _menuClosed,
+                    ),
                   ),
                   Expanded(child: child!),
                 ],

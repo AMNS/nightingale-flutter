@@ -234,7 +234,12 @@ List<MenuDto> withScores(List<MenuDto> menus, List<String> titles) {
 }
 
 /// The original's menus, for a window that has a menu bar of its own, as on Linux and Windows.
-List<Widget> windowMenus(List<MenuDto> menus, Map<int, MenuCommand> commands) {
+/// `onClose` is called whenever one closes.
+List<Widget> windowMenus(
+  List<MenuDto> menus,
+  Map<int, MenuCommand> commands, {
+  VoidCallback? onClose,
+}) {
   Widget item(MenuDto menu, MenuItemDto i) {
     if (i.text.isEmpty) return const Divider(height: 8);
     if (i.submenu.isNotEmpty) {
@@ -264,12 +269,14 @@ List<Widget> windowMenus(List<MenuDto> menus, Map<int, MenuCommand> commands) {
     for (final menu in menus)
       SubmenuButton(
         key: ValueKey('menu-bar-${menu.items.first.code ~/ 100}'),
+        onClose: onClose,
         menuChildren: [for (final i in menu.items) item(menu, i)],
         child: Text(menu.title),
       ),
     // Only a Mac has a menu for the application itself.
     SubmenuButton(
       key: const ValueKey('menu-bar-1'),
+      onClose: onClose,
       menuChildren: [
         MenuItemButton(
           key: const ValueKey('menu-${Command.about}'),
