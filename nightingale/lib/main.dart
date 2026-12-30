@@ -251,14 +251,16 @@ class _ScoreBrowserState extends State<ScoreBrowser> {
   List<MenuDto> _menusNow(Map<int, MenuCommand> editor) =>
       withScores(menusFor(_menus, editor), [for (final s in _scores) s.title]);
 
-  /// In a browser nothing gets the keys after a menu closes, so give them to the score. If a
-  /// dialog or another menu has opened, that has them.
+  /// How many menus of the menu bar are open
+  int _openMenus = 0;
+
+  /// Keys are for the score again once no menu is open. If a dialog has opened, that has them.
+  /// Without this, nothing gets them in a browser.
   void _menuClosed() {
+    _openMenus--;
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      final focus = FocusManager.instance;
-      if (mounted && focus.primaryFocus == focus.rootScope) {
-        _front?.editor.currentState?.takeKeys();
-      }
+      if (!mounted || _openMenus > 0 || Navigator.of(context).canPop()) return;
+      _front?.editor.currentState?.takeKeys();
     });
   }
 
@@ -570,6 +572,7 @@ class _ScoreBrowserState extends State<ScoreBrowser> {
                     children: windowMenus(
                       _menusNow(editor),
                       _allCommands(editor),
+                      onOpen: () => _openMenus++,
                       onClose: _menuClosed,
                     ),
                   ),
