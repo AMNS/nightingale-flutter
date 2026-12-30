@@ -1,0 +1,338 @@
+//! Drawing staves of tablature: their clef, the frets of notes on their strings, and rhythm. See
+//! `tablature`.
+//!
+//! Stems are outside the staff and all as long, so beams are level. Those of half notes are half
+//! as long, and longer notes have none. If the staff has two voices, that of the upper one is above
+//! and that of the lower one below, wherever the tuning says others are.
+
+use super::draw_nrgr::{draw_multibar_rest, draw_rest};
+use super::draw_ornament::{draw_ornament, At};
+use super::draw_utils::{flag_glyph, notehead_glyph};
+use super::helpers::{d2r_sum, d2r_sum3, lnspace_for_staff};
+use super::view::voice_color;
+use crate::context::ContextState;
+use crate::defs::{HALF_L_DUR, WHOLEMR_L_DUR, WHOLE_L_DUR};
+use crate::ngl::interpret::{InterpretedObject, InterpretedScore, ObjData};
+use crate::obj_types::{AModNr, ANote, Context, HeadShape, XSTD_OFFSET};
+use crate::objects::VoiceRole;
+use crate::ornaments::MOD_CIRCLE;
+use crate::render::text_width::text_width;
+use crate::render::types::{ddist_to_render, Color, MusicGlyph, TextFont};
+use crate::render::MusicRenderer;
+use crate::tablature::{Asked, Place, Rhythm, Tuning};
+
+/// SMuFL's `6stringTabClef` and `4stringTabClef`, with how high they are and how far that goes
+/// up in Bravura, where 1 is the size of the font
+const CLEF_6: (u32, f32, f32) = (0xE06D, 1.512, 0.764);
+const CLEF_4: (u32, f32, f32) = (0xE06E, 1.012, 0.504);
+/// How high numerals are, where 1 is the size of the font
+const NUMERAL: f32 = 0.72;
+/// `augmentationDot`
+const DOT: u32 = 0xE1E7;
+/// How much further apart the lines are than others
+pub(crate) const LINES_APART: f32 = 1.5;
+/// From the staff to stems, in spaces between other lines. There is room for half a numeral.
+const STEM_GAP: f32 = 0.9;
+/// As long as for five beams
+const STEM_LENGTH: f32 = 3.5;
+
+fn space(ctx: &Context) -> f32 {
+    lnspace_for_staff(ctx.staff_height, ctx.staff_lines)
+}
+
+/// The size of the music font. All staves share it, so that of tablature counts only if there
+/// is nothing else.
+pub(crate) fn music_size(ctx: &ContextState) -> f32 {
+    let staves = 1..=ctx.num_staves() as i8;
+    let others = staves.rev().filter(|s| ctx.tuning(*s).is_none());
+    let other = others.filter_map(|s| ctx.get(s)).next();
+    match (other, ctx.get(1)) {
+        (Some(c), _) => ddist_to_render(c.staff_height),
+        (None, Some(c)) => 4.0 * space(c) / LINES_APART,
+        _ => 0.0,
+    }
+}
+
+/// Whether a beam, slur or the like isn't drawn, since it is on tablature: beams and tuplets if
+/// that has no rhythm or they go to another staff, and octave signs always.
+pub(super) fn is_left_out(obj: &InterpretedObject, ctx: &ContextState) -> bool {
+    let has_rhythm = |t: &Tuning| t.rhythm != Rhythm::Hidden;
+    match &obj.data {
+        ObjData::BeamSet(o) => {
+            let staffn = o.ext_header.staffn;
+            match o.cross_staff != 0 {
+                true => (staffn..=staffn + 1).any(|s| ctx.tuning(s).is_some()),
+                false => ctx
+                    .tuning(staffn)
+                    .is_some_and(|t| !has_rhythm(t) || o.grace != 0),
+            }
+        }
+        ObjData::Tuplet(o) => ctx
+            .tuning(o.ext_header.staffn)
+            .is_some_and(|t| !has_rhythm(t)),
+        ObjData::Ottava(o) => ctx.tuning(o.ext_header.staffn).is_some(),
+        _ => false,
+    }
+}
+
+/// Where the stems of a voice are, in points down the page
+#[derive(Debug, Clone, Copy)]
+pub(super) struct Stems {
+    pub above: bool,
+    /// If it shares the staff with another
+    shared: bool,
+    /// At the staff
+    near: f32,
+    pub far: f32,
+    /// A space of staves of notation
+    pub space: f32,
+}
+
+impl Stems {
+    /// `None` if there are none, or the staff isn't tablature.
+    pub fn of(score: &InterpretedScore, ctx: &ContextState, staffn: i8, voice: i8) -> Option<Self> {
+        let staff = ctx.get(staffn)?;
+        let tuning = ctx.tuning(staffn)?;
+        let rhythm = tuning.rhythm;
+        let role = crate::edit::notes::voice_role(score, voice, staffn);
+        let above = match (rhythm, role) {
+            (Rhythm::Hidden, _) => return None,
+            (_, VoiceRole::Upper) => true,
+            (_, VoiceRole::Lower) => false,
+            (rhythm, VoiceRole::Single) => rhythm == Rhythm::Above,
+        };
+        let space = music_size(ctx) / 4.0;
+        let top = ddist_to_render(staff.staff_top);
+        let (edge, way) = match above {
+            true => (top, -1.0),
+            false => {
+                // After the basses of a lute
+                let basses = (tuning.strings() > tuning.lines()) as i32 as f32;
+                let height = ddist_to_render(staff.staff_height);
+                (top + height + basses * LINES_APART * space, 1.0)
+            }
+        };
+        let near = edge + way * STEM_GAP * space;
+        Some(Self {
+            above,
+            shared: role != VoiceRole::Single,
+            near,
+            far: near + way * STEM_LENGTH * space,
+            space,
+        })
+    }
+
+    /// The line that a tuplet's numbers stand on
+    pub fn tuplet(&self) -> f32 {
+        self.far + self.space * if self.above { -0.4 } else { 1.5 }
+    }
+}
+
+/// The stems, flags, dots and rests of what a sync has on a staff
+pub(super) fn draw_rhythm(
+    score: &InterpretedScore,
+    obj: &InterpretedObject,
+    ctx: &ContextState,
+    staff: &Context,
+    notes: &[&ANote],
+    renderer: &mut dyn MusicRenderer,
+) {
+    let mut done = Vec::new();
+    for note in notes.iter().filter(|n| n.header.visible) {
+        // A chord has one stem.
+        if done.contains(&note.voice) {
+            continue;
+        }
+        done.push(note.voice);
+        let Some(stems) = Stems::of(score, ctx, note.header.staffn, note.voice) else {
+            continue;
+        };
+        let x = d2r_sum3(staff.measure_left, obj.header.xd, note.xd);
+        renderer.set_color(voice_color(score, &ctx.view, note.voice));
+        match note.rest {
+            true => draw_tab_rest(note, x, staff, &stems, renderer),
+            false => draw_stem(note, x + 1.125 * stems.space / 2.0, &stems, renderer),
+        }
+    }
+    renderer.set_color(Color::BLACK);
+}
+
+fn draw_stem(note: &ANote, x: f32, stems: &Stems, renderer: &mut dyn MusicRenderer) {
+    let Stems {
+        above, far, space, ..
+    } = *stems;
+    let l_dur = note.header.sub_type;
+    let near = match l_dur {
+        HALF_L_DUR => (stems.near + far) / 2.0,
+        _ => stems.near,
+    };
+    if l_dur >= HALF_L_DUR {
+        renderer.note_stem(x, near.min(far), near.max(far), 0.08 * space);
+    }
+    if let Some(flag) = flag_glyph(l_dur, above).filter(|_| !note.beamed) {
+        let y = far + crate::music_font::fit(flag).down * space;
+        renderer.music_char(x, y, MusicGlyph::smufl(flag), 100.0);
+    }
+    // Beside the stem, where there are no flags
+    let y = near + 0.3 * space * if above { -1.0 } else { 1.0 };
+    for i in 0..note.ndots {
+        let x = x + (0.5 + 0.6 * i as f32) * space;
+        renderer.music_char(x, y, MusicGlyph::smufl(DOT), 100.0);
+    }
+}
+
+/// Rests are in the middle of the staff, or beside the stems if there are two voices.
+fn draw_tab_rest(
+    note: &ANote,
+    x: f32,
+    staff: &Context,
+    stems: &Stems,
+    renderer: &mut dyn MusicRenderer,
+) {
+    let space = stems.space;
+    let l_dur = note.header.sub_type;
+    let top = ddist_to_render(staff.staff_top);
+    let line = |i: i8| top + i as f32 * self::space(staff);
+    let middle = staff.staff_lines / 2;
+    let y = match l_dur {
+        _ if stems.shared => (stems.near + stems.far) / 2.0,
+        // It hangs from a line, and OG has it a space below that.
+        WHOLE_L_DUR | WHOLEMR_L_DUR => line(middle - 1) + space,
+        HALF_L_DUR => line(middle),
+        _ => top + ddist_to_render(staff.staff_height) / 2.0,
+    };
+    if l_dur < WHOLEMR_L_DUR {
+        draw_multibar_rest(l_dur.saturating_neg(), x, y, top, space, renderer);
+        return;
+    }
+    // Those outside the staff have a line of their own.
+    let yd = if stems.shared {
+        -1
+    } else {
+        staff.staff_height / 2
+    };
+    let note = ANote { yd, ..note.clone() };
+    let height = staff.staff_height;
+    draw_rest(&note, x, y, l_dur, space, space / 2.0, height, renderer);
+}
+
+/// The clef, as high as the staff but for a little
+pub(super) fn draw_tab_clef(x: f32, ctx: &Context, size: f32, renderer: &mut dyn MusicRenderer) {
+    let height = ddist_to_render(ctx.staff_height);
+    let (glyph, high, up) = if ctx.staff_lines < 6 { CLEF_4 } else { CLEF_6 };
+    let new_size = 0.9 * height / high;
+    // From the middle of the staff to the glyph's origin
+    let y = ddist_to_render(ctx.staff_top) + height / 2.0 + (up - high / 2.0) * new_size;
+    let percent = 100.0 * new_size / size.max(1.0);
+    renderer.music_char(x, y, MusicGlyph::smufl(glyph), percent);
+}
+
+/// The frets of what a sync has on a staff, at a size where 1 is that of notes that aren't grace
+/// notes. Those tied to others before aren't played again: they are in parentheses if rhythm is
+/// shown, and left out if not.
+pub(super) fn draw_frets(
+    score: &InterpretedScore,
+    obj: &InterpretedObject,
+    ctx: &ContextState,
+    (staff, tuning): (&Context, &Tuning),
+    (notes, size): (&[&ANote], f32),
+    renderer: &mut dyn MusicRenderer,
+) {
+    let space = space(staff);
+    let height = 0.8 * space * size;
+    let head_width = 1.125 * music_size(ctx) / 4.0 * size;
+    let font = TextFont::new("Helvetica", height / NUMERAL);
+    let asked: Vec<_> = notes.iter().map(|n| Asked::of(score, n)).collect();
+    let places = tuning.places(&asked);
+    for ((note, asked), place) in notes.iter().zip(&asked).zip(places) {
+        let again = note.tied_l;
+        if again && tuning.rhythm == Rhythm::Hidden || !note.header.visible {
+            continue;
+        }
+        let (string, text) = fret_text(score, (note, asked), place, tuning);
+        // The same head as on notation
+        let muted = note.head_shape == HeadShape::XShape as u8;
+        let middle = d2r_sum3(staff.measure_left, obj.header.xd, note.xd) + head_width / 2.0;
+        let y = d2r_sum(staff.staff_top, 0) + tuning.row(string) as f32 * space;
+        let width = match muted {
+            true => head_width,
+            false => text_width(&text, &font),
+        };
+        // A gap in the line
+        renderer.set_color(Color::rgb(1.0, 1.0, 1.0));
+        let (up, down) = (y - height / 2.0, y + height / 2.0);
+        renderer.line_horizontal_thick(middle, up, middle, down, width + 0.3 * space);
+        renderer.set_color(voice_color(score, &ctx.view, note.voice));
+        if muted {
+            let head = MusicGlyph::smufl(notehead_glyph(note.head_shape, note.header.sub_type));
+            renderer.music_char(middle - width / 2.0, y, head, 100.0 * size);
+        } else {
+            renderer.text_string(middle - width / 2.0, down, &text, &font);
+        }
+        let mods = score.modnrs.get(&note.first_mod);
+        for m in mods.into_iter().flatten().filter(|m| m.visible) {
+            let space = music_size(ctx) / 4.0;
+            // As far to the side as on notation
+            let x = middle + (m.xstd as f32 - XSTD_OFFSET as f32) * space / 8.0;
+            let at = At {
+                left: x - width / 2.0,
+                right: x + width / 2.0,
+                y,
+                top: ddist_to_render(staff.staff_top) - space,
+                space,
+            };
+            draw_ornament(m, &at, renderer);
+        }
+    }
+    renderer.set_color(Color::BLACK);
+}
+
+/// The string that a note is on, and what is written there. What can't be played goes on the
+/// string that it is nearest to.
+fn fret_text(
+    score: &InterpretedScore,
+    (note, asked): (&ANote, &Asked),
+    place: Option<Place>,
+    tuning: &Tuning,
+) -> (u8, String) {
+    let (string, text) = match place {
+        Some(p) => (p.string, tuning.label(p, &asked.changes)),
+        None => (tuning.nearest(asked), "?".into()),
+    };
+    let mods = score.modnrs.get(&note.first_mod);
+    let harmonic = |m: &AModNr| m.mod_code == MOD_CIRCLE && m.visible;
+    let text = match mods.is_some_and(|mods| mods.iter().any(harmonic)) {
+        true => format!("<{text}>"),
+        false => text,
+    };
+    // Tied to one before it
+    let text = if note.tied_l {
+        format!("({text})")
+    } else {
+        text
+    };
+    (string, text)
+}
+
+/// Where the fret of a note is on tablature: its left and right edge, top and bottom
+pub(crate) fn fret_box(
+    score: &InterpretedScore,
+    (obj, note, notes): (&InterpretedObject, &ANote, &[ANote]),
+    (staff, tuning): (&Context, &Tuning),
+) -> [f32; 4] {
+    let place = tuning.place_of(score, note, notes);
+    let space = space(staff);
+    let asked = Asked::of(score, note);
+    let (string, text) = fret_text(score, (note, &asked), place, tuning);
+    let font = TextFont::new("Helvetica", 0.8 * space / NUMERAL);
+    let head = 1.125 * space / LINES_APART;
+    let middle = d2r_sum3(staff.measure_left, obj.header.xd, note.xd) + head / 2.0;
+    let y = d2r_sum(staff.staff_top, 0) + tuning.row(string) as f32 * space;
+    let half = text_width(&text, &font).max(head) / 2.0;
+    [
+        middle - half,
+        middle + half,
+        y - space / 2.0,
+        y + space / 2.0,
+    ]
+}

@@ -54,8 +54,26 @@ pub struct Item {
 /// Signs that only show what is in effect at the start of a system are left out, as is
 /// each system's first, invisible barline.
 pub fn items(score: &InterpretedScore, only_page: Option<usize>) -> Vec<Item> {
+    let shown = crate::follow::shown(score);
+    let mut found = items_of(&shown, only_page);
+    if matches!(shown, std::borrow::Cow::Owned(_)) {
+        // On tablature that shows the notes of another staff, only those are there to select.
+        let followers = crate::follow::followers(score);
+        let real = |at: NoteRef| crate::follow::real_of(score, &followers, at);
+        found.retain_mut(|i| match &mut i.what {
+            Selected::Note(at) | Selected::Mark(MarkRef::Modifier(at, _)) => {
+                *at = real(*at);
+                true
+            }
+            _ => score.get(i.link).is_some(),
+        });
+    }
+    found
+}
+
+fn items_of(score: &InterpretedScore, only_page: Option<usize>) -> Vec<Item> {
     let mut found = Vec::new();
-    let mut context = ContextState::new(crate::draw::helpers::count_staves(score));
+    let mut context = ContextState::of(score);
     let mut page = None;
     let mut system = 0;
     let (mut first_system, mut started) = (false, false);
@@ -86,9 +104,8 @@ pub fn items(score: &InterpretedScore, only_page: Option<usize>) -> Vec<Item> {
         if matches!(obj.data, ObjData::Sync(_) | ObjData::GrSync(_)) {
             let notes = notes_of(score, obj.index);
             for (index, n) in notes.iter().enumerate().filter(|(_, n)| n.header.visible) {
-                if let Some(ctx) = context.get(n.header.staffn) {
+                if let Some(rect) = click_rect(score, (obj, n, notes), &context, page) {
                     let sync = obj.index;
-                    let rect = click_rect(score, (obj, n, notes), ctx, page);
                     add(
                         Selected::Note(NoteRef { sync, index }),
                         n.header.staffn,

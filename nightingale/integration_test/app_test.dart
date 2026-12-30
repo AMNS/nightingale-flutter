@@ -1111,6 +1111,59 @@ void main() {
     await t.picture('small');
   });
 
+  testWidgets('tablature is made, clicked on and typed', (t) async {
+    await t.start();
+    final at = await t.fourNotes();
+    // The dialog has the pedals of a steel guitar, in a table to read.
+    await t.tap(find.byKey(const ValueKey('menu-bar-27')));
+    await t.pump(const Duration(milliseconds: 300));
+    await t.tap(find.byKey(const ValueKey('menu-2701')));
+    await t.until(() => t.shows('Instrument'), 'the dialog');
+    await t.pump(const Duration(milliseconds: 300));
+    expect(t.shows('E2 A2 D3 G3 B3 E4'), isTrue);
+    expect(t.shows('Pedals and levers'), isFalse);
+    await t.picture('tuning-guitar');
+    // The menu makes only the items that are in view.
+    final menu = t.widget<DropdownButton<String>>(
+      find.byType(DropdownButton<String>),
+    );
+    final steel = menu.items!.firstWhere(
+      (i) => (i.child as Text).data == 'Pedal steel guitar, E9',
+    );
+    menu.onChanged!(steel.value);
+    await t.until(() => t.shows('5  B3'), 'the strings of an E9');
+    expect(t.shows('++'), isTrue);
+    await t.picture('tuning-steel');
+    await t.answer(ok: false);
+
+    // Make Staff Tablature, as the dialog has it
+    var last = t.page.image;
+    expect(await t.give(2701), isTrue);
+    await t.until(() => t.page.image != last, 'tablature');
+
+    // A note on a string, which is selected then
+    await t.type(LogicalKeyboardKey.keyQ, 'q');
+    await t.click(at + const Offset(180, 0));
+    await t.until(() => t.page.selection.isNotEmpty, 'a note');
+    // Keys are for the score again after a look at a menu, also in a browser.
+    expect(await t.read(Command.undo), 'Undo Insert');
+    last = t.page.image;
+    await t.type(LogicalKeyboardKey.digit1, '1');
+    await t.type(LogicalKeyboardKey.digit2, '2');
+    await t.until(() => t.page.image != last, 'a fret');
+    expect(await t.read(Command.undo), 'Undo Set Fret');
+    await t.picture('tablature');
+
+    // Fret and String, and a bend from the palette
+    expect(await t.give(2706), isTrue);
+    last = t.page.image;
+    final fret = t.page.selection.single.center;
+    await t.type(LogicalKeyboardKey.keyN, 'n');
+    await t.click(fret);
+    await t.until(() => t.page.image != last, 'an ornament');
+    await t.picture('tablature-ornament');
+  });
+
   testWidgets('samples take each other’s place', (t) async {
     await t.start();
     final first = t.front;

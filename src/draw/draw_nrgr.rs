@@ -10,12 +10,15 @@ use crate::defs::*;
 use crate::music_font::{fit, numerals};
 use crate::ngl::interpret::{InterpretedObject, InterpretedScore};
 use crate::obj_types::{ANote, Context, XSTD_OFFSET};
+use crate::ornaments::MOD_WAVY;
 use crate::pitch_utils::clef_middle_c_half_ln;
 use crate::render::types::{ddist_to_render, ddist_wide_to_render, MusicGlyph};
 use crate::render::{Color, MusicRenderer};
 use crate::space_time::multibar_rest_length;
 use crate::utility::{acc_x_offset, std2d};
 
+use super::draw_ornament::{draw_ornament, At};
+use super::draw_tab::{draw_frets, draw_rhythm};
 use super::draw_utils::{
     accidental_glyph, flag_glyph, notehead_glyph, resolve_rest_l_dur, rest_glyph_for_duration,
     REST_Y_OFFSET,
@@ -85,7 +88,20 @@ pub fn draw_sync(
     renderer: &mut dyn MusicRenderer,
 ) {
     if let Some(anote_list) = score.notes.get(&obj.header.first_sub_obj) {
+        for (staffn, tuning) in &ctx.tabs {
+            let here = |n: &&ANote| n.header.staffn == *staffn;
+            let (rests, notes): (Vec<_>, Vec<_>) =
+                anote_list.iter().filter(here).partition(|n| n.rest);
+            if let Some(staff) = ctx.get(*staffn).filter(|c| c.visible) {
+                draw_frets(score, obj, ctx, (staff, tuning), (&notes, 1.0), renderer);
+                let all = [notes, rests].concat();
+                draw_rhythm(score, obj, ctx, staff, &all, renderer);
+            }
+        }
         for anote in anote_list {
+            if ctx.tuning(anote.header.staffn).is_some() {
+                continue;
+            }
             if let Some(note_ctx) = ctx.get(anote.header.staffn) {
                 // Check if note is visible
                 if note_ctx.visible && anote.header.visible {
@@ -626,7 +642,7 @@ fn size_of(note: &ANote) -> f32 {
 
 /// `DrawMBRest`: a thick bar with a thin line at both ends, and the number of measures above
 /// the staff.
-fn draw_multibar_rest(
+pub(super) fn draw_multibar_rest(
     measures: i8,
     x: f32,
     y: f32,
@@ -660,7 +676,7 @@ fn draw_multibar_rest(
 ///
 /// Reference: DrawNRGR.cp, DrawRest() (line 1273-1470)
 #[allow(clippy::too_many_arguments)]
-fn draw_rest(
+pub(super) fn draw_rest(
     anote: &crate::obj_types::ANote,
     note_x: f32,
     note_y: f32,
@@ -783,7 +799,17 @@ pub fn draw_grsync(
 ) {
     // Grace notes are stored in score.grnotes (keyed by first_sub_obj)
     if let Some(grnote_list) = score.grnotes.get(&obj.header.first_sub_obj) {
+        for (staffn, tuning) in &ctx.tabs {
+            let here = |n: &&ANote| n.header.staffn == *staffn;
+            let notes: Vec<_> = grnote_list.iter().filter(here).collect();
+            if let Some(staff) = ctx.get(*staffn).filter(|c| c.visible) {
+                draw_frets(score, obj, ctx, (staff, tuning), (&notes, 0.7), renderer);
+            }
+        }
         for grnote in grnote_list {
+            if ctx.tuning(grnote.header.staffn).is_some() {
+                continue;
+            }
             if let Some(note_ctx) = ctx.get(grnote.header.staffn) {
                 if !note_ctx.visible || !grnote.header.visible {
                     continue;
@@ -1027,6 +1053,9 @@ pub fn collect_tie_endpoints(
             if anote.rest || (!anote.tied_l && !anote.tied_r) {
                 continue;
             }
+            if ctx.tuning(anote.header.staffn).is_some() {
+                continue;
+            }
             if let Some(note_ctx) = ctx.get(anote.header.staffn) {
                 if !note_ctx.visible || !anote.header.visible {
                     continue;
@@ -1081,6 +1110,9 @@ pub fn collect_slur_endpoints(
     if let Some(anote_list) = score.notes.get(&obj.header.first_sub_obj) {
         for anote in anote_list {
             if anote.rest || (!anote.slurred_l && !anote.slurred_r) {
+                continue;
+            }
+            if ctx.tuning(anote.header.staffn).is_some() {
                 continue;
             }
             if let Some(note_ctx) = ctx.get(anote.header.staffn) {
@@ -1428,6 +1460,27 @@ pub fn draw_modnrs(
         // Source: DrawNRGR.cp line 225: above = (ydMod <= aNote->yd)
         // (In Nightingale, smaller y = higher on page)
         let above = yd_mod_ddist <= anote.yd;
+
+        let head = 1.125 * lnspace * size_of(anote) / 100.0;
+        let staff_top = ddist_to_render(note_ctx.staff_top);
+        let mut at = At {
+            left: xd_mod,
+            right: xd_mod + head,
+            y: note_y,
+            top: staff_top - lnspace,
+            space: lnspace,
+        };
+        if code == MOD_WAVY {
+            at.top = staff_top + yd_mod;
+            // It goes on from a trill, whose sign is about two spaces wide.
+            if let Some(trill) = mods.iter().find(|m| m.mod_code == MOD_TRILL) {
+                at.top = staff_top + (trill.ystdpit as f32 / 8.0 + 0.5) * lnspace;
+                at.left += 2.0 * lnspace;
+            }
+        }
+        if draw_ornament(modnr, &at, renderer) {
+            continue;
+        }
 
         // Handle tremolos separately
         if (MOD_TREMOLO1..=MOD_TREMOLO6).contains(&code) {

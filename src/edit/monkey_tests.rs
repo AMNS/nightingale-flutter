@@ -58,7 +58,8 @@ impl Random {
 
     /// Mostly what a form suggests
     fn answers(&mut self, form: &Form) -> Vec<String> {
-        let asked = form.fields.iter().filter(|f| f.kind != Kind::Note);
+        let asked = form.fields.iter();
+        let asked = asked.filter(|f| !matches!(f.kind, Kind::Note | Kind::Table));
         let mut answer = |f: &super::form::Field| {
             if !self.one_in(3) {
                 return f.value.clone();
@@ -76,7 +77,7 @@ impl Random {
                 }
                 Kind::Check => self.up_to(2).to_string(),
                 Kind::Radio(all) | Kind::Menu(all) => self.up_to(all.len()).to_string(),
-                Kind::Text | Kind::Lines | Kind::Note => f.value.clone(),
+                Kind::Text | Kind::Lines | Kind::Note | Kind::Table => f.value.clone(),
             }
         };
         asked.map(&mut answer).collect()
@@ -308,7 +309,13 @@ fn monkeys() {
     let seeds: u64 = std::env::var("MONKEYS").map_or(2, |n| n.parse().unwrap());
     let mut problems = Vec::new();
     let steps: usize = std::env::var("MONKEY_STEPS").map_or(40, |n| n.parse().unwrap());
-    for path in crate::test_scores::some() {
+    // Pedals that are held, and tablature that follows a staff, hardly come about by chance.
+    let tabs = ["pedal_steel", "follows"].map(|name| {
+        let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/tab_examples/");
+        format!("{dir}{name}.ngl").into()
+    });
+    let all = crate::test_scores::some().into_iter().chain(tabs);
+    for path in all {
         let name = path.file_stem().unwrap().to_string_lossy();
         let bytes = std::fs::read(&path).unwrap();
         for seed in 0..seeds {

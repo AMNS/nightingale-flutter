@@ -19,15 +19,17 @@ use crate::edit::marks::HairpinEnd;
 use crate::edit::master::{Master, STAFF_SIZES};
 use crate::edit::texts::{NewEnding, NewTempo, NewText, TextPlace};
 use crate::edit::{
-    barlines, beaming, grace, marks, master, notes, ottavas, settings, slurs, spans, texts,
+    barlines, beaming, grace, marks, master, notes, ottavas, settings, slurs, spans, tab, texts,
     NewNote, NoteRef,
 };
 use crate::midi::performance::set_transposed;
 use crate::ngl::interpret::{InterpretedScore, ObjData, TextStyle};
 use crate::notelist::parser::{Notelist, NotelistRecord};
 use crate::obj_types::{ConnectType, GraphicType, HeadShape};
+use crate::ornaments::*;
 use crate::pitch_utils::{clef_middle_c_half_ln, pitch_to_midi, qd2half_ln};
 use crate::render::text_width::text_width;
+use crate::tablature::{note_name, Rhythm, Tuning, TUNINGS};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 /// Ticks of a quarter note in scores
@@ -104,6 +106,10 @@ struct Note {
     alter: i8,
     /// On a staff with a percussion clef: `place` is what it would be with a treble clef.
     unpitched: bool,
+    /// On tablature, the string counted from the highest, or 0
+    string: u8,
+    /// If the file says that it has a stem. Only tablature needs this.
+    stem_up: Option<bool>,
     accident: u8,
     courtesy: bool,
     l_dur: i8,
@@ -121,9 +127,12 @@ struct Note {
     beams: Vec<String>,
     /// Whether each starts or stops, and its number
     slurs: Vec<(bool, String)>,
+    /// A hammer-on or pull-off to the next note
+    letter: Option<u8>,
     /// Lines to other notes: whether they start here, and their numbers
     glissandi: Vec<(bool, String)>,
-    mods: Vec<u8>,
+    /// Codes, with their data
+    mods: Vec<(u8, i8)>,
     lyrics: Vec<(i16, String)>,
     /// Whether it is a non-arpeggio
     arpeggio: Option<bool>,
@@ -209,6 +218,15 @@ pub(crate) struct Music {
     transposed: bool,
     has_beams: bool,
     page: Page,
+    /// Staves with a clef for tablature
+    tabs: BTreeSet<i8>,
+    /// Those that show the notes of others, with these. They have none themselves then.
+    follows: BTreeMap<i8, i8>,
+    /// Where the first stem on each is, if any is up or down
+    tab_stems: BTreeMap<i8, bool>,
+    /// How many lines staves have, and their tunings as `Tuning` has them, if the file says.
+    /// Staves of notation can have them too.
+    tunings: BTreeMap<i8, (usize, Option<String>)>,
 }
 
 fn parsed<T: std::str::FromStr>(text: Option<&str>) -> Option<T> {
@@ -272,6 +290,7 @@ impl Music {
             return Err("There are no measures in it.".into());
         }
         new.time_bars();
+        new.follow_notation();
         new.give_accidentals(&root);
         new.number_voices();
         new.join_tuplets();
@@ -527,10 +546,24 @@ impl Music {
             let Some(kind) = clef_type(clef) else {
                 continue;
             };
+            if clef.text_of("sign").is_some_and(|s| s.trim() == "TAB") {
+                self.tabs.insert(staffn);
+            }
             // In a chord or before a backup it is still for the staff's time now.
             self.signs.push((at.bar, now, staffn, Sign::Clef(kind)));
         }
         for details in xml.all("staff-details") {
+            for staffn in staves_of(details) {
+                // A score has one tuning, so it is the first.
+                let lines = parsed(details.text_of("staff-lines")).unwrap_or(0);
+                let of_staff = self.tunings.entry(staffn).or_default();
+                if of_staff.0 == 0 {
+                    of_staff.0 = lines;
+                }
+                if of_staff.1.is_none() {
+                    of_staff.1 = tab_tuning(details);
+                }
+            }
             if let Some(lines) = parsed::<i32>(details.text_of("staff-lines")) {
                 let from_start = at.bar == 0;
                 for staffn in staves_of(details) {
@@ -646,6 +679,11 @@ impl Music {
                 (note.l_dur, note.dots) = nearest_value(dur * actual as f64 / normal as f64);
             }
         }
+        note.stem_up = match xml.text_of("stem").map(str::trim) {
+            Some("up") => Some(true),
+            Some("down") => Some(false),
+            _ => None,
+        };
         let ties = xml.all("tie");
         for tie in ties {
             match tie.get("type") {
@@ -943,6 +981,48 @@ impl Music {
                     (n.time, n.dur) = (0, bar.len);
                 }
             }
+        }
+    }
+
+    /// Where tablature has the same notes as a staff of notation above it, let it show those.
+    /// Only the strings are its own.
+    fn follow_notation(&mut self) {
+        for n in &self.notes {
+            if let Some(up) = n.stem_up.filter(|_| self.tabs.contains(&n.staffn)) {
+                self.tab_stems.entry(n.staffn).or_insert(up);
+            }
+        }
+        for &tab in &self.tabs {
+            let on = |staffn: i8| {
+                let all = self.notes.iter().enumerate();
+                let all = all.filter(|(_, n)| n.staffn == staffn && !n.rest);
+                let mut all: Vec<_> = all
+                    .map(|(i, n)| {
+                        let up = self.parts[n.part].transpose.map_or(0, |t| t.0 as i16);
+                        let sounds = pitch_to_midi(n.place, 0) + n.alter as i16 + up;
+                        ((n.bar, n.time, n.grace, sounds, n.dur, n.tied_l), i)
+                    })
+                    .collect();
+                all.sort_unstable();
+                all
+            };
+            let ours = on(tab);
+            let mut above = (1..tab).rev().filter(|s| !self.tabs.contains(s));
+            let same = |s: &i8| on(*s).iter().map(|n| n.0).eq(ours.iter().map(|n| n.0));
+            let from = above.find(same).filter(|_| !ours.is_empty());
+            let Some(from) = from else { continue };
+            let theirs = on(from);
+            for ((_, to), (_, own)) in theirs.into_iter().zip(ours) {
+                self.notes[to].string = self.notes[own].string;
+                let own: Vec<_> = self.notes[own].mods.clone();
+                for m in own {
+                    if !self.notes[to].mods.contains(&m) {
+                        self.notes[to].mods.push(m);
+                    }
+                }
+            }
+            self.notes.retain(|n| n.staffn != tab);
+            self.follows.insert(tab, from);
         }
     }
 
@@ -1930,8 +2010,21 @@ impl Music {
 
     /// Everything else. Returns what couldn't be, and how many of each.
     pub(crate) fn add_marks(&self, score: &mut InterpretedScore) -> BTreeMap<&'static str, usize> {
-        let places = self.places(score);
         let mut lost = BTreeMap::new();
+        // Tablature first, since it changes the staves that the notes are on
+        for staffn in &self.tabs {
+            let tuning = self.tuning(*staffn);
+            match tuning.and_then(|t| tab::make_tab(score, *staffn, &t).ok()) {
+                Some(new) => {
+                    *score = new;
+                    if let Some(from) = self.follows.get(staffn) {
+                        let _ = tab::follow(score, *from);
+                    }
+                }
+                None => *lost.entry("tablature").or_insert(0) += 1,
+            }
+        }
+        let places = self.places(score);
         let mut lose = |what| *lost.entry(what).or_insert(0) += 1;
         let refs = self.find_notes(score, &places);
         self.set_looks(score, &refs);
@@ -1941,8 +2034,14 @@ impl Music {
         self.add_slurs(score, &refs, &mut lose);
         for (n, at) in self.notes.iter().zip(&refs) {
             let Some(at) = *at else { continue };
-            for &code in &n.mods {
-                if marks::add_modifier(score, at, code, None).is_err() {
+            if n.string > 0
+                && crate::follow::tab_for(score, n.staffn).is_some()
+                && tab::set_string(score, at, n.string).is_err()
+            {
+                lose("strings");
+            }
+            for &(code, data) in &n.mods {
+                if marks::add_with_data(score, at, code, data).is_err() {
                     lose("note modifiers");
                 }
             }
@@ -1966,6 +2065,26 @@ impl Music {
             }
         }
         lost
+    }
+
+    /// What tuning a staff of tablature has. If the file doesn't say, it is a usual one.
+    fn tuning(&self, staffn: i8) -> Option<Tuning> {
+        let (lines, text) = self.tunings.get(&staffn).cloned().unwrap_or_default();
+        let usual = |lines| {
+            let mut all = TUNINGS.iter().filter_map(|t| Tuning::parse(t.1).ok());
+            all.find(|t| t.strings() == lines)
+        };
+        let mut tuning = match text {
+            Some(text) => Tuning::parse(&text).ok()?,
+            None => usual(if lines == 0 { 6 } else { lines })?,
+        };
+        tuning.follows = self.follows.contains_key(&staffn);
+        tuning.rhythm = match self.tab_stems.get(&staffn) {
+            Some(true) => Rhythm::Above,
+            Some(false) => Rhythm::Below,
+            None => Rhythm::Hidden,
+        };
+        Some(tuning)
     }
 
     /// Where each note of the file is in the score
@@ -2193,6 +2312,17 @@ impl Music {
                 lose("slurs");
             }
         }
+        // They are slurs with letters here, also if the file has no slurs for them.
+        for (n, at) in self.notes.iter().zip(refs) {
+            let (Some(letter), Some(at)) = (n.letter, *at) else {
+                continue;
+            };
+            let voice = crate::edit::note_at(score, at).map_or(0, |n| n.voice);
+            let to = slurs::next_in_voice(score, at.sync, voice);
+            if to.is_none_or(|to| slurs::letter_slur(score, at, to, letter).is_err()) {
+                lose("hammer-ons and pull-offs");
+            }
+        }
     }
 
     fn add_directions(
@@ -2307,6 +2437,8 @@ impl Music {
                         texts::insert_text(score, place, &new).map_err(|_| "pedal marks")
                     })
                 }
+                // Slides that are shown on tablature are those of the staff that it follows.
+                MarkKind::Stroke(Some(true), _) if self.follows.contains_key(&m.staffn) => Ok(()),
                 MarkKind::Stroke(Some(false), _) => Err("dashed or hooked lines"),
                 MarkKind::Stroke(Some(true), number) => self
                     .add_stroke(score, places, (i, m), number, place(false))
@@ -2341,6 +2473,10 @@ impl Music {
     ) {
         let mut open: HashMap<(usize, &str, &str), usize> = HashMap::new();
         for (i, n) in self.notes.iter().enumerate() {
+            // Tablature that follows a staff shows the slides of that.
+            if self.follows.contains_key(&n.staffn) {
+                continue;
+            }
             // One can end where the next begins.
             for (is_start, number) in n.glissandi.iter().filter(|g| !g.0) {
                 debug_assert!(!is_start);
@@ -2562,6 +2698,46 @@ fn key_record(staff: i8, sharps: i8) -> NotelistRecord {
     }
 }
 
+/// The tuning and capo that a staff's details give, as a tablature text, if they give strings
+fn tab_tuning(details: &El) -> Option<String> {
+    // (line, MIDI number)
+    let mut strings = Vec::new();
+    for string in details.all("staff-tuning") {
+        let line = parsed::<i32>(string.get("line"))?;
+        let step = match string.text_of("tuning-step")?.trim() {
+            "C" => 0,
+            "D" => 2,
+            "E" => 4,
+            "F" => 5,
+            "G" => 7,
+            "A" => 9,
+            "B" => 11,
+            _ => return None,
+        };
+        let alter = parsed::<i32>(string.text_of("tuning-alter")).unwrap_or(0);
+        let octave = parsed::<i32>(string.text_of("tuning-octave"))?;
+        let midi = u8::try_from((octave + 1) * 12 + step + alter).ok()?;
+        strings.push((line, midi));
+    }
+    if strings.is_empty() {
+        return None;
+    }
+    // Lines count from the bottom one, so the lowest string comes first.
+    strings.sort_by_key(|(line, _)| *line);
+    let mut text = String::from("TAB");
+    for (_, midi) in strings {
+        text += &format!(" {}", note_name(midi));
+    }
+    let capo = parsed::<u8>(details.text_of("capo")).unwrap_or(0);
+    if capo > 0 {
+        text += &format!(" capo {capo}");
+    }
+    if details.get("show-frets") == Some("letters") {
+        text += " letters";
+    }
+    Some(text)
+}
+
 fn clef_type(xml: &El) -> Option<u8> {
     let octave = parsed::<i8>(xml.text_of("clef-octave-change")).unwrap_or(0);
     let line = parsed::<i8>(xml.text_of("line"));
@@ -2638,12 +2814,34 @@ fn read_notations(note: &mut Note, xml: &El) {
                 Some("stop") => note.tuplet_stops = true,
                 _ => {}
             },
-            "fermata" => note.mods.push(10),
+            "fermata" => note.mods.push((10, 0)),
             "arpeggiate" => note.arpeggio = Some(false),
             "non-arpeggiate" => note.arpeggio = Some(true),
             "articulations" | "ornaments" | "technical" => {
                 for mark in e.inside() {
-                    note.mods.extend(mod_code(mark));
+                    let starts = mark.get("type") != Some("stop");
+                    match mark.name() {
+                        "hammer-on" if starts => note.letter = Some(slurs::HAMMER),
+                        "pull-off" if starts => note.letter = Some(slurs::PULL),
+                        _ => {}
+                    }
+                    // A bend that is let go is another after it.
+                    let is_release =
+                        mark.is("bend") && mark.inside().iter().any(|e| e.is("release"));
+                    match note.mods.iter_mut().rfind(|m| is_bend(m.0)) {
+                        Some(m) if is_release => {
+                            m.0 = match m.0 {
+                                MOD_BEND => MOD_BEND_RELEASE,
+                                MOD_PREBEND => MOD_PREBEND_RELEASE,
+                                code => code,
+                            }
+                        }
+                        _ if is_release => {}
+                        _ => note.mods.extend(mod_code(mark)),
+                    }
+                }
+                if let Some(string) = e.first("string") {
+                    note.string = parsed::<u8>(Some(string.text())).unwrap_or(0);
                 }
             }
             _ => {}
@@ -2651,17 +2849,35 @@ fn read_notations(note: &mut Note, xml: &El) {
     }
     // OG has one sign for both.
     if let (Some(a), Some(s)) = (
-        note.mods.iter().position(|m| *m == 13),
-        note.mods.iter().position(|m| *m == 14),
+        note.mods.iter().position(|m| m.0 == 13),
+        note.mods.iter().position(|m| m.0 == 14),
     ) {
         note.mods.remove(a.max(s));
         note.mods.remove(a.min(s));
-        note.mods.push(30);
+        note.mods.push((30, 0));
     }
 }
 
-fn mod_code(mark: &El) -> Option<u8> {
-    Some(match mark.name() {
+/// The code of a modifier, and its data
+fn mod_code(mark: &El) -> Option<(u8, i8)> {
+    let how_far = match mark.get("line-length") {
+        Some("medium") => 1,
+        Some("long") => 2,
+        _ => 0,
+    };
+    let code = match mark.name() {
+        "falloff" => return Some((MOD_FALL, how_far)),
+        "doit" => return Some((MOD_DOIT, how_far)),
+        "scoop" => MOD_SCOOP,
+        "plop" => MOD_PLOP,
+        "wavy-line" if mark.get("type") == Some("start") => MOD_WAVY,
+        "bend" => {
+            let alter = mark.inside().iter().find(|e| e.is("bend-alter"))?;
+            let alter = parsed::<f32>(Some(alter.text())).filter(|a| *a > 0.0)?;
+            let before = mark.inside().iter().any(|e| e.is("pre-bend"));
+            let code = if before { MOD_PREBEND } else { MOD_BEND };
+            return Some((code, (2.0 * alter).round() as i8));
+        }
         "trill-mark" => 11,
         "accent" => 12,
         "strong-accent" => 13,
@@ -2683,7 +2899,8 @@ fn mod_code(mark: &El) -> Option<u8> {
         }
         "fingering" => parsed::<u8>(Some(mark.text())).filter(|n| *n <= 9)?,
         _ => return None,
-    })
+    };
+    Some((code, 0))
 }
 
 /// `default-y` as half-lines below the top of the staff

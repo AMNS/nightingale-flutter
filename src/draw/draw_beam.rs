@@ -183,7 +183,11 @@ pub fn draw_beamset(
     let other = ctx.get(staffn + 1).filter(|_| set.cross_staff != 0);
     let down = other.map_or(0, |c| c.staff_top - staff.staff_top);
 
-    let lnspace = lnspace_for_staff(staff.staff_height, staff.staff_lines);
+    let tab = super::draw_tab::Stems::of(score, ctx, staffn, set.voice);
+    let lnspace = match tab {
+        Some(stems) => stems.space,
+        None => lnspace_for_staff(staff.staff_height, staff.staff_lines),
+    };
     let size = if grace { 0.7 } else { 1.0 };
     let head_width = 1.125 * lnspace * size;
     let stem_end = |sync: Link| {
@@ -200,6 +204,13 @@ pub fn draw_beamset(
         let down = if n.header.staffn == staffn { 0 } else { down };
         let x = ddist_to_render(staff.staff_left)
             + (score.sys_rel_xd(sync) + n.xd as i32) as f32 / 16.0;
+        if let Some(stems) = tab {
+            return Some(StemEnd {
+                x: x + head_width / 2.0,
+                y: stems.far,
+                up: stems.above,
+            });
+        }
         // `SMALLSIZE`
         let head_width = head_width * if n.small { 0.75 } else { 1.0 };
         Some(StemEnd {

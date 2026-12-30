@@ -136,6 +136,40 @@ fn spell(keys: &[i16], flats: bool) -> Vec<(i16, i16)> {
     notes
 }
 
+/// Put a note where a key is written, this many steps above middle C, at the object `at` or if it
+/// isn't `is_there` before that.
+fn write_key(
+    score: &InterpretedScore,
+    note: &mut NewNote,
+    (at, is_there): (Link, bool),
+    (step, key): (i16, i16),
+) {
+    let clef = get_context_at(score, at, note.staffn).clef_type;
+    note.half_ln = clef_middle_c_half_ln(clef as u8) - step;
+    note.accident = accidental_on(step, key).unwrap_or(NATURAL) as u8;
+    // In an octave sign it is written an octave or two away.
+    let off = key - pitch_at(score, at, is_there, note);
+    note.half_ln -= off / 12 * 7;
+    // `DelRedundantAccs`
+    let accident = std::mem::take(&mut note.accident);
+    let leave_out = prefs::with(|p| p.recording.delete_redundant);
+    if !leave_out || pitch_at(score, at, is_there, note) != key {
+        note.accident = accident;
+    }
+}
+
+/// Let a note sound like this, written as recorded ones are.
+pub(super) fn set_sound(
+    score: &InterpretedScore,
+    note: &mut NewNote,
+    (at, is_there): (Link, bool),
+    pitch: u8,
+) {
+    let key = pitch as i16 - performance::transposition(score, note.staffn);
+    let step = step_of(key, uses_flats(score, at, note.staffn));
+    write_key(score, note, (at, is_there), (step, key));
+}
+
 /// `StepMIDI2Night`: enter the keys as a note or a chord, or a rest if there are none.
 /// Returns the new notes.
 pub fn enter(
@@ -170,21 +204,10 @@ pub fn enter(
     let flats = uses_flats(score, context_at, to.staffn);
     let transpose = performance::transposition(score, to.staffn);
     let numbers: Vec<i16> = keys.iter().map(|k| k.number as i16 - transpose).collect();
-    let mid_c = clef_middle_c_half_ln(get_context_at(score, context_at, to.staffn).clef_type as u8);
-    let leave_out = prefs::with(|p| p.recording.delete_redundant);
     let mut place = (at, context_at, is_there);
     let mut entered = Vec::new();
     for (step, key) in spell(&numbers, flats) {
-        note.half_ln = mid_c - step;
-        note.accident = accidental_on(step, key).unwrap_or(NATURAL) as u8;
-        // In an octave sign it is written an octave or two away.
-        let off = key - pitch_at(score, place.1, place.2, &note);
-        note.half_ln -= off / 12 * 7;
-        // `DelRedundantAccs`
-        let accident = std::mem::take(&mut note.accident);
-        if !leave_out || pitch_at(score, place.1, place.2, &note) != key {
-            note.accident = accident;
-        }
+        write_key(score, &mut note, (place.1, place.2), (step, key));
         let new = put(score, place.0, note)?;
         entered.push(new);
         place = (At::Sync(new.sync), new.sync, true);

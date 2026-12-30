@@ -341,7 +341,7 @@ pub fn notelist_to_score_with_config(
 
     // Collect time signature assignments (staff→(numerator, denominator))
     // Use the FIRST time signature per staff (initial time sig), not the last.
-    // Mid-piece time signature changes are not yet handled.
+    // Changes later in the piece are in `mid_score_timesigs`.
     let mut time_sigs: Vec<(i8, i8)> = vec![(4, 4); num_staves + 1]; // Default 4/4
     let mut time_sig_set: Vec<bool> = vec![false; num_staves + 1];
     for record in &notelist.records {

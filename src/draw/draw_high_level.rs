@@ -16,6 +16,7 @@ use super::draw_object::{
     draw_ottava, draw_page_number, draw_part_names, draw_psmeas, draw_rptend, draw_slur,
     draw_slurs_from_endpoints, draw_staff, draw_tempo, draw_ties, draw_timesig,
 };
+use super::draw_tab::is_left_out;
 use super::draw_tuplet::draw_tuplet;
 use super::helpers::{count_staves, first_staff_lnspace, TieEndpoint};
 use super::view::{
@@ -42,9 +43,10 @@ pub fn render_score(score: &InterpretedScore, renderer: &mut dyn MusicRenderer) 
 
 /// Render a score as the View menu says.
 pub fn render_view(score: &InterpretedScore, view: &View, renderer: &mut dyn MusicRenderer) {
+    let score = crate::follow::shown(score);
     match view.invisibles {
-        true => render(&with_invisibles(score), view, renderer),
-        false => render(score, view, renderer),
+        true => render(&with_invisibles(&score), view, renderer),
+        false => render(&score, view, renderer),
     }
 }
 
@@ -67,7 +69,7 @@ fn render(score: &InterpretedScore, view: &View, renderer: &mut dyn MusicRendere
     let lnspace = first_staff_lnspace(score);
     set_widths(lnspace, renderer);
 
-    let mut ctx = ContextState::new(num_staves);
+    let mut ctx = ContextState::of(score);
     ctx.view = *view;
     let colored = view.color_voices != ColorVoices::None || view.look_voice.is_some();
 
@@ -185,6 +187,7 @@ fn render(score: &InterpretedScore, view: &View, renderer: &mut dyn MusicRendere
                     collect_slur_endpoints(score, obj, &ctx, &mut slur_starts, &mut slur_ends);
                 }
             }
+            _ if is_left_out(obj, &ctx) => {}
             ObjData::Connect(_) if obj.header.visible => draw_connect(score, obj, &ctx, renderer),
             ObjData::Clef(_) if obj.header.visible => draw_clef(score, obj, &ctx, renderer),
             ObjData::KeySig(_) if obj.header.visible => draw_keysig(score, obj, &ctx, renderer),

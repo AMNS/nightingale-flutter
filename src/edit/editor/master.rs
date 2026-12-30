@@ -122,33 +122,6 @@ fn dragged_margins(m: &Master, what: Hit, down: PagePoint, up: PagePoint) -> Rec
     r
 }
 
-/// A note as "C4", "Bb2" or "F#5": its MIDI number, letter and accidental
-fn note_named(text: &str) -> Option<(i16, u8, u8)> {
-    let mut chars = text.trim().chars();
-    let letter = chars.next()?.to_ascii_uppercase();
-    let step = match letter {
-        'C' => 0,
-        'D' => 2,
-        'E' => 4,
-        'F' => 5,
-        'G' => 7,
-        'A' => 9,
-        'B' => 11,
-        _ => return None,
-    };
-    let rest = chars.as_str();
-    let (accidental, by, rest) = match rest.chars().next()? {
-        '#' | '\u{266f}' => (b'#', 1, rest.trim_start_matches(['#', '\u{266f}'])),
-        'b' | '\u{266d}' => (b'b', -1, rest.trim_start_matches(['b', '\u{266d}'])),
-        _ => (b' ', 0, rest),
-    };
-    let octave: i16 = rest.trim().parse().ok()?;
-    let number = (octave + 1) * 12 + step + by;
-    (0..=127)
-        .contains(&number)
-        .then_some((number, letter as u8, accidental))
-}
-
 fn name_of(number: i16, letter: u8, accidental: u8) -> String {
     let accidental = match accidental {
         b'#' => "#",
@@ -426,7 +399,7 @@ impl Editor {
                 let velocity = asked.number();
                 let mut note = |what: &str| {
                     let text = asked.text().to_string();
-                    note_named(&text).ok_or_else(|| {
+                    crate::pitch_utils::note_named(&text).ok_or_else(|| {
                         alert(format!(
                             "{what}: \u{201c}{text}\u{201d} isn't a note like C4, F#5 or Bb2."
                         ))

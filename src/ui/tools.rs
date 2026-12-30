@@ -3,6 +3,8 @@
 //! Ports `symtable` (OG Headers/vars.h:177), and the parts of
 //! CFilesBoth/ToolPalette.cp that map cells and keys to tools.
 
+use crate::edit::slurs::{HAMMER, PULL};
+use crate::ornaments::*;
 use crate::prefs;
 use serde::Deserialize;
 use std::sync::OnceLock;
@@ -23,8 +25,8 @@ pub enum ToolKind {
     Grace(i8),
     /// Add a dot to a note, rest or chord.
     AugmentationDot,
-    /// Draw a tie or slur from one note to another.
-    Slur,
+    /// Draw a tie or slur from one note to another, or a slur with a letter from `slurs`.
+    Slur(Option<u8>),
     /// Move notes up and down.
     Drag,
     /// Enter a clef of this type, from `ClefType`.
@@ -41,6 +43,8 @@ pub enum ToolKind {
     Dynamic(i8),
     /// Attach this to a note; from `ModCode`.
     Modifier(u8),
+    /// Have a note be muted, or not any more. OG has x-shaped heads in dialogs only.
+    Muted,
     /// Attach tremolo slashes to a note, after asking how many.
     Tremolo,
     /// Text of any kind, at the object clicked on or on the page.
@@ -140,7 +144,7 @@ pub const TOOLS: &[Tool] = &[
     tool(b'>', "Diminuendo hairpin", Dynamic(22)),
     tool(b'<', "Crescendo hairpin", Dynamic(23)),
     tool(b'6', "Chord slash", ToolKind::ChordSlash),
-    tool(b'`', "Slur or tie", Slur),
+    tool(b'`', "Slur or tie", Slur(None)),
     tool(b'U', "Fermata", Modifier(10)),
     tool(b'u', "Trill", Modifier(11)),
     tool(b'\'', "Accent", Modifier(12)),
@@ -180,6 +184,15 @@ pub const TOOLS: &[Tool] = &[
     tool(b'!', "Ending", ToolKind::Ending),
     tool(b'd', "Threader", ToolKind::Threader),
     tool(b'j', "Drag", Drag),
+    // OG doesn't have these. They are in cells that it leaves empty, and in a row below.
+    tool(b',', "Scoop", Modifier(MOD_SCOOP)),
+    tool(b':', "Plop", Modifier(MOD_PLOP)),
+    tool(b'\\', "Fall", Modifier(MOD_FALL)),
+    tool(b'J', "Doit", Modifier(MOD_DOIT)),
+    tool(b'n', "Bend", Modifier(MOD_BEND)),
+    tool(b'(', "Hammer-on", Slur(Some(HAMMER))),
+    tool(b')', "Pull-off", Slur(Some(PULL))),
+    tool(b'*', "Muted", ToolKind::Muted),
 ];
 
 /// The tool with this input code.
@@ -202,9 +215,9 @@ fn data() -> &'static PaletteData {
     })
 }
 
-/// Columns and rows of the palette: `maxAcross` and `maxDown`
+/// Columns and rows of the palette: `maxAcross` and `maxDown`. OG has 12 rows.
 pub const ACROSS: usize = 8;
-pub const DOWN: usize = 12;
+pub const DOWN: usize = 13;
 
 /// The usual cell that is in each place of the palette, row by row, now
 fn order() -> Vec<usize> {

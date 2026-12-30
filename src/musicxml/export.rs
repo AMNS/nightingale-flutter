@@ -21,6 +21,7 @@ use crate::draw::draw_object::{
 use crate::duration::simple_l_dur;
 use crate::edit::barlines::is_fake;
 use crate::edit::notes::ottava_offset;
+use crate::edit::notes::voice_role;
 use crate::edit::texts::equated_beat;
 use crate::midi::performance::is_transposed;
 use crate::ngl::interpret::{InterpretedScore, ObjData};
@@ -28,8 +29,11 @@ use crate::ngl::reader::mac_roman_to_string;
 use crate::obj_types::{
     ANote, ConnectType, Context, Graphic, GraphicType, HeadShape, PartInfo, RptEndType, Tempo,
 };
+use crate::objects::VoiceRole;
+use crate::ornaments::*;
 use crate::pitch_utils::{clef_middle_c_half_ln, pitch_to_midi, qd2half_ln};
 use crate::render::types::TextFont;
+use crate::tablature::{note_name, tab_staves, tuning_at, Rhythm, Tuning};
 use crate::time_stamps::{object_times_with, time_sig_dur};
 use std::collections::{BTreeMap, HashMap, HashSet};
 
@@ -45,6 +49,7 @@ pub fn export_musicxml(score: &InterpretedScore) -> String {
 
 /// `title` is for a score that has none of its own on its first page, such as the file's name.
 pub fn export_with_title(score: &InterpretedScore, title: &str) -> String {
+    let score = &*crate::follow::shown(score);
     let mut out = String::from(
         "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n\
          <!DOCTYPE score-partwise PUBLIC \"-//Recordare//DTD MusicXML 4.0 Partwise//EN\" \
@@ -147,12 +152,18 @@ struct Exporter<'a> {
     beams: HashMap<(Link, i8), Vec<El>>,
     /// `<slur>`s of a chord
     slurs: HashMap<(Link, i8), Vec<El>>,
+    /// Where slurs with letters start and end: `<hammer-on>` and `<pull-off>`
+    letters: HashMap<(Link, i8), Vec<El>>,
+    /// `<slide>`, by the sync and place of the note
+    slides: HashMap<(Link, usize), Vec<El>>,
     /// `<lyric>`s by staff
     lyrics: HashMap<(Link, i8), Vec<(i8, El)>>,
     /// Arpeggio signs by voice, and whether they are non-arpeggios
     arpeggios: HashMap<(Link, i8), bool>,
     /// Height of the first staff
     staff_height: Ddist,
+    /// The tunings of staves of tablature
+    tabs: HashMap<i8, Tuning>,
 }
 
 /// Numbers for slurs and the like in one part, so that no two at a time have the same
@@ -209,9 +220,12 @@ impl<'a> Exporter<'a> {
             tuplets: HashMap::new(),
             beams: HashMap::new(),
             slurs: HashMap::new(),
+            letters: HashMap::new(),
+            slides: HashMap::new(),
             lyrics: HashMap::new(),
             arpeggios: HashMap::new(),
             staff_height: staff_height.max().filter(|h| *h > 0).unwrap_or(24 * 16),
+            tabs: tab_staves(score).into_iter().collect(),
         };
         new.find_tuplets();
         new.find_bars();
@@ -440,7 +454,9 @@ impl<'a> Exporter<'a> {
             };
             match obj.data {
                 ObjData::Clef(_) => {
-                    for c in score.clefs.get(key).into_iter().flatten() {
+                    let clefs = score.clefs.get(key).into_iter().flatten();
+                    // Tablature has the same one throughout.
+                    for c in clefs.filter(|c| !self.tabs.contains_key(&c.header.staffn)) {
                         add(c.header.staffn, Kind::Clef(c.header.sub_type));
                     }
                 }
@@ -519,6 +535,7 @@ impl<'a> Exporter<'a> {
         let mut wedges: HashMap<i8, Numbers> = HashMap::new();
         let mut shifts: HashMap<i8, Numbers> = HashMap::new();
         let mut lines: HashMap<i8, Numbers> = HashMap::new();
+        let mut slides: HashMap<i8, Numbers> = HashMap::new();
         // The number of something on a staff from one place to another
         let number = |numbers: &mut HashMap<i8, Numbers>, staffn, from, to| {
             let of_part = numbers
@@ -662,6 +679,20 @@ impl<'a> Exporter<'a> {
                 ObjData::Graphic(g) if g.graphic_type == GraphicType::GrDraw as i8 => {
                     let staffn = g.ext_header.staffn;
                     let (from, to) = (self.place_of(g.first_obj), self.place_of(g.last_obj));
+                    let is_note =
+                        |l: Link| matches!(score.get(l).map(|o| &o.data), Some(ObjData::Sync(_)));
+                    let slide = crate::edit::tab::slide_notes(score, g, yd);
+                    let slide = slide.filter(|(a, b)| is_note(a.sync) && is_note(b.sync));
+                    if let Some((a, b)) = slide {
+                        let number = number(&mut slides, staffn, from, to);
+                        for (at, what) in [(a, "start"), (b, "stop")] {
+                            let new = el("slide").attr("line-type", "solid");
+                            let new = new.attr("number", number).attr("type", what);
+                            let all = self.slides.entry((at.sync, at.index)).or_default();
+                            all.push(new);
+                        }
+                        continue;
+                    }
                     let number = number(&mut lines, staffn, from, to);
                     let line = |what: &str, x: Ddist, y: Ddist| {
                         let new = el("bracket").attr("type", what).attr("number", number);
@@ -999,6 +1030,7 @@ impl<'a> Exporter<'a> {
             to: Link,
             above: bool,
             dashed: bool,
+            letter: Option<u8>,
         }
         let score = self.score;
         let is_note = |l| !self.notes_of(l).is_empty();
@@ -1024,6 +1056,7 @@ impl<'a> Exporter<'a> {
                 to: s.last_sync_l,
                 above: sub.seg.c0.v < 0,
                 dashed: sub.dashed,
+                letter: crate::edit::slurs::letter_of(sub),
             });
         }
         slurs.retain(|s| is_note(s.from) && is_note(s.to));
@@ -1057,6 +1090,17 @@ impl<'a> Exporter<'a> {
                 }
             };
             let (from, to) = ((s.from, voice_at(s.from)), (s.to, voice_at(s.to)));
+            if let Some(letter) = s.letter {
+                let name = match letter {
+                    crate::edit::slurs::HAMMER => "hammer-on",
+                    _ => "pull-off",
+                };
+                let mark = |of: El, what| of.attr("type", what).attr("number", number);
+                let first = mark(text(name, letter as char), "start");
+                self.letters.entry(from).or_default().push(first);
+                let last = mark(el(name), "stop");
+                self.letters.entry(to).or_default().insert(0, last);
+            }
             self.slurs.entry(from).or_default().push(start);
             self.slurs.entry(to).or_default().insert(0, slur("stop"));
         }
@@ -1418,6 +1462,41 @@ impl<'a> Exporter<'a> {
         (!line.is_empty()).then_some(line)
     }
 
+    /// A tablature clef, which MusicXML has as a sign of its own
+    fn tab_clef(part: &Part, staffn: i8) -> El {
+        let mut new = el("clef");
+        if part.last > part.first {
+            new = new.attr("number", staffn - part.first + 1);
+        }
+        new.with([text("sign", "TAB"), text("line", 5)])
+    }
+
+    /// The strings and capo of a staff of tablature. Lines count from the bottom one, which is
+    /// the lowest string, though strings count from the highest.
+    fn tab_details(number: usize, tuning: &Tuning) -> El {
+        let open = tuning.open_strings();
+        let mut details = el("staff-details").attr("number", number);
+        if tuning.letters {
+            details = details.attr("show-frets", "letters");
+        }
+        // All strings, also those of a lute that have no line, so that none is lost
+        details.push(text("staff-lines", open.len()));
+        for (i, midi) in open.iter().enumerate() {
+            let name = note_name(*midi);
+            let mut string = el("staff-tuning").attr("line", i + 1);
+            string.push(text("tuning-step", &name[..1]));
+            if name.contains('#') {
+                string.push(text("tuning-alter", 1));
+            }
+            string.push(text("tuning-octave", *midi as i16 / 12 - 1));
+            details.push(string);
+        }
+        if tuning.capo() > 0 {
+            details.push(text("capo", tuning.capo()));
+        }
+        details
+    }
+
     fn clef(part: &Part, staffn: i8, clef: i8) -> El {
         let (sign, line, octave) = clef_to_xml(clef as u8);
         let mut new = el("clef");
@@ -1487,12 +1566,21 @@ impl<'a> Exporter<'a> {
             new.push(text("staves", part.last - part.first + 1));
         }
         for (i, c) in now.iter().enumerate() {
-            if was.is_none_or(|was| was[i].clef_type != c.clef_type) {
-                new.push(Self::clef(part, part.first + i as i8, c.clef_type));
+            let staffn = part.first + i as i8;
+            if self.tabs.contains_key(&staffn) {
+                if first {
+                    new.push(Self::tab_clef(part, staffn));
+                }
+            } else if was.is_none_or(|was| was[i].clef_type != c.clef_type) {
+                new.push(Self::clef(part, staffn, c.clef_type));
             }
         }
         if first {
             for (i, c) in now.iter().enumerate() {
+                if let Some(tuning) = self.tabs.get(&(part.first + i as i8)) {
+                    new.push(Self::tab_details(i + 1, tuning));
+                    continue;
+                }
                 // 1 is for only the middle one of five.
                 let lines = if c.show_lines == 1 { 1 } else { c.staff_lines };
                 if lines != 5 && c.staff_lines > 0 {
@@ -1761,6 +1849,17 @@ impl<'a> Exporter<'a> {
         }
     }
 
+    /// Whether the stems of a chord on tablature go up, if they are shown, as in `draw_tab`
+    fn tab_stem(&self, tuning: &Tuning, chord: &Chord) -> Option<bool> {
+        let staffn = chord.notes[0].header.staffn;
+        match (tuning.rhythm, voice_role(self.score, chord.voice, staffn)) {
+            (Rhythm::Hidden, _) => None,
+            (_, VoiceRole::Upper) => Some(true),
+            (_, VoiceRole::Lower) => Some(false),
+            (rhythm, VoiceRole::Single) => Some(rhythm == Rhythm::Above),
+        }
+    }
+
     fn chord(
         &self,
         part: &Part,
@@ -1773,6 +1872,10 @@ impl<'a> Exporter<'a> {
         // All but one have stems of no length.
         let main = chord.notes.iter().find(|n| n.ystem != n.yd);
         let up = main.map(|n| n.ystem < n.yd);
+        let up = match self.tabs.get(&chord.notes[0].header.staffn) {
+            Some(tuning) => self.tab_stem(tuning, chord),
+            None => up,
+        };
         let lyrics = self.lyrics_of(chord);
         let mut made = Vec::new();
         for (i, note) in chord.notes.iter().enumerate() {
@@ -1946,6 +2049,24 @@ impl<'a> Exporter<'a> {
         let mods = self.score.modnrs.get(&note.first_mod);
         let mods = mods.filter(|_| note.first_mod != NILINK);
         let mut groups = [el("ornaments"), el("technical"), el("articulations")];
+        if i == 0 {
+            for letter in self.letters.get(&key).into_iter().flatten() {
+                groups[1].push(letter.clone());
+            }
+        }
+        // As they are drawn, whether or not the note asks for a string
+        if let Some(tuning) = self.tabs.get(&note.header.staffn).filter(|_| !note.rest) {
+            let all = crate::edit::place::notes_of(self.score, chord.sync);
+            // Pedals can be down here.
+            let here = Some(tuning).filter(|t| !t.changes.is_empty());
+            let here =
+                here.and_then(|_| tuning_at(self.score, note.header.staffn, chord.sync, true));
+            let tuning = here.as_ref().unwrap_or(tuning);
+            if let Some(place) = tuning.place_of(self.score, note, all) {
+                groups[1].push(text("string", place.string));
+                groups[1].push(text("fret", place.fret));
+            }
+        }
         for m in mods.into_iter().flatten() {
             let (group, mark) = match m.mod_code {
                 n @ 0..=9 => (1, text("fingering", n)),
@@ -1974,9 +2095,38 @@ impl<'a> Exporter<'a> {
                     (2, el("staccato"))
                 }
                 31 => (0, el("inverted-mordent").attr("long", "yes")),
+                code @ (MOD_FALL | MOD_DOIT) => {
+                    let name = if code == MOD_FALL { "falloff" } else { "doit" };
+                    let length = ["short", "medium", "long"][m.data.clamp(0, 2) as usize];
+                    (2, el(name).attr("line-length", length))
+                }
+                MOD_SCOOP => (2, el("scoop")),
+                MOD_PLOP => (2, el("plop")),
+                code if is_bend(code) => {
+                    let alter = |by: i8| text("bend-alter", by as f32 / 2.0);
+                    let mut bend = el("bend").with([alter(m.data)]);
+                    if matches!(code, MOD_PREBEND | MOD_PREBEND_RELEASE) {
+                        bend.push(el("pre-bend"));
+                    }
+                    if matches!(code, MOD_BEND_RELEASE | MOD_PREBEND_RELEASE) {
+                        groups[1].push(bend);
+                        bend = el("bend").with([alter(-m.data), el("release")]);
+                    }
+                    (1, bend)
+                }
+                MOD_WAVY => {
+                    groups[0].push(el("wavy-line").attr("type", "start"));
+                    (0, el("wavy-line").attr("type", "stop"))
+                }
                 _ => continue,
             };
             groups[group].push(mark);
+        }
+        if !self.slides.is_empty() {
+            let mut all = crate::edit::place::notes_of(self.score, chord.sync).iter();
+            let index = all.position(|n| std::ptr::eq(n, note));
+            let slides = index.and_then(|i| self.slides.get(&(chord.sync, i)));
+            new = new.with(slides.into_iter().flatten().cloned());
         }
         new = new.with(groups.into_iter().filter(|g| !g.is_empty()));
         match self.arpeggios.get(&key) {

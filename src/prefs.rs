@@ -191,6 +191,9 @@ impl Default for Recording {
 pub struct Palette {
     pub across: usize,
     pub down: usize,
+    /// How many rows there were when this was kept. Before there was a 13th, this wasn't.
+    #[serde(default = "og_rows")]
+    pub rows: usize,
     /// Where it floats in the window
     pub left: i32,
     pub top: i32,
@@ -199,11 +202,33 @@ pub struct Palette {
     pub order: Vec<usize>,
 }
 
+fn og_rows() -> usize {
+    12
+}
+
+impl Palette {
+    /// Make room for new rows: show them if all were shown, and leave tools where they are.
+    fn lengthen(&mut self) {
+        use crate::ui::tools::{ACROSS, DOWN};
+        if self.rows >= DOWN {
+            return;
+        }
+        if self.down >= self.rows {
+            self.down = DOWN;
+        }
+        if !self.order.is_empty() {
+            self.order.extend(self.rows * ACROSS..DOWN * ACROSS);
+        }
+        self.rows = DOWN;
+    }
+}
+
 impl Default for Palette {
     fn default() -> Self {
         Self {
-            across: 8,
-            down: 12,
+            across: crate::ui::tools::ACROSS,
+            down: crate::ui::tools::DOWN,
+            rows: crate::ui::tools::DOWN,
             left: 8,
             top: 8,
             order: Vec::new(),
@@ -285,7 +310,9 @@ pub fn load(path: &Path) -> Result<(), String> {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
         Err(e) => return Err(format!("The preferences can't be read: {e}")),
     };
-    let new = toml::from_str(&text).map_err(|e| format!("The preferences can't be read: {e}"))?;
+    let mut new: Preferences =
+        toml::from_str(&text).map_err(|e| format!("The preferences can't be read: {e}"))?;
+    new.palette.lengthen();
     *NOW.write().unwrap_or_else(|e| e.into_inner()) = Some(new);
     Ok(())
 }
@@ -325,4 +352,36 @@ pub fn usual_place() -> Option<PathBuf> {
         config.join("nightingale")
     };
     Some(folder.join("preferences.toml"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Palettes that were kept before there was a 13th row show it, with tools where they were.
+    /// Those that were made smaller stay so.
+    #[test]
+    fn old_palettes_get_the_new_row() {
+        let read = |text: &str| {
+            let mut palette: Palette = toml::from_str(text).unwrap();
+            palette.lengthen();
+            palette
+        };
+        assert_eq!(read("across = 8\ndown = 12"), Palette::default());
+        let small = read("across = 3\ndown = 5");
+        assert_eq!((small.across, small.down, small.order.len()), (3, 5, 0));
+        let mut order: Vec<usize> = (0..96).collect();
+        order.swap(1, 95);
+        let swapped = read(&format!("across = 8\ndown = 12\norder = {order:?}"));
+        let mut expected: Vec<usize> = (0..104).collect();
+        expected.swap(1, 95);
+        assert_eq!(swapped.order, expected);
+        // For a day there were 9 columns. What doesn't fit is shown as usual.
+        let order: Vec<usize> = (0..108).collect();
+        let wide = format!("across = 9\ndown = 12\ncolumns = 9\norder = {order:?}");
+        assert_eq!(read(&wide).down, crate::ui::tools::DOWN);
+        // What is kept now is read as it is.
+        let kept = toml::to_string(&swapped).unwrap();
+        assert_eq!(read(&kept), swapped);
+    }
 }

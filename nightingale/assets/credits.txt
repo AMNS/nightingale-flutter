@@ -6,7 +6,6 @@ github.com/AMNS/nightingale-flutter
 
 πThis version by
 ∫Geoff Chirgwin
-∫with Claude, by Anthropic
 
 
 πThe music font, Briard, by

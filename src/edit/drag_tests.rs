@@ -385,11 +385,7 @@ fn a_text_with_its_own_look() {
         let texts = select::items(e.score(), None).into_iter();
         let mut texts = texts.filter(|i| matches!(i.what, Selected::Mark(MarkRef::Text(_))));
         let found = texts.find_map(|i| {
-            let middle = PagePoint {
-                page: i.rect.page,
-                x: (i.rect.left + i.rect.right) / 2.0,
-                y: (i.rect.top + i.rect.bottom) / 2.0,
-            };
+            let middle = i.rect.middle();
             let _ = e.open_symbol(middle);
             let opened = e.take_next() == Some(OPEN_SYMBOL);
             let form = e.form(OPEN_SYMBOL).filter(|f| opened && f.title == "Text");
