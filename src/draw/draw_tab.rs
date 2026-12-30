@@ -92,7 +92,8 @@ impl Stems {
     /// `None` if there are none, or the staff isn't tablature.
     pub fn of(score: &InterpretedScore, ctx: &ContextState, staffn: i8, voice: i8) -> Option<Self> {
         let staff = ctx.get(staffn)?;
-        let rhythm = ctx.tuning(staffn)?.rhythm;
+        let tuning = ctx.tuning(staffn)?;
+        let rhythm = tuning.rhythm;
         let role = crate::edit::notes::voice_role(score, voice, staffn);
         let above = match (rhythm, role) {
             (Rhythm::Hidden, _) => return None,
@@ -104,7 +105,12 @@ impl Stems {
         let top = ddist_to_render(staff.staff_top);
         let (edge, way) = match above {
             true => (top, -1.0),
-            false => (top + ddist_to_render(staff.staff_height), 1.0),
+            false => {
+                // After the basses of a lute
+                let basses = (tuning.strings() > tuning.lines()) as i32 as f32;
+                let height = ddist_to_render(staff.staff_height);
+                (top + height + basses * LINES_APART * space, 1.0)
+            }
         };
         let near = edge + way * STEM_GAP * space;
         Some(Self {

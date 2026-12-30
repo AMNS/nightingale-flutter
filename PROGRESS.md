@@ -301,12 +301,14 @@ steps are the cheapest, and the most use while composing.
          one are scoops, plops, falls and doits
    - [x] Notes and rests entered on linked tablature go on the staff that it follows. The arrow keys
          with Option move notes to the next string, and in another tuning notes can keep their frets
-   - [ ] Slides in MusicXML as `slide`: they are written as lines (`bracket`)
+   - [x] Slides in MusicXML: OG's lines are `slide` if they go from note to note, and `bracket` if not
    - [ ] OG's own marks
    - [x] Lutes: letters for frets (`letters` in the tuning), the highest course on top as in French
-         tablature: `a` is open, skipping j, v and w. Not yet: signs for rhythm only where it changes,
-         letters in MusicXML, which has no place for them, and courses after the 6th below a staff
-         of six lines (`a`, `/a`, `//a`…): they have lines of their own
+         tablature: `a` is open, skipping j, v and w. Courses after the 6th have no lines: they are
+         below the staff as `a`, `/a`, `//a`, `///a`, 4, 5… Renaissance lute, Baroque lute (13
+         courses) and theorbo (14) are in the menu. MusicXML has `show-frets="letters"`, and there
+         the staff has as many lines as courses, since each needs one for its tuning. Not yet:
+         signs for rhythm only where it changes
    - [x] The dialog for tunings: an instrument, its open strings as text, letters or numbers, capo,
          rhythm, and whether notes keep pitches or frets. Double-clicking the clef opens it. A steel
          guitar has a table to read of its pedals and levers (`src/copedent.rs`, `Kind::Table`)

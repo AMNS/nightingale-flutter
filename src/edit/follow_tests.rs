@@ -198,7 +198,11 @@ fn slides_go_from_fret_to_fret() {
         };
         check(&e);
         let xml = e.to_musicxml("Slides");
-        let again = Editor::open_musicxml(xml.as_bytes()).unwrap().0;
+        // On both staves
+        assert_eq!(xml.matches("<slide ").count(), 4);
+        assert!(!xml.contains("<bracket"));
+        let (again, lost) = Editor::open_musicxml(xml.as_bytes()).unwrap();
+        assert_eq!(lost, "");
         assert_eq!(followers(again.score()), [(1, 3)]);
         assert_eq!(slides(again.score()).len(), all.len());
         // Of its own, it keeps the slide.

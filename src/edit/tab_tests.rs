@@ -1062,6 +1062,54 @@ fn tablature_comes_back_from_musicxml() {
     }
 }
 
+/// Lutes have six lines, with the basses below them and above the stems, and letters that
+/// MusicXML has too.
+#[test]
+fn basses_of_lutes_are_below_the_staff() {
+    let all = crate::tablature::TUNINGS.iter();
+    let lutes: Vec<_> = all.filter(|t| t.1.contains("letters")).collect();
+    assert_eq!(lutes.len(), 3);
+    for (name, text) in lutes {
+        let text = text.replace("above", "below");
+        let strings = Tuning::parse(&text).unwrap().strings() as u8;
+        // Low enough for the last course, which is open
+        let lowest = text.split(' ').nth(1).unwrap();
+        let (step, octave) = lowest.split_at(1);
+        let low = format!("<step>{step}</step><octave>{octave}</octave></pitch>");
+        let xml = four_notes().to_musicxml("Low");
+        let mut parts = xml.split("<pitch>");
+        let mut xml = parts.next().unwrap().to_owned();
+        for part in parts {
+            xml += &format!("<pitch>{low}{}", part.split_once("</pitch>").unwrap().1);
+        }
+        let low = Editor::open_musicxml(xml.as_bytes()).unwrap().0;
+        let mut score = tab(low.score(), &text);
+        let staff = score.staffs.values().flatten().find(|s| s.staffn == 1);
+        assert_eq!(staff.unwrap().staff_lines, 6, "{name}");
+        for sync in syncs(&score) {
+            set_string(&mut score, NoteRef { sync, index: 0 }, strings).unwrap();
+        }
+        let label = match strings {
+            13 => "6",
+            14 => "7",
+            _ => "a",
+        };
+        assert_eq!(shown(&score), [label; 4], "{name}");
+        // Stems start below what is written.
+        let e = Editor::of(score.clone());
+        let top = on_staff(&e, 1)[0].1;
+        let stem = stems(&score)[0];
+        assert!(stem.0 >= top.bottom - 1.0, "{name}: {stem:?} {top:?}");
+        let xml = crate::musicxml::export_musicxml(&score);
+        assert!(xml.contains("show-frets=\"letters\""));
+        let (again, lost) = Editor::open_musicxml(xml.as_bytes()).unwrap();
+        assert_eq!(lost, "");
+        assert_eq!(tab_staves(again.score()), tab_staves(&score), "{name}");
+        assert_eq!(shown(again.score()), shown(&score), "{name}");
+        assert_eq!(faults(&score), Vec::<String>::new());
+    }
+}
+
 /// Other programs may give a tuning to a staff of notation, or none to one of tablature.
 #[test]
 fn only_tablature_becomes_that() {
