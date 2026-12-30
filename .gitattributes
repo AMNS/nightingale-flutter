@@ -1,0 +1,4 @@
+# For GitHub's language statistics. It takes Notelists for NewLisp, and has no name for them.
+*.nl linguist-language=Text
+# W3C's MusicXML, whose .mod files it takes for AMPL
+tests/schemas/** linguist-vendored

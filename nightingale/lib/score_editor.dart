@@ -1336,6 +1336,9 @@ class ScoreEditorState extends State<ScoreEditor>
     _focus.requestFocus();
   }
 
+  /// Keys are for the score from now on.
+  void takeKeys() => _focus.requestFocus();
+
   void _pickTool(int code) {
     if (_state.mode != 0) return;
     setState(() {

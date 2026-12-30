@@ -1145,7 +1145,8 @@ void main() {
     await t.type(LogicalKeyboardKey.keyQ, 'q');
     await t.click(at + const Offset(180, 0));
     await t.until(() => t.page.selection.isNotEmpty, 'a note');
-    // Not a look at the menu before this: in a browser, keys go nowhere after one is closed.
+    // Keys are for the score again after a look at a menu, also in a browser.
+    expect(await t.read(Command.undo), 'Undo Insert');
     last = t.page.image;
     await t.type(LogicalKeyboardKey.digit1, '1');
     await t.type(LogicalKeyboardKey.digit2, '2');

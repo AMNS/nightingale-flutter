@@ -251,6 +251,19 @@ class _ScoreBrowserState extends State<ScoreBrowser> {
   List<MenuDto> _menusNow(Map<int, MenuCommand> editor) =>
       withScores(menusFor(_menus, editor), [for (final s in _scores) s.title]);
 
+  /// How many menus of the menu bar are open
+  int _openMenus = 0;
+
+  /// Keys are for the score again once no menu is open. If a dialog has opened, that has them.
+  /// Without this, nothing gets them in a browser.
+  void _menuClosed() {
+    _openMenus--;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || _openMenus > 0 || Navigator.of(context).canPop()) return;
+      _front?.editor.currentState?.takeKeys();
+    });
+  }
+
   /// Keys for menu commands. On a Mac, its menus only get those that nothing here takes.
   KeyEventResult _onKey(FocusNode node, KeyEvent event) {
     final keyboard = HardwareKeyboard.instance;
@@ -556,7 +569,12 @@ class _ScoreBrowserState extends State<ScoreBrowser> {
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   MenuBar(
-                    children: windowMenus(_menusNow(editor), _allCommands(editor)),
+                    children: windowMenus(
+                      _menusNow(editor),
+                      _allCommands(editor),
+                      onOpen: () => _openMenus++,
+                      onClose: _menuClosed,
+                    ),
                   ),
                   Expanded(child: child!),
                 ],
