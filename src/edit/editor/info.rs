@@ -552,13 +552,16 @@ impl Editor {
                 -NO_OFFSET,
                 NO_OFFSET - 1,
             )
-            .after("eighth-spaces")
+            .after("eighth-spaces");
+        // Those beside notes are always as high as the note.
+        if is_beside_note(m.mod_code) {
+            return Some(ask_reach(form, m.mod_code, m.data));
+        }
+        let form = form
             .number("Vertical", m.ystdpit as i32, -127, 127)
             .after("eighth-spaces from middle C");
         Some(match m.mod_code {
-            code if matches!(code, MOD_FALL | MOD_DOIT | MOD_WAVY) || is_bend(code) => {
-                ask_reach(form, code, m.data)
-            }
+            MOD_WAVY => ask_reach(form, MOD_WAVY, m.data),
             _ => form.number("Data", m.data as i32, -128, 127),
         })
     }
@@ -567,14 +570,23 @@ impl Editor {
         let Some((note, index)) = self.modifier() else {
             return Ok(Done::default());
         };
-        let (x, y, data) = (asked.number(), asked.number(), asked.number());
+        let beside = self
+            .modifier_at(note, index)
+            .is_some_and(|m| is_beside_note(m.mod_code));
+        let x = asked.number();
+        let y = if beside { None } else { Some(asked.number()) };
+        let data = asked.number();
         self.change_selected(|score| {
             let first = note_at(score, note)?.first_mod;
             let all = score.modnrs.get_mut(&first);
             if let Some(m) = all.and_then(|m| m.get_mut(index)) {
                 m.xstd = (x + NO_OFFSET).clamp(0, 2 * NO_OFFSET - 1) as u8;
-                m.ystdpit = y.clamp(-127, 127) as i8;
-                m.data = reach_of(m.mod_code, data);
+                if let Some(y) = y {
+                    m.ystdpit = y.clamp(-127, 127) as i8;
+                }
+                if !matches!(m.mod_code, MOD_SCOOP | MOD_PLOP) {
+                    m.data = reach_of(m.mod_code, data);
+                }
             }
             Ok(String::new())
         })

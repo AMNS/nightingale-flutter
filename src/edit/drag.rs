@@ -826,13 +826,22 @@ fn move_modifier(
     };
     let ctx = get_context_at(score, at.sync, n.header.staffn);
     // STDIST: eighths of a space
-    let eighths = |d: Ddist| (d as f32 / 16.0 / space_of(&ctx) * 8.0).round() as i32;
+    // On tablature they are as large as on other staves, though its lines are farther apart.
+    let on_tab = crate::tablature::is_tab(score, n.header.staffn);
+    let state = on_tab.then(|| crate::context::ContextState::at(score, at.sync));
+    let space = state.map_or(space_of(&ctx), |s| {
+        crate::draw::draw_tab::music_size(&s) / 4.0
+    });
+    let eighths = |d: Ddist| (d as f32 / 16.0 / space.max(1.0) * 8.0).round() as i32;
     let (x, y) = (eighths(dx), eighths(dy));
     let key = n.first_mod;
     let mods = score.modnrs.get_mut(&key);
     if let Some(m) = mods.and_then(|m| m.get_mut(which)) {
         m.xstd = (m.xstd as i32 + x).clamp(0, 31) as u8;
-        m.ystdpit = (m.ystdpit as i32 + y).clamp(-128, 127) as _;
+        // Those beside notes are always as high as the note.
+        if !crate::ornaments::is_beside_note(m.mod_code) {
+            m.ystdpit = (m.ystdpit as i32 + y).clamp(-128, 127) as _;
+        }
     }
 }
 

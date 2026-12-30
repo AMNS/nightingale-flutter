@@ -806,10 +806,12 @@ fn ornaments_are_tools() {
         click_on(&mut e, mark.next_back().unwrap().rect);
         let info = 321;
         let mut answers = e.form(info).unwrap().answers();
-        answers[2] = answer.into();
+        // How far to the side, and how far it goes
+        assert_eq!(answers.len(), 2);
+        answers[1] = answer.into();
         e.submit(info, &answers).unwrap();
         assert_eq!(mods(&e), [(code, then)]);
-        assert_eq!(e.form(info).unwrap().answers()[2], answer);
+        assert_eq!(e.form(info).unwrap().answers()[1], answer);
         click_on(&mut e, rect);
     }
 }

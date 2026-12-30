@@ -1322,12 +1322,33 @@ pub(super) fn mark_rects(
                     if on_tab && m.mod_code < MOD_FALL {
                         continue;
                     }
+                    let note = NoteRef {
+                        sync: obj.index,
+                        index: i,
+                    };
+                    // Those that OG doesn't have are before the note, or after it.
+                    if crate::ornaments::is_beside_note(m.mod_code) {
+                        let size = crate::draw::draw_tab::music_size(context);
+                        let space = size / 4.0;
+                        let x =
+                            (m.xstd as f32 - crate::obj_types::XSTD_OFFSET as f32) * space / 8.0;
+                        let at = crate::draw::draw_ornament::At {
+                            left: head.left + x,
+                            right: head.right + x,
+                            y: (head.top + head.bottom) / 2.0,
+                            top: pt(ctx.staff_top) - space,
+                            space,
+                        };
+                        let mut drawing = CommandRenderer::new();
+                        crate::draw::draw_ornament::draw_ornament(m, &at, &mut drawing);
+                        if let Some(rect) = drawn_box(&drawing, size, page) {
+                            found.push((MarkRef::Modifier(note, index), n.header.staffn, rect));
+                        }
+                        continue;
+                    }
                     let tremolo = (24..=29).contains(&m.mod_code);
                     let y = if on_tab {
-                        match m.mod_code {
-                            MOD_WAVY => pt(ctx.staff_top) - space / 2.0,
-                            _ => (head.top + head.bottom) / 2.0,
-                        }
+                        pt(ctx.staff_top) - space / 2.0
                     } else if tremolo {
                         let along = if n.ystem > n.yd { -1.0 } else { 1.0 };
                         pt(ctx.staff_top) + pt(n.ystem) + along * space
@@ -1344,15 +1365,7 @@ pub(super) fn mark_rects(
                     } else {
                         0.8
                     };
-                    let note = NoteRef {
-                        sync: obj.index,
-                        index: i,
-                    };
-                    // Those that OG doesn't have are before the note, or after it.
                     let (before, after) = match m.mod_code {
-                        MOD_SCOOP | MOD_PLOP => (1.6, -1.2),
-                        MOD_FALL | MOD_DOIT | MOD_BEND | MOD_PREBEND => (-1.2, 1.8),
-                        MOD_BEND_RELEASE | MOD_PREBEND_RELEASE => (-1.2, 2.8),
                         MOD_WAVY => (0.2, wavy_length(m.data) - 1.0),
                         _ => (0.2, 0.2),
                     };
@@ -1527,6 +1540,12 @@ fn text_rect(
         _ => return None,
     }
     let space = ln_space(context.get(1)?).max(1.0);
+    drawn_box(&drawing, 4.0 * space, page)
+}
+
+/// Around text, music symbols and lines. `size` is that of the music font.
+fn drawn_box(drawing: &CommandRenderer, size: f32, page: usize) -> Option<PageRect> {
+    let space = size / 4.0;
     let boxes = drawing.commands().iter().filter_map(|c| {
         Some(match c {
             RenderCommand::TextString { x, y, text, font } => {
@@ -1539,8 +1558,9 @@ fn text_rect(
                 glyph,
                 size_percent,
             } => {
-                let size = 4.0 * space * size_percent / 100.0;
-                let extent = crate::draw::draw_chord_frame::extent(*glyph);
+                let size = size * size_percent / 100.0;
+                let extent = crate::draw::draw_chord_frame::extent(*glyph)
+                    .or_else(|| crate::draw::draw_ornament::extent(*glyph));
                 let extent = extent.map(|e| e.map(|e| e * size));
                 let usual = [0.0, 1.5 * space, 1.5 * space, 0.5 * space];
                 let [left, up, right, down] = extent.unwrap_or(usual);

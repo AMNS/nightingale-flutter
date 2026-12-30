@@ -316,7 +316,8 @@ steps are the cheapest, and the most use while composing.
    - [x] Tools for them, and for muted notes, in the four cells of the
          palette that OG leaves empty and in a 13th row, which can be hidden like the others. A second click takes one off. Double-clicking
          one, or Modifier Info, asks for its length or how far a bend goes: up to 3 whole steps,
-         or farther if it came so from MusicXML
+         or farther if it came so from MusicXML. They can be clicked on wherever they are
+         drawn, also on linked tablature. Double-clicking a fret asks for its string and fret
    - [ ] Room for those before notes and after them
    - [ ] Mordents of any length, instead of wavy lines, which look worse and have no tool any more.
          Those from MusicXML are still drawn
