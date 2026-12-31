@@ -498,6 +498,7 @@ mod tests {
             velocity: 80,
             glide: Default::default(),
             swell: Default::default(),
+            early: 0.0,
         };
         let mut sequence = Sequence::new(&[note(0.0, 60), note(2.5, 64)]);
         let controls = [

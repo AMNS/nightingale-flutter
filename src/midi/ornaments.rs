@@ -221,6 +221,7 @@ mod tests {
             velocity: 80,
             glide: Default::default(),
             swell: Default::default(),
+            early: 0.0,
             part: 1,
         };
         // E in C major: F is above it and D below.

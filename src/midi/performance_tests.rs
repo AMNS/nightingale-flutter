@@ -32,9 +32,12 @@ fn first(score: &InterpretedScore) -> Link {
     score.walk().next().unwrap().index
 }
 
-/// Trills and tremolos, which are more notes than are written
+/// Trills, tremolos and grace notes, which OG doesn't play
 fn has_ornaments(name: &str) -> bool {
-    name.starts_with("og_03") || name.starts_with("og_04")
+    let with_graces = ["beamed_grace_notes", "eusebius", "kinderszenen_13"];
+    name.starts_with("og_03")
+        || name.starts_with("og_04")
+        || with_graces.iter().any(|n| name.contains(n))
 }
 
 #[test]
@@ -282,6 +285,7 @@ fn the_player_says_where_it_is_and_stops() {
         velocity: 80,
         glide: Default::default(),
         swell: Default::default(),
+        early: 0.0,
         part: 1,
     };
     let mut player = Player::new(sounds(), RATE).unwrap();
@@ -428,6 +432,7 @@ fn a_performance_with_controls() {
             velocity: 100,
             glide: Default::default(),
             swell: Default::default(),
+            early: 0.0,
             part: 1,
         }],
         controls: vec![
@@ -488,6 +493,7 @@ fn a_bend_is_heard_and_moves_no_other_note() {
         glide,
         part: 1,
         swell: Default::default(),
+        early: 0.0,
     };
     for (code, data, by, from) in [(MOD_BEND, 4, 2, 0.5), (MOD_FALL, 1, -5, 0.99)] {
         let performance = Performance {
@@ -729,4 +735,48 @@ fn held_notes_swell() {
     assert!((0.6..1.7).contains(&(after / late)), "{late} {after}");
     let [early, late, _] = loudness(0);
     assert!(late < early, "{early} {late}");
+}
+
+/// Grace notes are in the time before their beat, and at the start of a piece on it. Where a repeat
+/// goes back, they come again.
+#[test]
+fn grace_notes_are_before_the_beat() {
+    let note = |step: &str, grace: bool| {
+        let (kind, length) = match grace {
+            true => ("<grace slash=\"yes\"/>", ""),
+            false => ("", "<duration>1</duration>"),
+        };
+        let name = if grace { "eighth" } else { "quarter" };
+        format!(
+            "<note>{kind}<pitch><step>{step}</step><octave>4</octave></pitch>{length}\
+             <voice>1</voice><type>{name}</type></note>"
+        )
+    };
+    let bar = [
+        note("D", true),
+        note("C", false),
+        note("E", true),
+        note("F", true),
+        note("G", false),
+    ]
+    .concat();
+    let xml = format!(
+        "<score-partwise><part-list><score-part id=\"P1\"><part-name/></score-part></part-list>\
+         <part id=\"P1\"><measure><attributes><divisions>1</divisions><time><beats>2</beats>\
+         <beat-type>4</beat-type></time><clef><sign>G</sign><line>2</line></clef></attributes>{bar}\
+         <barline location=\"right\"><repeat direction=\"backward\"/></barline></measure></part>\
+         </score-partwise>"
+    );
+    let e = Editor::open_musicxml(xml.as_bytes()).unwrap().0;
+    let mut notes = e.perform(PlayWhat::Entire).notes;
+    notes.sort_by(|a, b| a.start.total_cmp(&b.start));
+    let all: Vec<_> = notes.iter().map(|n| (n.key, n.start.round())).collect();
+    // Quarters are 600 ms long. D is on the first beat, and C after it, as long as nothing is
+    // before them.
+    let once = [(62, 0.0), (60, 90.0), (64, 420.0), (65, 510.0), (67, 600.0)];
+    assert_eq!(all[..5], once);
+    let again = once.map(|(key, at)| (key, at + 1200.0));
+    assert_eq!(all[5..], again);
+    // C ends when E begins.
+    assert!(notes[1].end <= 420.0);
 }

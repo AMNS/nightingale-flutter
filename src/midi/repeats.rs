@@ -431,7 +431,7 @@ fn unfold(all: &Performance, ranges: &[Range<f64>]) -> Performance {
             ..*c
         }));
         let last = i + 1 == ranges.len();
-        let notes = all.notes.iter().filter(|n| is_in(n.start));
+        let notes = all.notes.iter().filter(|n| is_in(n.start + n.early));
         result.notes.extend(notes.map(|n| {
             // What is tied to the next bar doesn't go on over another.
             let end = if last { n.end } else { n.end.min(range.end) };

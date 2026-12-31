@@ -65,6 +65,8 @@
       between two notes
 - [x] Held notes swell under hairpins, and fade after `fp`, on instruments that can do that: strings,
       winds, voices and organs (`midi/swell.rs`). Each has a channel of its own for it
+- [x] Grace notes are played just before the beat, or on it if nothing is before them
+      (`midi/graces.rs`). OG leaves them out
 - [x] Repeats and endings are played, unless MIDI Preferences say not to (`midi/repeats.rs`). OG plays
       neither. So are D.C., D.S., segno, coda and Fine, which are texts, in words or as signs of the
       music font: once each, and without repeats of what was played already. MusicXML has them as

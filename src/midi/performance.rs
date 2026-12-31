@@ -1,12 +1,13 @@
 //! Which notes sound when, and how loud, when a score is played.
 //!
 //! Port of the parts of `PlaySequence` (OG `CFilesBoth/MIDIPlay.cp`) and
-//! `Utilities/MIDIUtils.cp` that decide it. As in OG, grace notes are not
-//! played, and `repeats` has what is repeated.
+//! `Utilities/MIDIUtils.cp` that decide it. `repeats` has what is repeated, and
+//! `graces` when grace notes are played.
 
 use super::dynamics::Dynamics;
 use super::export::tied_dur;
 use super::glide::Glide;
+use super::graces::{Before, Graces};
 use super::ornaments::Ornaments;
 use super::swell::Swell;
 use super::techniques::{Techniques, MUTED};
@@ -48,6 +49,8 @@ fn effect_of(modifier: u8) -> (i32, i64) {
 pub struct PlayedNote {
     pub start: f64,
     pub end: f64,
+    /// How long before its beat it starts, for grace notes
+    pub early: f64,
     /// MIDI note number.
     pub key: u8,
     pub velocity: u8,
@@ -136,6 +139,7 @@ impl Performance {
         for note in &mut self.notes {
             note.start *= scale;
             note.end *= scale;
+            note.early *= scale;
         }
         for sync in &mut self.syncs {
             sync.start *= scale;
@@ -371,6 +375,33 @@ fn slides(score: &InterpretedScore) -> HashMap<NoteRef, i8> {
     score.walk().filter_map(of).collect()
 }
 
+/// Play the grace notes of a voice before its notes at `main`, which are `length` long. The result is
+/// how much later these begin, if there is no time before them.
+fn play_graces(
+    voice: i8,
+    main: f64,
+    length: f64,
+    graces: &mut Graces,
+    notes: &mut Vec<PlayedNote>,
+    note: &impl Fn(&ANote, f64, f64) -> Option<PlayedNote>,
+) -> f64 {
+    let all = graces.take(voice);
+    if all.is_empty() {
+        return 0.0;
+    }
+    let Before { start, each } = graces.times(voice, all.len(), main, length);
+    graces.make_room(voice, start, main, notes);
+    for (i, together) in all.iter().enumerate() {
+        let at = start + i as f64 * each;
+        let new = together.iter().filter_map(|n| note(n, at, each));
+        notes.extend(new.map(|n| PlayedNote {
+            early: (main - at).max(0.0),
+            ..n
+        }));
+    }
+    (start + all.len() as f64 * each - main).max(0.0)
+}
+
 /// `PlaySequence`: what to play from the object `from` on, or if there are `only` some
 /// notes to play, just those. `muted` is the number of a part to leave out, from 1.
 pub fn perform(
@@ -394,6 +425,23 @@ pub fn perform(
     let techniques = Techniques::of(score);
     let dynamics = Dynamics::of(score);
     let ornaments = Ornaments::of(score);
+
+    let mut graces = Graces::default();
+    // One to play at a time, that is as long as this
+    let grace = |note: &ANote, beat: i64, start: f64, each: f64| {
+        let staffn = note.header.staffn;
+        (!muted.as_ref().is_some_and(|m| m.contains(&staffn))).then(|| PlayedNote {
+            start,
+            end: start + each,
+            early: 0.0,
+            key: key(score, note),
+            velocity: velocity(score, note, dynamics.velocity(note, beat), true),
+            part: part_number(score, staffn),
+            glide: Glide::default(),
+            swell: Swell::default(),
+        })
+    };
+    let has_graces = crate::prefs::with(|p| p.expression);
 
     for obj in score.walk() {
         started |= obj.index == from;
@@ -420,15 +468,32 @@ pub fn perform(
                             })
                     })
                     .peekable();
-                if !started || notes.peek().is_none() {
+                let is_silent = notes.peek().is_none();
+                if !started || is_silent && (offset.is_none() || graces.is_empty()) {
+                    graces.forget();
                     continue;
                 }
                 let start_ms = clock.milliseconds(start);
                 let offset = *offset.get_or_insert(start_ms);
-                result.syncs.push(PlayedSync {
-                    start: start_ms - offset,
-                    sync,
-                });
+                let chord = score.notes.get(&obj.header.first_sub_obj);
+                let chord = chord.map_or(&[][..], |c| c);
+                let here = start_ms - offset;
+                let at_beat = |note: &ANote, at: f64, each: f64| grace(note, start, at, each);
+                if is_silent {
+                    // Those before a rest, such as the end of a trill
+                    for rest in chord.iter().filter(|_| only.is_none()) {
+                        play_graces(
+                            rest.voice,
+                            here,
+                            0.0,
+                            &mut graces,
+                            &mut result.notes,
+                            &at_beat,
+                        );
+                    }
+                    continue;
+                }
+                result.syncs.push(PlayedSync { start: here, sync });
                 // OG has a pedal go down before another goes up, so that on one note, that is
                 // the end of it.
                 waiting.sort_by_key(|c| c.1 == Control::Pedal(true));
@@ -440,8 +505,6 @@ pub fn perform(
                         part,
                         control,
                     }));
-                let chord = score.notes.get(&obj.header.first_sub_obj);
-                let chord = chord.map_or(&[][..], |c| c);
                 let mut together = Vec::new();
                 for (index, note) in notes {
                     // UseMIDINoteNum
@@ -458,7 +521,8 @@ pub fn perform(
                     };
                     let swell = dynamics.during(note, start, start + ticks);
                     let mut new = PlayedNote {
-                        start: start_ms - offset,
+                        start: here,
+                        early: 0.0,
                         end: clock.milliseconds(end) - offset,
                         key: (key(score, note) as i16 + how.up).clamp(1, 127) as u8,
                         part: part_number(score, note.header.staffn),
@@ -475,7 +539,29 @@ pub fn perform(
                     }
                     together.push((note, ticks, new));
                 }
-                result.notes.extend(ornaments.play(score, sync, together));
+                let mut voices: Vec<i8> = chord.iter().map(|n| n.voice).collect();
+                voices.sort_unstable();
+                voices.dedup();
+                for voice in voices {
+                    let of_voice = together.iter().filter(|n| n.0.voice == voice);
+                    let mut of_voice: Vec<_> = of_voice.copied().collect();
+                    if only.is_none() || !of_voice.is_empty() {
+                        let length = of_voice.iter().map(|n| n.2.end - n.2.start);
+                        let length = length.fold(0.0, f64::max);
+                        let notes = &mut result.notes;
+                        let late = play_graces(voice, here, length, &mut graces, notes, &at_beat);
+                        for (_, _, note) in &mut of_voice {
+                            note.start += late;
+                        }
+                    }
+                    let first = result.notes.len();
+                    result.notes.extend(ornaments.play(score, sync, of_voice));
+                    graces.played(voice, here, first..result.notes.len());
+                }
+            }
+            ObjData::GrSync(_) if has_graces => {
+                let notes = score.grnotes.get(&obj.header.first_sub_obj);
+                graces.wait(notes.map_or(&[], |n| n));
             }
             _ => {}
         }
