@@ -13,6 +13,7 @@
 
 use super::export::dynamic_to_velocity;
 use super::performance::part_of;
+use super::swell::PARTS;
 use crate::basic_types::Link;
 use crate::draw::draw_object::is_sonata_font;
 use crate::ngl::interpret::{InterpretedScore, ObjData};
@@ -363,6 +364,21 @@ impl Dynamics {
         Self(all.collect())
     }
 
+    /// The velocities that a note would have between two times, if they aren't the same
+    pub fn during(&self, note: &ANote, start: i64, end: i64) -> Option<[u8; PARTS + 1]> {
+        let staff = self.0.get(&note.header.staffn)?;
+        if !staff.is_given(note.on_velocity, start) {
+            return None;
+        }
+        let mut all = [self.velocity(note, start); PARTS + 1];
+        for (i, velocity) in all.iter_mut().enumerate().skip(1) {
+            let time = start + (end - start) * i as i64 / PARTS as i64;
+            // The end is where the next note begins, which can have another mark.
+            *velocity = to_velocity(staff.level(time.min(end - 1)));
+        }
+        all.iter().any(|v| *v != all[0]).then_some(all)
+    }
+
     /// The velocity of a note at a time
     pub fn velocity(&self, note: &ANote, time: i64) -> u8 {
         let old = note.on_velocity;
@@ -462,14 +478,23 @@ impl OfStaff {
     }
 
     fn velocity(&self, old: u8, time: i64) -> u8 {
-        let given = self.given.iter().rfind(|g| g.0 <= time);
-        if given.is_none_or(|g| old != dynamic_to_velocity(g.1 as i8)) {
+        if !self.is_given(old, time) {
             return old;
         }
         let attack = self.attacks.get(&time).copied();
         let level = attack.unwrap_or_else(|| self.level(time));
-        level.round().clamp(1.0, 127.0) as u8
+        to_velocity(level)
     }
+
+    /// Whether a note at a time has the velocity that a mark gave it
+    fn is_given(&self, velocity: u8, time: i64) -> bool {
+        let given = self.given.iter().rfind(|g| g.0 <= time);
+        given.is_some_and(|g| velocity == dynamic_to_velocity(g.1 as i8))
+    }
+}
+
+fn to_velocity(level: f32) -> u8 {
+    level.round().clamp(1.0, 127.0) as u8
 }
 
 /// Where something gradual goes to from a level: to the mark after it, if that is `right_after` and

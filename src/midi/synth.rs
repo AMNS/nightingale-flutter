@@ -143,6 +143,11 @@ impl Synth {
         self.send(channel, 0xb0, [0x0a, to as i32]);
     }
 
+    /// How loud all notes of a channel are, up to 127: MIDI's expression
+    pub fn loudness(&mut self, channel: u8, to: u8) {
+        self.send(channel, 0xb0, [0x0b, to as i32]);
+    }
+
     /// Move the pitch of all notes of a channel, in cents: hundredths of a semitone.
     pub fn bend(&mut self, channel: u8, cents: i16) {
         /// The furthest it can go, in semitones

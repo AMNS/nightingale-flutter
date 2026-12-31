@@ -8,6 +8,7 @@ use super::dynamics::Dynamics;
 use super::export::tied_dur;
 use super::glide::Glide;
 use super::ornaments::Ornaments;
+use super::swell::Swell;
 use super::techniques::{Techniques, MUTED};
 use super::tempi::Tempi;
 use crate::basic_types::Link;
@@ -55,6 +56,8 @@ pub struct PlayedNote {
     pub part: u8,
     /// How its pitch moves
     pub glide: Glide,
+    /// How its loudness does, if its instrument can do that
+    pub swell: Swell,
 }
 
 /// What a part sounds like
@@ -449,6 +452,11 @@ pub fn perform(
                     let how = techniques.at(score, NoteRef { sync, index }, note);
                     let ticks = tied_dur(score, sync, note, measure as u32, played) as i64;
                     let end = start + ticks * percent / 100;
+                    let loudness = |own: u8| {
+                        let velocity = velocity(score, note, own, true) as i32;
+                        (velocity + louder - how.softer).clamp(1, 127) as u8
+                    };
+                    let swell = dynamics.during(note, start, start + ticks);
                     let mut new = PlayedNote {
                         start: start_ms - offset,
                         end: clock.milliseconds(end) - offset,
@@ -459,11 +467,8 @@ pub fn perform(
                             note,
                             slides.get(&NoteRef { sync, index }).copied().unwrap_or(0),
                         ),
-                        velocity: (velocity(score, note, dynamics.velocity(note, start), true)
-                            as i32
-                            + louder
-                            - how.softer)
-                            .clamp(1, 127) as u8,
+                        velocity: loudness(dynamics.velocity(note, start)),
+                        swell: swell.map_or(Swell::default(), |s| Swell::of(s.map(loudness))),
                     };
                     if how.is_muted {
                         new.end = new.end.min(new.start + MUTED);

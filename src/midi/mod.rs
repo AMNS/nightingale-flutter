@@ -13,6 +13,7 @@ pub mod ornaments;
 pub mod performance;
 pub mod player;
 pub mod repeats;
+pub mod swell;
 pub mod synth;
 pub mod techniques;
 pub(crate) mod tempi;
