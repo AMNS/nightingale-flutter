@@ -20,6 +20,9 @@ pub struct Glide {
 
 /// In milliseconds: how long a finger takes to get there, and when vibrato begins
 const MOVE: f64 = 150.0;
+/// The same for a slide to another note: a little for any, and more for each semitone
+const SLIDE: f64 = 100.0;
+const SLIDE_EACH: f64 = 25.0;
 const SCOOP: f64 = 90.0;
 const VIBRATO_AFTER: f64 = 120.0;
 /// Of vibrato: times a second, and semitones to each side
@@ -83,7 +86,14 @@ impl Glide {
             off += way * 2.0 * (1.0 - after(0.0, SCOOP.min(length / 3.0)));
         }
         if self.slide != 0 {
-            off += self.slide as f64 * after(length - quick, quick);
+            // A large leap needs more of the note that it leaves, but never most of it. It is nearly as
+            // straight as the line that is drawn, and only its ends are a little rounder.
+            let far = self.slide.unsigned_abs() as f64;
+            let most = length * (0.25 + 0.02 * far).min(0.5);
+            let takes = (SLIDE + SLIDE_EACH * far).min(most);
+            let t = ((ms - (length - takes)) / takes.max(0.001)).clamp(0.0, 1.0);
+            let part = 0.8 * t + 0.2 * after(length - takes, takes);
+            off += self.slide as f64 * part;
         }
         if let Some((code, quarters)) = self.bar {
             let down = match code {
@@ -132,6 +142,22 @@ mod tests {
         assert_eq!(heard(glide(MOD_PLOP, 0)), [2.0, 0.0, 0.0]);
         assert_eq!(heard(Glide::of([], -5)), [0.0, 0.0, -5.0]);
         assert!(glide(11, 0).is_none());
+        // A slide of an octave takes twice as long as one of a whole step, and is nearly straight.
+        let begins = |slide| {
+            let glide = Glide::of([], slide);
+            (0..1000)
+                .find(|ms| glide.at(*ms as f64, 1000.0) != 0.0)
+                .unwrap()
+        };
+        assert!((840..860).contains(&begins(2)), "{}", begins(2));
+        assert!((590..610).contains(&begins(-12)), "{}", begins(-12));
+        let octave = Glide::of([], -12);
+        assert_eq!(
+            (octave.at(800.0, 1000.0), octave.at(1000.0, 1000.0)),
+            (-6.0, -12.0)
+        );
+        let quarter = octave.at(700.0, 1000.0);
+        assert!((-3.0..-2.5).contains(&quarter), "{quarter}");
         let shaken = glide(MOD_WAVY, 0);
         let most = (0..1000).map(|ms| shaken.at(ms as f64, 1000.0).abs());
         assert!((most.fold(0.0, f64::max) - VIBRATO_DEPTH).abs() < 0.01);
