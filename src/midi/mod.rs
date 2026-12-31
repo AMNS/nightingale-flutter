@@ -14,6 +14,7 @@ pub mod player;
 pub mod repeats;
 pub mod synth;
 pub mod techniques;
+pub(crate) mod tempi;
 
 #[cfg(test)]
 mod performance_tests;

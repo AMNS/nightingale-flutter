@@ -255,7 +255,7 @@ pub struct Preferences {
     pub modifiers: Modifiers,
     /// `config.useModNREffects`
     pub use_modifiers: bool,
-    /// Whether hairpins and the like are played, which OG doesn't do
+    /// Whether hairpins, changes of tempo and the like are played, which OG doesn't do
     pub expression: bool,
     /// Whether repeats and endings are played, which OG doesn't do
     pub play_repeats: bool,

@@ -57,6 +57,9 @@
 - [x] Dynamics as they are meant (`midi/dynamics.rs`): notes under a hairpin grow louder or softer to the
       next mark, `sf` is for its own note and `fp` is `p` after it. In OG, hairpins do nothing and what
       comes after `sf` is as loud. Velocities set by hand stay. Not yet: held notes that swell
+- [x] Changes of tempo and fermatas (`midi/tempi.rs`): after `rit.`, `rall.`, `accel.` and the like, the
+      tempo changes little by little as far as the next tempo mark, `a tempo`, fermata or double bar. OG
+      follows only metronome marks. Not yet: `più mosso` and other words for another tempo
 - [x] Repeats and endings are played, unless MIDI Preferences say not to (`midi/repeats.rs`). OG plays
       neither. So are D.C., D.S., segno, coda and Fine, which are texts, in words or as signs of the
       music font: once each, and without repeats of what was played already. MusicXML has them as

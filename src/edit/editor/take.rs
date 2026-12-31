@@ -17,7 +17,8 @@ use crate::edit::reformat::{self, Reformat};
 use crate::edit::select::{self, Selected};
 use crate::edit::{apply_to, barlines, merge, place, remove_all, signs, EditOp, NoteRef};
 use crate::midi::import::{self, Note, Quantum, Recorded};
-use crate::midi::performance::{self, Control, Performance, PlayedControl, PlayedNote, Tempi};
+use crate::midi::performance::{self, Control, Performance, PlayedControl, PlayedNote};
+use crate::midi::tempi::Tempi;
 use crate::ngl::interpret::{InterpretedScore, ObjData};
 use crate::prefs;
 use crate::respace::respace_measures;
@@ -348,7 +349,7 @@ impl Editor {
         let time = times.iter().find(|t| Some(t.0) == next);
         let start = measure_time(score, measure) + time.map_or(length, |t| t.1);
 
-        let tempi = Tempi::of(score);
+        let tempi = Tempi::marked(score);
         let percent = percent.max(1) as f64 / 100.0;
         let sig = time_sig_at(score, left, target.staffn).unwrap_or((4, 4));
         let one_measure = time_sig_dur(sig.0, sig.1) as f64;
@@ -381,7 +382,12 @@ impl Editor {
             return heard;
         };
         let score = self.score();
-        let tempi = Tempi::of(score);
+        // The metronome alone keeps its tempo.
+        let tempi = if take.merge {
+            Tempi::of(score)
+        } else {
+            Tempi::marked(score)
+        };
         let begin = tempi.milliseconds(take.start as i64);
         let when =
             |ticks: i32| take.lead + (tempi.milliseconds(ticks as i64) - begin) / take.percent;
@@ -458,7 +464,7 @@ impl Editor {
     /// `maxMS`: how long a take can last, in milliseconds, or `None` if there is no limit.
     pub fn take_limit(&self) -> Option<f64> {
         let take = self.take.as_ref().filter(|t| !t.merge)?;
-        let scale = Tempi::of(self.score()).scale_at(take.start as i64) as f64;
+        let scale = Tempi::marked(self.score()).scale_at(take.start as i64) as f64;
         Some(MAX_SAFE_MEASDUR as f64 * 60_000.0 / scale / take.percent)
     }
 
@@ -480,6 +486,7 @@ impl Editor {
         };
         self.doing(if take.merge { "Record Merge" } else { "Record" });
         let tempi = Tempi::of(self.score());
+        let marked = Tempi::marked(self.score());
         let mut notes = heard(messages, now);
         notes.sort_by(|a, b| a.start.total_cmp(&b.start));
         let Some(first) = notes.first().map(|n| n.start) else {
@@ -488,7 +495,7 @@ impl Editor {
         // Record Insert begins with the first note.
         let zero = if take.merge { began + take.lead } else { first };
         let begin = tempi.milliseconds(take.start as i64);
-        let scale = tempi.scale_at(take.start as i64) as f64 / 60_000.0;
+        let scale = marked.scale_at(take.start as i64) as f64 / 60_000.0;
         let ticks = |ms: f64| {
             let ms = (ms - zero) * take.percent;
             match take.merge {
@@ -853,7 +860,7 @@ fn put_unknown(
         remove_all(score, rests)?;
     }
 
-    let scale = Tempi::of(score).scale_at(take.start as i64) as f64 / 60_000.0;
+    let scale = Tempi::marked(score).scale_at(take.start as i64) as f64 / 60_000.0;
     let chord = chord_ms * scale;
     let mut groups: Vec<Vec<Note>> = Vec::new();
     for n in notes {

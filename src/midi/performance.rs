@@ -8,18 +8,19 @@ use super::dynamics::Dynamics;
 use super::export::tied_dur;
 use super::glide::Glide;
 use super::techniques::{Techniques, MUTED};
+use super::tempi::Tempi;
 use crate::basic_types::Link;
 use crate::duration::code_to_l_dur;
 use crate::edit::NoteRef;
 use crate::ngl::interpret::{InterpretedObject, InterpretedScore, ObjData};
-use crate::obj_types::{ANote, Graphic, GraphicType, PartInfo, Tempo};
+use crate::obj_types::{ANote, Graphic, GraphicType, PartInfo};
 use std::collections::{HashMap, HashSet};
 
 /// `config.defaultTempoMM`, in quarter notes per minute.
 pub const DEFAULT_TEMPO: i16 = 100;
 /// `config.feedbackNoteOnVel`, from the CNFG resource of Nightingale 5.6.
 pub const FEEDBACK_VELOCITY: u8 = 64;
-const QUARTER: i64 = 480;
+pub(super) const QUARTER: i64 = 480;
 
 /// `modNRVelOffsets` and `modNRDurFactors`, in percent: what a modifier does. What isn't in the
 /// preferences is from the MIDM resource of Nightingale 5.6.
@@ -300,38 +301,10 @@ fn sounds(score: &InterpretedScore) -> Vec<(u8, Control)> {
 }
 
 /// `Tempo2TimeScale`: PDUR ticks per minute.
-pub(super) fn time_scale(tempo: &Tempo) -> Option<i64> {
+pub(super) fn time_scale(tempo: &crate::obj_types::Tempo) -> Option<i64> {
     let beat = code_to_l_dur(tempo.sub_type.max(0), tempo.dotted as u8) as i64;
     let scale = tempo.tempo_mm as i64 * beat;
     (!tempo.ignores_mm() && scale > 0).then_some(scale)
-}
-
-/// Converts PDUR ticks to milliseconds (`MakeTConvertTable` and `PDur2RealTime`).
-#[derive(Debug)]
-struct Clock {
-    /// From this many ticks, which are this many milliseconds, this is the tempo.
-    tempi: Vec<(i64, f64, i64)>,
-}
-
-impl Default for Clock {
-    fn default() -> Self {
-        Self {
-            tempi: vec![(0, 0.0, DEFAULT_TEMPO as i64 * QUARTER)],
-        }
-    }
-}
-
-impl Clock {
-    fn milliseconds(&self, ticks: i64) -> f64 {
-        let at = self.tempi.iter().rposition(|(t, _, _)| *t <= ticks);
-        let (from, ms, scale) = self.tempi[at.unwrap_or(0)];
-        ms + (ticks - from) as f64 * 60_000.0 / scale as f64
-    }
-
-    fn change(&mut self, ticks: i64, scale: i64) {
-        let ms = self.milliseconds(ticks);
-        self.tempi.push((ticks, ms, scale));
-    }
 }
 
 fn effects(score: &InterpretedScore, note: &ANote) -> (i32, i64) {
@@ -378,50 +351,6 @@ fn slides(score: &InterpretedScore) -> HashMap<NoteRef, i8> {
     score.walk().filter_map(of).collect()
 }
 
-/// When things are in a score, by its tempo marks
-#[derive(Debug)]
-pub(crate) struct Tempi(Clock);
-
-impl Tempi {
-    pub(crate) fn of(score: &InterpretedScore) -> Self {
-        let mut clock = Clock::default();
-        let mut measure = 0;
-        // As in `perform`, a tempo is in effect from the next sync on.
-        let mut next = None;
-        for obj in score.walk() {
-            match &obj.data {
-                ObjData::Measure(m) => measure = m.l_time_stamp.max(0) as i64,
-                ObjData::Tempo(t) => next = time_scale(t).or(next),
-                ObjData::Sync(s) => {
-                    if let Some(scale) = next.take() {
-                        clock.change(measure + s.time_stamp as i64, scale);
-                    }
-                }
-                _ => {}
-            }
-        }
-        Self(clock)
-    }
-
-    /// Milliseconds from the start of the score to a time in ticks
-    pub(crate) fn milliseconds(&self, ticks: i64) -> f64 {
-        self.0.milliseconds(ticks)
-    }
-
-    /// And the other way around
-    pub(crate) fn ticks(&self, ms: f64) -> f64 {
-        let at = self.0.tempi.iter().rposition(|(_, t, _)| *t <= ms);
-        let (from, start, scale) = self.0.tempi[at.unwrap_or(0)];
-        from as f64 + (ms - start) * scale as f64 / 60_000.0
-    }
-
-    /// `Tempo2TimeScale`: ticks per minute at a time
-    pub(crate) fn scale_at(&self, ticks: i64) -> i64 {
-        let at = self.0.tempi.iter().rfind(|(t, _, _)| *t <= ticks);
-        at.map_or(DEFAULT_TEMPO as i64 * QUARTER, |t| t.2)
-    }
-}
-
 /// `PlaySequence`: what to play from the object `from` on, or if there are `only` some
 /// notes to play, just those. `muted` is the number of a part to leave out, from 1.
 pub fn perform(
@@ -433,12 +362,10 @@ pub fn perform(
     let muted = muted.and_then(|n| score.part_infos.get(n));
     let muted = muted.map(|p| p.first_staff..=p.last_staff);
     let played = |n: NoteRef| only.is_none_or(|o| o.contains(&n));
-    let mut clock = Clock::default();
+    let clock = Tempi::of(score);
     let mut result = Performance::default();
     let mut started = false;
     let mut measure = 0i64;
-    // A tempo is in effect from the next sync on.
-    let mut next_tempo = None;
     // When the first note is
     let mut offset = None;
     // Controllers wait for the next sync that is played.
@@ -452,7 +379,6 @@ pub fn perform(
         started |= obj.index == from;
         match &obj.data {
             ObjData::Measure(m) => measure = m.l_time_stamp.max(0) as i64,
-            ObjData::Tempo(t) => next_tempo = time_scale(t).or(next_tempo),
             ObjData::Graphic(g) if g.ext_header.staffn > 0 => {
                 // Patches are in effect before where it starts too.
                 let control = Control::of(g);
@@ -461,9 +387,6 @@ pub fn perform(
             }
             ObjData::Sync(s) => {
                 let start = measure + s.time_stamp as i64;
-                if let Some(scale) = next_tempo.take() {
-                    clock.change(start, scale);
-                }
                 let notes = score.notes.get(&obj.header.first_sub_obj);
                 let sync = obj.index;
                 let notes = notes.into_iter().flatten().enumerate();
@@ -511,9 +434,7 @@ pub fn perform(
                     let end = start + ticks * percent / 100;
                     result.notes.push(PlayedNote {
                         start: start_ms - offset,
-                        // In ticks, as the tempo can change before it ends. Those that come
-                        // later are not known yet.
-                        end: end as f64,
+                        end: clock.milliseconds(end) - offset,
                         key: (key(score, note) as i16 + how.up).clamp(1, 127) as u8,
                         part: part_number(score, note.header.staffn),
                         glide: glide(
@@ -531,10 +452,6 @@ pub fn perform(
             }
             _ => {}
         }
-    }
-    let offset = offset.unwrap_or(0.0);
-    for note in &mut result.notes {
-        note.end = clock.milliseconds(note.end as i64) - offset;
     }
     for i in muted_notes {
         let note = &mut result.notes[i];
