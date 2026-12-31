@@ -310,13 +310,7 @@ pub(super) fn draw_frets(
         } else {
             renderer.text_string(middle - width / 2.0, down, &text, &font);
         }
-        // What is above the staff is above stems too.
-        let stems = Stems::of(score, ctx, note.header.staffn, note.voice);
-        let stems = stems.filter(|s| s.above && !(s.signs && goes_on(score, obj, note)));
-        let top = match stems {
-            Some(stems) => stems.far,
-            None => ddist_to_render(staff.staff_top),
-        };
+        let top = top_of(score, obj, ctx, staff, note);
         let mods = score.modnrs.get(&note.first_mod);
         for m in mods.into_iter().flatten().filter(|m| m.visible) {
             let space = music_size(ctx) / 4.0;
@@ -333,6 +327,21 @@ pub(super) fn draw_frets(
         }
     }
     renderer.set_color(Color::BLACK);
+}
+
+/// The top of the staff, or of a note's stem above it. Its marks go over that.
+pub(crate) fn top_of(
+    score: &InterpretedScore,
+    obj: &InterpretedObject,
+    ctx: &ContextState,
+    staff: &Context,
+    note: &ANote,
+) -> f32 {
+    let stems = Stems::of(score, ctx, note.header.staffn, note.voice);
+    match stems.filter(|s| s.above && !(s.signs && goes_on(score, obj, note))) {
+        Some(stems) => stems.far,
+        None => ddist_to_render(staff.staff_top),
+    }
 }
 
 /// The string that a note is on, and what is written there. What can't be played goes on the

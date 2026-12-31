@@ -912,6 +912,35 @@ fn ornaments_are_tools() {
     }
 }
 
+/// What is above the staff is above stems too, and is clicked on there.
+#[test]
+fn marks_are_above_stems() {
+    let mut score = tab(four_notes().score(), &format!("{GUITAR} rhythm above"));
+    let note = NoteRef {
+        sync: syncs(&score)[0],
+        index: 0,
+    };
+    super::marks::add_modifier(&mut score, note, crate::ornaments::MOD_WAVY, None).unwrap();
+    let wave = drawn(&score).into_iter().find_map(|c| match c {
+        RenderCommand::MusicChar { x, y, glyph, .. } if glyph == MusicGlyph::smufl(0xEAA4) => {
+            Some((x, y))
+        }
+        _ => None,
+    });
+    let (x, y) = wave.unwrap();
+    assert!(y < stems(&score)[0].0);
+    let all = super::select::items(&score, None).into_iter();
+    let mut mark = all.filter(|i| {
+        let is_it = super::MarkRef::Modifier(note, 0);
+        matches!(i.what, super::select::Selected::Mark(m) if m == is_it)
+    });
+    let r = mark.next().unwrap().rect;
+    assert!(
+        r.left <= x + 1.0 && x < r.right && r.top < y && y < r.bottom,
+        "{r:?} {x} {y}"
+    );
+}
+
 /// Double-clicking a bend asks how far it goes, and so does choosing one there.
 #[test]
 fn double_clicking_a_bend_asks_how_far() {

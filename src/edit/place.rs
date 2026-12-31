@@ -12,7 +12,7 @@ use crate::basic_types::{Ddist, Link, NILINK};
 use crate::context::ContextState;
 use crate::defs::{AC_DBLFLAT, AC_DBLSHARP, AC_FLAT, AC_NATURAL, AC_SHARP, NOONE};
 use crate::draw::draw_nrgr::{find_stem_down, graph_width_pt};
-use crate::draw::draw_tab::fret_box;
+use crate::draw::draw_tab::{fret_box, top_of};
 use crate::draw::view::GraphMode;
 use crate::midi::performance::transposition;
 use crate::ngl::interpret::{InterpretedObject, InterpretedScore, ObjData};
@@ -1346,7 +1346,10 @@ pub(super) fn mark_rects(
                             left: head.left + x,
                             right: head.right + x,
                             y: (head.top + head.bottom) / 2.0,
-                            top: pt(ctx.staff_top) - space,
+                            top: match on_tab {
+                                true => top_of(score, obj, context, ctx, n),
+                                false => pt(ctx.staff_top),
+                            } - space,
                             space,
                         };
                         let mut drawing = CommandRenderer::new();
@@ -1358,7 +1361,7 @@ pub(super) fn mark_rects(
                     }
                     let tremolo = (24..=29).contains(&m.mod_code);
                     let y = if on_tab {
-                        pt(ctx.staff_top) - space / 2.0
+                        top_of(score, obj, context, ctx, n) - space / 2.0
                     } else if tremolo {
                         let along = if n.ystem > n.yd { -1.0 } else { 1.0 };
                         pt(ctx.staff_top) + pt(n.ystem) + along * space
