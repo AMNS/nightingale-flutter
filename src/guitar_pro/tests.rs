@@ -292,3 +292,16 @@ fn a_score_is_exported() {
     found.sort_unstable();
     assert_eq!(found, keys);
 }
+
+/// Its notes can have different ones, but there is one place for them.
+#[test]
+fn a_chord_has_one_accent() {
+    let mut song = read(RIFFS[2]).unwrap();
+    let beat = &mut song.tracks[0].staves[0].bars[0].voices[0][0];
+    beat.notes[0].accent = true;
+    beat.notes[1].heavy_accent = true;
+    let xml = to_musicxml(&song);
+    // On the notation and on the tablature
+    let count = |what: &str| xml.matches(what).count();
+    assert_eq!((count("<accent/>"), count("<strong-accent/>")), (0, 2));
+}

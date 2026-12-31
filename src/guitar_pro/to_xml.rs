@@ -712,7 +712,9 @@ impl<'a> Part<'a> {
             (|n| n.staccato, "staccato"),
             (|n| n.tenuto, "tenuto"),
         ] {
-            if is_first(of) {
+            // The stronger accent of a chord is enough, at the place of both.
+            let is_less = name == "accent" && beat.notes.iter().any(|n| n.heavy_accent);
+            if is_first(of) && !is_less {
                 articulations.push(el(name));
             }
         }
