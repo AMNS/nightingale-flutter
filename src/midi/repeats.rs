@@ -8,7 +8,8 @@
 //! and D.S. is followed once, at the end of its measure, after the repeats before it. What was
 //! played already then has no repeats, and only its last endings, as is usual.
 
-use super::performance::{perform, Control, Performance, PlayedControl, Tempi};
+use super::performance::{perform, Control, Performance, PlayedControl};
+use super::tempi::Tempi;
 use crate::basic_types::Link;
 use crate::defs::{BAR_RPT_L, BAR_RPT_LR, BAR_RPT_R};
 use crate::draw::draw_object::{ending_label, is_sonata_font};
