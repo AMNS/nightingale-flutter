@@ -79,6 +79,10 @@
       neither. So are D.C., D.S., segno, coda and Fine, which are texts, in words or as signs of the
       music font: once each, and without repeats of what was played already. MusicXML has them as
       `<sound>` (#189).
+- [x] Repeats of more than twice (#213): a text over the repeat says so, such as `3x`, `play 4 times` or
+      `4 x total`, at its start or end. OG opens that as the text it is. MusicXML and Guitar Pro have the
+      number. Endings can have more labels, such as `1.3.`: codes from 18 on, which OG has no names for
+- [x] Each staff has its own dots at a repeat sign, also where the lines go through (`DrawRptBar`)
 - [x] New; Notelists open as scores to edit (`src/notelist/editable.rs`)
 - [x] MIDI keyboards: Step Record Insert and Merge, MIDI Thru (`src/edit/record.rs`,
       `src/edit/editor/step.rs`, `nightingale/rust/src/keyboard.rs`)
@@ -252,14 +256,14 @@ New:
       become a `Song`, that MusicXML, and that a score, so what tablature can do in one it can in the other.
       A track with strings is notation with tablature that follows it. Read against alphaTab with the 419
       files of its tests: notes, rhythms and marks are the same but for a few that are odd in the files
-   - [ ] Slides over the end of a system, and endings such as "1. 3.", which OG has no label for
+   - [ ] Slides over the end of a system
    - [x] Drums sound as the file says, and instruments change within a track where it does
    - [ ] Fades, wah, golpes, rasgueados and slashes
    - [x] Export Guitar Pro File: version 7, by way of our MusicXML (`from_xml.rs`, `write.rs`). Linked
          tablature is one track with its notation, and notes without strings get those of a guitar.
          alphaTab reads in what we write what it reads in the originals. Guitar Pro 8 and Soundslice open it. Pedals
          and levers become the frets that sound the same without them
-   - [ ] Repeats that are played more than twice: a score has no place for that
+   - [x] Repeats that are played more than twice: a text says so, as below
 - [x] Ties and slurs of Notelists are objects, as in OG (`CreateAllTies`, `IICreateAllSlurs`)
 - [x] From an import of an old Finale file: tuplets go where the file has them, close to the beams;
       one distance for all staves; `relative-x`; no second page number

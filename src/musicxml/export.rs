@@ -108,6 +108,8 @@ struct Bar {
     events: Vec<Event>,
     /// The number in the list of endings
     ending_starts: Option<u8>,
+    /// How often what the repeat sign at its end is for is played, if that is said
+    times: Option<u8>,
     /// Whether the ending has no line at its right end
     ending_stops: Option<(u8, bool)>,
     /// How many measures of rest this is, if more than one
@@ -196,8 +198,10 @@ impl Numbers {
 }
 
 /// What tells other programs how to play one of these
-fn sound_of(sign: Sign) -> El {
+fn sound_of(sign: Sign) -> Option<El> {
     let (name, value) = match sign {
+        // The repeat sign says that.
+        Sign::Times(_) => return None,
         Sign::Segno => ("segno", "segno"),
         Sign::Coda => ("coda", "coda"),
         Sign::ToCoda => ("tocoda", "coda"),
@@ -205,7 +209,7 @@ fn sound_of(sign: Sign) -> El {
         Sign::FromStart(_) => ("dacapo", "yes"),
         Sign::FromSegno(_) => ("dalsegno", "segno"),
     };
-    el("sound").attr(name, value)
+    Some(el("sound").attr(name, value))
 }
 
 /// The first staff of the part that this one is in
@@ -549,7 +553,27 @@ impl<'a> Exporter<'a> {
     fn find_marks(&mut self) {
         let score = self.score;
         let signs = repeats::signs(score).into_iter();
-        let signs: HashMap<Link, Sign> = signs.map(|(link, _, sign)| (link, sign)).collect();
+        let mut plays: Vec<(Link, u8)> = Vec::new();
+        let signs: HashMap<Link, Sign> = signs
+            .map(|(link, at, sign)| {
+                if let Sign::Times(n) = sign {
+                    plays.push((at, n));
+                }
+                (link, sign)
+            })
+            .collect();
+        for (at, n) in plays {
+            // What is at a barline is about the measure before it.
+            let is_line = matches!(score.get(at).map(|o| &o.data), Some(ObjData::Measure(_)));
+            let bar = self.place_of(at);
+            let bar = bar.map(|(i, _)| i.saturating_sub(is_line as usize));
+            // It can be at the start of the repeat.
+            let ends = |b: &Bar| matches!(b.right as u8, BAR_RPT_R | BAR_RPT_LR);
+            let bar = bar.and_then(|i| self.bars[i..].iter().position(ends).map(|n| i + n));
+            if let Some(bar) = bar {
+                self.bars[bar].times = Some(n);
+            }
+        }
         let mut events: Vec<(usize, Event)> = Vec::new();
         let mut wedges: HashMap<i8, Numbers> = HashMap::new();
         let mut shifts: HashMap<i8, Numbers> = HashMap::new();
@@ -733,7 +757,7 @@ impl<'a> Exporter<'a> {
                             if let (Some(&sign), Kind::Direction { sound, .. }) =
                                 (signs.get(&link), &mut kind)
                             {
-                                *sound = Some(sound_of(sign));
+                                *sound = sound_of(sign);
                                 // One that ends a measure is in that, not in the next.
                                 if let Some((i @ 1.., 0)) = place.filter(|_| {
                                     let at = score.get(g.first_obj).map(|o| &o.data);
@@ -1529,7 +1553,11 @@ impl<'a> Exporter<'a> {
             line.push(ending(num, if open { "discontinue" } else { "stop" }));
         }
         if let Some(direction) = repeat {
-            line.push(el("repeat").attr("direction", direction));
+            let mut repeat = el("repeat").attr("direction", direction);
+            if let Some(times) = bar.times.filter(|_| !left) {
+                repeat = repeat.attr("times", times);
+            }
+            line.push(repeat);
         }
         (!line.is_empty()).then_some(line)
     }

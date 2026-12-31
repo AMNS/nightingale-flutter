@@ -127,6 +127,7 @@ pub(super) fn from_xml(root: &El) -> Song {
             song.tracks.push(track);
         }
     }
+    count_endings(&mut song.bars);
     let first = song.bars.first().map(|b| b.time);
     let longest = song.tracks.iter().flat_map(|t| &t.staves);
     let longest = longest
@@ -152,6 +153,25 @@ struct Reader<'a> {
     drums: HashMap<String, u8>,
     /// Changes of the program, as a track has them
     programs: Vec<(usize, f64, u8)>,
+}
+
+/// Say how often a repeat with endings is played: as often as the last of them is for.
+fn count_endings(bars: &mut [Bar]) {
+    let mut from = 0;
+    while from < bars.len() {
+        // Until the next repeat begins
+        let rest = bars.iter().skip(from + 1);
+        let next = { rest }.position(|b| b.repeat_starts);
+        let to = next.map_or(bars.len(), |n| from + 1 + n);
+        let last = bars[from..to]
+            .iter()
+            .map(|b| 8 - b.endings.leading_zeros() as u8);
+        let last = last.max().unwrap_or(0);
+        for bar in &mut bars[from..to] {
+            bar.repeat_ends = bar.repeat_ends.map(|times| times.max(last));
+        }
+        from = to;
+    }
 }
 
 fn midi_drums(info: Option<&El>) -> HashMap<String, u8> {
@@ -378,6 +398,10 @@ impl Reader<'_> {
             match t.name() {
                 "words" => {
                     let text = t.text().trim();
+                    // The repeat sign says that too.
+                    if crate::midi::repeats::times_of(text).is_some() {
+                        continue;
+                    }
                     if let Some(jump) = WAYS.iter().find(|w| text.starts_with(**w)) {
                         if *jump == "Fine" {
                             bar.targets.push("Fine");

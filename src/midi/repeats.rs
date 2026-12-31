@@ -30,6 +30,8 @@ pub enum Sign {
     FromStart(Until),
     /// D.S.
     FromSegno(Until),
+    /// How often what the repeat sign there is for is played: `3x`
+    Times(u8),
 }
 
 /// Where what is played again after a D.C. or D.S. ends: `al Fine`, `al Coda`, or whichever comes
@@ -61,6 +63,9 @@ impl Sign {
         }
         let text = text.to_lowercase().replace('.', " ");
         let words: Vec<&str> = text.split_whitespace().collect();
+        if let Some(times) = read_times(&words) {
+            return Some(Self::Times(times));
+        }
         let (back, rest): (fn(Until) -> Self, _) = match words.as_slice() {
             ["fine"] | ["al", "fine"] => return Some(Self::Fine),
             ["segno"] => return Some(Self::Segno),
@@ -83,6 +88,34 @@ impl Sign {
         }
     }
 }
+
+/// How often to play something, as it is written over a repeat sign: `3x`, `x3`, `4 x total`, `play 3
+/// times` and the like, in brackets or not
+fn read_times(words: &[&str]) -> Option<u8> {
+    let is_filler = |w: &&&str| matches!(**w, "total" | "in" | "all");
+    let all: String = words.iter().filter(|w| !is_filler(w)).copied().collect();
+    let all = all.trim_matches(|c| matches!(c, '(' | ')' | '[' | ']'));
+    let all = all.strip_prefix("play").unwrap_or(all);
+    let is_x = |c: char| matches!(c, 'x' | '\u{d7}');
+    let number = all
+        .strip_suffix("times")
+        .or_else(|| all.strip_suffix(is_x))
+        .or_else(|| all.strip_prefix(is_x))?;
+    let is_number = !number.is_empty() && number.bytes().all(|b| b.is_ascii_digit());
+    let number = number.parse().ok().filter(|_| is_number);
+    number.filter(|n| (2..=MOST_TIMES).contains(n))
+}
+
+/// How often a text says to play what is repeated, if it does
+pub(crate) fn times_of(text: &str) -> Option<u8> {
+    match Sign::read(text, false)? {
+        Sign::Times(n) => Some(n),
+        _ => None,
+    }
+}
+
+/// More than this is no number of times.
+const MOST_TIMES: u8 = 99;
 
 /// The texts of a score that are such signs, with where they are attached
 pub fn signs(score: &InterpretedScore) -> Vec<(Link, Link, Sign)> {
@@ -142,7 +175,7 @@ struct Bar {
     signs: Vec<Sign>,
 }
 
-fn times_of(label: u8) -> Vec<usize> {
+fn times_in(label: u8) -> Vec<usize> {
     let numbers = ending_label(label).split('.');
     numbers.filter_map(|n| n.parse().ok()).collect()
 }
@@ -204,7 +237,7 @@ fn bars(score: &InterpretedScore) -> Vec<Bar> {
             // The barline at its end begins the next bar.
             let is_before_end = bar.start < at || bar.start == measure && measure == first;
             if bar.start >= first && is_before_end {
-                bar.times = times_of(e.end_num);
+                bar.times = times_in(e.end_num);
             }
         }
     }
@@ -330,7 +363,16 @@ fn order(bars: &[Bar], from: i64) -> Vec<Range<i64>> {
             Some(last) => last.end = end(at),
             None => result.push(start..end(at)),
         }
-        if bar.right && time < count(&endings_of(section)) {
+        let endings = endings_of(section);
+        // It can be written at the start of the repeat or at its end.
+        let said = bars[section.min(at)..=at].iter().flat_map(|b| &b.signs);
+        let said = { said }.find_map(|s| match s {
+            Sign::Times(n) => Some(*n as usize),
+            _ => None,
+        });
+        // Endings say themselves how often. What is played after a D.C. has no repeats.
+        let times = said.filter(|_| endings.is_empty() && again.is_none());
+        if bar.right && time < times.unwrap_or_else(|| count(&endings)) {
             (at, time) = (section, time + 1);
             continue;
         }
@@ -572,6 +614,16 @@ mod tests {
             ("|: a [1 b :| ] c", "abac"),
             ("|: a [1 b :| [2 c :| ] d", "abacd"),
             ("|: a [12 b :| ] c", "ababac"),
+            // Endings for more than one time, not next to each other
+            ("|: a [13 b :| [24 c :| ] d", "abacabacd"),
+            // As often as is said
+            ("a |: b c :| (3x) d", "abcbcbcd"),
+            ("a :| (play_4_times) b :|", "aaaabb"),
+            ("|: a (4_x_total) b c :| d", "abcabcabcabcd"),
+            // The one before has nothing to do with it.
+            ("|: a :| (3x) |: b :| c", "aaabbc"),
+            // Endings know better.
+            ("|: a [1 b :| (5x) [2 c ] d", "abacd"),
             // Not meant to be repeated
             ("a [1 b [2 c ] d", "abcd"),
             ("a [2 b ] c", "abc"),
@@ -604,6 +656,7 @@ mod tests {
                 "|: a [1 b :| [2 c ] (To_Coda) d (D.C.) |: e (Coda) f :|",
                 "abacdacefef",
             ),
+            ("|: a :| (3x) b (D.C.) |: c :| (3x)", "aaababccc"),
             // Past where it was, there are new repeats.
             ("a b (D.C.) |: c :|", "ababcc"),
             // To nothing
@@ -630,6 +683,18 @@ mod tests {
         }
         assert_eq!(read("D.C. al Fine"), Some(Sign::FromStart(Fine)));
         assert_eq!(read("Fine."), Some(Sign::Fine));
+        for text in [
+            "3x",
+            "(3x)",
+            "x3",
+            "3 X",
+            "3\u{d7}",
+            "Play 3 times",
+            "3 x total",
+            "3 times",
+        ] {
+            assert_eq!(read(text), Some(Sign::Times(3)), "{text}");
+        }
         assert_eq!(read("To Coda"), Some(Sign::ToCoda));
         for text in [
             "D",
@@ -639,6 +704,12 @@ mod tests {
             "fine tune",
             "%",
             "D.C. Smith",
+            "x",
+            "3",
+            "1x",
+            "300x",
+            "times",
+            "-3x",
             "",
         ] {
             assert_eq!(read(text), None, "{text}");
@@ -679,6 +750,108 @@ mod tests {
                     (Some(60), None)
                 ]
             );
+        }
+    }
+
+    /// From MusicXML to a score, to MusicXML and Guitar Pro and back
+    #[test]
+    fn more_than_twice_goes_there_and_back() {
+        use crate::edit::editor::Editor;
+        let bar = |n: usize, step: char, left: &str, right: &str| {
+            let first = "<attributes><divisions>1</divisions><time><beats>4</beats><beat-type>4\
+                         </beat-type></time><clef><sign>G</sign><line>2</line></clef></attributes>";
+            let line = |place: &str, inside: &str| match inside {
+                "" => String::new(),
+                inside => format!(r#"<barline location="{place}">{inside}</barline>"#),
+            };
+            format!(
+                r#"<measure number="{n}">{}{}<note><pitch><step>{step}</step><octave>4</octave>
+</pitch><duration>4</duration><type>whole</type></note>{}</measure>"#,
+                line("left", left),
+                if n == 1 { first } else { "" },
+                line("right", right)
+            )
+        };
+        let forward = r#"<repeat direction="forward"/>"#;
+        let ending = |numbers: &str, kind: &str| {
+            let text = numbers.replace(", ", ". ");
+            format!(r#"<ending number="{numbers}" type="{kind}">{text}.</ending>"#)
+        };
+        let back = |times: &str| format!(r#"<repeat direction="backward"{times}/>"#);
+        let music = [
+            bar(1, 'C', forward, &back(r#" times="3""#)),
+            bar(2, 'D', forward, ""),
+            bar(
+                3,
+                'E',
+                &ending("1, 3", "start"),
+                &(ending("1, 3", "stop") + &back("")),
+            ),
+            bar(
+                4,
+                'F',
+                &ending("2, 4", "start"),
+                &(ending("2, 4", "stop") + &back("")),
+            ),
+            bar(5, 'G', "", ""),
+        ];
+        let xml = format!(
+            r#"<score-partwise version="4.0"><part-list><score-part id="P1"><part-name>A</part-name>
+</score-part></part-list><part id="P1">{}</part></score-partwise>"#,
+            music.concat()
+        );
+        let open = |xml: &str| Editor::open_musicxml(xml.as_bytes()).unwrap().0;
+        let first = open(&xml);
+        let xml = first.to_musicxml("");
+        assert!(xml.contains(r#"times="3""#), "{xml}");
+        assert_eq!(xml.matches("3x</words>").count(), 1, "{xml}");
+        let song = first.to_guitar_pro("").unwrap();
+        // Guitar Pro goes by how often, whatever the endings say.
+        let bars_there = crate::guitar_pro::read(&song).unwrap().bars;
+        let times: Vec<_> = bars_there.iter().map(|b| b.repeat_ends).collect();
+        assert_eq!(times, [Some(3), None, Some(4), Some(4), None]);
+        for e in [open(&xml), Editor::open_guitar_pro(&song).unwrap().0, first] {
+            let bars = bars(e.score());
+            let order = order(&bars, 0).into_iter();
+            let end = bars.last().unwrap().start;
+            let starts = bars.iter().map(|b| b.start).filter(|s| *s < end);
+            let starts: Vec<i64> = starts.collect();
+            let played: String = order
+                .flat_map(|r| {
+                    starts
+                        .iter()
+                        .enumerate()
+                        .filter(move |(_, s)| r.contains(s))
+                })
+                .map(|(i, _)| ['C', 'D', 'E', 'F', 'G'][i])
+                .collect();
+            assert_eq!(played, "CCCDEDFDEDFG");
+        }
+    }
+
+    /// Prelude A says "4 x total" at the start of its repeat.
+    #[test]
+    fn as_often_as_a_score_says() {
+        let path = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/tests/fixtures/wedding_16_prelude_a.ngl"
+        );
+        let e = crate::edit::editor::Editor::open(&std::fs::read(path).unwrap()).unwrap();
+        let xml = e.to_musicxml("");
+        assert!(xml.contains(r#"times="4""#));
+        let again = crate::edit::editor::Editor::open_musicxml(xml.as_bytes()).unwrap();
+        for e in [e, again.0] {
+            let bars = bars(e.score());
+            let times = |b: &Bar| {
+                order(&bars, 0)
+                    .iter()
+                    .filter(|r| r.contains(&b.start))
+                    .count()
+            };
+            let from = bars.iter().position(|b| b.left).unwrap();
+            let to = bars.iter().position(|b| b.right).unwrap();
+            assert!(bars[from..=to].iter().all(|b| times(b) == 4));
+            assert_eq!(times(&bars[from - 1]), 1);
         }
     }
 

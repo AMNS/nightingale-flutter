@@ -137,7 +137,9 @@ fn harmonics_of_a_chord_are_beyond_it() {
     let editor = open(&xml);
     let score = editor.score();
     let syncs = score.walk().filter_map(|o| match o.data {
-        crate::ngl::interpret::ObjData::Sync(_) => Some(crate::edit::place::notes_of(score, o.index)),
+        crate::ngl::interpret::ObjData::Sync(_) => {
+            Some(crate::edit::place::notes_of(score, o.index))
+        }
         _ => None,
     });
     for (notes, above) in syncs.zip([true, false]) {

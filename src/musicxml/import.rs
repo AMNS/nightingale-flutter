@@ -24,6 +24,7 @@ use crate::edit::{
     tab, texts, NewNote, NoteRef,
 };
 use crate::midi::performance::set_transposed;
+use crate::midi::repeats;
 use crate::ngl::interpret::{InterpretedScore, ObjData, TextStyle};
 use crate::notelist::parser::{Notelist, NotelistRecord};
 use crate::obj_types::{ArpeggioType, ConnectType, GraphicType, HeadShape};
@@ -74,6 +75,8 @@ struct Bar {
     /// Barline type of its right end
     right: u8,
     ending_starts: Option<Ending>,
+    /// How often the repeat at its end is played, if that is more than twice
+    plays: Option<u8>,
     ending_stops: Option<Ending>,
     /// When notes or rests begin, from its start
     times: BTreeSet<i32>,
@@ -305,6 +308,7 @@ impl Music {
         }
         new.time_bars();
         new.follow_notation();
+        new.write_plays();
         new.give_accidentals(&root);
         new.number_voices();
         new.join_tuplets();
@@ -1021,7 +1025,11 @@ impl Music {
         let repeat = xml.first("repeat").and_then(|r| r.get("direction"));
         match repeat {
             Some("forward") => bar.repeat_left = true,
-            Some("backward") => bar.right = BAR_RPT_R,
+            Some("backward") => {
+                bar.right = BAR_RPT_R;
+                let times = xml.first("repeat").and_then(|r| r.get("times"));
+                bar.plays = parsed::<u8>(times).filter(|t| *t > 2);
+            }
             _ if place == "right" && bar.right != BAR_RPT_R => match style {
                 "light-light" => bar.right = BAR_DOUBLE,
                 "light-heavy" | "heavy-heavy" => bar.right = BAR_FINALDBL,
@@ -1063,6 +1071,41 @@ impl Music {
                     (n.time, n.dur) = (0, bar.len);
                 }
             }
+        }
+    }
+
+    /// Say how often repeats are played that are more than twice, in a text over them if there is none.
+    /// That is what a score has for it.
+    fn write_plays(&mut self) {
+        let mut from = 0;
+        for (i, bar) in self.bars.iter().enumerate() {
+            if bar.repeat_left {
+                from = i;
+            }
+            let start = from;
+            if bar.right == BAR_RPT_R {
+                from = i + 1;
+            }
+            let Some(plays) = bar.plays else { continue };
+            let says_so = |m: &Mark| {
+                let is_here = (start..=i).contains(&m.bar) || m.bar == i + 1 && m.time == 0;
+                is_here
+                    && matches!(&m.kind, MarkKind::Text(_, t, _) if repeats::times_of(t).is_some())
+            };
+            // Endings say it themselves.
+            let has_ending = bar.ending_starts.is_some() || bar.ending_stops.is_some();
+            if has_ending || self.marks.iter().any(says_so) {
+                continue;
+            }
+            self.marks.push(Mark {
+                bar: i,
+                time: bar.times.last().copied().unwrap_or(0),
+                staffn: 1,
+                half_ln: None,
+                above: Some(true),
+                right: 0.0,
+                kind: MarkKind::Text(GraphicType::GrString, format!("{plays}x"), Look::default()),
+            });
         }
     }
 
