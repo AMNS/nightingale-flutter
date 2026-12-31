@@ -1775,19 +1775,35 @@ pub fn notelist_to_score_with_config(
                         if let Some(gr_indices) = grace_note_groups.get(time) {
                             // Grace note offset: each grace note takes about 0.8 * lnspace.
                             // OG: GRACESIZE(STD_LINEHT*4/3) ≈ 7.5 STDIST per grace note.
-                            let grace_w_stdist = 7.5_f32 * gr_indices.len() as f32 + 4.0;
+                            const EACH: f32 = 7.5;
+                            // As in OG, one that isn't in a chord has a GRSync of its own.
+                            let mut groups: Vec<Vec<usize>> = Vec::new();
+                            for &i in gr_indices {
+                                let is_alone = matches!(
+                                    &notelist.records[i],
+                                    NotelistRecord::GraceNote { stem_char: '.', .. }
+                                );
+                                match groups.last_mut().filter(|_| !is_alone) {
+                                    Some(group) => group.push(i),
+                                    None => groups.push(vec![i]),
+                                }
+                            }
+                            let grace_w_stdist = EACH * groups.len() as f32 + 4.0;
                             let grace_w_ddist =
                                 stdist_to_ddist(grace_w_stdist, config.layout.staff_height);
                             let gr_xd = (rel_xd - grace_w_ddist).max(0);
-                            let gr_link = next_link();
-                            music_objs.push(MusicObj {
-                                link: gr_link,
-                                kind: MusicObjKind::GrSync {
-                                    time: *time,
-                                    xd: gr_xd,
-                                    record_indices: gr_indices.clone(),
-                                },
-                            });
+                            for (i, record_indices) in groups.into_iter().enumerate() {
+                                let after =
+                                    stdist_to_ddist(EACH * i as f32, config.layout.staff_height);
+                                music_objs.push(MusicObj {
+                                    link: next_link(),
+                                    kind: MusicObjKind::GrSync {
+                                        time: *time,
+                                        xd: gr_xd + after,
+                                        record_indices,
+                                    },
+                                });
+                            }
                         }
 
                         let link = next_link();
@@ -2585,14 +2601,6 @@ pub fn notelist_to_score_with_config(
                                 yd
                             };
 
-                            // X offset within the GrSync: space grace notes evenly.
-                            // OG: grace notes are spaced by GRACESIZE(STD_LINEHT*4/3).
-                            let gr_note_spacing_stdist = 7.5_f32; // ~0.94 interline
-                            let xd_offset = stdist_to_ddist(
-                                gr_note_spacing_stdist * grnotes.len() as f32,
-                                config.layout.staff_height,
-                            );
-
                             grnotes.push(ANote {
                                 header: SubObjHeader {
                                     next: NILINK,
@@ -2608,7 +2616,7 @@ pub fn notelist_to_score_with_config(
                                 beamed: false,
                                 other_stem_side: false,
                                 yqpit: (2 * (half_ln - mid_c_hl)) as i8,
-                                xd: xd_offset,
+                                xd: 0,
                                 yd,
                                 ystem,
                                 play_time_delta: 0,
