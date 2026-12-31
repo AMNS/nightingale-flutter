@@ -246,6 +246,7 @@ impl Editor {
                 "Use modifier effects while playing",
                 prefs::with(|p| p.use_modifiers),
             )
+            .check("Play repeats and endings", prefs::with(|p| p.play_repeats))
     }
 
     pub(super) fn set_midi(&mut self, mut asked: Answers) -> Result<Done, PasteProblem> {
@@ -264,6 +265,7 @@ impl Editor {
         let (ignore, feedback, use_modifiers) = (asked.is_on(), asked.is_on(), asked.is_on());
         let new = prefs::Preferences {
             use_modifiers,
+            play_repeats: asked.is_on(),
             recording,
             ..prefs::get()
         };

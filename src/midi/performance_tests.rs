@@ -92,7 +92,7 @@ fn tempo_marks_and_modifiers_are_followed() {
 
 #[test]
 fn only_what_is_selected_is_played() {
-    let mut editor = open("wedding_08_introduction");
+    let mut editor = open("wedding_12_swiss_ann");
     editor.select_all();
     let entire = editor.perform(PlayWhat::Entire);
     assert_eq!(editor.perform(PlayWhat::Selection), entire);
@@ -530,4 +530,79 @@ fn marks_of_a_score_are_played() {
     // Swiss Ann has none.
     let plain = open("wedding_12_swiss_ann_violin_i").perform(PlayWhat::Entire);
     assert!(plain.notes.iter().all(|n| n.glide.is_none()));
+}
+
+/// The first ending the first time, and the second then. The cursor goes along, and playing can
+/// start in between.
+#[test]
+fn repeats_and_endings_are_played() {
+    let bar = |step: &str, start: &str, end: &str| {
+        let note = format!(
+            "<note><pitch><step>{step}</step><octave>4</octave></pitch><duration>2</duration>\
+             <type>half</type></note>"
+        );
+        format!("<measure>{start}{note}{note}{end}</measure>")
+    };
+    let line = |place: &str, what: &str| format!("<barline location=\"{place}\">{what}</barline>");
+    let ending = |n: u8, kind: &str| format!("<ending number=\"{n}\" type=\"{kind}\"/>");
+    let back = "<repeat direction=\"backward\"/>";
+    let start =
+        "<attributes><divisions>1</divisions><time><beats>4</beats><beat-type>4</beat-type>\
+                 </time><clef><sign>G</sign><line>2</line></clef></attributes>";
+    let bars = [
+        bar("C", start, ""),
+        bar("D", &line("left", "<repeat direction=\"forward\"/>"), ""),
+        bar(
+            "E",
+            &line("left", &ending(1, "start")),
+            &line("right", &(ending(1, "stop") + back)),
+        ),
+        bar(
+            "F",
+            &line("left", &ending(2, "start")),
+            &line("right", &ending(2, "stop")),
+        ),
+        bar("G", "", ""),
+    ];
+    let xml = format!(
+        "<score-partwise><part-list><score-part id=\"P1\"><part-name/></score-part></part-list>\
+         <part id=\"P1\">{}</part></score-partwise>",
+        bars.concat()
+    );
+    let mut e = Editor::open_musicxml(xml.as_bytes()).unwrap().0;
+    let keys = |p: &Performance| -> Vec<u8> { p.notes.iter().map(|n| n.key).collect() };
+    let all = e.perform(PlayWhat::Entire);
+    let twice = |keys: &[u8]| -> Vec<u8> { keys.iter().flat_map(|k| [*k, *k]).collect() };
+    assert_eq!(keys(&all), twice(&[60, 62, 64, 62, 65, 67]));
+    for (i, (note, sync)) in all.notes.iter().zip(&all.syncs).enumerate() {
+        // Half notes at 100 quarters a minute
+        assert!((note.start - 1200.0 * i as f64).abs() < 0.01);
+        assert!((sync.start - note.start).abs() < 0.01);
+    }
+    assert_eq!(all.syncs[2].sync, all.syncs[6].sync);
+    e.select_played(all.syncs[5].sync, false);
+    let rest = e.perform(PlayWhat::FromSelection);
+    assert_eq!(keys(&rest), [vec![64], twice(&[62, 65, 67])].concat());
+    // Without them
+    let score = e.score();
+    let plain = perform(score, first(score), None, None);
+    assert_eq!(keys(&plain), twice(&[60, 62, 64, 65, 67]));
+}
+
+/// The étude has two repeats: bars 1 to 8, and 9 to 24.
+#[test]
+fn an_etude_is_played_twice() {
+    let path = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/tests/tab_samples/carcassi_etude.ngl"
+    );
+    let e = Editor::open(&std::fs::read(path).unwrap()).unwrap();
+    let once = perform(e.score(), first(e.score()), None, None);
+    let all = e.perform(PlayWhat::Entire);
+    assert_eq!(all.notes.len(), 2 * once.notes.len());
+    let bar = 2400.0;
+    assert!(
+        (all.syncs.last().unwrap().start - once.syncs.last().unwrap().start - 24.0 * bar).abs()
+            < 1.0
+    );
 }

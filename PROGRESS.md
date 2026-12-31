@@ -54,6 +54,8 @@
 - [x] Instruments from a SoundFont, FluidR3 Mono (`src/midi/synth.rs`): each part has its patch, or
       drums if it is on channel 10. OG has those of the system
 - [x] Mute Part, Relative Playback Speed, Transposed Score
+- [x] Repeats and endings are played, unless MIDI Preferences say not to (`midi/repeats.rs`). OG plays
+      neither. Not yet: D.C., D.S. and Fine, and repeats in MIDI files
 - [x] New; Notelists open as scores to edit (`src/notelist/editable.rs`)
 - [x] MIDI keyboards: Step Record Insert and Merge, MIDI Thru (`src/edit/record.rs`,
       `src/edit/editor/step.rs`, `nightingale/rust/src/keyboard.rs`)

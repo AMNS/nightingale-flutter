@@ -10,6 +10,7 @@ pub mod import;
 pub mod map;
 pub mod performance;
 pub mod player;
+pub mod repeats;
 pub mod synth;
 
 #[cfg(test)]

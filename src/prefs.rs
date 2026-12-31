@@ -255,6 +255,8 @@ pub struct Preferences {
     pub modifiers: Modifiers,
     /// `config.useModNREffects`
     pub use_modifiers: bool,
+    /// Whether repeats and endings are played, which OG doesn't do
+    pub play_repeats: bool,
     pub recording: Recording,
     pub palette: Palette,
     /// The MIDI Map of each score that has one, by their paths. OG has this in the score's
@@ -275,6 +277,7 @@ impl Default for Preferences {
             velocities: Velocities::default(),
             modifiers: Modifiers::default(),
             use_modifiers: true,
+            play_repeats: true,
             recording: Recording::default(),
             palette: Palette::default(),
             midi_maps: BTreeMap::new(),
