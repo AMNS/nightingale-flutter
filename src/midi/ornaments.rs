@@ -9,15 +9,13 @@ use crate::context::get_context_at;
 use crate::defs::QTR_L_DUR;
 use crate::edit::transpose_key::sharps_of;
 use crate::ngl::interpret::{InterpretedScore, ObjData};
-use crate::obj_types::{ANote, GraphicType};
-use crate::ornaments::{trill_accidental, MOD_INV_TURN, MOD_TRILL};
-use std::collections::HashSet;
+use crate::obj_types::{ANote, ArpeggioType, GraphicType};
+use crate::ornaments::{trill_accidental, MOD_INV_TURN, MOD_TREMOLO1, MOD_TREMOLO6, MOD_TRILL};
+use std::collections::HashMap;
 
 const MOD_MORDENT: u8 = 17;
 const MOD_INV_MORDENT: u8 = 18;
 const MOD_TURN: u8 = 19;
-const MOD_TREMOLO1: u8 = 24;
-const MOD_TREMOLO6: u8 = 29;
 const MOD_LONG_INVMORDENT: u8 = 31;
 
 /// How long the notes of an ornament are, in milliseconds, unless there is no time for that
@@ -105,9 +103,12 @@ impl Ornament {
                 all
             }
             Self::Tremolo(apart) => {
-                let count = (ticks / apart).max(1);
-                let time = |i: i64| note.start + length * i as f64 / count as f64;
-                (0..count).map(|i| at(0, time(i), time(i + 1))).collect()
+                // The note ends a little before the next one, but these keep the beat.
+                let count = (ticks + apart - 1) / apart.max(1);
+                let each = length * apart as f64 / ticks.max(1) as f64;
+                let time = |i: i64| note.start + each * i as f64;
+                let all = (0..count.max(1)).map(|i| at(0, time(i), time(i + 1).min(note.end)));
+                all.collect()
             }
         }
     }
@@ -117,8 +118,8 @@ impl Ornament {
 #[derive(Debug, Default)]
 pub struct Ornaments {
     are_played: bool,
-    /// Chords with an arpeggio sign, by their syncs and voices
-    arpeggios: HashSet<(Link, i8)>,
+    /// Chords with an arpeggio sign, by their syncs and voices. The kind that says not to isn't here.
+    arpeggios: HashMap<(Link, i8), ArpeggioType>,
 }
 
 impl Ornaments {
@@ -126,13 +127,11 @@ impl Ornaments {
         if !crate::prefs::with(|p| p.expression) {
             return Self::default();
         }
-        let arpeggio = |g: &crate::obj_types::Graphic| {
-            // The other kind says not to.
-            let is_other = (g.info2 as u16) >> 13 == 1;
-            g.graphic_type == GraphicType::GrArpeggio as i8 && !is_other
-        };
         let all = score.walk().filter_map(|o| match &o.data {
-            ObjData::Graphic(g) if arpeggio(g) => Some((g.first_obj, g.voice)),
+            ObjData::Graphic(g) if g.graphic_type == GraphicType::GrArpeggio as i8 => {
+                let kind = ArpeggioType::of(g.info2);
+                (kind != ArpeggioType::NonArp).then_some(((g.first_obj, g.voice), kind))
+            }
             _ => None,
         });
         Self {
@@ -163,8 +162,12 @@ impl Ornaments {
         for (i, &(note, ticks, mut played)) in notes.iter().enumerate() {
             let chord = notes.iter().zip(&codes);
             let chord = chord.filter(|(n, _)| n.0.voice == note.voice);
-            if self.arpeggios.contains(&(sync, note.voice)) {
-                let below = chord.clone().filter(|(n, _)| n.2.key < played.key).count();
+            if let Some(kind) = self.arpeggios.get(&(sync, note.voice)) {
+                let is_before = |key: u8| match kind {
+                    ArpeggioType::Down => key > played.key,
+                    _ => key < played.key,
+                };
+                let below = chord.clone().filter(|(n, _)| is_before(n.2.key)).count();
                 let count = chord.clone().count().max(1);
                 let apart = ARPEGGIO.min((played.end - played.start) / (2 * count) as f64);
                 played.start += below as f64 * apart;

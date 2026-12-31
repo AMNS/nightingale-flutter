@@ -86,6 +86,8 @@ pub struct Track {
     pub short_name: String,
     /// From 0
     pub program: u8,
+    /// Other programs later on: in which bar, after how many quarter notes there, and from 0
+    pub changes: Vec<(usize, f64, u8)>,
     /// From 1
     pub channel: u8,
     pub is_drums: bool,
@@ -431,6 +433,16 @@ impl Track {
             beat.lyrics
                 .resize(beat.lyrics.len().max(line + 1), String::new());
             beat.lyrics[line] = syllable.replace('+', " ");
+        }
+    }
+}
+
+impl Track {
+    /// Have another program from here on, if it isn't what there is already. Bars go forward.
+    pub fn change(&mut self, bar: usize, at: f64, program: u8) {
+        let now = self.changes.last().map_or(self.program, |c| c.2);
+        if program != now && program < 128 {
+            self.changes.push((bar, at.max(0.0), program));
         }
     }
 }

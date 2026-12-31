@@ -465,10 +465,9 @@ pub(super) fn follow_clefs(
 
 /// `MoveModNRs`: move what is attached to a note, but for tremolo slashes.
 pub(super) fn move_mods(score: &mut InterpretedScore, first: Link, half_lines: i16) {
-    const MOD_TREMOLO1: u8 = 24;
-    const MOD_TREMOLO6: u8 = 29;
     for m in score.modnrs.get_mut(&first).into_iter().flatten() {
-        if !(MOD_TREMOLO1..=MOD_TREMOLO6).contains(&m.mod_code) {
+        if !(crate::ornaments::MOD_TREMOLO1..=crate::ornaments::MOD_TREMOLO6).contains(&m.mod_code)
+        {
             // halfLn2std
             let moved = m.ystdpit as i16 + 4 * half_lines;
             m.ystdpit = moved.clamp(i8::MIN as i16, i8::MAX as i16) as i8;

@@ -49,7 +49,7 @@ impl Editor {
     /// `ImportMIDIFile`: a new score from a MIDI file, with the answers to its form.
     pub fn open_midi(bytes: &[u8], answers: &[String]) -> Result<Self, String> {
         let file = MidiFile::read(bytes)?;
-        let (text, beams) = file.to_notelist(&mut Answers::new(answers));
+        let (text, drums, beams) = file.to_notelist(&mut Answers::new(answers));
         let mut new = Self::open_notelist(text.as_bytes())?;
         let parts: Vec<_> = file.parts().collect();
         new.session.change_quietly(|score| {
@@ -63,6 +63,7 @@ impl Editor {
                     info.patch_num = program.map_or(1, |p| p + 1);
                 }
             }
+            crate::drums::name(score, &drums);
         });
         for (staffn, controls) in (1..).zip(file.controls()) {
             for &(time, control) in controls {

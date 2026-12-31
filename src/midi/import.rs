@@ -5,7 +5,7 @@
 //! The result is a Notelist, which is opened like any other.
 
 use crate::edit::form::{Answers, Form};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::fmt::Write;
 
 /// Ticks of a quarter note in scores
@@ -16,6 +16,7 @@ const SHORTEST: i32 = 15;
 /// Notelist codes of clefs
 const TREBLE_CLEF: u8 = 3;
 const BASS_CLEF: u8 = 10;
+const PERC_CLEF: u8 = 12;
 const MIDDLE_C: u64 = 60;
 /// `MAXSTAVES`
 const MAX_TRACKS: usize = 64;
@@ -118,7 +119,7 @@ pub(crate) fn transcribe(
         ..MidiFile::default()
     };
     let grid = GRIDS[how.grid.min(GRIDS.len() - 1)].1;
-    file.transcribe(WHOLE / grid, how.triplets, false, most_bars)
+    file.write(WHOLE / grid, how.triplets, false, most_bars).0
 }
 
 /// What a controller does that has a symbol in a score
@@ -139,6 +140,15 @@ struct Track {
     /// Its clef, and whether black keys are flats, if that is known
     written: Option<(u8, bool)>,
 }
+
+impl Track {
+    fn is_drums(&self) -> bool {
+        self.channel == 10
+    }
+}
+
+/// Which drums there are, by when they begin, their staff, and the pitch that they are written with
+pub(crate) type Drums = HashMap<(i32, i8, u8), u8>;
 
 /// What is in one track of a file, as “Info…” shows it (`GetTrackInfo`)
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -453,13 +463,14 @@ impl MidiFile {
 
     /// `MIDNight2Night`: the file as a Notelist, with the answers to the form, and whether to
     /// beam it
-    pub fn to_notelist(&self, asked: &mut Answers) -> (String, bool) {
+    pub(crate) fn to_notelist(&self, asked: &mut Answers) -> (String, Drums, bool) {
         let grid = GRIDS[asked.choice().min(GRIDS.len() - 1)].1;
         let triplets = asked.is_on();
         let beams = asked.is_on();
         let clefs = asked.is_on();
         let bars = asked.number().max(1) as usize;
-        (self.transcribe(WHOLE / grid, triplets, clefs, bars), beams)
+        let (text, drums) = self.write(WHOLE / grid, triplets, clefs, bars);
+        (text, drums, beams)
     }
 }
 
@@ -913,6 +924,7 @@ impl MidiFile {
         bars
     }
 
+    #[cfg(test)]
     fn transcribe(
         &self,
         grid: i32,
@@ -920,6 +932,17 @@ impl MidiFile {
         change_clefs: bool,
         most: usize,
     ) -> String {
+        self.write(grid, find_triplets, change_clefs, most).0
+    }
+
+    fn write(
+        &self,
+        grid: i32,
+        find_triplets: bool,
+        change_clefs: bool,
+        most: usize,
+    ) -> (String, Drums) {
+        let mut drums = Drums::new();
         let tracks: Vec<&Track> = self.tracks.iter().take(MAX_TRACKS).collect();
         // Until the last note has begun: in a file, how long it sounds matters less.
         let all = tracks
@@ -942,7 +965,10 @@ impl MidiFile {
                 true => triplet_beats(&track.notes, &bars, grid),
                 false => BTreeMap::new(),
             };
-            let mut pieces = quantize(&track.notes, end, grid, &triplets);
+            let mut pieces = match track.is_drums() {
+                true => quantize(&until_beats(&track.notes), end, grid, &triplets),
+                false => quantize(&track.notes, end, grid, &triplets),
+            };
             pieces.reverse();
             for (bar, written) in bars.iter().zip(&mut written) {
                 let mut here = Vec::new();
@@ -987,7 +1013,9 @@ impl MidiFile {
             let average = sum / track.notes.len().max(1) as u64;
             let clef = if average < 56 { BASS_CLEF } else { TREBLE_CLEF };
             let mut clef = track.written.map_or(clef, |w| w.0);
-            if change_clefs {
+            if track.is_drums() {
+                clef = PERC_CLEF;
+            } else if change_clefs {
                 clef = new_clef(&written[0][staff], clef).unwrap_or(clef);
             }
             let _ = writeln!(out, "C stf={} type={clef}", staff + 1);
@@ -1053,6 +1081,10 @@ impl MidiFile {
                 }
                 for (staff, i) in here {
                     let w = &staves[staff][i];
+                    if tracks[staff].is_drums() {
+                        write_drums(&mut out, staff + 1, w, &mut drums);
+                        continue;
+                    }
                     let flats = tracks[staff].written.map(|w| w.1);
                     write_note(&mut out, staff + 1, w, bar, flats, &mut shown[staff]);
                 }
@@ -1067,7 +1099,61 @@ impl MidiFile {
             let last = bar.end() == end;
             let _ = writeln!(out, "/ t={} type={}", bar.end(), if last { 3 } else { 1 });
         }
-        out
+        (out, drums)
+    }
+}
+
+/// Drums as long as there is room before the next one, but no longer than their beat: in files they
+/// are often as short as can be, and that means nothing.
+fn until_beats(notes: &[Note]) -> Vec<Note> {
+    let near = |n: &Note| (n.start + SHORTEST as f64) as i32;
+    let long = |n: &Note| {
+        let beat = (near(n).div_euclid(QUARTER) + 1) * QUARTER;
+        Note {
+            end: beat as f64,
+            ..*n
+        }
+    };
+    notes.iter().map(long).collect()
+}
+
+/// The place of a rest, note or chord in time and on a staff
+fn place_of(staffn: usize, w: &Written) -> String {
+    format!(
+        "t={} v=1 npt={staffn} stf={staffn} dur={} dots={}",
+        w.piece.start, w.dur, w.dots
+    )
+}
+
+/// They are written with the pitches that notes have there. `drums` gets what they are.
+fn write_drums(out: &mut String, staffn: usize, w: &Written, drums: &mut Drums) {
+    let place = place_of(staffn, w);
+    let tuplet = if w.tuplet.is_some() { 'T' } else { '.' };
+    // Drums aren't held.
+    if w.piece.keys.is_empty() || w.piece.tied_left {
+        let _ = writeln!(out, "R {place} .....{tuplet} appear=1");
+        return;
+    }
+    let play = (w.piece.end - w.piece.start) * 95 / 100;
+    let mut all: BTreeMap<u8, (u8, u8, u8)> = BTreeMap::new();
+    for &(key, velocity) in &w.piece.keys {
+        let (pitch, head) = crate::drums::place_and_head(key);
+        // Only one of them can be at a place.
+        all.entry(pitch).or_insert((key, velocity, head));
+    }
+    let chord = all.len() > 1;
+    for (i, (pitch, (key, velocity, head))) in all.into_iter().rev().enumerate() {
+        let main = match (chord, i) {
+            (false, _) => '.',
+            (true, 0) => '+',
+            _ => '-',
+        };
+        let _ = writeln!(
+            out,
+            "N {place} nn={pitch} acc=0 eAcc={NATURAL} pDur={play} vel={velocity} {main}....{tuplet} \
+             appear={head}",
+        );
+        drums.insert((w.piece.start, staffn as i8, pitch), key);
     }
 }
 
@@ -1079,10 +1165,7 @@ fn write_note(
     flats: Option<bool>,
     shown: &mut BTreeMap<(i32, i32), u8>,
 ) {
-    let place = format!(
-        "t={} v=1 npt={staffn} stf={staffn} dur={} dots={}",
-        w.piece.start, w.dur, w.dots
-    );
+    let place = place_of(staffn, w);
     let tuplet = if w.tuplet.is_some() { 'T' } else { '.' };
     if w.piece.keys.is_empty() {
         let _ = writeln!(out, "R {place} .....{tuplet} appear=1");

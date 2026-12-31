@@ -1974,7 +1974,7 @@ fn draw_arp_sign(
     ctx: &ContextState,
     renderer: &mut dyn MusicRenderer,
 ) {
-    use crate::obj_types::arpinfo;
+    use crate::obj_types::ArpeggioType;
     use crate::render::types::ddist_wide_to_render;
 
     let Some((_, staff_ctx)) = shown_staff(ctx, gfx.ext_header.staffn) else {
@@ -1997,7 +1997,7 @@ fn draw_arp_sign(
     let d_height = (gfx.info as i32 * staff_height) / divisor;
 
     // Determine sub-subtype: ARP or NONARP
-    let sub_type = arpinfo(gfx.info2);
+    let kind = ArpeggioType::of(gfx.info2);
 
     let x = ddist_wide_to_render(xd);
     let y = ddist_wide_to_render(yd);
@@ -2008,14 +2008,17 @@ fn draw_arp_sign(
     } else {
         staff_height
     };
-    let ln_space = ddist_wide_to_render(ln_space_ddist);
+    // On tablature, they are as thick as elsewhere.
+    let ln_space = match ctx.tuning(gfx.ext_header.staffn) {
+        Some(_) => super::draw_tab::music_size(ctx) / 4.0,
+        None => ddist_wide_to_render(ln_space_ddist),
+    };
 
-    if sub_type == 1 {
+    if kind == ArpeggioType::NonArp {
         // NONARP: draw 3 lines forming bracket shape
         // Reference: DrawObject.cp lines 1692-1698
         // NONARP_CUTOFF_LEN(lnSp) = (3 * lnSp) / 4
-        let cutoff_d = (3 * ln_space_ddist) / 4;
-        let cutoff = ddist_wide_to_render(cutoff_d);
+        let cutoff = 0.75 * ln_space;
         let height = ddist_wide_to_render(d_height);
 
         // nonarpThick = config.nonarpLW * lnSpace / 100 (default nonarpLW = 8)
@@ -2047,6 +2050,17 @@ fn draw_arp_sign(
             // Thicker on the way down to the right, like the engraved sign
             let width = if x1 > x0 { 0.2 } else { 0.12 };
             renderer.line(x0, y0, x1, y1, width * ln_space);
+        }
+        // An arrow head at the end that it goes to
+        let (tip, back) = match kind {
+            ArpeggioType::Up => (y - 0.6 * ln_space, 1.0),
+            ArpeggioType::Down => (y + height + 0.6 * ln_space, -1.0),
+            _ => return,
+        };
+        let middle = x + 0.25 * ln_space;
+        for side in [-0.4, 0.4] {
+            let (x1, y1) = (middle + side * ln_space, tip + back * 0.75 * ln_space);
+            renderer.line(middle, tip, x1, y1, 0.18 * ln_space);
         }
     }
 }

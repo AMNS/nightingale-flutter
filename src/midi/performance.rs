@@ -236,6 +236,8 @@ pub(super) fn part_of(score: &InterpretedScore, staffn: i8) -> Option<&PartInfo>
 /// this is a transposed score.
 pub(crate) fn transposition(score: &InterpretedScore, staffn: i8) -> i16 {
     let part = part_of(score, staffn).filter(|_| settings(score).transposed);
+    // Drums have no pitch to transpose.
+    let part = part.filter(|p| sound(score, p) != Sound::Drums);
     part.map_or(0, |p| p.transpose as i16)
 }
 

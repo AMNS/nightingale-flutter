@@ -100,7 +100,6 @@ impl El {
     }
 
     /// Those of this name anywhere in it
-    #[cfg(test)]
     pub(crate) fn find<'a>(&'a self, name: &str, found: &mut Vec<&'a El>) {
         for e in &self.inside {
             if e.name == name {

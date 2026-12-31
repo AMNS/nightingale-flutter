@@ -2,7 +2,8 @@
 //! and some small files about how it is shown.
 
 use super::song::*;
-use super::to_xml::{drum_place, key_of, spell};
+use super::to_xml::{key_of, spell};
+use crate::drums::drum_place;
 use crate::musicxml::xml::{el, text, El};
 use std::collections::HashMap;
 
@@ -12,6 +13,13 @@ const GUITAR: [u8; 6] = [64, 59, 55, 50, 45, 40];
 pub(super) fn write(song: &Song) -> Vec<u8> {
     let mut score = String::from("<?xml version=\"1.0\" encoding=\"utf-8\"?>\n");
     gpif(song).write(&mut score, 0);
+    // Other programs tell the name of a sound from numbers by this, as Guitar Pro writes it.
+    let score = score
+        .replace(
+            &format!("<Value>{SOUNDS};"),
+            &format!("<Value><![CDATA[{SOUNDS};"),
+        )
+        .replace(";User</Value>", ";User]]></Value>");
     // How many views there are, and in each which tracks, with notation (1) and tablature (2)
     let shown = |t: &Track| 1 + 2 * has_tab(t) as u8;
     let count = |n: usize| (n as u32).to_be_bytes();
@@ -116,6 +124,10 @@ struct Lists {
     rhythms: Vec<El>,
     /// By value, dots and tuplet
     known: HashMap<(i8, u8, (u8, u8)), usize>,
+    /// The staff and voice that is being written
+    now: (usize, usize),
+    /// Strings where a hammer-on or pull-off goes to the next note, by staff and voice
+    hammered: HashMap<(usize, usize), Vec<usize>>,
 }
 
 fn add(list: &mut Vec<El>, new: El) -> usize {
@@ -126,6 +138,42 @@ fn add(list: &mut Vec<El>, new: El) -> usize {
 fn numbers(all: impl IntoIterator<Item = usize>) -> String {
     let all: Vec<String> = all.into_iter().map(|n| n.to_string()).collect();
     all.join(" ")
+}
+
+/// What is above or below the music is in HTML. Guitar Pro puts the title and so on in it, which
+/// aren't on the page without this.
+fn html(lines: impl IntoIterator<Item = (&'static str, u8, String)>) -> String {
+    let line = |(align, size, line)| {
+        format!(
+            "<p align=\"{align}\" style=\"margin:0px;\"><span style=\"font-family:'Times New Roman'; \
+             font-size:{size}pt;\">{line}</span></p>"
+        )
+    };
+    let lines: String = lines.into_iter().map(line).collect();
+    format!("<html><body>{lines}</body></html>")
+}
+
+fn first_header(song: &Song) -> String {
+    let own = |text: &str| {
+        let text = text.replace('&', "&amp;").replace('<', "&lt;");
+        // One of these would be taken for a field.
+        text.replace('%', "&#37;")
+    };
+    let mut lines = vec![("center", 35, "%TITLE%".to_owned())];
+    if !song.subtitle.is_empty() {
+        lines.push(("center", 16, "%SUBTITLE%".to_owned()));
+    }
+    if !song.artist.is_empty() {
+        lines.push(("center", 16, "%ARTIST%".to_owned()));
+    }
+    let names = [&song.words, &song.music].into_iter();
+    let names = names.filter(|n| !n.is_empty());
+    lines.extend(names.map(|n| ("right", 12, own(n))));
+    html(lines)
+}
+
+fn page_number() -> String {
+    html([("right", 12, "Page %page%/%pages%".to_owned())])
 }
 
 fn gpif(song: &Song) -> El {
@@ -145,10 +193,10 @@ fn gpif(song: &Song) -> El {
         el("Tabber"),
         el("Instructions"),
         el("Notices"),
-        el("FirstPageHeader"),
-        el("FirstPageFooter"),
+        text("FirstPageHeader", first_header(song)),
+        text("FirstPageFooter", page_number()),
         el("PageHeader"),
-        el("PageFooter"),
+        text("PageFooter", page_number()),
         text("ScoreSystemsDefaultLayout", 4),
         el("ScoreSystemsLayout"),
         text("ScoreZoomPolicy", "Value"),
@@ -205,6 +253,9 @@ fn gpif(song: &Song) -> El {
     }
     root
 }
+
+/// Where our sounds are, by the names that Guitar Pro's have
+const SOUNDS: &str = "Orchestra/Sounds";
 
 /// Which drums a track has, by their MIDI numbers
 fn drums(track: &Track) -> Vec<u8> {
@@ -285,9 +336,29 @@ fn track(index: usize, track: &Track, drums: &[u8]) -> El {
             articulation(String::new(), 0, heads, 0),
         ));
     }
-    let short = match track.short_name.is_empty() {
-        true => &track.name,
+    // Our new scores call every part this. What it is says more.
+    let is_unnamed = track.name.trim().is_empty() || track.name.starts_with("Unnamed");
+    let is_known = track.is_drums || matches!(track.program, 0..=7 | 24..=42);
+    let full = match is_unnamed && is_known {
+        true => name,
+        false => &track.name,
+    };
+    let short = match track.short_name.is_empty() || track.short_name.starts_with("Unn") {
         false => &track.short_name,
+        true if !(is_unnamed && is_known) => full,
+        // There is little room before the staff.
+        true => match kind {
+            "drumKit" => "drm.",
+            "nylonGuitar" => "n.guit.",
+            "steelGuitar" => "s.guit.",
+            "electricGuitar" => "el.guit.",
+            "acousticBass" => "a.bass",
+            "electricBass" => "el.bass",
+            "violin" => "vln.",
+            "viola" => "vla.",
+            "cello" => "vlc.",
+            _ => "pno.",
+        },
     };
     let octave = track.staves.first().map_or(0, |s| s.octave);
     // Channel 10 is for drums, and each track has two.
@@ -296,11 +367,19 @@ fn track(index: usize, track: &Track, drums: &[u8]) -> El {
         (_, n) if n % 16 == 8 => 10,
         (_, n) => n % 16,
     };
-    let sound = ("Orchestra/Sounds", format!("Sound {}", track.program));
-    let begins = format!("{};{};User", sound.0, sound.1);
+    let name_of = |program: u8| format!("Sound {program}");
+    let changes = track.changes.iter().filter(|_| !track.is_drums);
+    let changes: Vec<(usize, f64, u8)> = changes.copied().collect();
+    let changes = [vec![(0, 0.0, track.program)], changes].concat();
+    let mut programs: Vec<u8> = Vec::new();
+    for (_, _, program) in &changes {
+        if !programs.contains(program) {
+            programs.push(*program);
+        }
+    }
     let mut new = el("Track").attr("id", index);
     new = new.with([
-        text("Name", &track.name),
+        text("Name", full),
         text("ShortName", short),
         text("Color", "70 130 180"),
         text("SystemsDefautLayout", 4),
@@ -325,17 +404,19 @@ fn track(index: usize, track: &Track, drums: &[u8]) -> El {
         ]),
         el("Transpose").with([text("Chromatic", 0), text("Octave", octave)]),
         text("ForcedSound", -1),
-        el("Sounds").with([el("Sound").with([
-            text("Name", &sound.1),
-            text("Label", &sound.1),
-            text("Path", sound.0),
-            text("Role", "User"),
-            el("MIDI").with([
-                text("LSB", 0),
-                text("MSB", 0),
-                text("Program", if track.is_drums { 0 } else { track.program }),
-            ]),
-        ])]),
+        el("Sounds").with(programs.iter().map(|program| {
+            el("Sound").with([
+                text("Name", name_of(*program)),
+                text("Label", name_of(*program)),
+                text("Path", SOUNDS),
+                text("Role", "User"),
+                el("MIDI").with([
+                    text("LSB", 0),
+                    text("MSB", 0),
+                    text("Program", if track.is_drums { 0 } else { *program }),
+                ]),
+            ])
+        })),
         el("MidiConnection").with([
             text("Port", index / 8),
             text("PrimaryChannel", channel),
@@ -349,14 +430,16 @@ fn track(index: usize, track: &Track, drums: &[u8]) -> El {
         text("AudioEngineState", "MIDI"),
         el("Lyrics").attr("dispatched", true),
         el("Staves").with(track.staves.iter().map(|s| staff(track, s))),
-        el("Automations").with([el("Automation").with([
-            text("Type", "Sound"),
-            text("Linear", false),
-            text("Bar", 0),
-            text("Position", 0),
-            text("Visible", true),
-            text("Value", begins),
-        ])]),
+        el("Automations").with(changes.iter().map(|(bar, at, program)| {
+            el("Automation").with([
+                text("Type", "Sound"),
+                text("Linear", false),
+                text("Bar", bar),
+                text("Position", at),
+                text("Visible", true),
+                text("Value", format!("{SOUNDS};{};User", name_of(*program))),
+            ])
+        })),
     ]);
     new
 }
@@ -503,7 +586,11 @@ impl Lists {
                 continue;
             }
             ids.push(match has_any {
-                true => self.voice(beats, of, drums),
+                true => {
+                    // Staves don't move while they are written, so this tells them apart.
+                    self.now = (std::ptr::from_ref(of.1) as usize, v);
+                    self.voice(beats, of, drums)
+                }
                 false => self.rests(song, i),
             });
         }
@@ -644,7 +731,13 @@ impl Lists {
             let Some(string) = string else { continue };
             let is_tapped = beat.hit == Some(Hit::Tap);
             let place = (strings(of.0, of.1).len() - string, fret);
-            let new = note_element(note, of, place, drums, is_tapped);
+            let hammered = self.hammered.entry(self.now).or_default();
+            let is_there = hammered.contains(&place.0);
+            hammered.retain(|s| *s != place.0);
+            if note.hammer {
+                hammered.push(place.0);
+            }
+            let new = note_element(note, of, place, drums, (is_tapped, is_there));
             ids.push(add(&mut self.notes, new));
         }
         if !ids.is_empty() {
@@ -724,7 +817,7 @@ fn note_element(
     (track, staff): (&Track, &Staff),
     (string, fret): (usize, i32),
     drums: &[u8],
-    is_tapped: bool,
+    (is_tapped, is_hammered): (bool, bool),
 ) -> El {
     let mut new = el("Note");
     let drum = drums.iter().position(|d| Some(*d) == note.key);
@@ -795,6 +888,7 @@ fn note_element(
     for (is, name) in [
         (note.is_dead, "Muted"),
         (note.palm_mute, "PalmMuted"),
+        (is_hammered, "HopoDestination"),
         (note.hammer, "HopoOrigin"),
         (is_tapped, "Tapped"),
     ] {

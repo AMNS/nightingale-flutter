@@ -260,6 +260,8 @@ fn set_pitch(
     };
     let octave = octave.copied().unwrap_or(0);
     note.note_num = pitch_to_midi(octave - below_mid_c, acc).clamp(0, 127) as u8;
+    let drum = (staffn, note.yqpit, note.head_shape);
+    note.note_num = crate::drums::drum_of(score, link, drum, None).unwrap_or(note.note_num);
 }
 
 /// `SetupGRNote`.

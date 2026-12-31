@@ -631,6 +631,7 @@ fn an_etude_is_played_twice() {
 #[test]
 fn signs_are_for_the_whole_chord() {
     use crate::edit::{marks::add_modifier, texts::insert_arpeggio};
+    use crate::obj_types::ArpeggioType;
     let note = |step: &str, more: &str| {
         format!(
             "<note>{more}<pitch><step>{step}</step><octave>4</octave></pitch>\
@@ -659,7 +660,7 @@ fn signs_are_for_the_whole_chord() {
     let (accent, trill) = (12, 11);
     add_modifier(&mut score, at[0], accent, None).unwrap();
     add_modifier(&mut score, at[1], trill, None).unwrap();
-    insert_arpeggio(&mut score, at[0], false).unwrap();
+    insert_arpeggio(&mut score, at[0], ArpeggioType::Arp).unwrap();
     let mut new = notes(&score);
     new.sort_by(|a, b| a.start.total_cmp(&b.start));
     assert_eq!(

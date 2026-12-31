@@ -292,3 +292,111 @@ fn a_score_is_exported() {
     found.sort_unstable();
     assert_eq!(found, keys);
 }
+
+/// Its notes can have different ones, but there is one place for them.
+#[test]
+fn a_chord_has_one_accent() {
+    let mut song = read(RIFFS[2]).unwrap();
+    let beat = &mut song.tracks[0].staves[0].bars[0].voices[0][0];
+    beat.notes[0].accent = true;
+    beat.notes[1].heavy_accent = true;
+    let xml = to_musicxml(&song);
+    // On the notation and on the tablature
+    let count = |what: &str| xml.matches(what).count();
+    assert_eq!((count("<accent/>"), count("<strong-accent/>")), (0, 2));
+}
+
+/// Guitar Pro says of both notes that there is a hammer-on or pull-off, and of the middle one of three
+/// that it has both.
+#[test]
+fn hammer_ons_have_two_ends() {
+    let bytes = include_bytes!("../../tests/tab_samples/spandex_sunrise.ngl");
+    let file = Editor::open(bytes).unwrap().to_guitar_pro("").unwrap();
+    let score = super::container::read(&file).unwrap().0;
+    let xml = crate::musicxml::xml::parse(&crate::musicxml::file::decode(&score)).unwrap();
+    let mut notes = Vec::new();
+    xml.find("Note", &mut notes);
+    let has = |n: &&crate::musicxml::xml::El, name: &str| {
+        let all = n.first("Properties").into_iter();
+        let mut all = all.flat_map(|p| p.all("Property"));
+        all.any(|p| p.get("name") == Some(name))
+    };
+    let ends: Vec<(bool, bool)> = notes
+        .iter()
+        .map(|n| (has(n, "HopoOrigin"), has(n, "HopoDestination")))
+        .collect();
+    // 12, 15 and 12, four times
+    let middle = ends.iter().filter(|e| **e == (true, true)).count();
+    assert_eq!(middle, 4);
+    let count = |of: fn(&(bool, bool)) -> bool| ends.iter().filter(|e| of(e)).count();
+    assert_eq!(count(|e| e.0), count(|e| e.1));
+}
+
+/// Guitar Pro has no pedals and levers, so the frets are those that sound right without them.
+#[test]
+fn a_steel_guitar_sounds_right_without_its_levers() {
+    let tuning = [(1, "B", 2), (2, "E", 4)].map(|(line, step, octave)| {
+        format!(
+            r#"<staff-tuning line="{line}"><tuning-step>{step}</tuning-step>
+<tuning-octave>{octave}</tuning-octave></staff-tuning>"#
+        )
+    });
+    // E4 at fret 3 is G4, and F#4 with the lever. B2 is C#3 with the pedal.
+    let notes = [("F", 4, 1, 3, "D"), ("G", 4, 1, 3, ""), ("C", 3, 2, 0, "A")];
+    let notes = notes.map(|(step, octave, string, fret, lever)| {
+        let alter = if lever.is_empty() { 0 } else { 1 };
+        let lever = match lever {
+            "" => String::new(),
+            l => format!("<other-technical>TAB: {l}</other-technical>"),
+        };
+        format!(
+            "<note><pitch><step>{step}</step><alter>{alter}</alter><octave>{octave}</octave></pitch>
+<duration>1</duration><voice>1</voice><type>quarter</type><notations><technical>
+<string>{string}</string><fret>{fret}</fret>{lever}</technical></notations></note>"
+        )
+    });
+    let xml = format!(
+        r#"<score-partwise version="4.0"><part-list><score-part id="P1"><part-name>Steel</part-name>
+</score-part></part-list><part id="P1"><measure number="1"><attributes><divisions>1</divisions>
+<time><beats>3</beats><beat-type>4</beat-type></time><clef><sign>TAB</sign><line>5</line></clef>
+<staff-details><staff-lines>2</staff-lines>{}</staff-details></attributes>
+<direction><direction-type><other-direction print-object="no">TAB: A=2+2 D=1-1</other-direction>
+</direction-type></direction>{}</measure></part></score-partwise>"#,
+        tuning.concat(),
+        notes.concat()
+    );
+    let e = Editor::open_musicxml(xml.as_bytes()).unwrap().0;
+    // In the score, they are where the hand is.
+    assert_eq!(e.to_musicxml("").matches("<fret>3</fret>").count(), 2);
+    let song = read(&e.to_guitar_pro("").unwrap()).unwrap();
+    let staff = &song.tracks[0].staves[0];
+    let notes = staff.bars[0].voices[0].iter().flat_map(|b| &b.notes);
+    let found: Vec<_> = notes
+        .map(|n| (n.string, n.fret, super::to_xml::key_of(staff, n)))
+        .collect();
+    assert_eq!(found, [(1, 2, 66), (1, 3, 67), (2, 2, 49)]);
+}
+
+#[test]
+fn a_file_has_a_title_and_named_tracks() {
+    let bytes = include_bytes!("../../tests/tab_samples/spandex_sunrise.ngl");
+    let mut song = read(&Editor::open(bytes).unwrap().to_guitar_pro("").unwrap()).unwrap();
+    assert_eq!(song.title, "Spandex Sunrise");
+    assert!(
+        song.tracks[0].name.contains("Guitar"),
+        "{}",
+        song.tracks[0].name
+    );
+    assert_eq!(song.tracks[0].short_name, "el.guit.");
+    song.music = "A & B <100%>".into();
+    let file = super::write(&song);
+    assert_eq!(read(&file).unwrap().music, song.music);
+    let score = super::container::read(&file).unwrap().0;
+    let xml = crate::musicxml::xml::parse(&crate::musicxml::file::decode(&score)).unwrap();
+    let header = xml
+        .first("Score")
+        .and_then(|s| s.text_of("FirstPageHeader"));
+    let header = header.unwrap();
+    assert!(header.contains("%TITLE%"));
+    assert!(header.contains("A &amp; B &lt;100&#37;>"), "{header}");
+}

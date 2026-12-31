@@ -39,6 +39,8 @@ struct Line {
     /// By measure and voice, when each beat starts
     bars: Vec<BTreeMap<u32, Vec<(f64, Beat)>>>,
     marks: Vec<Vec<(f64, Mark)>>,
+    /// Whether pedals and levers change its strings, which Guitar Pro has none of
+    has_levers: bool,
 }
 
 pub(super) fn from_xml(root: &El) -> Song {
@@ -88,11 +90,13 @@ pub(super) fn from_xml(root: &El) -> Song {
             lines: Vec::new(),
             is_drums: channel == Some(10),
             transpose: 0,
+            drums: midi_drums(info),
+            programs: Vec::new(),
         };
         for (i, measure) in part.all("measure").enumerate() {
             reader.measure(i, measure);
         }
-        let track = Track {
+        let mut track = Track {
             name: name("part-name"),
             short_name: name("part-abbreviation"),
             program: program.saturating_sub(1).min(127),
@@ -100,6 +104,9 @@ pub(super) fn from_xml(root: &El) -> Song {
             is_drums: reader.is_drums,
             ..Track::default()
         };
+        for (bar, at, program) in reader.programs {
+            track.change(bar, at, program);
+        }
         let mut lines = reader.lines;
         // Tablature that was added below a staff is a part of its own, but the same instrument.
         let above = parts.last_mut().and_then(|p| p.1.last_mut());
@@ -141,6 +148,19 @@ struct Reader<'a> {
     is_drums: bool,
     /// Semitones from what is written to what sounds
     transpose: i16,
+    /// The MIDI numbers of drums, by the IDs of instruments
+    drums: HashMap<String, u8>,
+    /// Changes of the program, as a track has them
+    programs: Vec<(usize, f64, u8)>,
+}
+
+fn midi_drums(info: Option<&El>) -> HashMap<String, u8> {
+    let all = info.into_iter().flat_map(|i| i.all("midi-instrument"));
+    let drums = all.filter_map(|m| {
+        let key = number::<u8>(m.text_of("midi-unpitched")).filter(|k| (1..=128).contains(k))?;
+        Some((m.get("id")?.to_owned(), key - 1))
+    });
+    drums.collect()
 }
 
 impl Reader<'_> {
@@ -184,6 +204,10 @@ impl Reader<'_> {
                     }
                 }
                 "barline" => self.barline(i, e),
+                "sound" => {
+                    let offset = number::<f64>(e.text_of("offset")).unwrap_or(0.0);
+                    self.program(i, now + offset / self.divisions, e);
+                }
                 _ => {}
             }
         }
@@ -317,7 +341,19 @@ impl Reader<'_> {
         }
     }
 
+    /// Another program, if a `sound` has one
+    fn program(&mut self, i: usize, at: f64, xml: &El) {
+        let midi = xml.first("midi-instrument");
+        let program = midi.and_then(|m| number::<u8>(m.text_of("midi-program")));
+        if let Some(program) = program.filter(|p| (1..=128).contains(p)) {
+            self.programs.push((i, at, program - 1));
+        }
+    }
+
     fn direction(&mut self, i: usize, at: f64, xml: &El) {
+        if let Some(sound) = xml.first("sound") {
+            self.program(i, at, sound);
+        }
         let types: Vec<&El> = xml.all("direction-type").flat_map(|t| t.inside()).collect();
         let tempo = xml
             .first("sound")
@@ -353,6 +389,9 @@ impl Reader<'_> {
                     if !text.is_empty() {
                         self.mark(xml, at, Mark::Text(text.to_owned()));
                     }
+                }
+                "other-direction" if t.text().starts_with("TAB:") && t.text().contains('=') => {
+                    self.line(xml).has_levers = true;
                 }
                 "rehearsal" => bar.section = t.text().trim().to_owned(),
                 "segno" => bar.targets.push("Segno"),
@@ -401,8 +440,12 @@ impl Reader<'_> {
     fn note(&mut self, start: f64, xml: &El) {
         let voice = number::<u32>(xml.text_of("voice")).unwrap_or(1);
         let (is_drums, transpose) = (self.is_drums, self.transpose);
+        let instrument = xml.first("instrument").and_then(|i| i.get("id"));
+        let known = instrument.and_then(|id| self.drums.get(id)).copied();
         let line = self.line(xml);
         let (is_tab, strings) = (line.is_tab, line.staff.strings.len());
+        let open = line.staff.strings.clone();
+        let (has_levers, capo) = (line.has_levers, line.staff.capo);
         let Some(bar) = line.bars.last_mut() else {
             return;
         };
@@ -429,9 +472,10 @@ impl Reader<'_> {
             let alter: i8 = number(of("alter")).unwrap_or(0);
             let octave: i16 = number(of("octave")).unwrap_or(4);
             note.key = Some(match is_drums {
+                true if known.is_some() => known.unwrap_or_default(),
                 true => {
                     let shape = head.map_or("normal", |h| h.text().trim());
-                    super::to_xml::drum_at(step, octave as i8, shape)
+                    crate::drums::drum_at(step, octave as i8, shape)
                 }
                 false => (spell_key(step, alter, octave) as i16 + transpose).clamp(0, 127) as u8,
             });
@@ -448,6 +492,14 @@ impl Reader<'_> {
         }
         if !is_tab || note.string as usize > strings {
             note.string = 0;
+        }
+        // The fret that sounds as the one does with its pedals
+        let open = open.get((note.string as usize).wrapping_sub(1));
+        if let (true, Some(open), Some(key)) = (has_levers, open, note.key) {
+            let fret = key.checked_sub(open.saturating_add(capo));
+            note.fret = fret
+                .filter(|_| note.harmonic.is_none())
+                .unwrap_or(note.fret);
         }
         beat.notes.push(note);
         for (i, lyric) in xml.all("lyric").enumerate() {

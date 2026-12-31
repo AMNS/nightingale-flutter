@@ -11,7 +11,8 @@ use crate::music_font::{fit, numerals};
 use crate::ngl::interpret::{InterpretedObject, InterpretedScore};
 use crate::obj_types::{AModNr, ANote, Context, HeadShape, XSTD_OFFSET};
 use crate::ornaments::{
-    pluck, trill_accidental, MOD_BREATH, MOD_CAESURA, MOD_INV_TURN, MOD_SNAP, MOD_WAVY,
+    pluck, trill_accidental, MOD_BREATH, MOD_CAESURA, MOD_INV_TURN, MOD_SNAP, MOD_TREMOLO1,
+    MOD_TREMOLO6, MOD_WAVY,
 };
 use crate::pitch_utils::clef_middle_c_half_ln;
 use crate::render::types::{ddist_to_render, ddist_wide_to_render, MusicGlyph};
@@ -478,7 +479,13 @@ fn draw_note(
     }
 
     // A chord's ledger lines are drawn once, with the note that has the stem.
-    let is_main = !anote.in_chord || anote.ystem != anote.yd;
+    let staffn = anote.header.staffn;
+    // In some files, chords of whole notes have none with a stem. Then it is the first.
+    let ours = |n: &&ANote| n.voice == anote.voice && n.header.staffn == staffn && !n.rest;
+    let has_stem = |n: &ANote| n.ystem != n.yd;
+    let mut chord = anote_list.iter().filter(ours);
+    let is_first = chord.clone().next().is_some_and(|n| std::ptr::eq(n, anote));
+    let is_main = !anote.in_chord || has_stem(anote) || is_first && !chord.any(has_stem);
     if is_main {
         draw_ledgers(anote, anote_list, note_ctx, note_x, lnspace, renderer);
     }
@@ -1264,8 +1271,6 @@ const MOD_PLUS: u8 = 20;
 const MOD_CIRCLE: u8 = 21;
 const MOD_UPBOW: u8 = 22;
 const MOD_DOWNBOW: u8 = 23;
-const MOD_TREMOLO1: u8 = 24;
-const MOD_TREMOLO6: u8 = 29;
 const MOD_HEAVYACC_STACC: u8 = 30;
 const MOD_LONG_INVMORDENT: u8 = 31;
 

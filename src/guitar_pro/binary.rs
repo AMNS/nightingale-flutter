@@ -339,6 +339,7 @@ impl<'a> Reader<'a> {
             channel: channel as u8,
             is_drums,
             drums: Vec::new(),
+            changes: Vec::new(),
             hides_tab,
             staves: vec![Staff {
                 strings,
@@ -428,11 +429,11 @@ impl<'a> Reader<'a> {
             self.beat_effects(&mut new, &mut usual)?;
         }
         if flags & 0x10 != 0 {
-            if let Some((tempo, text, is_shown)) =
-                self.mix(song, track, beats.is_empty() && bar == 0 && !new.is_empty)?
-            {
-                let (num, denom) = song.bars[bar].time;
-                let length = 4.0 * num as f64 / denom as f64;
+            let (num, denom) = song.bars[bar].time;
+            let length = 4.0 * num as f64 / denom as f64;
+            let at = (bar, now);
+            let is_first = beats.is_empty() && bar == 0 && !new.is_empty;
+            if let Some((tempo, text, is_shown)) = self.mix(song, track, is_first, at)? {
                 let mark = TempoMark {
                     at: now / length,
                     tempo,
@@ -595,6 +596,7 @@ impl<'a> Reader<'a> {
         song: &mut Song,
         track: usize,
         is_first: bool,
+        at: (usize, f64),
     ) -> Read<Option<(f64, String, bool)>> {
         let program = self.i8()?;
         if self.version >= 5 {
@@ -630,8 +632,12 @@ impl<'a> Reader<'a> {
                 self.text()?;
             }
         }
-        if let Some(program) = u8::try_from(program).ok().filter(|_| is_first) {
-            song.tracks[track].program = program;
+        if let Ok(program) = u8::try_from(program) {
+            let track = &mut song.tracks[track];
+            match is_first {
+                true => track.program = program,
+                false => track.change(at.0, at.1, program),
+            }
         }
         Ok((tempo > 0).then_some((tempo as f64, text, !is_hidden)))
     }

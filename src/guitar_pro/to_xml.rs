@@ -2,7 +2,10 @@
 //! notation, and tablature below it with the same notes, which then follows it.
 
 use super::song::*;
+use crate::drums::drum;
+use crate::musicxml::export::drum_id;
 use crate::musicxml::xml::{el, text, El};
+use std::collections::BTreeSet;
 
 /// Of a quarter note. It has all tuplets up to 9 with a whole number, down to 128th notes with dots.
 const DIVISIONS: f64 = 20160.0;
@@ -33,6 +36,23 @@ pub(super) fn to_xml(song: &Song) -> El {
         part = part.with(
             (!track.short_name.is_empty()).then(|| text("part-abbreviation", &track.short_name)),
         );
+        // Drums have an instrument for each kind, which notes say the ID of.
+        let bars = track.staves.iter().flat_map(|s| &s.bars);
+        let beats = bars.flat_map(|b| b.voices.iter().flatten());
+        let notes = beats.flat_map(|b| &b.notes).filter(|_| track.is_drums);
+        let drums: BTreeSet<u8> = notes.map(|n| n.key.unwrap_or(n.fret)).collect();
+        for (id, name) in [(format!("{id}-I1"), track.name.clone())]
+            .into_iter()
+            .chain(
+                drums
+                    .iter()
+                    .map(|d| (drum_id(&id, *d), format!("Drum {d}"))),
+            )
+            .filter(|_| track.is_drums)
+        {
+            let name = text("instrument-name", name);
+            part.push(el("score-instrument").attr("id", id).with([name]));
+        }
         part.push(el("midi-instrument").attr("id", format!("{id}-I1")).with([
             text(
                 "midi-channel",
@@ -40,6 +60,11 @@ pub(super) fn to_xml(song: &Song) -> El {
             ),
             text("midi-program", track.program as u16 + 1),
         ]));
+        for key in drums {
+            let midi = el("midi-instrument").attr("id", drum_id(&id, key));
+            let key = text("midi-unpitched", key as u16 + 1);
+            part.push(midi.with([text("midi-channel", 10), key]));
+        }
         list.push(part);
     }
     root.push(list);
@@ -127,6 +152,11 @@ impl<'a> Part<'a> {
             new = new.with(self.marks(i));
         }
         let length = self.song.length(i);
+        for (_, at, program) in self.track.changes.iter().filter(|c| c.0 == i) {
+            let midi = el("midi-instrument").attr("id", format!("P{}-I1", self.index + 1));
+            let midi = midi.with([text("midi-program", *program as u16 + 1)]);
+            new.push(el("sound").with([midi, text("offset", duration(*at))]));
+        }
         let mut now = 0;
         // Voices have numbers of their own in all staves, but tablature has those of its notation.
         let mut first_voice = 1;
@@ -492,12 +522,15 @@ impl<'a> Part<'a> {
             new.push(el("chord"));
         }
         let mut head = None;
+        let mut instrument = None;
         if self.track.is_drums {
             let (step, octave, shape) = drum(note.key.unwrap_or(note.fret));
             new.push(
                 el("unpitched").with([text("display-step", step), text("display-octave", octave)]),
             );
             head = shape;
+            let key = note.key.unwrap_or(note.fret);
+            instrument = Some(drum_id(&format!("P{}", self.index + 1), key));
         } else {
             let bar = &self.song.bars[place.bar];
             let key = key_of(line.staff, note);
@@ -515,6 +548,11 @@ impl<'a> Part<'a> {
         let mut time = self.time(line, place, beat, tuplet);
         // The head is before the staff.
         let staff = self.staff(place.line).and_then(|_| time.pop());
+        if let Some(id) = instrument {
+            // After the duration, which grace notes have none of
+            let at = !beat.is_grace as usize;
+            time.insert(at, el("instrument").attr("id", id));
+        }
         new = new.with(time);
         if head.is_some() || note.is_ghost {
             let mut head = text("notehead", head.unwrap_or("normal"));
@@ -674,7 +712,9 @@ impl<'a> Part<'a> {
             (|n| n.staccato, "staccato"),
             (|n| n.tenuto, "tenuto"),
         ] {
-            if is_first(of) {
+            // The stronger accent of a chord is enough, at the place of both.
+            let is_less = name == "accent" && beat.notes.iter().any(|n| n.heavy_accent);
+            if is_first(of) && !is_less {
                 articulations.push(el(name));
             }
         }
@@ -1020,63 +1060,6 @@ fn frame(chord: &Chord, strings: usize) -> Option<El> {
         new.push(el("frame-note").with([text("string", string), text("fret", fret)]));
     }
     Some(new)
-}
-
-/// Where drums of General MIDI are written: the step and octave as with a treble clef, and what the
-/// head looks like
-const DRUMS: [(u8, char, i8, &str); 28] = [
-    (36, 'F', 4, "normal"),
-    (35, 'E', 4, "normal"),
-    (38, 'C', 5, "normal"),
-    (40, 'C', 5, "normal"),
-    (91, 'C', 5, "normal"),
-    (37, 'C', 5, "x"),
-    (41, 'G', 4, "normal"),
-    (43, 'A', 4, "normal"),
-    (45, 'B', 4, "normal"),
-    (47, 'D', 5, "normal"),
-    (48, 'D', 5, "normal"),
-    (50, 'E', 5, "normal"),
-    (44, 'D', 4, "x"),
-    (42, 'G', 5, "x"),
-    (46, 'G', 5, "x"),
-    (92, 'G', 5, "x"),
-    (49, 'A', 5, "x"),
-    (52, 'A', 5, "x"),
-    (55, 'A', 5, "x"),
-    (57, 'A', 5, "x"),
-    (51, 'F', 5, "x"),
-    (59, 'F', 5, "x"),
-    (93, 'F', 5, "x"),
-    (53, 'F', 5, "diamond"),
-    (54, 'E', 5, "x"),
-    (56, 'E', 5, "diamond"),
-    (39, 'B', 4, "x"),
-    (75, 'B', 4, "diamond"),
-];
-
-fn drum(key: u8) -> (char, i8, Option<&'static str>) {
-    let known = DRUMS.iter().find(|d| d.0 == key);
-    let (_, step, octave, head) = known.unwrap_or(&(0, 'B', 4, "normal"));
-    (*step, *octave, (*head != "normal").then_some(head))
-}
-
-/// On which line a drum is, from the highest and in half spaces, and what its head looks like
-pub(super) fn drum_place(key: u8) -> (i32, &'static str) {
-    let (step, octave, head) = drum(key);
-    let above = "CDEFGAB".find(step).unwrap_or(0) as i32 + 7 * (octave as i32 - 5);
-    (3 - above, head.unwrap_or("normal"))
-}
-
-/// The drum that is written at a place, or the nearest one there is
-pub(super) fn drum_at(step: char, octave: i8, head: &str) -> u8 {
-    let place =
-        |step: char, octave: i8| "CDEFGAB".find(step).unwrap_or(0) as i32 + 7 * octave as i32;
-    let far = |d: &(u8, char, i8, &str)| {
-        let far = (place(d.1, d.2) - place(step, octave)).abs();
-        2 * far + (d.3 != head) as i32 * 3
-    };
-    DRUMS.iter().min_by_key(|d| far(d)).map_or(38, |d| d.0)
 }
 
 /// The MIDI number of a note with a name

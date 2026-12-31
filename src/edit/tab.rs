@@ -161,6 +161,16 @@ pub fn hold(
     add_text(score, sync, staffn, moves_text(&moves))
 }
 
+/// Have pedals and levers move at a sync, as a text like `A down, E up` says.
+pub(crate) fn add_moves(
+    score: &mut InterpretedScore,
+    sync: Link,
+    staffn: i8,
+    moves: &str,
+) -> Result<(), EditError> {
+    add_text(score, sync, staffn, moves.to_owned())
+}
+
 /// Say what string a note is on, from 1, the highest, or 0 for any.
 pub fn set_string(score: &mut InterpretedScore, at: NoteRef, string: u8) -> Result<(), EditError> {
     let (bits, data) = match string {

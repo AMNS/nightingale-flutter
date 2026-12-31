@@ -53,6 +53,11 @@
       (`src/midi/performance.rs`, `player.rs`, `synth.rs`, `nightingale/rust/src/audio.rs`)
 - [x] Instruments from a SoundFont, FluidR3 Mono (`src/midi/synth.rs`): each part has its patch, or
       drums if it is on channel 10. OG has those of the system
+- [x] Drums (`src/drums.rs`): with a percussion clef and on channel 10, a note is the drum that others at
+      its place with its head are in that part, or else the one usually written there, also when it is
+      entered, moved or gets another head. Transposing leaves them. In OG, notes there have the pitch
+      of a treble clef, and on other channels they still do. MusicXML and Guitar Pro files say which drum
+      each is, and MIDI files open with them written as drums
 - [x] Mute Part, Relative Playback Speed, Transposed Score
 - [x] Dynamics as they are meant (`midi/dynamics.rs`): all signs, hairpins, words such as `cresc.` and
       `morendo`, and marks that are texts, such as `sffz` or `sub. p`. In OG, only signs count, and what
@@ -61,7 +66,8 @@
       tempo changes little by little as far as the next tempo mark, `a tempo`, fermata or double bar. OG
       follows only metronome marks. Not yet: `più mosso` and other words for another tempo
 - [x] Trills, mordents, turns, tremolos and arpeggios are played as notes (`midi/ornaments.rs`), and
-      articulations are for all of a chord. OG plays the notes that are written. Not yet: tremolos
+      articulations are for all of a chord. An arpeggio can have an arrow up or down, as a strum has
+      (double-click it), and is played that way. OG plays the notes that are written. Not yet: tremolos
       between two notes
 - [x] Held notes swell under hairpins, and fade after `fp`, on instruments that can do that: strings,
       winds, voices and organs (`midi/swell.rs`). Each has a channel of its own for it
@@ -235,8 +241,8 @@ New:
 
 ### Priority 2: MusicXML
 **Status**: Done
-- [x] Export MusicXML File (`src/musicxml/export.rs`): everything but changes of patch
-      and pan. All the test scores are valid by the DTD, sound the same, and open in a third program
+- [x] Export MusicXML File (`src/musicxml/export.rs`): everything but changes of
+      pan. All the test scores are valid by the DTD, sound the same, and open in a third program
 - [x] Open MusicXML or Guitar Pro File (`src/musicxml/import.rs`), compressed or not: the music goes through a
       Notelist, as MIDI files do, and marks, texts, lyrics, chord symbols, brackets, and the look of
       the page are added to that. A message says what couldn't come along: slurs in slurs, slurs
@@ -247,11 +253,12 @@ New:
       A track with strings is notation with tablature that follows it. Read against alphaTab with the 419
       files of its tests: notes, rhythms and marks are the same but for a few that are odd in the files
    - [ ] Slides over the end of a system, and endings such as "1. 3.", which OG has no label for
-   - [ ] Drums sound as what they are written as, not as the drum that the file says
-   - [ ] Changes of the instrument within a track, fades, wah, golpes, rasgueados and slashes
+   - [x] Drums sound as the file says, and instruments change within a track where it does
+   - [ ] Fades, wah, golpes, rasgueados and slashes
    - [x] Export Guitar Pro File: version 7, by way of our MusicXML (`from_xml.rs`, `write.rs`). Linked
          tablature is one track with its notation, and notes without strings get those of a guitar.
-         alphaTab reads in what we write what it reads in the originals. Not tried in Guitar Pro itself
+         alphaTab reads in what we write what it reads in the originals. Guitar Pro 8 and Soundslice open it. Pedals
+         and levers become the frets that sound the same without them
    - [ ] Repeats that are played more than twice: a score has no place for that
 - [x] Ties and slurs of Notelists are objects, as in OG (`CreateAllTies`, `IICreateAllSlurs`)
 - [x] From an import of an old Finale file: tuplets go where the file has them, close to the beams;
@@ -341,7 +348,7 @@ steps are the cheapest, and the most use while composing.
    - [x] Slides in MusicXML: OG's lines are `slide` if they go from note to note, and `bracket` if not
    - [x] OG's own marks, above staves that have rhythm of their own (below for a lower voice). They
          are always as far from the staff as there is room for: dragging moves them only sideways.
-         Not yet: the slashes of a tremolo
+         The slashes of a tremolo are on the stem
    - [x] Lutes: letters for frets (`letters` in the tuning), the highest course on top as in French
          tablature: `a` is open, skipping j, v and w. Courses after the 6th have no lines: they are
          below the staff as `a`, `/a`, `//a`, `///a`, 4, 5… Renaissance lute, Baroque lute (13
@@ -352,7 +359,8 @@ steps are the cheapest, and the most use while composing.
          rhythm, and whether notes keep pitches or frets. Double-clicking the clef opens it. A steel
          guitar has a table to read of its pedals and levers (`src/copedent.rs`, `Kind::Table`)
    - [ ] Tunings that the user makes, with pedals and levers: the dialog for that is to be designed
-   - [ ] Pedals in MusicXML: the plan is a words direction, `TAB:` and the tuning's text
+   - [x] Pedals and levers in MusicXML, which has nothing for them: an `other-direction` that isn't
+         shown, with `TAB:` and the tuning's text. Other programs show the fret and pitch without them
 - [ ] Ornaments that OG doesn't have, on notation and tablature (`src/ornaments.rs`): modifiers with
       new codes, which OG says are illegal when it draws them
    - [x] Falls and doits of three lengths, scoops, plops, bends, wavy lines, in MusicXML too

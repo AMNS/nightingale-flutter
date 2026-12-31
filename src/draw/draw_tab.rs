@@ -20,7 +20,9 @@ use crate::defs::{HALF_L_DUR, WHOLEMR_L_DUR, WHOLE_L_DUR};
 use crate::ngl::interpret::{InterpretedObject, InterpretedScore, ObjData};
 use crate::obj_types::{AModNr, ANote, Context, HeadShape, XSTD_OFFSET};
 use crate::objects::VoiceRole;
-use crate::ornaments::{is_artificial, touched, MOD_CIRCLE, MOD_GHOST, MOD_WAVY};
+use crate::ornaments::{
+    is_artificial, touched, MOD_CIRCLE, MOD_GHOST, MOD_TREMOLO1, MOD_TREMOLO6, MOD_WAVY,
+};
 use crate::render::text_width::text_width;
 use crate::render::types::{ddist_to_render, Color, MusicGlyph, TextFont};
 use crate::render::MusicRenderer;
@@ -165,7 +167,13 @@ pub(super) fn draw_rhythm(
         match note.rest {
             true => draw_tab_rest(note, x, staff, &stems, renderer),
             false if stems.signs && goes_on(score, obj, note) => {}
-            false => draw_stem(note, x + 1.125 * stems.space / 2.0, &stems, renderer),
+            false => {
+                let x = x + 1.125 * stems.space / 2.0;
+                draw_stem(note, x, &stems, renderer);
+                let chord = notes.iter().filter(|n| n.voice == note.voice);
+                let slashes = chord.map(|n| slashes_of(score, n)).max();
+                draw_slashes(note, slashes.unwrap_or(0), x, &stems, renderer);
+            }
         }
     }
     renderer.set_color(Color::BLACK);
@@ -191,6 +199,29 @@ fn goes_on(score: &InterpretedScore, obj: &InterpretedObject, note: &ANote) -> b
         link = o.header.left;
     }
     false
+}
+
+/// How many slashes a note has for a tremolo
+fn slashes_of(score: &InterpretedScore, note: &ANote) -> u8 {
+    let mods = score.modnrs.get(&note.first_mod).into_iter().flatten();
+    let codes = mods.filter(|m| m.visible).map(|m| m.mod_code);
+    let tremolos = codes.filter(|c| (MOD_TREMOLO1..=MOD_TREMOLO6).contains(c));
+    tremolos.map(|c| c - MOD_TREMOLO1 + 1).max().unwrap_or(0)
+}
+
+/// Those are at the end of the stem that has no flags or beams.
+fn draw_slashes(note: &ANote, n: u8, x: f32, stems: &Stems, renderer: &mut dyn MusicRenderer) {
+    let Stems { far, space, .. } = *stems;
+    let way = if stems.above { -1.0 } else { 1.0 };
+    let near = match note.header.sub_type {
+        HALF_L_DUR => (stems.near + far) / 2.0,
+        _ => stems.near,
+    };
+    for i in 0..n {
+        let y = near + way * (0.4 + 0.6 * i as f32) * space;
+        let (across, up) = (1.125 * space / 2.0, space / 4.0);
+        renderer.line(x - across, y + up, x + across, y - up, 0.25 * space);
+    }
 }
 
 fn draw_stem(note: &ANote, x: f32, stems: &Stems, renderer: &mut dyn MusicRenderer) {
@@ -399,7 +430,7 @@ fn trill_of(score: &InterpretedScore, note: &ANote) -> Option<usize> {
 
 /// Where a note's mark is, by its number, and whether that is above the staff. `None` if it isn't
 /// drawn: staves without rhythm go with one of notation, which has the marks, frets show harmonics,
-/// and there is no place for the slashes of a tremolo.
+/// and the slashes of a tremolo are on the stem.
 pub(crate) fn mark_place(
     score: &InterpretedScore,
     obj: &InterpretedObject,

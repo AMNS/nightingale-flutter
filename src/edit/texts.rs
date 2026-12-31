@@ -16,7 +16,9 @@ use crate::defs::{
 use crate::draw::draw_utils::utf8_char_to_mac_roman;
 use crate::limits::MAX_SCOREFONTS;
 use crate::ngl::interpret::{InterpretedScore, ObjData, TextStyle};
-use crate::obj_types::{AGraphic, Context, Ending, ExtObjHeader, Graphic, GraphicType, Tempo};
+use crate::obj_types::{
+    AGraphic, ArpeggioType, Context, Ending, ExtObjHeader, Graphic, GraphicType, Tempo,
+};
 use crate::space_time::stdist_to_ddist;
 
 /// `config.endingHeight` in the 5.6 application's CNFG resource: half-spaces above the
@@ -378,6 +380,21 @@ pub(crate) fn chord_frame(score: &InterpretedScore, frame: &ChordFrame) -> Optio
     })
 }
 
+/// A MIDI patch change from 1, or a pan setting. `None` if the score has no text styles.
+pub(crate) fn patch(score: &InterpretedScore, pan: bool, number: i32) -> Option<NewText> {
+    let kind = match pan {
+        true => GraphicType::GrMidiPan,
+        false => GraphicType::GrMidiPatch,
+    };
+    Some(NewText {
+        kind,
+        text: number.to_string(),
+        style: FONT_THISITEMONLY,
+        look: style_for(score, kind)?,
+        expanded: false,
+    })
+}
+
 /// The symbol for the sustain pedal, down or up. `None` if the score has no text styles.
 pub(crate) fn pedal(score: &InterpretedScore, down: bool) -> Option<NewText> {
     let look = style_for(score, GraphicType::GrRehearsal)?;
@@ -402,7 +419,7 @@ pub(crate) fn pedal(score: &InterpretedScore, down: bool) -> Option<NewText> {
 pub fn insert_arpeggio(
     score: &mut InterpretedScore,
     at: NoteRef,
-    bracket: bool,
+    how: ArpeggioType,
 ) -> Result<(), EditError> {
     /// `ARP_DIST_TO_NOTE` and `INCREASE_HEIGHT`, in STDIST.
     const TO_NOTE: f32 = 10.0;
@@ -428,7 +445,7 @@ pub fn insert_arpeggio(
     if let Some((g, x, y)) = graphic_mut(score, link) {
         (*x, *y) = (-d(TO_NOTE), top);
         g.info = height as i16;
-        g.info2 = (bracket as i16) << 13;
+        g.info2 = how.info();
     }
     Ok(())
 }

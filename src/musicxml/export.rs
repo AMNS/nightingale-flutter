@@ -28,7 +28,8 @@ use crate::midi::repeats::{self, Sign};
 use crate::ngl::interpret::{InterpretedScore, ObjData};
 use crate::ngl::reader::mac_roman_to_string;
 use crate::obj_types::{
-    ANote, ConnectType, Context, Graphic, GraphicType, HeadShape, PartInfo, RptEndType, Tempo,
+    ANote, ArpeggioType, ConnectType, Context, Graphic, GraphicType, HeadShape, PartInfo,
+    RptEndType, Tempo,
 };
 use crate::objects::VoiceRole;
 use crate::ornaments::*;
@@ -36,7 +37,7 @@ use crate::pitch_utils::{clef_middle_c_half_ln, pitch_to_midi, qd2half_ln};
 use crate::render::types::TextFont;
 use crate::tablature::{note_name, tab_staves, tuning_at, Rhythm, Tuning};
 use crate::time_stamps::{object_times_with, time_sig_dur};
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 /// The staff is this high in MusicXML's units.
 const TENTHS: f32 = 40.0;
@@ -74,6 +75,8 @@ enum Kind {
     Harmony(El),
     Clef(i8),
     Key(KsInfo),
+    /// Another MIDI program, from 1
+    Program(i16),
     /// The style of a line that is not the end of a measure
     Line(&'static str),
 }
@@ -159,8 +162,8 @@ struct Exporter<'a> {
     slides: HashMap<(Link, usize), Vec<El>>,
     /// `<lyric>`s by staff
     lyrics: HashMap<(Link, i8), Vec<(i8, El)>>,
-    /// Arpeggio signs by voice, and whether they are non-arpeggios
-    arpeggios: HashMap<(Link, i8), bool>,
+    /// Arpeggio signs by voice
+    arpeggios: HashMap<(Link, i8), ArpeggioType>,
     /// Height of the first staff
     staff_height: Ddist,
     /// The tunings of staves of tablature
@@ -743,8 +746,8 @@ impl<'a> Exporter<'a> {
                             add(place, g.ext_header.staffn, false, kind)
                         }
                         None if g.graphic_type == GraphicType::GrArpeggio as i8 => {
-                            let non = (g.info2 as u16) >> 13 == 1;
-                            self.arpeggios.insert((g.first_obj, voice), non);
+                            let kind = ArpeggioType::of(g.info2);
+                            self.arpeggios.insert((g.first_obj, voice), kind);
                         }
                         None => {}
                     }
@@ -823,6 +826,11 @@ impl<'a> Exporter<'a> {
         let mark = match () {
             _ if kind(GraphicType::GrSusPedalDown) => pedal("start"),
             _ if kind(GraphicType::GrSusPedalUp) => pedal("stop"),
+            _ if kind(GraphicType::GrMidiPatch) => return Some(Kind::Program(g.info)),
+            // What pedals and levers of a steel guitar do. MusicXML has nothing for them.
+            _ if crate::tablature::moves_of(self.score, self.score.get(link)?).is_some() => {
+                text("other-direction", format!("TAB: {string}")).attr("print-object", "no")
+            }
             _ if string.trim().is_empty() => return None,
             _ if kind(GraphicType::GrChordSym) => {
                 if let Some(harmony) = harmony(string) {
@@ -1195,8 +1203,9 @@ impl<'a> Exporter<'a> {
         root.push(identification);
         root.push(self.defaults(&parts));
         let mut root = root.with(credits.1);
-        root.push(self.part_list(&parts));
-        root.with(parts.iter().map(|p| self.part(p)))
+        let music: Vec<El> = parts.iter().map(|p| self.part(p)).collect();
+        root.push(self.part_list(&parts, &music));
+        root.with(music)
     }
 
     fn parts(&self) -> Vec<Part<'a>> {
@@ -1292,7 +1301,7 @@ impl<'a> Exporter<'a> {
         (title.map(|t| t.1), credits)
     }
 
-    fn part_list(&self, parts: &[Part]) -> El {
+    fn part_list(&self, parts: &[Part], music: &[El]) -> El {
         let mut list = el("part-list");
         let groups = self.groups(parts);
         for (i, part) in parts.iter().enumerate() {
@@ -1324,15 +1333,36 @@ impl<'a> Exporter<'a> {
                 let differs = parts
                     .iter()
                     .any(|o| o.info.is_some_and(|o| o.channel != p.channel));
-                if differs && (1..=16).contains(&p.channel) {
+                // Those are for drums, if nothing says otherwise.
+                let mut unpitched = Vec::new();
+                music[i].find("unpitched", &mut unpitched);
+                let is_said = differs || p.channel == 10 || !unpitched.is_empty();
+                if is_said && (1..=16).contains(&p.channel) {
                     midi.push(text("midi-channel", p.channel));
                 }
                 // 1 is what a part has until someone chooses.
                 if (2..=128).contains(&p.patch_num) {
                     midi.push(text("midi-program", p.patch_num));
                 }
+                // Its drums, which notes say the ID of
+                let mut used = Vec::new();
+                music[i].find("instrument", &mut used);
+                let used = used.iter().filter_map(|e| e.get("id"));
+                let used: BTreeSet<u8> = used.filter_map(drum_of).collect();
+                for key in &used {
+                    let drum = text("instrument-name", format!("Drum {key}"));
+                    let id = drum_id(&part.id, *key);
+                    new.push(el("score-instrument").attr("id", id).with([drum]));
+                }
                 if !midi.is_empty() {
                     new.push(midi);
+                }
+                for key in used {
+                    let id = drum_id(&part.id, key);
+                    new.push(el("midi-instrument").attr("id", id).with([
+                        text("midi-channel", 10),
+                        text("midi-unpitched", key as u16 + 1),
+                    ]));
                 }
             }
             list.push(new);
@@ -1391,6 +1421,15 @@ impl<'a> Exporter<'a> {
             let attributes = self.attributes(part, bar, was.as_deref(), &now);
             if !attributes.is_empty() {
                 measure.push(attributes);
+            }
+            for staffn in (part.first..=part.last).filter(|_| i == 0) {
+                let levers = self.tabs.get(&staffn).and_then(|t| t.changes_text());
+                let Some(levers) = levers else { continue };
+                let words = text("other-direction", format!("TAB: {levers}"));
+                let new = el("direction")
+                    .with([el("direction-type").with([words.attr("print-object", "no")])]);
+                let several = part.last > part.first;
+                measure.push(new.with(several.then(|| text("staff", staffn - part.first + 1))));
             }
             let mut now = now;
             measure = self.music(part, bar, &voices, &mut now, measure);
@@ -1866,6 +1905,10 @@ impl<'a> Exporter<'a> {
                 }
                 new.with(staff).with(sound.clone())
             }
+            Kind::Program(program) => {
+                let midi = el("midi-instrument").attr("id", format!("{}-I1", part.id));
+                el("sound").with([midi.with([text("midi-program", program)])])
+            }
             Kind::Harmony(harmony) => harmony.clone().with(staff),
             Kind::Clef(clef) => el("attributes").with([Self::clef(part, e.staffn, *clef)]),
             Kind::Key(info) => {
@@ -1944,6 +1987,9 @@ impl<'a> Exporter<'a> {
                     new.push(el("tie").attr("type", what));
                 }
             }
+            if self.is_drum(part, note, clef_at(staffn, chord.time)) {
+                new.push(el("instrument").attr("id", drum_id(&part.id, note.note_num)));
+            }
             new.push(text("voice", voice));
             if let Some(name) = note_type(l_dur).filter(|_| !whole) {
                 // MuseScore hides rests of this size.
@@ -2012,6 +2058,12 @@ impl<'a> Exporter<'a> {
             made.push(new);
         }
         made
+    }
+
+    /// Whether a note is a drum, whose number says which
+    fn is_drum(&self, part: &Part, note: &ANote, clef: i8) -> bool {
+        let is_drums = part.info.is_some_and(|p| p.channel == 10);
+        is_drums && clef as u8 == PERC_CLEF && !note.rest && note.note_num < 128
     }
 
     fn has_mod(&self, note: &ANote, code: u8) -> bool {
@@ -2127,6 +2179,14 @@ impl<'a> Exporter<'a> {
                 groups[1].push(text("string", place.string));
                 groups[1].push(text("fret", place.fret));
             }
+            let down = crate::tablature::Asked::of(self.score, note).changes;
+            let down = down
+                .iter()
+                .filter_map(|c| tuning.changes.get(*c as usize - 1));
+            let down: Vec<&str> = down.map(|c| &*c.name).collect();
+            if !down.is_empty() {
+                groups[1].push(text("other-technical", format!("TAB: {}", down.join(", "))));
+            }
         }
         for m in mods.into_iter().flatten() {
             let (group, mark) = match m.mod_code {
@@ -2229,10 +2289,14 @@ impl<'a> Exporter<'a> {
         }
         new = new.with(groups.into_iter().filter(|g| !g.is_empty()));
         match self.arpeggios.get(&key) {
-            Some(false) => new.push(el("arpeggiate")),
+            Some(ArpeggioType::Arp) => new.push(el("arpeggiate")),
+            Some(ArpeggioType::Up) => new.push(el("arpeggiate").attr("direction", "up")),
+            Some(ArpeggioType::Down) => new.push(el("arpeggiate").attr("direction", "down")),
             // Only at both ends
-            Some(true) if i == 0 => new.push(el("non-arpeggiate").attr("type", "bottom")),
-            Some(true) if i + 1 == chord.notes.len() => {
+            Some(ArpeggioType::NonArp) if i == 0 => {
+                new.push(el("non-arpeggiate").attr("type", "bottom"))
+            }
+            Some(ArpeggioType::NonArp) if i + 1 == chord.notes.len() => {
                 new.push(el("non-arpeggiate").attr("type", "top"))
             }
             _ => {}
@@ -2362,3 +2426,12 @@ fn notehead(shape: u8) -> Option<El> {
 #[cfg(test)]
 #[path = "export_tests.rs"]
 mod tests;
+
+/// The ID of a drum of a part, by its MIDI number
+pub(crate) fn drum_id(part: &str, key: u8) -> String {
+    format!("{part}-D{key}")
+}
+
+fn drum_of(id: &str) -> Option<u8> {
+    id.rsplit_once("-D")?.1.parse().ok()
+}

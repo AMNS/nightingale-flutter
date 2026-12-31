@@ -8,10 +8,11 @@ use crate::accidentals::{acc_before, ins_note_fix_accs};
 use crate::basic_types::{Ddist, Link, NILINK};
 use crate::context::get_context_at;
 use crate::defs::{BREVE_L_DUR, WHOLEMR_L_DUR, WHOLE_L_DUR};
+use crate::drums;
 use crate::duration::simple_l_dur;
 use crate::midi::export::dynamic_to_velocity;
 use crate::ngl::interpret::{InterpretedScore, ObjData};
-use crate::obj_types::{ANote, Context, SubObjHeader};
+use crate::obj_types::{ANote, Context, HeadShape, SubObjHeader};
 use crate::objects::{arrange_chord_notes, VoiceRole};
 use crate::pitch_utils::{clef_middle_c_half_ln, pitch_to_midi, qd2half_ln, NOTE_OFFSET};
 use crate::prefs;
@@ -156,6 +157,8 @@ pub(super) fn set_pitch(
     let acc = ins_note_fix_accs(score, sync, staffn, below_mid_c, accident);
     let octave = ottava_offset(score, sync, staffn);
     note.note_num = pitch_to_midi(octave - below_mid_c, acc).clamp(0, 127) as u8;
+    let drum = (staffn, note.yqpit, note.head_shape);
+    note.note_num = drums::drum_of(score, sync, drum, None).unwrap_or(note.note_num);
     note.ystem = note_ystem(note, role, &ctx);
     note.y_move_dots = y_move_dots(half_ln, role, note.ystem > note.yd);
 }
@@ -165,6 +168,14 @@ pub(super) fn set_pitch(
 pub(super) fn pitch_at(score: &InterpretedScore, at: Link, is_there: bool, note: &NewNote) -> i16 {
     let ctx = get_context_at(score, at, note.staffn);
     let below_mid_c = note.half_ln - clef_middle_c_half_ln(ctx.clef_type as u8);
+    let drum = (
+        note.staffn,
+        (2 * below_mid_c) as i8,
+        HeadShape::NormalVis as u8,
+    );
+    if let Some(drum) = drums::drum_of(score, at, drum, None) {
+        return drum as i16;
+    }
     let acc = match note.accident {
         0 => acc_before(score, at, note.staffn, below_mid_c),
         accident => accident,
@@ -522,11 +533,8 @@ pub(super) fn fix_whole_rests(score: &mut InterpretedScore, link: Link) {
     }
 }
 
-/// Give notes the colours of their graphs, by when they start, their staff and MIDI number.
-pub(super) fn set_segments(
-    score: &mut InterpretedScore,
-    segments: &std::collections::HashMap<(i32, i8, u8), [u8; 6]>,
-) {
+/// The notes of each sync by their key, and when it begins, in ticks from the beginning
+pub(crate) fn times_of(score: &InterpretedScore) -> Vec<(Link, i32)> {
     let mut measure = 0;
     let mut syncs = Vec::new();
     for o in score.walk() {
@@ -538,7 +546,15 @@ pub(super) fn set_segments(
             _ => {}
         }
     }
-    for (key, time) in syncs {
+    syncs
+}
+
+/// Give notes the colours of their graphs, by when they start, their staff and MIDI number.
+pub(super) fn set_segments(
+    score: &mut InterpretedScore,
+    segments: &std::collections::HashMap<(i32, i8, u8), [u8; 6]>,
+) {
+    for (key, time) in times_of(score) {
         for n in score.notes.get_mut(&key).into_iter().flatten() {
             if let Some(s) = segments.get(&(time, n.header.staffn, n.note_num)) {
                 n.nh_segment = *s;

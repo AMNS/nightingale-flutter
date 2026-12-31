@@ -11,8 +11,9 @@
 
 use crate::basic_types::{Link, NILINK};
 use crate::edit::clipboard::part_of;
-use crate::edit::{insert_object, notes, place, tab, NoteRef};
+use crate::edit::{insert_object, notes, place, tab, texts, NoteRef};
 use crate::ngl::interpret::{InterpretedObject, InterpretedScore, ObjData};
+use crate::obj_types::{ANote, ArpeggioType, GraphicType};
 use crate::objects::VoiceRole;
 use crate::tablature::{staff_text, tab_staves, Tuning};
 use std::borrow::Cow;
@@ -135,7 +136,7 @@ pub(crate) fn separate(score: &mut InterpretedScore, staffn: i8) {
     }
 }
 
-/// Copy the notes of a staff with their beams, slurs, slides and tuplets to another, in voices of their own.
+/// Copy the notes of a staff with their beams, slurs, slides, arpeggios and tuplets to another, in voices of their own.
 fn copy(score: &mut InterpretedScore, from: i8, to: i8) {
     let sizes = [from, to].map(|s| tab::staff_size(score, s));
     let [source, part] = [from, to].map(|s| part_of(score, s));
@@ -198,6 +199,8 @@ fn copy(score: &mut InterpretedScore, from: i8, to: i8) {
             });
         }};
     }
+    // Arpeggio signs are before the notes that say how high they are.
+    let mut arpeggios = Vec::new();
     let mut next_mod = score.modnrs.keys().max().map_or(1, |k| k + 1);
     for link in links {
         let Some(obj) = score.get(link) else { continue };
@@ -245,6 +248,12 @@ fn copy(score: &mut InterpretedScore, from: i8, to: i8) {
             ObjData::Tuplet(t) if t.ext_header.staffn == from => {
                 again!(Tuplet, tuplets, t, link, key)
             }
+            ObjData::Graphic(g)
+                if g.ext_header.staffn == from
+                    && g.graphic_type == GraphicType::GrArpeggio as i8 =>
+            {
+                arpeggios.push((g.first_obj, g.voice, ArpeggioType::of(g.info2)));
+            }
             ObjData::Graphic(g) if g.ext_header.staffn == from => {
                 let (g, xd, yd) = (g.clone(), obj.header.xd, obj.header.yd);
                 let Some((&voice, [y1, y2])) = voices.get(&g.voice).zip(
@@ -267,6 +276,13 @@ fn copy(score: &mut InterpretedScore, from: i8, to: i8) {
                 }
             }
             _ => {}
+        }
+    }
+    for (sync, voice, how) in arpeggios {
+        let mut notes = place::notes_of(score, sync).iter();
+        let is_ours = |n: &ANote| n.header.staffn == to && voices.get(&voice) == Some(&n.voice);
+        if let Some(index) = notes.position(is_ours) {
+            let _ = texts::insert_arpeggio(score, NoteRef { sync, index }, how);
         }
     }
 }

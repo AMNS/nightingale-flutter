@@ -20,7 +20,7 @@ use crate::edit::signs::{self, SignPlace};
 use crate::edit::texts::equated_beat;
 use crate::edit::{note_at, remove_all, texts, EditError, MarkRef, SignRef};
 use crate::ngl::interpret::{InterpretedScore, ObjData, TextStyle};
-use crate::obj_types::GraphicType;
+use crate::obj_types::{ArpeggioType, GraphicType};
 use crate::ornaments::{
     is_artificial, is_bar, is_bend, usual_data, MOD_BEND, MOD_DOIT, MOD_FALL, MOD_GHOST, MOD_PLUCK,
     MOD_TRILL, OTHER_BENDS, OTHER_TECHNIQUES, PLUCKS,
@@ -88,6 +88,13 @@ fn sharps_of(score: &InterpretedScore, link: Link) -> Vec<(i8, i32)> {
     subs.map(|s| (s.header.staffn, sharps(&s.ks_info)))
         .collect()
 }
+
+const ARPEGGIOS: [(ArpeggioType, &str); 4] = [
+    (ArpeggioType::Arp, "Arpeggio"),
+    (ArpeggioType::Up, "Arpeggio up, with an arrow"),
+    (ArpeggioType::Down, "Arpeggio down, with an arrow"),
+    (ArpeggioType::NonArp, "Non-arpeggio"),
+];
 
 /// Codes of the modifiers and what they are called
 fn modifiers() -> Vec<(u8, String)> {
@@ -369,6 +376,12 @@ impl Editor {
                 let now = (d.dynamic_type - 1).max(0) as usize;
                 Form::new("Dynamic").menu("Change it to", names, now)
             }
+            (ObjData::Graphic(g), _) if g.graphic_type == GraphicType::GrArpeggio as i8 => {
+                let names = ARPEGGIOS.map(|a| a.1.to_owned()).to_vec();
+                let now = ArpeggioType::of(g.info2);
+                let now = ARPEGGIOS.iter().position(|a| a.0 == now);
+                Form::new("Arpeggio").menu("Change it to", names, now.unwrap_or(0))
+            }
             (ObjData::Graphic(g), _) => {
                 let text = score.graphic_strings.get(&key).cloned().unwrap_or_default();
                 let text = text.replace('\r', "\n");
@@ -515,6 +528,15 @@ impl Editor {
             (ObjData::Dynamic(_), _) => {
                 let kind = asked.choice().min(DYNAMICS.len() - 1) as i8 + 1;
                 marks::change_dynamic(new, link, kind);
+                Ok(())
+            }
+            (ObjData::Graphic(g), _) if g.graphic_type == GraphicType::GrArpeggio as i8 => {
+                let kind = ARPEGGIOS
+                    .get(asked.choice())
+                    .map_or(ArpeggioType::Arp, |a| a.0);
+                if let Some(ObjData::Graphic(g)) = new.get_mut(link).map(|o| &mut o.data) {
+                    g.info2 = kind.info();
+                }
                 Ok(())
             }
             (ObjData::Graphic(g), _) => {

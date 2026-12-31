@@ -14,7 +14,8 @@ use crate::ngl::interpret::{InterpretedScore, ObjData};
 use crate::obj_types::{ADynamic, AModNr, ANote, Dynamic, HeadShape, SubObjHeader, XSTD_OFFSET};
 use crate::objects::VoiceRole;
 use crate::ornaments::{
-    excludes, pluck, usual_data, MOD_BREATH, MOD_CAESURA, MOD_INV_TURN, MOD_SNAP, MOD_WAVY,
+    excludes, pluck, usual_data, MOD_BREATH, MOD_CAESURA, MOD_INV_TURN, MOD_SNAP, MOD_TREMOLO1,
+    MOD_TREMOLO6, MOD_WAVY,
 };
 use crate::pitch_utils::clef_middle_c_half_ln;
 use crate::time_stamps::end_meas_search;
@@ -25,8 +26,6 @@ use crate::utility::nflags;
 pub const HAIRPIN_MOUTH: u8 = 5;
 
 pub const MOD_FERMATA: u8 = 10;
-pub const MOD_TREMOLO1: u8 = 24;
-const MOD_TREMOLO6: u8 = 29;
 
 /// Where a hairpin ends.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -320,6 +319,7 @@ pub fn toggle_muted(score: &mut InterpretedScore, notes: &[NoteRef]) -> Result<(
             n.head_shape = new;
         }
     }
+    crate::drums::settle(score, notes);
     Ok(())
 }
 

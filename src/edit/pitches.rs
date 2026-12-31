@@ -312,6 +312,11 @@ fn change_note(
         return Ok(true);
     };
     let (staffn, pos) = (old.header.staffn, qd2half_ln(old.yqpit));
+    // Drums aren't in a key. But they can be moved to where others are.
+    let is_drum = crate::drums::is_kit(score, at.sync, staffn);
+    if is_drum && matches!(change, Change::Chromatic { .. } | Change::Respell) {
+        return Ok(true);
+    }
     let spelling = (letter_of(&old), acc as i16);
     let mut spelled = true;
     let (up, new_acc) = match change {
@@ -388,6 +393,9 @@ fn change_note(
         signs::move_mods(score, old.first_mod, -up);
     }
     ins_note_fix_accs(score, at.sync, staffn, new_pos, new_acc);
+    if is_drum {
+        crate::drums::settle(score, &[at]);
+    }
     Ok(spelled)
 }
 

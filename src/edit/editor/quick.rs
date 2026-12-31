@@ -527,6 +527,9 @@ fn apply(
                     _ => {}
                 }
             }
+            if matches!(what, Quick::Appearance) {
+                crate::drums::settle(score, &c.notes);
+            }
         }
         Quick::StemLength => {
             let length = asked.number();
