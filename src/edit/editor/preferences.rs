@@ -251,6 +251,10 @@ impl Editor {
                 prefs::with(|p| p.expression),
             )
             .check("Play repeats and endings", prefs::with(|p| p.play_repeats))
+            .check(
+                "Save MIDI files as they are played",
+                prefs::with(|p| p.midi_as_played),
+            )
     }
 
     pub(super) fn set_midi(&mut self, mut asked: Answers) -> Result<Done, PasteProblem> {
@@ -271,6 +275,7 @@ impl Editor {
             use_modifiers,
             expression: asked.is_on(),
             play_repeats: asked.is_on(),
+            midi_as_played: asked.is_on(),
             recording,
             ..prefs::get()
         };

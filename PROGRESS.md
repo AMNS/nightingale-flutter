@@ -65,10 +65,14 @@
       between two notes
 - [x] Held notes swell under hairpins, and fade after `fp`, on instruments that can do that: strings,
       winds, voices and organs (`midi/swell.rs`). Each has a channel of its own for it
+- [x] Grace notes are played just before the beat, or on it if nothing is before them
+      (`midi/graces.rs`). OG leaves them out
+- [x] MIDI files can have what is played, with repeats, ornaments, bends and changes of tempo, if MIDI
+      Preferences say so. Otherwise they are as in OG: each note once
 - [x] Repeats and endings are played, unless MIDI Preferences say not to (`midi/repeats.rs`). OG plays
       neither. So are D.C., D.S., segno, coda and Fine, which are texts, in words or as signs of the
       music font: once each, and without repeats of what was played already. MusicXML has them as
-      `<sound>` (#189). Not yet: repeats in MIDI files
+      `<sound>` (#189).
 - [x] New; Notelists open as scores to edit (`src/notelist/editable.rs`)
 - [x] MIDI keyboards: Step Record Insert and Merge, MIDI Thru (`src/edit/record.rs`,
       `src/edit/editor/step.rs`, `nightingale/rust/src/keyboard.rs`)
@@ -317,9 +321,9 @@ steps are the cheapest, and the most use while composing.
    - [x] Notes and rests entered on linked tablature go on the staff that it follows. The arrow keys
          with Option move notes to the next string, and in another tuning notes can keep their frets
    - [x] Bends, falls, doits, scoops, plops, wavy lines and slides are played, each note on a channel of
-         its own (`midi/glide.rs`). Not in MIDI files, where a staff has one channel
+         its own (`midi/glide.rs`).
    - [x] Harmonics are heard at their own pitch, muted notes are short, and notes that hammer-ons and
-         pull-offs lead to are softer (`midi/techniques.rs`). Not in MIDI files
+         pull-offs lead to are softer (`midi/techniques.rs`)
    - [x] Where the page has no room for another staff, the dialog offers the staff size that has (#171)
    - [x] A note that two voices have is on one string, and both move together
    - [x] Systems go on to the next page if they don't fit once there is tablature

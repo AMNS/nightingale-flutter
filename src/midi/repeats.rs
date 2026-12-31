@@ -407,6 +407,39 @@ pub fn perform_repeats(score: &InterpretedScore, from: Link, muted: Option<usize
     unfold(&all, &ranges)
 }
 
+/// The whole score as it is played, from its first measure on, and what it plays in ticks one after
+/// the other. `repeats` is whether to play those.
+pub(super) fn all_as_played(
+    score: &InterpretedScore,
+    muted: Option<usize>,
+    repeats: bool,
+) -> (Performance, Vec<Range<i64>>) {
+    let start = score.walk().next().map_or(0, |o| o.index);
+    let all = perform(score, start, None, muted);
+    let mut order = order(&bars(score), 0);
+    if !repeats || order.is_empty() {
+        order = std::iter::once(0..i64::MAX).collect();
+    }
+    let first = all.syncs.first().map(|s| s.sync);
+    let mut measure = 0;
+    let zero = score.walk().find_map(|o| match &o.data {
+        ObjData::Measure(m) => {
+            measure = m.l_time_stamp.max(0) as i64;
+            None
+        }
+        ObjData::Sync(s) if Some(o.index) == first => Some(measure + s.time_stamp as i64),
+        _ => None,
+    });
+    let tempi = Tempi::of(score);
+    let zero = tempi.milliseconds(zero.unwrap_or(0));
+    let ms = |ticks: i64| match ticks {
+        i64::MAX => f64::INFINITY,
+        ticks => tempi.milliseconds(ticks) - zero,
+    };
+    let ranges: Vec<_> = order.iter().map(|r| ms(r.start)..ms(r.end)).collect();
+    (unfold(&all, &ranges), order)
+}
+
 /// Less than this is no difference, in milliseconds.
 const NEAR: f64 = 0.001;
 
@@ -431,7 +464,7 @@ fn unfold(all: &Performance, ranges: &[Range<f64>]) -> Performance {
             ..*c
         }));
         let last = i + 1 == ranges.len();
-        let notes = all.notes.iter().filter(|n| is_in(n.start));
+        let notes = all.notes.iter().filter(|n| is_in(n.start + n.early));
         result.notes.extend(notes.map(|n| {
             // What is tied to the next bar doesn't go on over another.
             let end = if last { n.end } else { n.end.min(range.end) };

@@ -259,6 +259,8 @@ pub struct Preferences {
     pub expression: bool,
     /// Whether repeats and endings are played, which OG doesn't do
     pub play_repeats: bool,
+    /// Whether MIDI files have what is played. OG's have each note once, as it is written.
+    pub midi_as_played: bool,
     pub recording: Recording,
     pub palette: Palette,
     /// The MIDI Map of each score that has one, by their paths. OG has this in the score's
@@ -281,6 +283,7 @@ impl Default for Preferences {
             use_modifiers: true,
             expression: true,
             play_repeats: true,
+            midi_as_played: false,
             recording: Recording::default(),
             palette: Palette::default(),
             midi_maps: BTreeMap::new(),

@@ -6,6 +6,8 @@ use std::collections::HashMap;
 use std::path::Path;
 use std::sync::Arc;
 
+/// The furthest that the pitch of a channel can move, in semitones
+pub const BEND_RANGE: u8 = 24;
 /// The name of the file with the sounds
 pub const FILE: &str = "FluidR3Mono_GM.sf3";
 
@@ -150,8 +152,7 @@ impl Synth {
 
     /// Move the pitch of all notes of a channel, in cents: hundredths of a semitone.
     pub fn bend(&mut self, channel: u8, cents: i16) {
-        /// The furthest it can go, in semitones
-        const RANGE: i32 = 24;
+        const RANGE: i32 = BEND_RANGE as i32;
         // Registered parameter 0 is the range.
         for (controller, to) in [(0x65, 0), (0x64, 0), (0x06, RANGE), (0x26, 0)] {
             self.send(channel, 0xb0, [controller, to]);

@@ -9,6 +9,10 @@
 //! - SMF specification: https://www.midi.org/specifications/file-format-specifications/standard-midi-file-smf
 
 use super::performance::{self, Control};
+use super::player::Sequence;
+use super::repeats::all_as_played;
+use super::synth::BEND_RANGE;
+use super::tempi::Tempi;
 use crate::basic_types::Link;
 use crate::edit::NoteRef;
 use crate::ngl::interpret::{InterpretedScore, ObjData};
@@ -25,6 +29,8 @@ use std::collections::HashMap;
 ///
 /// Reference: OG Precomps/defs.h line 333 (DFLT_BEATDUR = 480)
 const DFLT_BEATDUR: u32 = 480;
+/// That of MIDI, from 0
+const DRUM_CHANNEL: u8 = 9;
 
 // =============================================================================
 // Key Signature Conversion
@@ -198,6 +204,21 @@ pub enum MidiEvent {
         note: u8,
         velocity: u8,
     },
+    /// How far a channel's pitch can be bent, in semitones
+    BendRange {
+        channel: u8,
+        semitones: u8,
+    },
+    /// In 8192nds of that
+    Bend {
+        channel: u8,
+        to: i16,
+    },
+    /// MIDI's expression
+    Loudness {
+        channel: u8,
+        to: u8,
+    },
 }
 
 impl MidiEvent {
@@ -209,6 +230,23 @@ impl MidiEvent {
             Self::NoteOn { .. } => 2,
             _ => 1,
         }
+    }
+
+    /// The same on another channel
+    fn on(mut self, to: u8) -> Self {
+        match &mut self {
+            Self::NoteOff { channel, .. }
+            | Self::NoteOn { channel, .. }
+            | Self::Control { channel, .. }
+            | Self::Bend { channel, .. }
+            | Self::BendRange { channel, .. }
+            | Self::Loudness { channel, .. } => *channel = to,
+            Self::TrackName(_)
+            | Self::SetTempo(_)
+            | Self::TimeSignature { .. }
+            | Self::KeySignature(_) => {}
+        }
+        self
     }
 
     fn write(&self, out: &mut Vec<u8>) {
@@ -228,6 +266,21 @@ impl MidiEvent {
                 // Drums are what their channel is for.
                 Control::Drums => {}
             },
+            Self::BendRange { channel, semitones } => {
+                // Registered parameter 0. Each message but the first has its own time.
+                let all = [(0x65, 0), (0x64, 0), (0x06, *semitones), (0x26, 0)];
+                for (i, (controller, to)) in all.into_iter().enumerate() {
+                    if i > 0 {
+                        out.push(0);
+                    }
+                    out.extend([0xB0 | channel, controller, to]);
+                }
+            }
+            Self::Bend { channel, to } => {
+                let to = (8192 + *to as i32).clamp(0, 0x3fff);
+                out.extend([0xE0 | channel, (to & 0x7f) as u8, (to >> 7) as u8]);
+            }
+            Self::Loudness { channel, to } => out.extend([0xB0 | channel, 11, *to]),
             Self::TrackName(name) => {
                 let bytes: Vec<u8> = name.bytes().take(255).collect();
                 out.extend([0xFF, 0x03]);
@@ -339,6 +392,126 @@ impl MidiExporter {
             track.sort_by_key(|(time, event)| (*time, event.rank()));
         }
         Self { tracks, end }
+    }
+
+    /// What is played, with repeats, ornaments, dynamics and changes of tempo as they are heard, and
+    /// a track for each part
+    pub fn as_played(score: &InterpretedScore, muted: Option<usize>) -> Self {
+        let repeats = crate::prefs::with(|p| p.play_repeats);
+        let (played, order) = all_as_played(score, muted, repeats);
+        let tempi = Tempi::of(score);
+        let marks = timing(score);
+        // Where what is played is in the file, by the same tempi, and signatures again where a
+        // repeat goes back
+        let mut changes = Vec::new();
+        let mut first = Vec::new();
+        let mut now = 0;
+        for range in &order {
+            let there = |at: i64| at - range.start + now;
+            let of_range = tempi.changes(range.start, range.end);
+            changes.extend(of_range.into_iter().map(|(at, scale)| (there(at), scale)));
+            let is_tempo = |e: &MidiEvent| matches!(e, MidiEvent::SetTempo(_));
+            let signatures = marks.iter().filter(|m| !is_tempo(&m.1));
+            for kind in [
+                |e: &MidiEvent| matches!(e, MidiEvent::TimeSignature { .. }),
+                |e: &MidiEvent| matches!(e, MidiEvent::KeySignature(_)),
+            ] {
+                let mut before = signatures.clone().filter(|m| m.0 as i64 <= range.start);
+                let at_start = before.rfind(|m| kind(&m.1));
+                first.extend(at_start.map(|m| (now as u32, m.1.clone())));
+            }
+            let later =
+                signatures.filter(|m| (m.0 as i64) > range.start && (m.0 as i64) < range.end);
+            first.extend(later.map(|m| (there(m.0 as i64) as u32, m.1.clone())));
+            if range.end < i64::MAX {
+                now = there(range.end);
+            }
+        }
+        let clock = Tempi::from_changes(&changes);
+        let us = |scale: i64| 60_000_000 * DFLT_BEATDUR as i64 / scale.max(1);
+        first.extend(changes.iter().map(|(at, scale)| {
+            let tempo = MidiEvent::SetTempo(us(*scale).clamp(1, 0xff_ffff) as u32);
+            (*at as u32, tempo)
+        }));
+        let mut tracks = vec![first];
+        let parts: Vec<_> = score
+            .part_infos
+            .iter()
+            .filter(|p| p.first_staff > 0)
+            .collect();
+        // A channel has one instrument, so parts share one only if theirs is the same.
+        let mut channels: Vec<(u8, Option<Control>)> = Vec::new();
+        for (i, part) in parts.iter().enumerate() {
+            let is_sound = |c: &Control| matches!(c, Control::Patch(_) | Control::Drums);
+            let mut of_part = played.controls.iter().filter(|c| c.part as usize == i + 1);
+            let sound = of_part.find(|c| is_sound(&c.control)).map(|c| c.control);
+            let wanted = match sound {
+                Some(Control::Drums) => DRUM_CHANNEL,
+                _ => performance::channel(score, part.first_staff),
+            };
+            let is_free = |channel: u8| {
+                let all = channels.iter().filter(|c| c.0 == channel);
+                { all }.all(|c| c.1 == sound)
+                    && (channel != DRUM_CHANNEL || sound == Some(Control::Drums))
+            };
+            let all = std::iter::once(wanted).chain(0..16);
+            let channel = { all }.find(|c| is_free(*c)).unwrap_or(wanted);
+            channels.push((channel, sound));
+        }
+        let channels: Vec<u8> = channels.into_iter().map(|c| c.0).collect();
+        tracks.extend(
+            parts
+                .iter()
+                .map(|p| vec![(0, MidiEvent::TrackName(PartInfo::name_str(p)))]),
+        );
+        // Notes that bend or swell have channels that no part has, as long as there are any.
+        let free: Vec<u8> = (0..16)
+            .filter(|c| *c != DRUM_CHANNEL && !channels.contains(c))
+            .collect();
+        let own = parts.len() + 1;
+        let mut bends = Vec::new();
+        for (ms, number, event) in Sequence::with_channels(&played, free.len()).for_file() {
+            let number = number as usize;
+            let (track, channel) = match number < own {
+                true => match channels.get(number.wrapping_sub(1)) {
+                    Some(channel) => (number, *channel),
+                    None => continue,
+                },
+                false => (own, free[number - own]),
+            };
+            let at = clock.ticks(ms.max(0.0)).round().max(0.0) as u32;
+            let event = event.on(channel);
+            match track == own {
+                true => bends.push((at, event)),
+                false => tracks[track].push((at, event)),
+            }
+        }
+        if !bends.is_empty() {
+            let used = |c: &&u8| {
+                let is_on = |e: &(u32, MidiEvent)| matches!(&e.1, MidiEvent::NoteOn { channel, .. } if channel == *c);
+                bends.iter().any(is_on)
+            };
+            let ranges = free.iter().filter(used).map(|channel| {
+                let range = MidiEvent::BendRange {
+                    channel: *channel,
+                    semitones: BEND_RANGE,
+                };
+                (0, range)
+            });
+            let name = MidiEvent::TrackName("Bends and swells".into());
+            let mut track = vec![(0, name)];
+            track.extend(ranges);
+            track.append(&mut bends);
+            tracks.push(track);
+        }
+        for track in &mut tracks {
+            track.sort_by_key(|(time, event)| (*time, event.rank()));
+        }
+        let end = tracks.iter().flat_map(|t| t.last()).map(|e| e.0).max();
+        Self {
+            tracks,
+            end: end.unwrap_or(0),
+        }
     }
 
     /// The keys of all notes.
@@ -515,9 +688,14 @@ fn staff_events(
     (events, end)
 }
 
-/// A score as the contents of a Standard MIDI File, without a part if one is muted
+/// A score as the contents of a Standard MIDI File, without a part if one is muted: as it is played,
+/// or as in OG. That has each note once, as it is written.
 pub fn export_to_midi(score: &InterpretedScore, muted: Option<usize>) -> Vec<u8> {
-    MidiExporter::of(score, muted).to_smf()
+    let file = match crate::prefs::with(|p| p.midi_as_played) {
+        true => MidiExporter::as_played(score, muted),
+        false => MidiExporter::of(score, muted),
+    };
+    file.to_smf()
 }
 
 // =============================================================================
