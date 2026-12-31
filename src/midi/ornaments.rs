@@ -3,6 +3,7 @@
 
 use super::glide::Glide;
 use super::performance::{has_pitches, PlayedNote, QUARTER};
+use super::swell::Swell;
 use crate::basic_types::Link;
 use crate::context::get_context_at;
 use crate::defs::QTR_L_DUR;
@@ -62,7 +63,19 @@ impl Ornament {
     /// semitones from it.
     fn play(self, note: PlayedNote, ticks: i64, next: (i8, i8)) -> Vec<PlayedNote> {
         let length = note.end - note.start;
+        // The notes of a trill or tremolo follow a hairpin on any instrument.
+        let velocity = |start: f64| match note.swell.is_none() {
+            true => note.velocity,
+            false => note.swell.at((start - note.start) / length).round() as u8,
+        };
+        let is_long = |start: f64, end: f64| end - start > length / 2.0;
         let at = |step: i8, start: f64, end: f64| PlayedNote {
+            velocity: velocity(start),
+            // Only the main note of a mordent or turn is long enough to have its own.
+            swell: match is_long(start, end) {
+                true => note.swell,
+                false => Swell::default(),
+            },
             key: match step {
                 1 => note.key.saturating_add_signed(next.0).min(127),
                 -1 => note.key.saturating_add_signed(-next.1),
@@ -207,6 +220,7 @@ mod tests {
             key: 64,
             velocity: 80,
             glide: Default::default(),
+            swell: Default::default(),
             part: 1,
         };
         // E in C major: F is above it and D below.

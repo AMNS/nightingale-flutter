@@ -63,6 +63,8 @@
 - [x] Trills, mordents, turns, tremolos and arpeggios are played as notes (`midi/ornaments.rs`), and
       articulations are for all of a chord. OG plays the notes that are written. Not yet: tremolos
       between two notes
+- [x] Held notes swell under hairpins, and fade after `fp`, on instruments that can do that: strings,
+      winds, voices and organs (`midi/swell.rs`). Each has a channel of its own for it
 - [x] Repeats and endings are played, unless MIDI Preferences say not to (`midi/repeats.rs`). OG plays
       neither. So are D.C., D.S., segno, coda and Fine, which are texts, in words or as signs of the
       music font: once each, and without repeats of what was played already. MusicXML has them as

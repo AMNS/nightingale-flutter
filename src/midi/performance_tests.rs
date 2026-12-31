@@ -281,6 +281,7 @@ fn the_player_says_where_it_is_and_stops() {
         key: 69,
         velocity: 80,
         glide: Default::default(),
+        swell: Default::default(),
         part: 1,
     };
     let mut player = Player::new(sounds(), RATE).unwrap();
@@ -426,6 +427,7 @@ fn a_performance_with_controls() {
             key: 69,
             velocity: 100,
             glide: Default::default(),
+            swell: Default::default(),
             part: 1,
         }],
         controls: vec![
@@ -485,6 +487,7 @@ fn a_bend_is_heard_and_moves_no_other_note() {
         velocity: 100,
         glide,
         part: 1,
+        swell: Default::default(),
     };
     for (code, data, by, from) in [(MOD_BEND, 4, 2, 0.5), (MOD_FALL, 1, -5, 0.99)] {
         let performance = Performance {
@@ -664,4 +667,66 @@ fn signs_are_for_the_whole_chord() {
     // E and F sharp
     let trill: Vec<_> = new[3..].iter().map(|n| n.key).collect();
     assert_eq!((trill.len(), &trill[..3]), (13, &[64, 66, 64][..]));
+}
+
+/// A note held under a hairpin grows louder on a violin, but not on a piano, and the next note
+/// begins where that ended.
+#[test]
+fn held_notes_swell() {
+    let note = |more: &str| {
+        format!(
+            "<note><pitch><step>A</step><octave>4</octave></pitch><duration>4</duration>\
+             <type>whole</type></note>{more}"
+        )
+    };
+    let mark =
+        |what: &str| format!("<direction><direction-type>{what}</direction-type></direction>");
+    let p = mark("<dynamics><p/></dynamics>");
+    let f = mark("<dynamics><f/></dynamics>");
+    let (from, to) = (
+        mark("<wedge type=\"crescendo\"/>"),
+        mark("<wedge type=\"stop\"/>"),
+    );
+    let xml = format!(
+        "<score-partwise><part-list><score-part id=\"P1\"><part-name/></score-part></part-list>\
+         <part id=\"P1\"><measure><attributes><divisions>1</divisions><time><beats>4</beats>\
+         <beat-type>4</beat-type></time></attributes>{p}{from}{}</measure>\
+         <measure>{to}{f}{}</measure></part></score-partwise>",
+        note(""),
+        note("")
+    );
+    let e = Editor::open_musicxml(xml.as_bytes()).unwrap().0;
+    let played = e.perform(PlayWhat::Entire);
+    let (first, next) = (played.notes[0], played.notes[1]);
+    assert_eq!((first.velocity, next.velocity), (35, 90));
+    assert!((85..=90).contains(&first.swell.loudest()));
+    assert!(next.swell.is_none());
+
+    let loudness = |patch: u8| {
+        let mut played = played.clone();
+        played.controls = vec![PlayedControl {
+            start: 0.0,
+            part: 1,
+            control: Control::Patch(patch),
+        }];
+        let request = Request::Play(Sequence::of(&played));
+        let request = Request::from_numbers(&request.to_numbers()).unwrap();
+        let mut player = Player::new(sounds(), RATE).unwrap();
+        player.handle(request);
+        let mut all = vec![[0.0f32; 2]; 3 * RATE as usize];
+        for part in all.chunks_mut(441) {
+            player.render(part);
+        }
+        // Of the first note, which lasts for 2.4 s, and of the next
+        [0.4, 2.1, 2.7].map(|from| {
+            let from = (from * RATE as f64) as usize;
+            let part = &all[from..from + RATE as usize / 4];
+            part.iter().map(|s| s[0] * s[0]).sum::<f32>().sqrt()
+        })
+    };
+    let [early, late, after] = loudness(40);
+    assert!(late > 2.5 * early, "{early} {late}");
+    assert!((0.6..1.7).contains(&(after / late)), "{late} {after}");
+    let [early, late, _] = loudness(0);
+    assert!(late < early, "{early} {late}");
 }

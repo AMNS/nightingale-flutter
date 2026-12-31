@@ -3,7 +3,9 @@
 use super::performance::{
     Control, FeedbackNote, Performance, PlayedNote, Sound, FEEDBACK_VELOCITY,
 };
+use super::swell::{can_swell, Swell};
 use super::synth::{Sounds, Synth};
+use std::collections::HashMap;
 
 /// The synthesizer's channel for what is entered with the mouse or a keyboard, which no part
 /// has
@@ -32,6 +34,11 @@ enum What {
         channel: u8,
         to: i16,
     },
+    /// How loud a channel is, up to 127
+    Loudness {
+        channel: u8,
+        to: u8,
+    },
     Start {
         channel: u8,
         key: u8,
@@ -43,7 +50,7 @@ impl What {
     fn rank(&self) -> u8 {
         match self {
             Self::End { .. } => 0,
-            Self::Control { .. } | Self::Bend { .. } => 1,
+            Self::Control { .. } | Self::Bend { .. } | Self::Loudness { .. } => 1,
             Self::Start { .. } => 2,
         }
     }
@@ -79,6 +86,7 @@ impl Request {
                             velocity,
                         } => (1, channel, key as f64, velocity),
                         What::Bend { channel, to } => (6, channel, to as f64, 0),
+                        What::Loudness { channel, to } => (7, channel, to as f64, 0),
                         What::Control { channel, control } => match control {
                             Control::Pedal(down) => (2, channel, down as u8 as f64, 0),
                             Control::Pan(to) => (3, channel, to as f64, 0),
@@ -120,6 +128,7 @@ impl Request {
                             channel,
                             to: n[3] as i16,
                         },
+                        7 => What::Loudness { channel, to: one },
                         _ => control(Control::Drums),
                     };
                     Event { ms: n[0], what }
@@ -179,6 +188,7 @@ impl Sequence {
         let mut all = Self::new(&notes);
         notes.retain(|n| own.contains(&n.part));
         all.events.extend(notes.iter().flat_map(glide_events));
+        all.events.extend(notes.iter().flat_map(swell_events));
         all.events.extend(own_controls(performance, &notes));
         let controls = performance.controls.iter();
         all.events.extend(controls.map(|c| Event {
@@ -206,12 +216,26 @@ impl Sequence {
     }
 }
 
-/// The notes of a performance, but those whose pitch moves have channels of their own, so that
-/// others don't move with them. These channels are the other result.
+/// The notes of a performance, but those whose pitch or loudness changes have channels of their
+/// own, so that others don't change with them. These channels are the other result. Notes of a
+/// chord that swell together share one.
 fn own_channels(performance: &Performance) -> (Vec<PlayedNote>, Vec<u8>) {
     /// How long a note can be heard after it ends, in milliseconds
     const TAIL: f64 = 500.0;
     let mut notes = performance.notes.clone();
+    for n in notes.iter_mut().filter(|n| !n.swell.is_none()) {
+        let of_part = performance.controls.iter().filter(|c| c.part == n.part);
+        let mut sound = of_part.filter(|c| c.start <= n.start && !is_pedal_or_pan(&c.control));
+        let can = sound.next_back().is_some_and(|c| match c.control {
+            Control::Patch(patch) => can_swell(patch),
+            _ => false,
+        });
+        match can {
+            // Its channel is softer than that when it begins.
+            true => n.velocity = n.swell.loudest(),
+            false => n.swell = Swell::default(),
+        }
+    }
     let parts = notes.iter().map(|n| n.part);
     let parts = parts.chain(performance.controls.iter().map(|c| c.part));
     let first = parts.max().unwrap_or(0).saturating_add(1);
@@ -222,9 +246,19 @@ fn own_channels(performance: &Performance) -> (Vec<PlayedNote>, Vec<u8>) {
     };
     // When each is free again
     let mut free: Vec<f64> = Vec::new();
-    for n in notes.iter_mut().filter(|n| !n.glide.is_none()) {
-        if drums(n.part) {
+    // The last note that swells in each part, and its channel
+    let mut swelling: HashMap<u8, (PlayedNote, u8)> = HashMap::new();
+    for n in notes.iter_mut() {
+        if n.glide.is_none() && n.swell.is_none() || drums(n.part) {
             continue;
+        }
+        let part = n.part;
+        if let Some((other, channel)) = swelling.get(&part) {
+            let is_same = (other.start, other.end, other.swell) == (n.start, n.end, n.swell);
+            if is_same && n.glide.is_none() {
+                n.part = *channel;
+                continue;
+            }
         }
         let at = free.iter().position(|until| *until <= n.start);
         let at = at.unwrap_or(free.len());
@@ -235,6 +269,9 @@ fn own_channels(performance: &Performance) -> (Vec<PlayedNote>, Vec<u8>) {
         match free.get_mut(at) {
             Some(f) => *f = until,
             None => free.push(until),
+        }
+        if n.glide.is_none() {
+            swelling.insert(part, (*n, channel));
         }
         n.part = channel;
     }
@@ -266,6 +303,42 @@ fn glide_events(n: &PlayedNote) -> Vec<Event> {
         }
     }
     events
+}
+
+/// How loud the channel of a note is while it is held. This starts at the most for one that stays
+/// as it is, since another can have had the channel before.
+fn swell_events(n: &PlayedNote) -> Vec<Event> {
+    /// Milliseconds between changes
+    const STEP: f64 = 20.0;
+    const MOST: f64 = 127.0;
+    let event = |ms: f64, to: u8| Event {
+        ms,
+        what: What::Loudness {
+            channel: n.part,
+            to,
+        },
+    };
+    if n.swell.is_none() {
+        return vec![event(n.start, MOST as u8)];
+    }
+    let length = (n.end - n.start).max(1.0);
+    let mut events: Vec<Event> = Vec::new();
+    let mut last = None;
+    for i in 0..=(length / STEP) as usize {
+        let ms = i as f64 * STEP;
+        // Both velocity and this are squared to be loudness.
+        let to = MOST * n.swell.at(ms / length) / n.swell.loudest() as f64;
+        let to = to.round().clamp(1.0, MOST) as u8;
+        if last != Some(to) {
+            last = Some(to);
+            events.push(event(n.start + ms, to));
+        }
+    }
+    events
+}
+
+fn is_pedal_or_pan(control: &Control) -> bool {
+    matches!(control, Control::Pedal(_) | Control::Pan(_))
 }
 
 /// Notes on channels of their own sound like the others of their parts.
@@ -397,6 +470,7 @@ impl Player {
                 } => self.synth.note_on(channel, key, velocity),
                 What::End { channel, key } => self.synth.note_off(channel, key),
                 What::Bend { channel, to } => self.synth.bend(channel, to),
+                What::Loudness { channel, to } => self.synth.loudness(channel, to),
                 What::Control { channel, control } => match control {
                     Control::Pedal(down) => self.synth.pedal(channel, down),
                     Control::Pan(to) => self.synth.pan(channel, to),
@@ -423,6 +497,7 @@ mod tests {
             key,
             velocity: 80,
             glide: Default::default(),
+            swell: Default::default(),
         };
         let mut sequence = Sequence::new(&[note(0.0, 60), note(2.5, 64)]);
         let controls = [
