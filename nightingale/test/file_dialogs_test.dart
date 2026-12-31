@@ -52,6 +52,71 @@ void main() {
     expect(none, isNull);
   });
 
+  test('validateViewerTarget checks schemes, trimming, and flags', () {
+    expect(
+      validateViewerTarget(
+        '  https://ngale.app/  ',
+        isWeb: false,
+        isWindows: false,
+      ),
+      'https://ngale.app/',
+    );
+    expect(
+      validateViewerTarget(
+        'MAILTO:report@ngale.app',
+        isWeb: false,
+        isWindows: true,
+      ),
+      'MAILTO:report@ngale.app',
+    );
+    expect(
+      validateViewerTarget(
+        r'C:\Users\me\score.pdf',
+        isWeb: false,
+        isWindows: true,
+      ),
+      r'C:\Users\me\score.pdf',
+    );
+    expect(
+      validateViewerTarget(
+        'foo:bar.pdf',
+        isWeb: false,
+        isWindows: false,
+        fileExists: (p) => p == 'foo:bar.pdf',
+      ),
+      'foo:bar.pdf',
+    );
+    for (final bad in [
+      '',
+      '   ',
+      'javascript:alert(1)',
+      ' javascript:alert(1)',
+      ' file:///etc/passwd',
+      ' -a',
+      '--help',
+    ]) {
+      expect(
+        () => validateViewerTarget(
+          bad,
+          isWeb: false,
+          isWindows: false,
+          fileExists: (_) => false,
+        ),
+        throwsArgumentError,
+        reason: bad,
+      );
+    }
+    expect(
+      () => validateViewerTarget(
+        '/select,C:\\Windows\\notepad.exe',
+        isWeb: false,
+        isWindows: true,
+        fileExists: (_) => false,
+      ),
+      throwsArgumentError,
+    );
+  });
+
   testWidgets('it says when a file would be replaced', (tester) async {
     final path = '${folder.path}/here';
     File(path).writeAsStringSync('');

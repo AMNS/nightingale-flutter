@@ -115,3 +115,53 @@ test('it is forwarded even if GitHub fails, and only once', async (t) => {
   assert.deepEqual(m.forwarded, ['owner@example.com']);
   assert.match(error.mock.calls[0].arguments[0], /GitHub said 401/);
 });
+
+test('daily limit requests created-desc and stops past since', async () => {
+  const at = (hours) => new Date(Date.now() - hours * 3600000).toISOString();
+  let gets = 0;
+  const ask = async (url, { method }) => {
+    if (method === 'GET') {
+      gets++;
+      const params = new URL(url).searchParams;
+      assert.equal(params.get('sort'), 'created');
+      assert.equal(params.get('direction'), 'desc');
+      if (params.get('page') === '1') {
+        const recent = Array.from({ length: 100 }, () => ({ created_at: at(1) }));
+        return Response.json(recent);
+      }
+      assert.fail('Should have stopped on page 1 once daily limit was reached');
+    }
+    assert.fail('Should have hit daily limit');
+  };
+  const said = await report(message('Nightingale request: More', 'Details'), env, ask);
+  assert.match(said, /2 came today/);
+  assert.equal(gets, 1);
+
+  let olderGets = 0;
+  const askOlder = async (url, { method }) => {
+    if (method === 'GET') {
+      olderGets++;
+      const batch = Array.from({ length: 99 }, () => ({ created_at: at(1) }));
+      batch.push({ created_at: at(48) });
+      return Response.json(batch);
+    }
+    return Response.json({ number: 7 }, { status: 201 });
+  };
+  const envHigh = { ...env, MOST_A_DAY: '200' };
+  const saidOlder = await report(message('Nightingale request: More', 'Details'), envHigh, askOlder);
+  assert.match(saidOlder, /Issue 7/);
+  assert.equal(olderGets, 1);
+});
+
+test('HTML entities decode in a single pass and drop NUL and surrogates', async () => {
+  const { ask, made } = github();
+  const html = message(
+    'Nightingale problem: Entity',
+    '<p>&#x3C;img&#62; &#x26;lt; &#xD800;&#0;hi</p>',
+    { type: 'text/html' },
+  );
+  await report(html, env, ask);
+  assert.match(made[0].body, /&lt;img\\> &amp;lt; hi/);
+  assert.ok(!made[0].body.includes('<img'));
+  assert.ok(!made[0].body.includes('\u0000'));
+});

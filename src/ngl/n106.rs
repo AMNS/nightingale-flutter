@@ -43,10 +43,27 @@ const PART_SIZE: usize = 346;
 const SUPER_OBJECT: [u16; 2] = [46, 54];
 
 impl Layout {
-    fn to_old(&self, new: &[u8], out: &mut Vec<u8>) {
+    fn to_old(&self, new: &[u8], out: &mut Vec<u8>) -> Result<()> {
+        if new.len() != self.size {
+            return Err(NglError::HeapError(format!(
+                "N106 record length {} does not match expected {}",
+                new.len(),
+                self.size
+            )));
+        }
         let mut bits = Bits::default();
         for &(at, bytes, n) in self.fields {
-            let field = new.get(at..at.saturating_add(bytes)).filter(|_| at != NONE);
+            let field =
+                if at == NONE {
+                    None
+                } else {
+                    let end = at.checked_add(bytes).ok_or_else(|| {
+                        NglError::HeapError("N106 field offset overflow".to_string())
+                    })?;
+                    Some(new.get(at..end).ok_or_else(|| {
+                        NglError::HeapError("N106 field out of bounds".to_string())
+                    })?)
+                };
             if n == 0 {
                 match field {
                     Some(field) => out.extend_from_slice(field),
@@ -67,36 +84,57 @@ impl Layout {
                 bits = Bits::default();
             }
         }
+        Ok(())
     }
 
-    fn to_new(&self, old: &[u8], out: &mut Vec<u8>) {
-        let start = out.len();
-        out.resize(start + self.size, 0);
-        let new = &mut out[start..];
-        let (mut from, mut taken) = (0, 0);
+    fn to_new(&self, old: &[u8], out: &mut Vec<u8>) -> Result<()> {
+        if old.len() != self.old_size {
+            return Err(NglError::HeapError(format!(
+                "N105 record length {} does not match expected {}",
+                old.len(),
+                self.old_size
+            )));
+        }
+        let mut new = vec![0; self.size];
+        let (mut from, mut taken) = (0usize, 0u32);
         for &(at, bytes, n) in self.fields {
+            let from_end = from
+                .checked_add(bytes)
+                .ok_or_else(|| NglError::HeapError("N105 field offset overflow".to_string()))?;
+            let src = old
+                .get(from..from_end)
+                .ok_or_else(|| NglError::HeapError("N105 field out of bounds".to_string()))?;
             if n == 0 {
                 if at != NONE {
-                    new[at..at + bytes].copy_from_slice(&old[from..from + bytes]);
+                    field_mut(&mut new, at, bytes)?.copy_from_slice(src);
                 }
-                from += bytes;
+                from = from_end;
                 continue;
             }
-            let unit = old[from..from + bytes].iter();
-            let unit = unit.fold(0u32, |v, &b| v << 8 | b as u32);
+            let unit = src.iter().fold(0u32, |v, &b| v << 8 | b as u32);
             taken += n;
             let value = unit >> (8 * bytes as u32 - taken) & ((1 << n) - 1);
             // The sign of numbers in words
             let is_negative = bytes == 2 && n > 8 && value >> (n - 1) != 0;
             let value = if is_negative { value | !0 << n } else { value };
             if at != NONE {
-                new[at..at + bytes].copy_from_slice(&value.to_be_bytes()[4 - bytes..]);
+                field_mut(&mut new, at, bytes)?.copy_from_slice(&value.to_be_bytes()[4 - bytes..]);
             }
             if taken == 8 * bytes as u32 {
-                (from, taken) = (from + bytes, 0);
+                (from, taken) = (from_end, 0);
             }
         }
+        out.extend_from_slice(&new);
+        Ok(())
     }
+}
+
+fn field_mut(buf: &mut [u8], at: usize, bytes: usize) -> Result<&mut [u8]> {
+    let end = at
+        .checked_add(bytes)
+        .ok_or_else(|| NglError::HeapError("N106 field offset overflow".to_string()))?;
+    buf.get_mut(at..end)
+        .ok_or_else(|| NglError::HeapError("N106 field out of bounds".to_string()))
 }
 
 #[derive(Default)]
@@ -156,7 +194,7 @@ pub fn to_n105(data: &[u8]) -> Result<(Vec<u8>, Segments)> {
     input.take(4)?;
     out.extend_from_slice(b"N105");
     out.extend_from_slice(input.take(SCORE_HEADER_AT - 4)?);
-    SCORE_HEADER.to_old(input.take(SCORE_HEADER.size)?, &mut out);
+    SCORE_HEADER.to_old(input.take(SCORE_HEADER.size)?, &mut out)?;
     for _ in 0..VOICES {
         let voice = input.take(voice_size)?;
         out.extend_from_slice(&[voice[0], voice[1] << 5 | voice[2] & 0x1f]);
@@ -175,7 +213,8 @@ pub fn to_n105(data: &[u8]) -> Result<(Vec<u8>, Segments)> {
         out.extend_from_slice(header);
         if layout.size == 0 {
             // The parts, which are the same, or nothing
-            out.extend_from_slice(input.take(count as usize * size)?);
+            let byte_len = (count as usize).checked_mul(size).ok_or_else(strange)?;
+            out.extend_from_slice(input.take(byte_len)?);
             continue;
         }
         if size != layout.size {
@@ -185,10 +224,11 @@ pub fn to_n105(data: &[u8]) -> Result<(Vec<u8>, Segments)> {
         out[at..at + 2].copy_from_slice(&(layout.old_size as u16).to_be_bytes());
         for link in 1..=count {
             let sub = input.take(size)?;
-            layout.to_old(sub, &mut out);
+            layout.to_old(sub, &mut out)?;
             if heap == SYNC_TYPE || heap == GRSYNC_TYPE {
+                let seg_slice = sub.get(SEGMENTS..SEGMENTS + 6).ok_or_else(strange)?;
                 let mut own = [0; 6];
-                own.copy_from_slice(&sub[SEGMENTS..SEGMENTS + 6]);
+                own.copy_from_slice(seg_slice);
                 if own[0] != 0 {
                     segments.insert((heap, link), own);
                 }
@@ -202,11 +242,11 @@ pub fn to_n105(data: &[u8]) -> Result<(Vec<u8>, Segments)> {
 /// An N105 or N103 file as an N106 file, with segments
 pub fn from_n105(data: &[u8], segments: &Segments) -> Result<Vec<u8>> {
     let mut input = Input(data);
-    let mut out = Vec::with_capacity(2 * data.len());
+    let mut out = Vec::with_capacity(data.len().saturating_mul(2));
     input.take(4)?;
     out.extend_from_slice(b"N106");
     out.extend_from_slice(input.take(SCORE_HEADER_AT - 4)?);
-    SCORE_HEADER.to_new(input.take(SCORE_HEADER.old_size)?, &mut out);
+    SCORE_HEADER.to_new(input.take(SCORE_HEADER.old_size)?, &mut out)?;
     for _ in 0..VOICES {
         let voice = input.take(2)?;
         out.extend_from_slice(&[voice[0], voice[1] >> 5, voice[1] & 0x1f, 0]);
@@ -241,10 +281,13 @@ pub fn from_n105(data: &[u8], segments: &Segments) -> Result<Vec<u8>> {
         let at = out.len() - HEAP_HEADER + 6;
         out[at..at + 2].copy_from_slice(&(layout.size as u16).to_be_bytes());
         for link in 1..=count {
-            layout.to_new(input.take(layout.old_size)?, &mut out);
+            layout.to_new(input.take(layout.old_size)?, &mut out)?;
             if let Some(own) = segments.get(&(heap, link)) {
                 let at = out.len() - layout.size + SEGMENTS;
-                out[at..at + 6].copy_from_slice(own);
+                let dst = out.get_mut(at..at + 6).ok_or_else(|| {
+                    NglError::HeapError("N106 segments field out of bounds".to_string())
+                })?;
+                dst.copy_from_slice(own);
             }
         }
     }
@@ -267,9 +310,9 @@ fn convert_objects(input: &mut Input, out: &mut Vec<u8>, to_old: bool) -> Result
         let layout = OBJECTS.get(kind as usize).filter(|l| l.size > 0);
         let layout = layout.ok_or(NglError::InvalidObjectType(kind))?;
         if to_old {
-            layout.to_old(all.take(layout.size)?, &mut objects);
+            layout.to_old(all.take(layout.size)?, &mut objects)?;
         } else {
-            layout.to_new(all.take(layout.old_size)?, &mut objects);
+            layout.to_new(all.take(layout.old_size)?, &mut objects)?;
         }
     }
     out.extend_from_slice(&(objects.len() as u32).to_be_bytes());
@@ -341,4 +384,16 @@ fn syncs(score: &InterpretedScore) -> impl Iterator<Item = (u8, u16)> + '_ {
         ObjData::GrSync(_) => Some((GRSYNC_TYPE, o.header.first_sub_obj)),
         _ => None,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn layout_conversion_rejects_wrong_buffer_lengths() {
+        let mut out = Vec::new();
+        assert!(SCORE_HEADER.to_old(&[0u8; 4], &mut out).is_err());
+        assert!(SCORE_HEADER.to_new(&[0u8; 4], &mut out).is_err());
+    }
 }

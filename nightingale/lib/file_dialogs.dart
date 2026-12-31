@@ -74,15 +74,56 @@ Future<void> downloadWritten() async {
   }
 }
 
+final _webOrMailRe = RegExp(r'^(https?|mailto):', caseSensitive: false);
+
+/// Validate and normalize a URL or local path before passing it to a system launcher.
+String validateViewerTarget(
+  String rawPath, {
+  required bool isWeb,
+  required bool isWindows,
+  bool Function(String path)? fileExists,
+}) {
+  final path = rawPath.trim();
+  if (path.isEmpty) {
+    throw ArgumentError.value(rawPath, 'path', 'Empty viewer target');
+  }
+  final isWebOrMail = _webOrMailRe.hasMatch(path);
+  final hasOtherScheme = RegExp(r'^[a-zA-Z][a-zA-Z0-9+.-]*:').hasMatch(path);
+  final isWindowsDrive =
+      !isWeb && isWindows && RegExp(r'^[a-zA-Z]:[\\/]').hasMatch(path);
+  if (!isWebOrMail && hasOtherScheme && !isWindowsDrive) {
+    final isExistingFile =
+        !isWeb && !isWindows && (fileExists ?? (p) => File(p).existsSync())(path);
+    if (!isExistingFile) {
+      throw ArgumentError.value(rawPath, 'path', 'Unsupported URL scheme');
+    }
+  }
+  if (!isWebOrMail && path.startsWith('-')) {
+    throw ArgumentError.value(rawPath, 'path', 'Refusing path starting with -');
+  }
+  // Windows Explorer treats leading "/" arguments as switches (e.g. /select,).
+  if (!isWeb && isWindows && !isWebOrMail && path.startsWith('/')) {
+    throw ArgumentError.value(rawPath, 'path', 'Refusing Windows / switch');
+  }
+  return path;
+}
+
 /// Open a file or a web page in the application that the system has for it.
-Future<void> openInViewer(String path) async {
+Future<void> openInViewer(String rawPath) async {
+  final isWindows = !kIsWeb && Platform.isWindows;
+  final path = validateViewerTarget(
+    rawPath,
+    isWeb: kIsWeb,
+    isWindows: isWindows,
+  );
   if (kIsWeb) return openTab(address: path);
+  final isWebOrMail = _webOrMailRe.hasMatch(path);
   final (program, arguments) = Platform.isMacOS
       ? ('/usr/bin/open', [path])
-      : Platform.isWindows && path.startsWith(RegExp('https:|mailto:'))
+      : isWindows && isWebOrMail
       // Explorer can take what comes after a question mark for options of its own.
       ? ('rundll32', ['url.dll,FileProtocolHandler', path])
-      : Platform.isWindows
+      : isWindows
       ? ('explorer', [path])
       : ('xdg-open', [path]);
   await Process.start(program, arguments);

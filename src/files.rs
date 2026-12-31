@@ -79,21 +79,53 @@ mod memory {
 
 #[cfg(not(target_family = "wasm"))]
 mod system {
-    use std::io::Result;
+    use std::io::{Error, ErrorKind, Result, Write};
     use std::path::{Path, PathBuf};
+    use std::sync::atomic::{AtomicU64, Ordering};
+
+    static TEMP_SEQ: AtomicU64 = AtomicU64::new(0);
+    const MAX_TEMP_ATTEMPTS: usize = 64;
 
     pub fn read(path: &Path) -> Result<Vec<u8>> {
         std::fs::read(path)
     }
 
-    /// Write a file. It is written beside its place first, so a failure can't leave half
-    /// of it.
+    /// Write a file via a unique temporary file beside its target so a failure
+    /// cannot truncate the destination and an existing `.partial` file or symlink
+    /// is never overwritten or followed.
     pub fn write(path: &Path, bytes: &[u8]) -> Result<()> {
-        let mut partial = path.as_os_str().to_owned();
-        partial.push(".partial");
-        let partial = PathBuf::from(partial);
-        std::fs::write(&partial, bytes)
-            .and_then(|_| std::fs::rename(&partial, path))
+        let pid = std::process::id();
+        let mut temp = None;
+        for _ in 0..MAX_TEMP_ATTEMPTS {
+            let seq = TEMP_SEQ.fetch_add(1, Ordering::Relaxed);
+            let mut candidate = path.as_os_str().to_owned();
+            candidate.push(format!(".{pid}.{seq}.partial"));
+            let candidate = PathBuf::from(candidate);
+            match std::fs::OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .open(&candidate)
+            {
+                Ok(file) => {
+                    temp = Some((candidate, file));
+                    break;
+                }
+                Err(e) if e.kind() == ErrorKind::AlreadyExists => continue,
+                Err(e) => return Err(e),
+            }
+        }
+        let (partial, mut file) = temp.ok_or_else(|| {
+            Error::new(
+                ErrorKind::AlreadyExists,
+                "could not allocate a unique temporary file",
+            )
+        })?;
+        file.write_all(bytes)
+            .and_then(|_| file.sync_all())
+            .and_then(|_| {
+                drop(file);
+                std::fs::rename(&partial, path)
+            })
             .inspect_err(|_| {
                 let _ = std::fs::remove_file(&partial);
             })
@@ -135,5 +167,42 @@ mod tests {
         // The copy isn't something to download.
         assert_eq!(memory::take_written(), [one]);
         assert!(memory::take_written().is_empty());
+    }
+
+    #[cfg(not(target_family = "wasm"))]
+    #[test]
+    fn atomic_write_preserves_existing_partial_and_cleans_up() {
+        struct TempDir(std::path::PathBuf);
+        impl Drop for TempDir {
+            fn drop(&mut self) {
+                let _ = std::fs::remove_dir_all(&self.0);
+            }
+        }
+
+        let dir = TempDir(
+            std::env::temp_dir().join(format!("nightingale_files_test_{}", std::process::id())),
+        );
+        let _ = std::fs::remove_dir_all(&dir.0);
+        std::fs::create_dir_all(&dir.0).unwrap();
+
+        let target = dir.0.join("score.ngl");
+        let unrelated_partial = dir.0.join("score.ngl.partial");
+        std::fs::write(&unrelated_partial, b"keep-me").unwrap();
+
+        super::system::write(&target, b"new-score").unwrap();
+
+        assert_eq!(std::fs::read(&target).unwrap(), b"new-score");
+        assert_eq!(std::fs::read(&unrelated_partial).unwrap(), b"keep-me");
+
+        // Writing over an existing directory fails on rename and must leave no temp file behind.
+        let blocked = dir.0.join("dir_target");
+        std::fs::create_dir_all(&blocked).unwrap();
+        assert!(super::system::write(&blocked, b"data").is_err());
+        let leftovers: Vec<_> = std::fs::read_dir(&dir.0)
+            .unwrap()
+            .filter_map(Result::ok)
+            .filter(|e| e.file_name().to_string_lossy().contains("dir_target."))
+            .collect();
+        assert!(leftovers.is_empty(), "leftover temp files: {leftovers:?}");
     }
 }

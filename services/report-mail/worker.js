@@ -83,12 +83,7 @@ function written(mail) {
       .replace(/<(style|script|head)\b[\s\S]*?<\/\1>/gi, '')
       .replace(/<br\b[^>]*>|<\/(p|div|li|h\d)>/gi, '\n')
       .replace(/<[^>]*>/g, '')
-      .replace(/&nbsp;/g, ' ')
-      .replace(/&lt;/g, '<')
-      .replace(/&gt;/g, '>')
-      .replace(/&quot;/g, '"')
-      .replace(/&#39;/g, "'")
-      .replace(/&amp;/g, '&');
+      .replace(/&#x([0-9a-f]+);|&#(\d+);|&(nbsp|lt|gt|quot|amp);/gi, decodeEntity);
   }
   text = text.replace(/\r\n?/g, '\n');
   // A line with only two dashes begins a signature. Those of phones have no such line.
@@ -97,6 +92,23 @@ function written(mail) {
   // Mail programs break long lines.
   const notice = new RegExp(NOTICE.replace(/[.]/g, '\\.').replace(/ /g, '\\s+'));
   return clean(text.replace(notice, '')).trim();
+}
+
+const NAMED_ENTITIES = {
+  nbsp: ' ',
+  lt: '<',
+  gt: '>',
+  quot: '"',
+  amp: '&',
+};
+
+function decodeEntity(match, hex, dec, name) {
+  if (hex !== undefined || dec !== undefined) {
+    const code = hex !== undefined ? Number.parseInt(hex, 16) : Number.parseInt(dec, 10);
+    if (code === 0 || code > 0x10ffff || (code >= 0xd800 && code <= 0xdfff)) return '';
+    return String.fromCodePoint(code);
+  }
+  return NAMED_ENTITIES[name.toLowerCase()] ?? match;
 }
 
 /** Without addresses, which people write in their signatures */
@@ -124,10 +136,26 @@ function markdown(text) {
 /** How many issues there are of the last 24 hours that came like this */
 async function today(env, ask) {
   const since = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
-  const query = new URLSearchParams({ labels: LABEL, state: 'all', since, per_page: '100' });
-  // These have changed since then; not all are as new.
-  const all = await github(env, ask, `issues?${query}`);
-  return all.filter((i) => i.created_at >= since).length;
+  const most = Number(env.MOST_A_DAY);
+  const perPage = 100;
+  let count = 0;
+  // Sorted newest-created first so we can stop as soon as we pass `since`.
+  for (let page = 1; page <= 5; page++) {
+    const query = new URLSearchParams({
+      labels: LABEL,
+      state: 'all',
+      sort: 'created',
+      direction: 'desc',
+      since,
+      per_page: String(perPage),
+      page: String(page),
+    });
+    const batch = await github(env, ask, `issues?${query}`);
+    const recent = batch.filter((i) => i.created_at >= since).length;
+    count += recent;
+    if (count >= most || recent < batch.length || batch.length < perPage) break;
+  }
+  return count;
 }
 
 async function github(env, ask, what, body) {

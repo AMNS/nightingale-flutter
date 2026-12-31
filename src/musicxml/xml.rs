@@ -137,6 +137,9 @@ impl El {
     }
 }
 
+/// Maximum element nesting depth, preventing stack overflow on recursive `Drop` or `write`.
+const MAX_DEPTH: usize = 256;
+
 /// Read a tree. Comments and whitespace between elements are left out.
 pub(super) fn parse(xml: &str) -> Result<El, String> {
     let mut reader = quick_xml::Reader::from_str(xml);
@@ -163,7 +166,12 @@ pub(super) fn parse(xml: &str) -> Result<El, String> {
     loop {
         let top = open.len() - 1;
         match reader.read_event().map_err(|e| e.to_string())? {
-            Event::Start(e) => open.push(start(&e)),
+            Event::Start(e) => {
+                if open.len() > MAX_DEPTH {
+                    return Err(format!("XML nesting exceeds maximum depth ({MAX_DEPTH})."));
+                }
+                open.push(start(&e));
+            }
             Event::Empty(e) => open[top].inside.push(start(&e)),
             Event::End(_) => {
                 if let Some(done) = open.pop_if(|_| top > 0) {
@@ -228,5 +236,13 @@ mod tests {
             out,
             "<a b=\"&quot;1&quot;\">\n  <c/>\n  <d>x &lt; y &amp; z\n2</d>\n</a>\n"
         );
+    }
+
+    #[test]
+    fn rejects_excessive_nesting_depth() {
+        let depth = MAX_DEPTH + 1;
+        let xml = format!("{}{}", "<a>".repeat(depth), "</a>".repeat(depth));
+        let err = parse(&xml).unwrap_err();
+        assert!(err.contains("maximum depth"), "unexpected error: {err}");
     }
 }
