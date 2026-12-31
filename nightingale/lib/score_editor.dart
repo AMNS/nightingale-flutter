@@ -439,6 +439,9 @@ class ScoreEditorState extends State<ScoreEditor>
       Command.exportMusicXml: MenuCommand(
         () => _export(Command.exportMusicXml, 'musicxml'),
       ),
+      Command.exportGuitarPro: MenuCommand(
+        () => _export(Command.exportGuitarPro, 'gp'),
+      ),
       Command.midiMap: MenuCommand(_midiMap),
       Command.print: MenuCommand(_print),
       // There are PDFs now for what PostScript files were for.

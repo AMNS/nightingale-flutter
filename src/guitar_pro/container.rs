@@ -12,13 +12,32 @@ pub(super) fn is_ours(bytes: &[u8]) -> bool {
     is_gpx || file::from_zip(bytes, |name| name.ends_with("score.gpif")).is_some()
 }
 
-pub(super) fn read(bytes: &[u8]) -> Result<Vec<u8>, String> {
-    let found = match bytes.get(..4) {
-        Some(b"BCFS") => files(&bytes[4..]),
-        Some(b"BCFZ") => files(unpack(&bytes[4..]).get(4..).unwrap_or_default()),
-        _ => file::from_zip(bytes, |name| name.ends_with("score.gpif")),
+/// The score, and for each track whether it is shown as notation (1) and tablature (2)
+pub(super) fn read(bytes: &[u8]) -> Result<(Vec<u8>, Vec<u8>), String> {
+    let unpacked;
+    let system = match bytes.get(..4) {
+        Some(b"BCFS") => Some(&bytes[4..]),
+        Some(b"BCFZ") => {
+            unpacked = unpack(&bytes[4..]);
+            Some(unpacked.get(4..).unwrap_or_default())
+        }
+        _ => None,
     };
-    found.ok_or_else(|| "There is no score in it, or it is damaged.".into())
+    let find = |name: &str| match system {
+        Some(data) => find(data, name),
+        None => file::from_zip(bytes, |n| n.ends_with(name)),
+    };
+    let score = find("score.gpif").ok_or("There is no score in it, or it is damaged.")?;
+    let views = find("PartConfiguration").and_then(|v| shown(&v));
+    Ok((score, views.unwrap_or_default()))
+}
+
+/// Of the first view, which has all tracks: how many there are, and a byte for each. Numbers have their
+/// highest byte first here.
+fn shown(views: &[u8]) -> Option<Vec<u8>> {
+    let count = views.get(5..9)?;
+    let count = u32::from_be_bytes([count[0], count[1], count[2], count[3]]) as usize;
+    Some(views.get(9..count.checked_add(9)?)?.to_vec())
 }
 
 fn number(data: &[u8], at: usize) -> Option<usize> {
@@ -76,16 +95,16 @@ fn unpack(data: &[u8]) -> Vec<u8> {
     new
 }
 
-/// Find the score. The first sector is empty. One that begins with 2 tells of a file: its name, its
+/// Find a file. The first sector is empty. One that begins with 2 tells of a file: its name, its
 /// size, and which sectors it is in.
-fn files(data: &[u8]) -> Option<Vec<u8>> {
+fn find(data: &[u8], wanted: &str) -> Option<Vec<u8>> {
     for at in (SECTOR..data.len()).step_by(SECTOR) {
         if number(data, at) != Some(2) {
             continue;
         }
         let name = data.get(at + 4..at + 131)?;
         let name = name.split(|b| *b == 0).next()?;
-        if name != b"score.gpif" {
+        if name != wanted.as_bytes() {
             continue;
         }
         let size = number(data, at + 0x8c)?;

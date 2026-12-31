@@ -76,7 +76,8 @@ impl<'a> Part<'a> {
     fn new(song: &'a Song, track: &'a Track, index: usize) -> Self {
         let lines = track.staves.iter().flat_map(|staff| {
             let line = |is_tab| Line { staff, is_tab };
-            let has_tab = !track.is_drums && !staff.strings.is_empty();
+            let has_strings = !track.is_drums && !staff.strings.is_empty();
+            let has_tab = has_strings && !track.hides_tab;
             [Some(line(false)), has_tab.then(|| line(true))]
         });
         let beats = track.staves.iter().flat_map(|s| &s.bars);
@@ -105,7 +106,10 @@ impl<'a> Part<'a> {
     fn measure(&mut self, i: usize) -> El {
         let song = self.song;
         let bar = &song.bars[i];
-        let mut new = el("measure").attr("number", i + 1);
+        let mut new = el("measure").attr("number", i + !song.has_pickup as usize);
+        if i == 0 && song.has_pickup {
+            new = new.attr("implicit", "yes");
+        }
         new = new.with(self.attributes(i));
         let ending = endings(&song.bars, i);
         let mut left = el("barline").attr("location", "left");
@@ -122,7 +126,7 @@ impl<'a> Part<'a> {
         if self.index == 0 {
             new = new.with(self.marks(i));
         }
-        let length = 4.0 * bar.time.0 as f64 / bar.time.1 as f64;
+        let length = self.song.length(i);
         let mut now = 0;
         // Voices have numbers of their own in all staves, but tablature has those of its notation.
         let mut first_voice = 1;
@@ -275,7 +279,7 @@ impl<'a> Part<'a> {
     fn marks(&self, i: usize) -> Vec<El> {
         let bars = &self.song.bars;
         let bar = &bars[i];
-        let length = 4.0 * bar.time.0 as f64 / bar.time.1 as f64;
+        let length = self.song.length(i);
         let above = |inside: El| {
             let kind = el("direction-type").with([inside]);
             el("direction").attr("placement", "above").with([kind])
@@ -694,7 +698,8 @@ impl<'a> Part<'a> {
             new.push(el("fermata").attr("type", "upright"));
         }
         if let Some(stroke) = beat.stroke.filter(|_| beat.notes.len() > 1) {
-            let way = if stroke.goes_up { "up" } else { "down" };
+            // The hand goes down to play from the lowest note up.
+            let way = if stroke.goes_up { "down" } else { "up" };
             new.push(el("arpeggiate").attr("direction", way));
         }
         new
@@ -730,7 +735,7 @@ fn go(now: &mut i64, to: i64) -> Option<El> {
     (by != 0).then(|| el(name).with([text("duration", by.abs())]))
 }
 
-fn key_of(staff: &Staff, note: &Note) -> u8 {
+pub(super) fn key_of(staff: &Staff, note: &Note) -> u8 {
     let string = (note.string as usize).checked_sub(1);
     let open = string.and_then(|s| staff.strings.get(s)).copied();
     match (note.key, open) {
@@ -753,17 +758,18 @@ fn next_on_string(staff: &Staff, place: Place, beat: usize, string: u8) -> Optio
     next.notes.iter().find(|n| n.string == string)
 }
 
+const STEPS: [(char, i16); 7] = [
+    ('C', 0),
+    ('D', 2),
+    ('E', 4),
+    ('F', 5),
+    ('G', 7),
+    ('A', 9),
+    ('B', 11),
+];
+
 /// The step, how much it is altered, and the octave of a MIDI number, as it would be written in a key
-fn spell(key: u8, sharps: i8, wanted: Option<(char, i8)>) -> (char, i8, i16) {
-    const STEPS: [(char, i16); 7] = [
-        ('C', 0),
-        ('D', 2),
-        ('E', 4),
-        ('F', 5),
-        ('G', 7),
-        ('A', 9),
-        ('B', 11),
-    ];
+pub(super) fn spell(key: u8, sharps: i8, wanted: Option<(char, i8)>) -> (char, i8, i16) {
     let class = key as i16 % 12;
     let fits = |(step, alter): (char, i8)| {
         let of_step = STEPS.iter().find(|s| s.0 == step).map_or(0, |s| s.1);
@@ -831,6 +837,16 @@ fn tuplets(beats: &[Beat]) -> Vec<Tuplet> {
         }
     }
     end(&mut new, &mut open, last);
+    // A single one that is left goes with those before it, such as a dotted eighth after three
+    // sixteenths.
+    let all: Vec<usize> = (0..beats.len()).filter(|i| !beats[*i].is_grace).collect();
+    for two in all.windows(2) {
+        let (before, i) = (two[0], two[1]);
+        let is_single = new[i].starts && new[i].ends;
+        if is_single && new[before].ends && beats[before].tuplet == beats[i].tuplet {
+            (new[before].ends, new[i].starts) = (false, false);
+        }
+    }
     new
 }
 
@@ -1006,30 +1022,67 @@ fn frame(chord: &Chord, strings: usize) -> Option<El> {
     Some(new)
 }
 
-/// Where a drum of General MIDI is written: the step and octave as with a treble clef, and what its
+/// Where drums of General MIDI are written: the step and octave as with a treble clef, and what the
 /// head looks like
+const DRUMS: [(u8, char, i8, &str); 28] = [
+    (36, 'F', 4, "normal"),
+    (35, 'E', 4, "normal"),
+    (38, 'C', 5, "normal"),
+    (40, 'C', 5, "normal"),
+    (91, 'C', 5, "normal"),
+    (37, 'C', 5, "x"),
+    (41, 'G', 4, "normal"),
+    (43, 'A', 4, "normal"),
+    (45, 'B', 4, "normal"),
+    (47, 'D', 5, "normal"),
+    (48, 'D', 5, "normal"),
+    (50, 'E', 5, "normal"),
+    (44, 'D', 4, "x"),
+    (42, 'G', 5, "x"),
+    (46, 'G', 5, "x"),
+    (92, 'G', 5, "x"),
+    (49, 'A', 5, "x"),
+    (52, 'A', 5, "x"),
+    (55, 'A', 5, "x"),
+    (57, 'A', 5, "x"),
+    (51, 'F', 5, "x"),
+    (59, 'F', 5, "x"),
+    (93, 'F', 5, "x"),
+    (53, 'F', 5, "diamond"),
+    (54, 'E', 5, "x"),
+    (56, 'E', 5, "diamond"),
+    (39, 'B', 4, "x"),
+    (75, 'B', 4, "diamond"),
+];
+
 fn drum(key: u8) -> (char, i8, Option<&'static str>) {
-    let x = Some("x");
-    match key {
-        35 => ('E', 4, None),
-        36 => ('F', 4, None),
-        37 => ('C', 5, x),
-        38 | 40 | 91 => ('C', 5, None),
-        41 => ('G', 4, None),
-        43 => ('A', 4, None),
-        45 => ('B', 4, None),
-        47 => ('D', 5, None),
-        48 => ('D', 5, None),
-        50 => ('E', 5, None),
-        44 => ('D', 4, x),
-        42 | 46 | 92 => ('G', 5, x),
-        49 | 52 | 55 | 57 => ('A', 5, x),
-        51 | 59 | 93 => ('F', 5, x),
-        53 => ('F', 5, Some("diamond")),
-        54 => ('E', 5, x),
-        56 => ('E', 5, Some("diamond")),
-        _ => ('B', 4, None),
-    }
+    let known = DRUMS.iter().find(|d| d.0 == key);
+    let (_, step, octave, head) = known.unwrap_or(&(0, 'B', 4, "normal"));
+    (*step, *octave, (*head != "normal").then_some(head))
+}
+
+/// On which line a drum is, from the highest and in half spaces, and what its head looks like
+pub(super) fn drum_place(key: u8) -> (i32, &'static str) {
+    let (step, octave, head) = drum(key);
+    let above = "CDEFGAB".find(step).unwrap_or(0) as i32 + 7 * (octave as i32 - 5);
+    (3 - above, head.unwrap_or("normal"))
+}
+
+/// The drum that is written at a place, or the nearest one there is
+pub(super) fn drum_at(step: char, octave: i8, head: &str) -> u8 {
+    let place =
+        |step: char, octave: i8| "CDEFGAB".find(step).unwrap_or(0) as i32 + 7 * octave as i32;
+    let far = |d: &(u8, char, i8, &str)| {
+        let far = (place(d.1, d.2) - place(step, octave)).abs();
+        2 * far + (d.3 != head) as i32 * 3
+    };
+    DRUMS.iter().min_by_key(|d| far(d)).map_or(38, |d| d.0)
+}
+
+/// The MIDI number of a note with a name
+pub(super) fn spell_key(step: char, alter: i8, octave: i16) -> u8 {
+    let of_step = STEPS.iter().find(|s| s.0 == step).map_or(0, |s| s.1);
+    (of_step + alter as i16 + 12 * (octave + 1)).clamp(0, 127) as u8
 }
 
 #[cfg(test)]
@@ -1073,12 +1126,15 @@ mod tests {
         };
         let three = (3, 2);
         assert_eq!(ends(&vec![beat(3, three); 6]), [2, 5]);
-        // A quarter and an eighth, a dotted one with others, and six in the time of four
-        assert_eq!(
-            ends(&[beat(2, three), beat(3, three), beat(2, three)]),
-            [1, 2]
-        );
+        // A quarter and an eighth with one more that nothing follows, and six in the time of four
+        assert_eq!(ends(&[beat(2, three), beat(3, three), beat(2, three)]), [2]);
         assert_eq!(ends(&vec![beat(4, (6, 4)); 6]), [5]);
+        let mut left = vec![beat(4, three); 3];
+        left.push(Beat {
+            dots: 1,
+            ..beat(3, three)
+        });
+        assert_eq!(ends(&left), [3], "all four, in a quarter note");
         // Another kind, or none, ends it.
         let mixed = [beat(3, three), beat(3, (5, 4)), beat(2, (1, 1))];
         assert_eq!(ends(&mixed), [0, 1]);

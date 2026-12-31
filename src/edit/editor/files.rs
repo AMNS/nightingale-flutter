@@ -129,6 +129,12 @@ impl Editor {
         Ok((new, message.replace("MusicXML", "Guitar Pro")))
     }
 
+    /// The score as a Guitar Pro file, by way of its MusicXML
+    pub fn to_guitar_pro(&self, title: &str) -> Result<Vec<u8>, String> {
+        let song = crate::guitar_pro::from_musicxml(&self.to_musicxml(title))?;
+        Ok(crate::guitar_pro::write(&song))
+    }
+
     /// `AddControlChanges`: the symbol for what a controller does, at the first notes or rests
     /// from that time on, or else the last.
     fn add_control(&mut self, staffn: i8, time: f64, control: Control) -> Result<(), String> {

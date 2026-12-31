@@ -11,6 +11,8 @@ pub struct Song {
     pub words: String,
     pub music: String,
     pub copyright: String,
+    /// Whether the first measure is shorter than the others
+    pub has_pickup: bool,
     pub bars: Vec<Bar>,
     pub tracks: Vec<Track>,
 }
@@ -90,6 +92,8 @@ pub struct Track {
     /// The MIDI numbers of its drums, if notes say which of these they are
     pub drums: Vec<u8>,
     pub staves: Vec<Staff>,
+    /// Whether it is only shown as notation, though it has strings
+    pub hides_tab: bool,
 }
 
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -302,6 +306,26 @@ pub enum Ornament {
 }
 
 impl Song {
+    /// How long a measure is, in quarter notes
+    pub(super) fn length(&self, i: usize) -> f64 {
+        let (num, denom) = self.bars[i].time;
+        let full = 4.0 * num as f64 / denom as f64;
+        if i > 0 || !self.has_pickup {
+            return full;
+        }
+        let bars = self.tracks.iter().flat_map(|t| &t.staves);
+        let voices = bars.filter_map(|s| s.bars.first()).flat_map(|b| &b.voices);
+        // Rests alone are there to fill it.
+        let voices = voices.filter(|v| v.iter().any(|b| !b.notes.is_empty()));
+        let lengths = voices.map(|v| v.iter().map(Beat::length).sum::<f64>());
+        let longest = lengths.fold(0.0, f64::max);
+        if longest > 0.0 {
+            longest.min(full)
+        } else {
+            full
+        }
+    }
+
     /// Find what notes are tied from, and give them its fret. Files say little more than that they
     /// are tied. One that doesn't come right before isn't one that a score can be tied to.
     pub(super) fn join_ties(&mut self) {
