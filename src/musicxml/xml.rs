@@ -5,14 +5,14 @@ use std::borrow::Cow;
 
 /// An element with its attributes, and either text or other elements in it.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(super) struct El {
+pub(crate) struct El {
     name: Cow<'static, str>,
     attrs: Vec<(Cow<'static, str>, String)>,
     text: String,
     inside: Vec<El>,
 }
 
-pub(super) fn el(name: &'static str) -> El {
+pub(crate) fn el(name: &'static str) -> El {
     El {
         name: name.into(),
         attrs: Vec::new(),
@@ -22,29 +22,29 @@ pub(super) fn el(name: &'static str) -> El {
 }
 
 /// An element with only text in it
-pub(super) fn text(name: &'static str, value: impl ToString) -> El {
+pub(crate) fn text(name: &'static str, value: impl ToString) -> El {
     let mut new = el(name);
     new.text = value.to_string();
     new
 }
 
 impl El {
-    pub(super) fn attr(mut self, name: &'static str, value: impl ToString) -> Self {
+    pub(crate) fn attr(mut self, name: &'static str, value: impl ToString) -> Self {
         self.attrs.push((name.into(), value.to_string()));
         self
     }
 
-    pub(super) fn with(mut self, inside: impl IntoIterator<Item = El>) -> Self {
+    pub(crate) fn with(mut self, inside: impl IntoIterator<Item = El>) -> Self {
         self.inside.extend(inside);
         self
     }
 
-    pub(super) fn push(&mut self, inside: El) {
+    pub(crate) fn push(&mut self, inside: El) {
         self.inside.push(inside);
     }
 
     /// Another with its name and attributes, and nothing in it
-    pub(super) fn like(&self) -> El {
+    pub(crate) fn like(&self) -> El {
         El {
             text: String::new(),
             inside: Vec::new(),
@@ -52,56 +52,56 @@ impl El {
         }
     }
 
-    pub(super) fn is_empty(&self) -> bool {
+    pub(crate) fn is_empty(&self) -> bool {
         self.inside.is_empty() && self.text.is_empty()
     }
 
-    pub(super) fn is(&self, name: &str) -> bool {
+    pub(crate) fn is(&self, name: &str) -> bool {
         self.name == name
     }
 
-    pub(super) fn get(&self, attr: &str) -> Option<&str> {
+    pub(crate) fn get(&self, attr: &str) -> Option<&str> {
         let found = self.attrs.iter().find(|(name, _)| *name == attr);
         found.map(|(_, value)| &**value)
     }
 
     /// Those of this name directly in it
-    pub(super) fn all<'a>(&'a self, name: &'a str) -> impl Iterator<Item = &'a El> {
+    pub(crate) fn all<'a>(&'a self, name: &'a str) -> impl Iterator<Item = &'a El> {
         self.inside.iter().filter(move |e| e.name == name)
     }
 
     /// The first of this name directly in it
-    pub(super) fn first(&self, name: &str) -> Option<&El> {
+    pub(crate) fn first(&self, name: &str) -> Option<&El> {
         self.inside.iter().find(|e| e.name == name)
     }
 
-    pub(super) fn has(&self, name: &str) -> bool {
+    pub(crate) fn has(&self, name: &str) -> bool {
         self.first(name).is_some()
     }
 
-    pub(super) fn name(&self) -> &str {
+    pub(crate) fn name(&self) -> &str {
         &self.name
     }
 
-    pub(super) fn text(&self) -> &str {
+    pub(crate) fn text(&self) -> &str {
         &self.text
     }
 
     /// The text of the first of this name directly in it
-    pub(super) fn text_of(&self, name: &str) -> Option<&str> {
+    pub(crate) fn text_of(&self, name: &str) -> Option<&str> {
         self.inside
             .iter()
             .find(|e| e.name == name)
             .map(|e| &*e.text)
     }
 
-    pub(super) fn inside(&self) -> &[El] {
+    pub(crate) fn inside(&self) -> &[El] {
         &self.inside
     }
 
     /// Those of this name anywhere in it
     #[cfg(test)]
-    pub(super) fn find<'a>(&'a self, name: &str, found: &mut Vec<&'a El>) {
+    pub(crate) fn find<'a>(&'a self, name: &str, found: &mut Vec<&'a El>) {
         for e in &self.inside {
             if e.name == name {
                 found.push(e);
@@ -111,7 +111,7 @@ impl El {
     }
 
     /// Write it, `depth` levels deep.
-    pub(super) fn write(&self, out: &mut String, depth: usize) {
+    pub(crate) fn write(&self, out: &mut String, depth: usize) {
         let indent = "  ".repeat(depth);
         out.push_str(&indent);
         out.push('<');
@@ -141,7 +141,7 @@ impl El {
 const MAX_DEPTH: usize = 256;
 
 /// Read a tree. Comments and whitespace between elements are left out.
-pub(super) fn parse(xml: &str) -> Result<El, String> {
+pub(crate) fn parse(xml: &str) -> Result<El, String> {
     let mut reader = quick_xml::Reader::from_str(xml);
     // Files by hand can have a wrong end here and there.
     reader.config_mut().check_end_names = false;

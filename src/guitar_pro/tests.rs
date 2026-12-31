@@ -1,0 +1,228 @@
+use super::song::*;
+use super::{is_guitar_pro, read, to_musicxml};
+use crate::edit::editor::Editor;
+
+/// The same riff in each of the older versions, written with PyGuitarPro
+const RIFFS: [&[u8]; 3] = [
+    include_bytes!("../../tests/guitar_pro/riff.gp3"),
+    include_bytes!("../../tests/guitar_pro/riff.gp4"),
+    include_bytes!("../../tests/guitar_pro/riff.gp5"),
+];
+
+/// The first voice: value, dots, and each note's string, fret, and what is special about it
+fn described(song: &Song) -> Vec<String> {
+    let bars = song.tracks[0].staves[0].bars.iter();
+    let beats = bars.flat_map(|b| b.voices.first()).flatten();
+    let note = |n: &Note| {
+        let mut new = format!("{}:{}", n.string, n.fret);
+        let marks = [
+            (n.is_tied, " tied"),
+            (n.is_dead, " dead"),
+            (n.is_ghost, " ghost"),
+            (n.let_ring, " ring"),
+            (n.hammer, " hammer"),
+            (n.harmonic.is_some(), " harmonic"),
+            (n.bend.iter().any(|p| p.1 == 4.0), " full"),
+        ];
+        marks.iter().filter(|m| m.0).for_each(|m| new += m.1);
+        new
+    };
+    beats
+        .map(|b| {
+            let notes: Vec<String> = b.notes.iter().map(note).collect();
+            let dots = ".".repeat(b.dots as usize);
+            let hit = b.hit.map_or(String::new(), |h| format!(" {h:?}"));
+            format!("{}{dots} {:?} {}{hit}", b.value, b.tuplet, notes.join(", "))
+        })
+        .collect()
+}
+
+#[test]
+fn versions_3_to_5() {
+    for riff in RIFFS {
+        assert!(is_guitar_pro(riff));
+        let song = read(riff).unwrap();
+        assert_eq!((&*song.title, &*song.artist), ("Test Riff", "Nightingale"));
+        assert_eq!(song.bars[0].tempos[0].tempo, 96.0);
+        assert!(song.bars[0].repeat_starts);
+        assert_eq!(song.bars[1].repeat_ends, Some(2));
+        assert_eq!((song.bars[1].time, song.bars[2].time), ((4, 4), (3, 4)));
+        let track = &song.tracks[0];
+        assert_eq!((track.program, track.is_drums), (29, false));
+        assert_eq!(track.staves[0].strings, [64, 59, 55, 50, 45, 40]);
+        assert_eq!(
+            described(&song),
+            [
+                "3 (1, 1) 5:2, 6:0",
+                "3 (1, 1) 6:3 hammer",
+                "3 (1, 1) 6:5",
+                "3 (1, 1) ",
+                "3 (3, 2) 3:5",
+                "3 (3, 2) 3:7",
+                "3 (3, 2) 3:8",
+                "2 (1, 1) 2:8 full",
+                "2. (1, 1) 4:2 ring",
+                "3 (1, 1) 4:2 ghost",
+                "2 (1, 1) 4:0 dead",
+                "2 (1, 1) 1:12 harmonic Tap",
+                "1 (1, 1) 5:3",
+                "2 (1, 1) 5:3 tied",
+            ]
+        );
+        // Cut off anywhere it is an error, and no more than that.
+        for end in (0..riff.len() - 1).step_by(7) {
+            let _ = read(&riff[..end]);
+        }
+    }
+}
+
+/// It opens as notation with tablature that follows it.
+#[test]
+fn a_file_becomes_a_score() {
+    for riff in RIFFS {
+        let (e, message) = Editor::open_guitar_pro(riff).unwrap();
+        assert_eq!(message, "");
+        let score = e.score();
+        assert_eq!(score.num_staves(), 2);
+        assert_eq!(crate::follow::followers(score), [(1, 2)]);
+        let first = score.walk().next().unwrap().index;
+        let played = crate::midi::performance::perform(score, first, None, None);
+        let keys: Vec<u8> = played.notes.iter().map(|n| n.key).collect();
+        // The harmonic at the 12th fret sounds as it is stopped there, and a tie isn't played.
+        let expected = [40, 47, 43, 45, 60, 62, 63, 67, 52, 52, 50, 76, 48];
+        let mut keys = keys;
+        keys[..2].sort_unstable();
+        assert_eq!(keys, expected);
+    }
+}
+
+/// A file as version 7 has it, with what its lists have in them
+fn gpif(beats: &str, notes: &str) -> String {
+    format!(
+        r#"<?xml version="1.0" encoding="utf-8"?><GPIF><GPVersion>7</GPVersion>
+<Score><Title><![CDATA[Seven]]></Title><WordsAndMusic><![CDATA[Us]]></WordsAndMusic></Score>
+<MasterTrack><Tracks>0</Tracks><Automations><Automation><Type>Tempo</Type><Bar>0</Bar>
+<Position>0</Position><Visible>true</Visible><Value>100 2</Value></Automation></Automations></MasterTrack>
+<Tracks><Track id="0"><Name><![CDATA[Bass]]></Name>
+<Sounds><Sound><Name>Picked</Name><Path>A</Path><Role>User</Role><MIDI><Program>34</Program></MIDI></Sound>
+<Sound><Name>Fingered</Name><Path>B</Path><Role>User</Role><MIDI><Program>33</Program></MIDI></Sound></Sounds>
+<Transpose><Chromatic>0</Chromatic><Octave>-1</Octave></Transpose>
+<Automations><Automation><Type>Sound</Type><Bar>0</Bar><Value><![CDATA[B;Fingered;User]]></Value>
+</Automation></Automations>
+<Staves><Staff><Properties><Property name="CapoFret"><Fret>2</Fret></Property>
+<Property name="Tuning"><Pitches>28 33 38 43</Pitches></Property></Properties></Staff></Staves></Track></Tracks>
+<MasterBars><MasterBar><Key><AccidentalCount>-1</AccidentalCount><Mode>Minor</Mode></Key><Time>4/4</Time>
+<Bars>0</Bars><Section><Letter>A</Letter><Text>Verse</Text></Section></MasterBar></MasterBars>
+<Bars><Bar id="0"><Clef>F4</Clef><Voices>0 -1 -1 -1</Voices></Bar></Bars>
+<Voices><Voice id="0"><Beats>0 1</Beats></Voice></Voices>
+<Beats>{beats}</Beats><Notes>{notes}</Notes>
+<Rhythms><Rhythm id="0"><NoteValue>Half</NoteValue></Rhythm></Rhythms></GPIF>"#
+    )
+}
+
+/// A ZIP archive with one file that isn't compressed
+fn zip(name: &str, data: &[u8]) -> Vec<u8> {
+    let size = (data.len() as u32).to_le_bytes();
+    let name_len = (name.len() as u16).to_le_bytes();
+    let mut new = b"PK\x03\x04".to_vec();
+    new.extend([0; 14]);
+    new.extend([size, size].concat());
+    new.extend([name_len, [0; 2]].concat());
+    new.extend([name.as_bytes(), data].concat());
+    let directory = new.len() as u32;
+    new.extend(b"PK\x01\x02");
+    new.extend([0; 16]);
+    new.extend([size, size].concat());
+    new.extend(name_len);
+    new.extend([0; 16]);
+    new.extend(name.as_bytes());
+    new.extend(b"PK\x05\x06");
+    new.extend([0, 0, 0, 0, 1, 0, 1, 0]);
+    new.extend([0; 4]);
+    new.extend(directory.to_le_bytes());
+    new.extend([0, 0]);
+    new
+}
+
+const BEATS: &str = r#"<Beat id="0"><Dynamic>MF</Dynamic><Rhythm ref="0"/><Notes>0 1</Notes>
+<Whammy originValue="0" middleValue="-50" middleOffset1="50" middleOffset2="50" destinationValue="0"/></Beat>
+<Beat id="1"><Rhythm ref="0"/><Notes>2</Notes></Beat>"#;
+const NOTES: &str = r#"<Note id="0"><Properties><Property name="String"><String>0</String></Property>
+<Property name="Fret"><Fret>3</Fret></Property><Property name="PalmMuted"><Enable/></Property></Properties></Note>
+<Note id="1"><Properties><Property name="String"><String>1</String></Property>
+<Property name="Fret"><Fret>5</Fret></Property><Property name="Slide"><Flags>1</Flags></Property></Properties></Note>
+<Note id="2"><Accent>8</Accent><Properties><Property name="String"><String>1</String></Property>
+<Property name="Fret"><Fret>7</Fret></Property></Properties></Note>"#;
+
+#[test]
+fn version_7() {
+    let file = zip("Content/score.gpif", gpif(BEATS, NOTES).as_bytes());
+    assert!(is_guitar_pro(&file));
+    assert!(!is_guitar_pro(&zip("score.xml", b"<score-partwise/>")));
+    let song = read(&file).unwrap();
+    assert_eq!((&*song.title, &*song.music), ("Seven", "Us"));
+    assert_eq!(song.bars[0].section, "A Verse");
+    assert_eq!((song.bars[0].key, song.bars[0].is_minor), (-1, true));
+    let track = &song.tracks[0];
+    assert_eq!(track.program, 33, "the sound that it begins with");
+    let staff = &track.staves[0];
+    assert_eq!((&staff.strings[..], staff.capo), (&[43, 38, 33, 28][..], 2));
+    assert_eq!(staff.bars[0].clef, Clef::Bass);
+    let beats = &staff.bars[0].voices[0];
+    assert_eq!(
+        beats[0].bar,
+        [(0.0, 0.0), (50.0, -2.0), (50.0, -2.0), (100.0, 0.0)]
+    );
+    let [low, high] = &beats[0].notes[..] else {
+        panic!("two notes")
+    };
+    assert_eq!((low.string, low.fret, low.palm_mute), (4, 3, true));
+    assert!(high.slide.to_next && beats[1].notes[0].accent);
+
+    let xml = to_musicxml(&song);
+    // F in the 3rd fret above a capo at the 2nd: 28 + 2 + 3
+    assert!(xml.contains("<step>A</step>") && xml.contains("<capo>2</capo>"));
+    let (e, message) = Editor::open_guitar_pro(&file).unwrap();
+    assert_eq!((message.as_str(), e.score().num_staves()), ("", 2));
+}
+
+/// Version 6 keeps the same in a file system of its own.
+#[test]
+fn version_6() {
+    let score = gpif(BEATS, NOTES);
+    let sector = 0x1000;
+    let sectors = score.len().div_ceil(sector);
+    let mut data = vec![0xff; sector];
+    let mut entry = vec![0; sector];
+    entry[..4].copy_from_slice(&2u32.to_le_bytes());
+    entry[4..14].copy_from_slice(b"score.gpif");
+    entry[0x8c..0x90].copy_from_slice(&(score.len() as u32).to_le_bytes());
+    for i in 0..sectors {
+        let at = 0x94 + 4 * i;
+        entry[at..at + 4].copy_from_slice(&(i as u32 + 2).to_le_bytes());
+    }
+    data.extend(entry);
+    data.extend(score.as_bytes());
+    data.resize(sector * (sectors + 2), 0);
+    let file = [b"BCFS", &data[..]].concat();
+    assert_eq!(
+        read(&file).unwrap(),
+        super::gpif::read(score.as_bytes()).unwrap()
+    );
+    // Compressed, with nothing in it that was there before
+    let mut bits = String::new();
+    for bytes in [&b"BCFS"[..], &data].concat().chunks(3) {
+        bits.push('0');
+        bits += ["00", "10", "01", "11"][bytes.len()];
+        bytes.iter().for_each(|b| bits += &format!("{b:08b}"));
+    }
+    bits += &"0".repeat(8 - bits.len() % 8);
+    let mut packed = b"BCFZ".to_vec();
+    packed.extend((data.len() as u32 + 4).to_le_bytes());
+    let byte = |b: &[u8]| b.iter().fold(0, |n, bit| n << 1 | (bit - b'0'));
+    packed.extend(bits.as_bytes().chunks(8).map(byte));
+    assert_eq!(read(&packed).unwrap(), read(&file).unwrap());
+    for end in (0..packed.len()).step_by(1009) {
+        let _ = read(&packed[..end]);
+    }
+}

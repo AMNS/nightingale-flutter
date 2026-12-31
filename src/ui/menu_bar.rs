@@ -56,7 +56,7 @@ const OPTION: [(i16, usize); 22] = [
 /// Items for files of programs that are long gone, and what is in their places here.
 const INSTEAD: [((i16, usize), &str); 2] = [
     ((2, 13), "Export MusicXML File…"),
-    ((2, 14), "Open MusicXML File…"),
+    ((2, 14), "Open MusicXML or Guitar Pro File…"),
 ];
 
 /// One line of a menu.
@@ -186,7 +186,7 @@ mod tests {
         assert_eq!(item(207).text, "Save");
         assert_eq!(item(212).text, "Export MIDI File…");
         assert_eq!(item(213).text, "Export MusicXML File…");
-        assert_eq!(item(214).text, "Open MusicXML File…");
+        assert_eq!(item(214).text, "Open MusicXML or Guitar Pro File…");
         assert_eq!(item(305).text, "Paste Insert");
         assert_eq!(item(1102).text, "Beam Notes");
         assert_eq!(item(1106).text, "Create Tuplet");

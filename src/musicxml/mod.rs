@@ -5,10 +5,10 @@
 //! as others do, and then adds what Notelists don't have.
 
 pub mod export;
-mod file;
+pub(crate) mod file;
 mod harmony;
 pub(crate) mod import;
-mod xml;
+pub(crate) mod xml;
 
 pub use export::export_musicxml;
 pub use file::is_musicxml;

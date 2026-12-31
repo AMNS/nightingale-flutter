@@ -33,7 +33,7 @@ pub fn is_musicxml(bytes: &[u8]) -> bool {
 }
 
 /// XML is in UTF-8 unless it says something else.
-fn decode(bytes: &[u8]) -> String {
+pub(crate) fn decode(bytes: &[u8]) -> String {
     let wide = |read: fn([u8; 2]) -> u16, bytes: &[u8]| {
         let units = bytes.as_chunks::<2>().0.iter().map(|b| read(*b));
         String::from_utf16_lossy(&units.collect::<Vec<u16>>())
@@ -73,6 +73,15 @@ fn unpack(zip: &[u8]) -> Result<Vec<u8>, String> {
     score
         .contents(zip)
         .ok_or_else(|| "Its archive is damaged.".into())
+}
+
+/// The first file in a ZIP archive whose name is one that is wanted
+pub(crate) fn from_zip(zip: &[u8], is_wanted: impl Fn(&str) -> bool) -> Option<Vec<u8>> {
+    if !zip.starts_with(b"PK") {
+        return None;
+    }
+    let files = entries(zip)?;
+    files.iter().find(|f| is_wanted(&f.name))?.contents(zip)
 }
 
 struct Entry {
