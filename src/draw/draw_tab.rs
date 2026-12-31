@@ -4,6 +4,9 @@
 //! Stems are outside the staff and all as long, so beams are level. Those of half notes are half
 //! as long, and longer notes have none. If the staff has two voices, that of the upper one is above
 //! and that of the lower one below, wherever the tuning says others are.
+//!
+//! A lute has signs instead, as in a manuscript of Weiss: only where the rhythm changes and at the
+//! start of measures, without beams, and with a notehead for a whole note.
 
 use super::draw_nrgr::{draw_multibar_rest, draw_rest};
 use super::draw_ornament::{draw_ornament, At};
@@ -54,7 +57,7 @@ pub(crate) fn music_size(ctx: &ContextState) -> f32 {
 }
 
 /// Whether a beam, slur or the like isn't drawn, since it is on tablature: beams and tuplets if
-/// that has no rhythm or they go to another staff, and octave signs always.
+/// that has no rhythm or they go to another staff, beams of a lute, and octave signs always.
 pub(super) fn is_left_out(obj: &InterpretedObject, ctx: &ContextState) -> bool {
     let has_rhythm = |t: &Tuning| t.rhythm != Rhythm::Hidden;
     match &obj.data {
@@ -64,7 +67,7 @@ pub(super) fn is_left_out(obj: &InterpretedObject, ctx: &ContextState) -> bool {
                 true => (staffn..=staffn + 1).any(|s| ctx.tuning(s).is_some()),
                 false => ctx
                     .tuning(staffn)
-                    .is_some_and(|t| !has_rhythm(t) || o.grace != 0),
+                    .is_some_and(|t| !has_rhythm(t) || t.letters || o.grace != 0),
             }
         }
         ObjData::Tuplet(o) => ctx
@@ -81,6 +84,8 @@ pub(super) struct Stems {
     pub above: bool,
     /// If it shares the staff with another
     shared: bool,
+    /// Whether they are a lute's signs
+    signs: bool,
     /// At the staff
     near: f32,
     pub far: f32,
@@ -116,6 +121,7 @@ impl Stems {
         Some(Self {
             above,
             shared: role != VoiceRole::Single,
+            signs: tuning.letters,
             near,
             far: near + way * STEM_LENGTH * space,
             space,
@@ -156,10 +162,33 @@ pub(super) fn draw_rhythm(
         renderer.set_color(voice_color(score, &ctx.view, note.voice));
         match note.rest {
             true => draw_tab_rest(note, x, staff, &stems, renderer),
+            false if stems.signs && goes_on(score, obj, note) => {}
             false => draw_stem(note, x + 1.125 * stems.space / 2.0, &stems, renderer),
         }
     }
     renderer.set_color(Color::BLACK);
+}
+
+/// Whether a note is as long as the one before it in its voice and measure
+fn goes_on(score: &InterpretedScore, obj: &InterpretedObject, note: &ANote) -> bool {
+    let mut link = obj.header.left;
+    while let Some(o) = score.get(link) {
+        match o.data {
+            ObjData::Measure(_) | ObjData::System(_) => return false,
+            ObjData::Sync(_) => {
+                let notes = score.notes.get(&o.header.first_sub_obj);
+                let is_like =
+                    |n: &&ANote| n.voice == note.voice && n.header.staffn == note.header.staffn;
+                if let Some(n) = notes.into_iter().flatten().find(is_like) {
+                    let length = |n: &ANote| (n.header.sub_type, n.ndots, n.in_tuplet);
+                    return n.header.visible && !n.rest && length(n) == length(note);
+                }
+            }
+            _ => {}
+        }
+        link = o.header.left;
+    }
+    false
 }
 
 fn draw_stem(note: &ANote, x: f32, stems: &Stems, renderer: &mut dyn MusicRenderer) {
@@ -174,12 +203,18 @@ fn draw_stem(note: &ANote, x: f32, stems: &Stems, renderer: &mut dyn MusicRender
     if l_dur >= HALF_L_DUR {
         renderer.note_stem(x, near.min(far), near.max(far), 0.08 * space);
     }
-    if let Some(flag) = flag_glyph(l_dur, above).filter(|_| !note.beamed) {
+    if let Some(flag) = flag_glyph(l_dur, above).filter(|_| !note.beamed || stems.signs) {
         let y = far + crate::music_font::fit(flag).down * space;
         renderer.music_char(x, y, MusicGlyph::smufl(flag), 100.0);
     }
-    // Beside the stem, where there are no flags
-    let y = near + 0.3 * space * if above { -1.0 } else { 1.0 };
+    // Dots are beside the stem, where there are no flags.
+    let (mut x, mut y) = (x, near + 0.3 * space * if above { -1.0 } else { 1.0 });
+    if stems.signs && l_dur < HALF_L_DUR {
+        let glyph = MusicGlyph::smufl(notehead_glyph(HeadShape::NormalVis as u8, l_dur));
+        y = (near + far) / 2.0;
+        renderer.music_char(x - 1.125 * space / 2.0, y, glyph, 100.0);
+        x += space;
+    }
     for i in 0..note.ndots {
         let x = x + (0.5 + 0.6 * i as f32) * space;
         renderer.music_char(x, y, MusicGlyph::smufl(DOT), 100.0);
@@ -275,6 +310,13 @@ pub(super) fn draw_frets(
         } else {
             renderer.text_string(middle - width / 2.0, down, &text, &font);
         }
+        // What is above the staff is above stems too.
+        let stems = Stems::of(score, ctx, note.header.staffn, note.voice);
+        let stems = stems.filter(|s| s.above && !(s.signs && goes_on(score, obj, note)));
+        let top = match stems {
+            Some(stems) => stems.far,
+            None => ddist_to_render(staff.staff_top),
+        };
         let mods = score.modnrs.get(&note.first_mod);
         for m in mods.into_iter().flatten().filter(|m| m.visible) {
             let space = music_size(ctx) / 4.0;
@@ -284,7 +326,7 @@ pub(super) fn draw_frets(
                 left: x - width / 2.0,
                 right: x + width / 2.0,
                 y,
-                top: ddist_to_render(staff.staff_top) - space,
+                top: top - space,
                 space,
             };
             draw_ornament(m, &at, renderer);

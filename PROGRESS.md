@@ -310,8 +310,8 @@ steps are the cheapest, and the most use while composing.
          tablature: `a` is open, skipping j, v and w. Courses after the 6th have no lines: they are
          below the staff as `a`, `/a`, `//a`, `///a`, 4, 5… Renaissance lute, Baroque lute (13
          courses) and theorbo (14) are in the menu. MusicXML has `show-frets="letters"`, and there
-         the staff has as many lines as courses, since each needs one for its tuning. Not yet:
-         signs for rhythm only where it changes
+         the staff has as many lines as courses, since each needs one for its tuning. Signs for
+         rhythm are only where it changes and at the start of measures, as in a manuscript of Weiss
    - [x] The dialog for tunings: an instrument, its open strings as text, letters or numbers, capo,
          rhythm, and whether notes keep pitches or frets. Double-clicking the clef opens it. A steel
          guitar has a table to read of its pedals and levers (`src/copedent.rs`, `Kind::Table`)
