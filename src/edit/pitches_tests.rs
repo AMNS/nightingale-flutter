@@ -73,11 +73,19 @@ const DOWN_A_THIRD: Change = Change::Chromatic {
 fn transposing_up_and_down_again_changes_nothing() {
     for (name, score) in some_opened() {
         let notes = all_notes(&score);
+        let is_drum = |sync: Link, index: usize| {
+            let note = &super::place::notes_of(&score, sync)[index];
+            crate::drums::is_kit(&score, sync, note.header.staffn)
+        };
         let mut new = score.clone();
         let odd = change_pitches(&mut new, &notes, &[], UP_A_THIRD, true).unwrap();
         assert!(faults(&new).len() <= faults(&score).len(), "{name}");
         let (before, up) = (sounding(&score), sounding(&new));
         for (a, b) in before.iter().zip(&up) {
+            if is_drum(a.0, a.1) {
+                assert_eq!(a, b, "{name}");
+                continue;
+            }
             assert_eq!((a.0, a.1, a.2 + 4), (b.0, b.1, b.2), "{name}");
             if odd.notes == 0 {
                 assert_eq!(a.3 - 4, b.3, "{name}: L{}", a.0);
