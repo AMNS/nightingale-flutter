@@ -14,11 +14,12 @@
 use super::export::dynamic_to_velocity;
 use super::performance::part_of;
 use super::swell::PARTS;
-use crate::basic_types::Link;
+use crate::basic_types::{Ddist, Link};
 use crate::draw::draw_object::is_sonata_font;
-use crate::ngl::interpret::{InterpretedScore, ObjData};
-use crate::obj_types::{ANote, DynamicType, GraphicType};
-use std::collections::{BTreeMap, HashMap};
+use crate::duration::code_to_l_dur;
+use crate::ngl::interpret::{InterpretedObject, InterpretedScore, ObjData};
+use crate::obj_types::{ANote, AStaff, DynamicType, GraphicType};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 /// The most measures that `cresc.` and the like are for, unless they say `poco a poco`
 const MOST_MEASURES: usize = 4;
@@ -257,6 +258,113 @@ struct OfStaff {
 #[derive(Debug, Default)]
 pub struct Dynamics(HashMap<i8, OfStaff>);
 
+/// The staff that a mark is for, that belongs to one of `staves` and is `down` from its top. That is its
+/// own, unless it was dragged past a whole other staff. Then it is the one that it is below. So is a
+/// hairpin above a staff that has its letters below it, as `is_below` says.
+fn staff_above(staves: &[(i8, i32, i32)], staffn: i8, down: i32, is_below: bool) -> i8 {
+    let Some(own) = staves.iter().position(|s| s.0 == staffn) else {
+        return staffn;
+    };
+    let y = staves[own].1 + down;
+    let is_past_above = own > 0 && (is_below && down < 0 || y < staves[own - 1].1);
+    let is_past_below = staves.get(own + 1).is_some_and(|next| y > next.2);
+    if !(is_past_below || is_past_above) {
+        return staffn;
+    }
+    let above = staves.iter().rfind(|s| s.1 < y);
+    above.map_or(staves[0].0, |s| s.0)
+}
+
+/// Where syncs, barlines and the ends of systems are, across the page and in time. Marks say how far
+/// they are from one, and that can be far: a hairpin under one long note begins and ends at its sync.
+#[derive(Debug, Default)]
+struct Places {
+    /// Which system each is in, where, and when
+    of: HashMap<Link, (usize, i32, i64)>,
+    /// From left to right
+    systems: Vec<Vec<(i32, i64)>>,
+    /// As near as this is at the same place: a few spaces, since letters are as wide as that
+    near: i32,
+}
+
+impl Places {
+    fn of(score: &InterpretedScore) -> Self {
+        let mut new = Self::default();
+        let (mut measure, mut right, mut end) = (0, 0, 0);
+        for obj in score.walk() {
+            let x = score.sys_rel_xd(obj.index);
+            let add = |new: &mut Self, x: i32, time: i64| {
+                let system = new.systems.len().saturating_sub(1);
+                new.of.insert(obj.index, (system, x, time));
+                if let Some(all) = new.systems.last_mut() {
+                    all.push((x, time));
+                }
+            };
+            match &obj.data {
+                ObjData::System(_) => {
+                    // The one before ends when this begins, which is what is known by then.
+                    if let Some(all) = new.systems.last_mut() {
+                        all.push((right, end));
+                    }
+                    new.systems.push(Vec::new());
+                    add(&mut new, 0, end);
+                }
+                ObjData::Staff(_) => {
+                    let staffs = score.staffs.get(&obj.header.first_sub_obj);
+                    if let Some(s) = staffs.and_then(|s| s.first()) {
+                        right = s.staff_right as i32;
+                        new.near = s.staff_height as i32 * 7 / 8;
+                    }
+                }
+                ObjData::Measure(m) => {
+                    measure = m.l_time_stamp.max(0) as i64;
+                    end = end.max(measure);
+                    add(&mut new, x, measure);
+                }
+                ObjData::Sync(s) => {
+                    let now = measure + s.time_stamp as i64;
+                    for n in crate::edit::place::notes_of(score, obj.index) {
+                        let l_dur = n.header.sub_type.max(1);
+                        end = end.max(now + code_to_l_dur(l_dur, n.ndots) as i64);
+                    }
+                    add(&mut new, x, now);
+                }
+                _ => {}
+            }
+        }
+        if let Some(all) = new.systems.last_mut() {
+            all.push((right, end));
+        }
+        new
+    }
+
+    /// When something is that is this far to the right of an object. Unless `is_gradual`, it isn't
+    /// before that because it is a little to the left.
+    fn time(&self, link: Link, right: Ddist, is_gradual: bool) -> Option<i64> {
+        let &(system, x, time) = self.of.get(&link)?;
+        let right = right as i32;
+        if right.abs() <= self.near {
+            return Some(time);
+        }
+        let at = x + right;
+        let all = &self.systems[system];
+        let nearest = all.iter().min_by_key(|p| (p.0 - at).abs())?;
+        if (nearest.0 - at).abs() <= self.near {
+            return Some(nearest.1);
+        }
+        if right < 0 && !is_gradual {
+            return Some(time);
+        }
+        let before = all.iter().rfind(|p| p.0 <= at);
+        let after = all.iter().find(|p| p.0 > at);
+        Some(match (before, after) {
+            (Some(a), Some(b)) => a.1 + (b.1 - a.1) * (at - a.0) as i64 / (b.0 - a.0) as i64,
+            (Some(only), None) | (None, Some(only)) => only.1,
+            (None, None) => time,
+        })
+    }
+}
+
 /// Times that the marks of all staves need, in ticks
 #[derive(Debug, Default)]
 struct Times {
@@ -269,7 +377,7 @@ impl Dynamics {
         if !crate::prefs::with(|p| p.expression) {
             return Self::default();
         }
-        let mut places = HashMap::<Link, i64>::new();
+        let places = Places::of(score);
         let mut marks = HashMap::<i8, Vec<Mark>>::new();
         let mut notes = HashMap::<i8, Vec<i64>>::new();
         let mut first = BTreeMap::<i8, u8>::new();
@@ -286,7 +394,6 @@ impl Dynamics {
                 }
                 ObjData::Measure(m) => {
                     measure = m.l_time_stamp.max(0) as i64;
-                    places.insert(obj.index, measure);
                     if times.measures.last().is_none_or(|last| *last < measure) {
                         times.measures.push(measure);
                     }
@@ -294,7 +401,6 @@ impl Dynamics {
                 }
                 ObjData::Sync(s) => {
                     let now = measure + s.time_stamp as i64;
-                    places.insert(obj.index, now);
                     times.end = times.end.max(now);
                     for n in score.notes.get(key).into_iter().flatten() {
                         notes.entry(n.header.staffn).or_default().push(now);
@@ -303,30 +409,63 @@ impl Dynamics {
                 _ => {}
             }
         }
+        // Staves whose letters are all below them
+        let is_letters = |d: &&InterpretedObject| match &d.data {
+            ObjData::Dynamic(d) => matches!(Meaning::of(d.dynamic_type), Some(Meaning::Level(_))),
+            _ => false,
+        };
+        let letters = score.walk().filter(is_letters);
+        let subs = letters.filter_map(|o| score.dynamics.get(&o.header.first_sub_obj));
+        let mut below = HashSet::new();
+        let mut above = HashSet::new();
+        for sub in subs.flatten() {
+            let side = if sub.yd < 0 { &mut above } else { &mut below };
+            side.insert(sub.header.staffn);
+        }
+        below.retain(|staffn| !above.contains(staffn));
+        // Of the system: its staves that are seen, how high they are and where they end
+        let mut staves: Vec<(i8, i32, i32)> = Vec::new();
         for obj in score.walk() {
             match &obj.data {
+                ObjData::Staff(_) => {
+                    let all = score.staffs.get(&obj.header.first_sub_obj);
+                    let all = all.into_iter().flatten().filter(|s| s.visible);
+                    let place = |s: &AStaff| {
+                        let top = s.staff_top as i32;
+                        (s.staffn, top, top + s.staff_height as i32)
+                    };
+                    staves = all.map(place).collect();
+                    staves.sort_by_key(|s| s.1);
+                }
                 ObjData::Dynamic(d) => {
-                    let (Some(&start), Some(meaning)) =
-                        (places.get(&d.first_sync_l), Meaning::of(d.dynamic_type))
-                    else {
+                    let Some(meaning) = Meaning::of(d.dynamic_type) else {
                         continue;
                     };
-                    let end = places.get(&d.last_sync_l).copied().unwrap_or(start);
-                    let mark = Mark {
-                        start,
-                        end: end.max(start),
-                        kind: d.dynamic_type.max(0) as u8,
-                        meaning,
-                    };
+                    let is_gradual = matches!(meaning, Meaning::Hairpin(_));
                     let subs = score.dynamics.get(&obj.header.first_sub_obj);
                     for sub in subs.into_iter().flatten() {
-                        marks.entry(sub.header.staffn).or_default().push(mark);
+                        let right = obj.header.xd + sub.xd;
+                        let Some(start) = places.time(d.first_sync_l, right, is_gradual) else {
+                            continue;
+                        };
+                        let end = is_gradual.then(|| places.time(d.last_sync_l, sub.endxd, true));
+                        let staffn = sub.header.staffn;
+                        let is_below = is_gradual && below.contains(&staffn);
+                        let staffn = staff_above(&staves, staffn, sub.yd as i32, is_below);
+                        marks.entry(staffn).or_default().push(Mark {
+                            start,
+                            end: end.flatten().map_or(start, |end| end.max(start)),
+                            kind: d.dynamic_type.max(0) as u8,
+                            meaning,
+                        });
                     }
                 }
                 ObjData::Graphic(g) if g.graphic_type == GraphicType::GrString as i8 => {
                     let text = score.graphic_strings.get(&obj.header.first_sub_obj);
                     let meaning = text.and_then(|t| Meaning::read(t, is_sonata_font(g, score)));
-                    let (Some(&start), Some(meaning)) = (places.get(&g.first_obj), meaning) else {
+                    let (Some(start), Some(meaning)) =
+                        (places.time(g.first_obj, obj.header.xd, false), meaning)
+                    else {
                         continue;
                     };
                     marks.entry(g.ext_header.staffn).or_default().push(Mark {
@@ -405,6 +544,8 @@ impl OfStaff {
         };
         let any_between = |from: i64, to: i64| notes.iter().any(|time| *time > from && *time < to);
         let mut at = 0;
+        // The last hairpin: when it ends, and which way it goes
+        let mut hairpin = (i64::MIN, 0);
         while let Some(&mark) = marks.get(at) {
             at += 1;
             if mark.kind != 0 && !mark.is_gradual() {
@@ -426,6 +567,8 @@ impl OfStaff {
                     result.attacks.insert(mark.start, attack.level(around));
                     level = new;
                 }
+                // Two voices can have the same one.
+                Meaning::Hairpin(steps) if hairpin.1 == steps && mark.start < hairpin.0 => continue,
                 Meaning::Hairpin(steps) => {
                     // One that goes on in the next system is two.
                     while let Some(more) = marks.get(at).filter(|m| {
@@ -434,8 +577,11 @@ impl OfStaff {
                         end = more.end;
                         at += 1;
                     }
+                    hairpin = (end, steps);
+                    // Its letters can begin before it ends.
+                    let nearly = end - (end - mark.start) / 4;
                     level = goal(&marks[at..], level, steps, |start| {
-                        start >= end && !any_between(end, start)
+                        start >= nearly && start > mark.start && !any_between(end, start)
                     });
                 }
                 Meaning::Word { steps, long } => {
@@ -486,10 +632,11 @@ impl OfStaff {
         to_velocity(level)
     }
 
-    /// Whether a note at a time has the velocity that a mark gave it
+    /// Whether a note at a time has the velocity that a mark gave it: the last one, or one before it if
+    /// that was there first
     fn is_given(&self, velocity: u8, time: i64) -> bool {
-        let given = self.given.iter().rfind(|g| g.0 <= time);
-        given.is_some_and(|g| velocity == dynamic_to_velocity(g.1 as i8))
+        let mut given = self.given.iter().filter(|g| g.0 <= time);
+        given.any(|g| velocity == dynamic_to_velocity(g.1 as i8))
     }
 }
 
@@ -717,5 +864,47 @@ mod tests {
         left.sort_by(|a, b| a.start.total_cmp(&b.start));
         let velocities: Vec<_> = left.iter().map(|n| n.velocity).collect();
         assert_eq!(velocities, [75, dynamic_to_velocity(8)]);
+    }
+
+    #[test]
+    fn marks_that_were_dragged_to_other_staves() {
+        let staves = [(1, 0, 40), (2, 100, 140), (3, 200, 240)];
+        let at = |staffn, down| staff_above(&staves, staffn, down, false);
+        // Below its staff, a little above it, and just below the next one's top
+        assert_eq!([at(1, 60), at(3, -20), at(1, 110)], [1, 3, 1]);
+        // Below the first staff, whichever it belongs to
+        assert_eq!([at(3, -130), at(2, -30), at(3, -30)], [1, 2, 3]);
+        assert_eq!([at(1, 170), at(3, -260)], [2, 1]);
+        // A hairpin above a staff with letters below
+        assert_eq!(staff_above(&staves, 3, -20, true), 2);
+        assert_eq!(staff_above(&staves, 1, -20, true), 1);
+    }
+
+    #[test]
+    fn hairpins_under_a_held_note() {
+        // Whole notes in measures 400 wide
+        let mut places = Places {
+            near: 30,
+            ..Places::default()
+        };
+        places.systems = vec![vec![(0, 0), (50, 0), (400, 1920), (450, 1920), (800, 3840)]];
+        places.of.insert(7, (0, 50, 0));
+        assert_eq!(places.time(7, 20, true), Some(0));
+        assert_eq!(places.time(7, 175, true), Some(960));
+        // Near the next barline is there.
+        assert_eq!(places.time(7, 340, true), Some(1920));
+        // A letter to the left is for its own note.
+        assert_eq!(places.time(7, -40, false), Some(0));
+        // f, a hairpin down to p, and p below its end: from one to the other
+        let f = mark(FDynam, 0, 0);
+        let marks = [f, mark(DimDynam, 0, 40), mark(PDynam, 35, 35)];
+        assert_eq!(velocities(&marks)[..5], [90, 76, 63, 49, 35]);
+        let twice = [
+            f,
+            mark(DimDynam, 0, 40),
+            mark(DimDynam, 2, 40),
+            mark(PDynam, 35, 35),
+        ];
+        assert_eq!(velocities(&twice), velocities(&marks));
     }
 }
