@@ -179,6 +179,12 @@ impl NglFile {
         let mut pool_len_buf = [0u8; 4];
         cursor.read_exact(&mut pool_len_buf)?;
         let pool_len = u32::from_be_bytes(pool_len_buf) as usize;
+        if pool_len > remaining_bytes(&cursor) {
+            return Err(NglError::StringPoolError(format!(
+                "string pool size {pool_len} exceeds remaining {} bytes",
+                remaining_bytes(&cursor)
+            )));
+        }
 
         // 7. String pool data
         let mut string_pool = vec![0u8; pool_len];
@@ -191,7 +197,8 @@ impl NglFile {
         let mut heaps = Vec::with_capacity(HIGH_TYPE as usize);
         for heap_index in 0..HIGH_TYPE {
             let is_object_heap = heap_index == OBJ_TYPE;
-            let heap = read_heap(&mut cursor, heap_index, is_object_heap)?;
+            let remaining = remaining_bytes(&cursor);
+            let heap = read_heap(&mut cursor, heap_index, is_object_heap, remaining)?;
             heaps.push(heap);
         }
 
@@ -228,7 +235,19 @@ impl NglFile {
 /// CRITICAL: We prepend one obj_size worth of zeros for slot 0, because
 /// Nightingale's LINK values are 1-based (NILINK=0 means "no link").
 /// This way LINK=K maps directly to data[K * obj_size].
-fn read_heap<R: Read>(reader: &mut R, heap_index: u8, is_object_heap: bool) -> Result<HeapData> {
+fn remaining_bytes(cursor: &Cursor<&[u8]>) -> usize {
+    cursor
+        .get_ref()
+        .len()
+        .saturating_sub(cursor.position() as usize)
+}
+
+fn read_heap<R: Read>(
+    reader: &mut R,
+    heap_index: u8,
+    is_object_heap: bool,
+    remaining_before_hdr: usize,
+) -> Result<HeapData> {
     // Read nFObjs (2 bytes, big-endian)
     // Source: ReadHeapHdr() calls FSRead for nFObjs
     let mut count_buf = [0u8; 2];
@@ -243,6 +262,9 @@ fn read_heap<R: Read>(reader: &mut R, heap_index: u8, is_object_heap: bool) -> R
     // Extract obj_size from the HEAP header (bytes 4-5, big-endian i16)
     let obj_size = u16::from_be_bytes([heap_hdr[4], heap_hdr[5]]);
 
+    // Account for the 2-byte count and 16-byte HEAP header already read.
+    let remaining_after_hdr = remaining_before_hdr.saturating_sub(18);
+
     // Read heap data
     let obj_data = if is_object_heap {
         // Object heap (type 24): variable-length entries preceded by 4-byte total size
@@ -250,11 +272,20 @@ fn read_heap<R: Read>(reader: &mut R, heap_index: u8, is_object_heap: bool) -> R
         let mut size_buf = [0u8; 4];
         reader.read_exact(&mut size_buf)?;
         let total_size = u32::from_be_bytes(size_buf) as usize;
+        let remaining_data = remaining_after_hdr.saturating_sub(4);
+        if total_size > remaining_data {
+            return Err(NglError::HeapError(format!(
+                "object heap size {total_size} exceeds remaining {remaining_data} bytes"
+            )));
+        }
 
         // Prepend slot 0 (obj_size bytes of zeros) + read file data into slots 1..N
         // Source: ReadObjHeap() line 1020: "pLink1 = *(objHeap->block); pLink1 += objHeap->objSize;"
         let obj_sz = obj_size as usize;
-        let mut buf = vec![0u8; obj_sz + total_size]; // slot 0 + file data
+        let alloc_size = obj_sz.checked_add(total_size).ok_or_else(|| {
+            NglError::HeapError("object heap allocation size overflow".to_string())
+        })?;
+        let mut buf = vec![0u8; alloc_size]; // slot 0 + file data
         if total_size > 0 {
             reader.read_exact(&mut buf[obj_sz..])?;
         }
@@ -264,10 +295,20 @@ fn read_heap<R: Read>(reader: &mut R, heap_index: u8, is_object_heap: bool) -> R
         // Source: ReadSubHeap() line 1077: "sizeAllInFile = nFObjs*subObjLength_5[iHp]"
         // Source: ReadSubHeap() line 1100: "pLink1 = *(myHeap->block); pLink1 += myHeap->objSize;"
         let obj_sz = obj_size as usize;
-        let file_bytes = file_obj_count as usize * obj_sz;
+        let file_bytes = (file_obj_count as usize)
+            .checked_mul(obj_sz)
+            .ok_or_else(|| NglError::HeapError("subobject heap byte size overflow".to_string()))?;
+        if file_bytes > remaining_after_hdr {
+            return Err(NglError::HeapError(format!(
+                "subobject heap {heap_index} size {file_bytes} exceeds remaining {remaining_after_hdr} bytes"
+            )));
+        }
+        let alloc_size = obj_sz.checked_add(file_bytes).ok_or_else(|| {
+            NglError::HeapError("subobject heap allocation size overflow".to_string())
+        })?;
 
         // Prepend slot 0 (obj_size bytes of zeros) + read file data into slots 1..N
-        let mut buf = vec![0u8; obj_sz + file_bytes]; // slot 0 + file entries
+        let mut buf = vec![0u8; alloc_size]; // slot 0 + file entries
         reader.read_exact(&mut buf[obj_sz..])?; // read into slots 1..N
         buf
     } else {
@@ -416,6 +457,58 @@ mod tests {
     #[test]
     fn test_mac_roman_to_string_ascii() {
         assert_eq!(mac_roman_to_string(b"Hello"), "Hello");
+    }
+
+    fn minimal_n105_header(pool_len: u32) -> Vec<u8> {
+        let mut data = Vec::new();
+        data.extend_from_slice(b"N105");
+        data.extend_from_slice(&0u32.to_be_bytes()); // timestamp
+        data.resize(8 + 72 + 2148, 0); // doc header + N105 score header
+        data.extend_from_slice(&(HIGH_TYPE as u16).to_be_bytes()); // LASTtype
+        data.extend_from_slice(&pool_len.to_be_bytes());
+        data
+    }
+
+    #[test]
+    fn rejects_oversized_string_pool() {
+        let data = minimal_n105_header(u32::MAX);
+        assert!(matches!(
+            NglFile::read_from_bytes(&data),
+            Err(NglError::StringPoolError(_))
+        ));
+    }
+
+    #[test]
+    fn rejects_oversized_subobject_heap() {
+        let mut data = minimal_n105_header(0);
+        // Subobject heap 0: huge count and obj_size, zero payload bytes left.
+        data.extend_from_slice(&u16::MAX.to_be_bytes()); // file_obj_count
+        let mut hdr = [0u8; 16];
+        hdr[4..6].copy_from_slice(&u16::MAX.to_be_bytes()); // obj_size
+        data.extend_from_slice(&hdr);
+        assert!(matches!(
+            NglFile::read_from_bytes(&data),
+            Err(NglError::HeapError(_))
+        ));
+    }
+
+    #[test]
+    fn rejects_oversized_object_heap() {
+        let mut data = minimal_n105_header(0);
+        for _ in 0..OBJ_TYPE {
+            data.extend_from_slice(&0u16.to_be_bytes()); // count = 0
+            data.extend_from_slice(&[0u8; 16]); // empty HEAP header
+        }
+        // Object heap: huge total_size with no data bytes left.
+        data.extend_from_slice(&1u16.to_be_bytes());
+        let mut hdr = [0u8; 16];
+        hdr[4..6].copy_from_slice(&46u16.to_be_bytes());
+        data.extend_from_slice(&hdr);
+        data.extend_from_slice(&u32::MAX.to_be_bytes());
+        assert!(matches!(
+            NglFile::read_from_bytes(&data),
+            Err(NglError::HeapError(_))
+        ));
     }
 
     #[test]
