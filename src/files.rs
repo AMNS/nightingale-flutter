@@ -77,23 +77,45 @@ mod memory {
     }
 }
 
-#[cfg(not(target_family = "wasm"))]
+#[cfg(any(not(target_family = "wasm"), test))]
+#[cfg_attr(all(test, target_family = "wasm"), allow(dead_code))]
 mod system {
-    use std::io::Result;
+    use std::io::{ErrorKind, Result, Write};
     use std::path::{Path, PathBuf};
+    use std::sync::atomic::{AtomicU64, Ordering};
+
+    static TEMP_SEQ: AtomicU64 = AtomicU64::new(0);
 
     pub fn read(path: &Path) -> Result<Vec<u8>> {
         std::fs::read(path)
     }
 
-    /// Write a file. It is written beside its place first, so a failure can't leave half
-    /// of it.
+    /// Write a file via a unique temporary file beside its target so a failure
+    /// cannot truncate the destination and an existing `.partial` file or symlink
+    /// is never overwritten or followed.
     pub fn write(path: &Path, bytes: &[u8]) -> Result<()> {
-        let mut partial = path.as_os_str().to_owned();
-        partial.push(".partial");
-        let partial = PathBuf::from(partial);
-        std::fs::write(&partial, bytes)
-            .and_then(|_| std::fs::rename(&partial, path))
+        let pid = std::process::id();
+        let (partial, mut file) = loop {
+            let seq = TEMP_SEQ.fetch_add(1, Ordering::Relaxed);
+            let mut candidate = path.as_os_str().to_owned();
+            candidate.push(format!(".{pid}.{seq}.partial"));
+            let candidate = PathBuf::from(candidate);
+            match std::fs::OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .open(&candidate)
+            {
+                Ok(file) => break (candidate, file),
+                Err(e) if e.kind() == ErrorKind::AlreadyExists => continue,
+                Err(e) => return Err(e),
+            }
+        };
+        file.write_all(bytes)
+            .and_then(|_| file.sync_all())
+            .and_then(|_| {
+                drop(file);
+                std::fs::rename(&partial, path)
+            })
             .inspect_err(|_| {
                 let _ = std::fs::remove_file(&partial);
             })
@@ -135,5 +157,23 @@ mod tests {
         // The copy isn't something to download.
         assert_eq!(memory::take_written(), [one]);
         assert!(memory::take_written().is_empty());
+    }
+
+    #[cfg(not(target_family = "wasm"))]
+    #[test]
+    fn atomic_write_preserves_existing_partial_file() {
+        let dir =
+            std::env::temp_dir().join(format!("nightingale_files_test_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let target = dir.join("score.ngl");
+        let unrelated_partial = dir.join("score.ngl.partial");
+        std::fs::write(&unrelated_partial, b"keep-me").unwrap();
+
+        super::system::write(&target, b"new-score").unwrap();
+
+        assert_eq!(std::fs::read(&target).unwrap(), b"new-score");
+        assert_eq!(std::fs::read(&unrelated_partial).unwrap(), b"keep-me");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }
