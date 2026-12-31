@@ -3,8 +3,8 @@
 
 use super::xml::{el, parse, El};
 
-/// The most that a compressed file may turn into
-const MOST: usize = 200 << 20;
+/// The most that a compressed file may turn into (50 MiB).
+const MOST: usize = 50 << 20;
 
 /// The contents of a file as `<score-partwise>`.
 pub(super) fn read(bytes: &[u8]) -> Result<El, String> {
@@ -92,29 +92,47 @@ fn number(bytes: &[u8], at: usize, len: usize) -> Option<usize> {
 /// What the directory at the end of a ZIP archive lists.
 fn entries(zip: &[u8]) -> Option<Vec<Entry>> {
     let end = zip.windows(4).rposition(|w| w == b"PK\x05\x06")?;
-    let (count, mut at) = (number(zip, end + 10, 2)?, number(zip, end + 16, 4)?);
-    let mut entries = Vec::new();
+    let (count, mut at) = (
+        number(zip, end.checked_add(10)?, 2)?,
+        number(zip, end.checked_add(16)?, 4)?,
+    );
+    // Each central directory entry is at least 46 bytes.
+    if count > end / 46 {
+        return None;
+    }
+    let mut entries = Vec::with_capacity(count);
     for _ in 0..count {
-        if zip.get(at..at + 4)? != b"PK\x01\x02" {
+        if at >= end || zip.get(at..at.checked_add(4)?)? != b"PK\x01\x02" {
             return None;
         }
-        let name = number(zip, at + 28, 2)?;
+        let name_len = number(zip, at.checked_add(28)?, 2)?;
+        let name_start = at.checked_add(46)?;
+        let name_end = name_start.checked_add(name_len)?;
+        let extra_len = number(zip, at.checked_add(30)?, 2)?;
+        let comment_len = number(zip, at.checked_add(32)?, 2)?;
         entries.push(Entry {
-            name: String::from_utf8_lossy(zip.get(at + 46..at + 46 + name)?).into_owned(),
-            is_deflated: number(zip, at + 10, 2)? == 8,
-            packed: number(zip, at + 20, 4)?,
-            size: number(zip, at + 24, 4)?,
-            at: number(zip, at + 42, 4)?,
+            name: String::from_utf8_lossy(zip.get(name_start..name_end)?).into_owned(),
+            is_deflated: number(zip, at.checked_add(10)?, 2)? == 8,
+            packed: number(zip, at.checked_add(20)?, 4)?,
+            size: number(zip, at.checked_add(24)?, 4)?,
+            at: number(zip, at.checked_add(42)?, 4)?,
         });
-        at += 46 + name + number(zip, at + 30, 2)? + number(zip, at + 32, 2)?;
+        at = name_end.checked_add(extra_len)?.checked_add(comment_len)?;
     }
     Some(entries)
 }
 
 impl Entry {
     fn contents(&self, zip: &[u8]) -> Option<Vec<u8>> {
-        let start = self.at + 30 + number(zip, self.at + 26, 2)? + number(zip, self.at + 28, 2)?;
-        let packed = zip.get(start..start.checked_add(self.packed)?)?;
+        let local_name_len = number(zip, self.at.checked_add(26)?, 2)?;
+        let local_extra_len = number(zip, self.at.checked_add(28)?, 2)?;
+        let start = self
+            .at
+            .checked_add(30)?
+            .checked_add(local_name_len)?
+            .checked_add(local_extra_len)?;
+        let end = start.checked_add(self.packed)?;
+        let packed = zip.get(start..end)?;
         match self.is_deflated {
             true => {
                 let most = self.size.min(MOST);
@@ -198,5 +216,21 @@ mod tests {
         assert_eq!(parts[0].get("id"), Some("A"));
         assert!(parts[0].first("measure").unwrap().has("note"));
         assert_eq!(parts[1].all("measure").count(), 2);
+    }
+
+    #[test]
+    fn rejects_invalid_zip_counts_and_offsets() {
+        let mut zip = vec![0u8; 22];
+        zip[0..4].copy_from_slice(b"PK\x05\x06");
+        // Impossible entry count for a 22-byte archive.
+        zip[10..12].copy_from_slice(&10u16.to_le_bytes());
+        assert!(entries(&zip).is_none());
+
+        // Entry offset beyond end of central directory.
+        let mut bad_offset = vec![0u8; 22];
+        bad_offset[0..4].copy_from_slice(b"PK\x05\x06");
+        bad_offset[10..12].copy_from_slice(&1u16.to_le_bytes());
+        bad_offset[16..20].copy_from_slice(&u32::MAX.to_le_bytes());
+        assert!(entries(&bad_offset).is_none());
     }
 }
