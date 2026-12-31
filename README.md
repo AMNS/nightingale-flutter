@@ -10,6 +10,11 @@
 > [Me and Lucy](https://ngale.app/?score=01_me_and_lucy.ngl) ·
 > [Swiss Ann](https://ngale.app/?score=wedding_12_swiss_ann.ngl)
 >
+> New, with tablature: [an étude by Carcassi](https://ngale.app/next/?score=carcassi_etude.ngl) for guitar ·
+> [Weiss's Tombeau](https://ngale.app/next/?score=weiss_tombeau.ngl) for Baroque lute ·
+> [a pavan by Milán](https://ngale.app/next/?score=milan_pavana.ngl) for Renaissance lute ·
+> [Spandex Sunrise](https://ngale.app/next/?score=spandex_sunrise.ngl) for big hair
+>
 > The browser version is new and experimental. For everyday work,
 > [download the application](https://github.com/AMNS/nightingale-flutter/releases) for macOS,
 > Windows or Linux.

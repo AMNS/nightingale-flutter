@@ -9,7 +9,7 @@ use crate::context::ContextState;
 use crate::defs::*;
 use crate::music_font::{fit, numerals};
 use crate::ngl::interpret::{InterpretedObject, InterpretedScore};
-use crate::obj_types::{ANote, Context, XSTD_OFFSET};
+use crate::obj_types::{ANote, Context, HeadShape, XSTD_OFFSET};
 use crate::ornaments::MOD_WAVY;
 use crate::pitch_utils::clef_middle_c_half_ln;
 use crate::render::types::{ddist_to_render, ddist_wide_to_render, MusicGlyph};
@@ -99,7 +99,9 @@ pub fn draw_sync(
             }
         }
         for anote in anote_list {
-            if ctx.tuning(anote.header.staffn).is_some() {
+            // OG: DrawNRGR.cp:1009 and 1443
+            let is_nothing = anote.head_shape == HeadShape::NothingVis as u8;
+            if ctx.tuning(anote.header.staffn).is_some() || is_nothing {
                 continue;
             }
             if let Some(note_ctx) = ctx.get(anote.header.staffn) {
@@ -160,6 +162,9 @@ pub fn draw_sync(
                             renderer,
                         );
                     } else if l_dur < WHOLEMR_L_DUR {
+                        if anote.head_shape == HeadShape::NoVis as u8 {
+                            continue;
+                        }
                         // OG has no modifiers and dots with these.
                         let top = ddist_to_render(note_ctx.staff_top);
                         draw_multibar_rest(
@@ -174,8 +179,9 @@ pub fn draw_sync(
                             renderer.set_color(Color::BLACK);
                         }
                         continue;
-                    } else {
+                    } else if anote.head_shape != HeadShape::NoVis as u8 {
                         // === RESTS ===
+                        // Those that are invisible can still have modifiers (DrawNRGR.cp:1445).
                         draw_rest(
                             anote,
                             note_x,

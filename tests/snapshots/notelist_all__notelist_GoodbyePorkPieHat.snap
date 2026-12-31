@@ -9,15 +9,15 @@ BeginPage: 1
 Brace: 4
 ConnectorLine: 4
 EndPage: 1
-LedgerLine: 61
-MusicChar: 434
-NoteStem: 184
+LedgerLine: 60
+MusicChar: 432
+NoteStem: 182
 SetMusicSize: 8
 SetWidths: 1
 Slur: 18
 Staff: 8
 TextString: 3
-TOTAL: 757
+TOTAL: 752
 
 === STAVES ===
 y=72.0 x=[72.0..558.0] lines=5 spacing=6.00
@@ -63,7 +63,7 @@ x=[372.4..383.6] y=[232.0..236.9] slope=0.441 thick=3.00
 x=[434.2..445.8] y=[247.0..249.0] slope=0.173 thick=3.00
 x=[185.1..200.1] y=[412.1..408.1] slope=-0.267 thick=3.00
 
-=== STEMS: 184 total ===
+=== STEMS: 182 total ===
 
 === GLYPHS ===
 Smufl(57424): 4
@@ -73,7 +73,7 @@ Smufl(57474): 2
 Smufl(57480): 2
 Smufl(57506): 8
 Smufl(57507): 56
-Smufl(57508): 143
+Smufl(57508): 141
 Smufl(57813): 1
 Smufl(57831): 116
 Smufl(57920): 32

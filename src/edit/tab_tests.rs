@@ -1142,3 +1142,71 @@ fn music_goes_between_staves_with_other_lines() {
     let score = super::tab::add_tab(&score, 1, &Tuning::parse(GUITAR).unwrap()).unwrap();
     assert_eq!(contradictions(&score), Vec::<String>::new());
 }
+
+fn sample(name: &str) -> Editor {
+    let path = format!(
+        "{}/tests/tab_samples/{name}.ngl",
+        env!("CARGO_MANIFEST_DIR")
+    );
+    Editor::open(&std::fs::read(path).unwrap()).unwrap()
+}
+
+/// The bass and the triplet begin on the same note. It is plucked once.
+#[test]
+fn a_note_of_two_voices_moves_as_one() {
+    let mut score = sample("carcassi_etude").score().clone();
+    let sync = syncs(&score)[0];
+    let notes = |score: &InterpretedScore| -> Vec<_> {
+        let all = crate::edit::place::notes_of(score, sync).iter().enumerate();
+        let all = all.filter(|(_, n)| !n.rest);
+        all.map(|(index, n)| {
+            let (string, fret, _) =
+                crate::edit::tab::played(score, NoteRef { sync, index }).unwrap();
+            (n.note_num, string, fret.unwrap())
+        })
+        .collect()
+    };
+    let index = crate::edit::place::notes_of(&score, sync)
+        .iter()
+        .position(|n| !n.rest);
+    let at = NoteRef {
+        sync,
+        index: index.unwrap(),
+    };
+    assert_eq!(notes(&score), [(45, 5, 0); 2]);
+    crate::edit::tab::move_to_string(&mut score, at, 6).unwrap();
+    assert_eq!(notes(&score), [(45, 6, 5); 2]);
+    crate::edit::tab::set_place(
+        &mut score,
+        at,
+        crate::tablature::Place { string: 5, fret: 2 },
+    )
+    .unwrap();
+    assert_eq!(notes(&score), [(47, 5, 2); 2]);
+    assert_eq!(faults(&score), Vec::<String>::new());
+}
+
+/// Systems are taller with tablature, and don't go beyond the page.
+#[test]
+fn pages_still_fit_with_tablature() {
+    let e = sample("weiss_tombeau");
+    let bottoms = |score: &InterpretedScore| {
+        let of = |o: &InterpretedObject| match &o.data {
+            ObjData::System(s) => Some(s.system_rect.bottom),
+            _ => None,
+        };
+        score.walk().filter_map(of).max().unwrap()
+    };
+    let page = crate::edit::master::Master::of(e.score())
+        .unwrap()
+        .margins
+        .bottom
+        * 16
+        + 16;
+    assert!(bottoms(e.score()) <= page);
+    let mut e = Editor::open_musicxml(sample("carcassi_etude").to_musicxml("x").as_bytes())
+        .unwrap()
+        .0;
+    e = Editor::open(&e.to_bytes().unwrap()).unwrap();
+    assert!(bottoms(e.score()) <= page);
+}

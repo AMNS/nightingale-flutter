@@ -138,7 +138,12 @@ pub(super) fn draw_rhythm(
     renderer: &mut dyn MusicRenderer,
 ) {
     let mut done = Vec::new();
-    for note in notes.iter().filter(|n| n.header.visible) {
+    let is_shown = |n: &&&ANote| {
+        let head = n.head_shape;
+        let is_no_rest = n.rest && head == HeadShape::NoVis as u8;
+        n.header.visible && !is_no_rest && head != HeadShape::NothingVis as u8
+    };
+    for note in notes.iter().filter(is_shown) {
         // A chord has one stem.
         if done.contains(&note.voice) {
             continue;
@@ -246,7 +251,8 @@ pub(super) fn draw_frets(
     let places = tuning.places(&asked);
     for ((note, asked), place) in notes.iter().zip(&asked).zip(places) {
         let again = note.tied_l;
-        if again && tuning.rhythm == Rhythm::Hidden || !note.header.visible {
+        let is_nothing = note.head_shape == HeadShape::NothingVis as u8;
+        if again && tuning.rhythm == Rhythm::Hidden || !note.header.visible || is_nothing {
             continue;
         }
         let (string, text) = fret_text(score, (note, asked), place, tuning);

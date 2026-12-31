@@ -26,6 +26,7 @@ use crate::midi::performance::set_transposed;
 use crate::ngl::interpret::{InterpretedScore, ObjData, TextStyle};
 use crate::notelist::parser::{Notelist, NotelistRecord};
 use crate::obj_types::{ConnectType, GraphicType, HeadShape};
+use crate::objects::VoiceRole;
 use crate::ornaments::*;
 use crate::pitch_utils::{clef_middle_c_half_ln, pitch_to_midi, qd2half_ln};
 use crate::render::text_width::text_width;
@@ -2024,18 +2025,23 @@ impl Music {
                 None => *lost.entry("tablature").or_insert(0) += 1,
             }
         }
+        // They have other heights now.
+        if !self.tabs.is_empty() {
+            master::fit_pages(score);
+        }
         let places = self.places(score);
         let mut lose = |what| *lost.entry(what).or_insert(0) += 1;
         let refs = self.find_notes(score, &places);
         self.set_looks(score, &refs);
         self.set_time_signs(score);
+        self.set_roles(score, &places, &refs);
         self.add_beams(score, &places, &refs);
         self.place_tuplets(score, &refs);
         self.add_slurs(score, &refs, &mut lose);
         for (n, at) in self.notes.iter().zip(&refs) {
             let Some(at) = *at else { continue };
             if n.string > 0
-                && crate::follow::tab_for(score, n.staffn).is_some()
+                // Also on notation, for tablature that is added later
                 && tab::set_string(score, at, n.string).is_err()
             {
                 lose("strings");
@@ -2164,6 +2170,34 @@ impl Music {
             }
         }
         crate::notelist::editable::fill_contexts(score);
+    }
+
+    /// Of three or more voices on a staff, the middle ones have stems on the side that most of
+    /// them have in the file. Nightingale has them up otherwise.
+    fn set_roles(&self, score: &mut InterpretedScore, places: &Places, refs: &[Option<NoteRef>]) {
+        let mut voices: BTreeMap<i8, BTreeMap<i8, (i32, Vec<Link>)>> = BTreeMap::new();
+        for (n, at) in self.notes.iter().zip(refs) {
+            let Some(at) = at.filter(|_| !n.rest) else {
+                continue;
+            };
+            let of_staff = voices.entry(n.staffn).or_default();
+            let (up, syncs) = of_staff.entry(self.voice(places, n)).or_default();
+            *up += n.stem_up.map_or(0, |up| if up { 1 } else { -1 });
+            syncs.push(at.sync);
+        }
+        for (staffn, of_staff) in voices.into_iter().filter(|(_, v)| v.len() > 2) {
+            for (voice, (up, syncs)) in of_staff {
+                let is_up = notes::voice_role(score, voice, staffn) == VoiceRole::Upper;
+                if up == 0 || (up > 0) == is_up {
+                    continue;
+                }
+                // UPPER and LOWER
+                notes::set_voice_role(score, voice, if up > 0 { 3 } else { 4 });
+                for sync in syncs {
+                    notes::fix_sync_voice(score, sync, voice);
+                }
+            }
+        }
     }
 
     fn add_beams(&self, score: &mut InterpretedScore, places: &Places, refs: &[Option<NoteRef>]) {
