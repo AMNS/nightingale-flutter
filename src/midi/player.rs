@@ -19,16 +19,31 @@ struct Event {
 /// start.
 #[derive(Debug, Clone, Copy)]
 enum What {
-    End { channel: u8, key: u8 },
-    Control { channel: u8, control: Control },
-    Start { channel: u8, key: u8, velocity: u8 },
+    End {
+        channel: u8,
+        key: u8,
+    },
+    Control {
+        channel: u8,
+        control: Control,
+    },
+    /// Cents
+    Bend {
+        channel: u8,
+        to: i16,
+    },
+    Start {
+        channel: u8,
+        key: u8,
+        velocity: u8,
+    },
 }
 
 impl What {
     fn rank(&self) -> u8 {
         match self {
             Self::End { .. } => 0,
-            Self::Control { .. } => 1,
+            Self::Control { .. } | Self::Bend { .. } => 1,
             Self::Start { .. } => 2,
         }
     }
@@ -63,6 +78,7 @@ impl Request {
                             key,
                             velocity,
                         } => (1, channel, key as f64, velocity),
+                        What::Bend { channel, to } => (6, channel, to as f64, 0),
                         What::Control { channel, control } => match control {
                             Control::Pedal(down) => (2, channel, down as u8 as f64, 0),
                             Control::Pan(to) => (3, channel, to as f64, 0),
@@ -100,6 +116,10 @@ impl Request {
                         2 => control(Control::Pedal(one != 0)),
                         3 => control(Control::Pan(one)),
                         4 => control(Control::Patch(one)),
+                        6 => What::Bend {
+                            channel,
+                            to: n[3] as i16,
+                        },
                         _ => control(Control::Drums),
                     };
                     Event { ms: n[0], what }
@@ -155,7 +175,11 @@ impl Sequence {
 
     /// A performance with its instruments, pedals and pans.
     pub fn of(performance: &Performance) -> Self {
-        let mut all = Self::new(&performance.notes);
+        let (mut notes, own) = own_channels(performance);
+        let mut all = Self::new(&notes);
+        notes.retain(|n| own.contains(&n.part));
+        all.events.extend(notes.iter().flat_map(glide_events));
+        all.events.extend(own_controls(performance, &notes));
         let controls = performance.controls.iter();
         all.events.extend(controls.map(|c| Event {
             ms: c.start,
@@ -180,6 +204,100 @@ impl Sequence {
         });
         self
     }
+}
+
+/// The notes of a performance, but those whose pitch moves have channels of their own, so that
+/// others don't move with them. These channels are the other result.
+fn own_channels(performance: &Performance) -> (Vec<PlayedNote>, Vec<u8>) {
+    /// How long a note can be heard after it ends, in milliseconds
+    const TAIL: f64 = 500.0;
+    let mut notes = performance.notes.clone();
+    let parts = notes.iter().map(|n| n.part);
+    let parts = parts.chain(performance.controls.iter().map(|c| c.part));
+    let first = parts.max().unwrap_or(0).saturating_add(1);
+    // Drums have no pitch that could move.
+    let drums = |part: u8| {
+        let of_part = performance.controls.iter().filter(|c| c.part == part);
+        { of_part }.any(|c| c.control == Control::Drums)
+    };
+    // When each is free again
+    let mut free: Vec<f64> = Vec::new();
+    for n in notes.iter_mut().filter(|n| !n.glide.is_none()) {
+        if drums(n.part) {
+            continue;
+        }
+        let at = free.iter().position(|until| *until <= n.start);
+        let at = at.unwrap_or(free.len());
+        let Ok(channel) = u8::try_from(first as usize + at) else {
+            continue;
+        };
+        let until = n.end + TAIL;
+        match free.get_mut(at) {
+            Some(f) => *f = until,
+            None => free.push(until),
+        }
+        n.part = channel;
+    }
+    let own = (0..free.len()).map(|i| first + i as u8).collect();
+    (notes, own)
+}
+
+/// How the pitch of a note moves on its channel
+fn glide_events(n: &PlayedNote) -> Vec<Event> {
+    /// Milliseconds between changes
+    const STEP: f64 = 8.0;
+    let length = (n.end - n.start).max(1.0);
+    let steps = (length / STEP).ceil() as usize;
+    let mut events: Vec<Event> = Vec::new();
+    let mut last = None;
+    for i in 0..=steps {
+        let ms = (i as f64 * STEP).min(length);
+        let to = (100.0 * n.glide.at(ms, length)).round() as i16;
+        if last != Some(to) {
+            last = Some(to);
+            let what = What::Bend {
+                channel: n.part,
+                to,
+            };
+            events.push(Event {
+                ms: n.start + ms,
+                what,
+            });
+        }
+    }
+    events
+}
+
+/// Notes on channels of their own sound like the others of their parts.
+fn own_controls(performance: &Performance, own: &[PlayedNote]) -> Vec<Event> {
+    let mut events = Vec::new();
+    for n in own {
+        let was = |o: &&PlayedNote| (o.start, o.end, o.key) == (n.start, n.end, n.key);
+        let was = { performance.notes.iter() }.find(|o| was(o) && o.glide == n.glide);
+        let Some(part) = was.map(|o| o.part) else {
+            continue;
+        };
+        let of_part = performance.controls.iter().filter(|c| c.part == part);
+        let before = of_part.clone().filter(|c| c.start <= n.start);
+        let is = |kind: fn(&Control) -> bool| before.clone().rfind(move |c| kind(&c.control));
+        let now = [
+            is(|c| matches!(c, Control::Patch(_))),
+            is(|c| matches!(c, Control::Pan(_))),
+            is(|c| matches!(c, Control::Pedal(_))),
+        ];
+        let now = now.into_iter().flatten().map(|c| (n.start, c.control));
+        // The pedal goes up during it, or later.
+        let up = of_part.filter(|c| c.start > n.start && c.control == Control::Pedal(false));
+        let up = up.take(1).map(|c| (c.start, c.control));
+        events.extend(now.chain(up).map(|(ms, control)| Event {
+            ms,
+            what: What::Control {
+                channel: n.part,
+                control,
+            },
+        }));
+    }
+    events
 }
 
 pub struct Player {
@@ -278,6 +396,7 @@ impl Player {
                     velocity,
                 } => self.synth.note_on(channel, key, velocity),
                 What::End { channel, key } => self.synth.note_off(channel, key),
+                What::Bend { channel, to } => self.synth.bend(channel, to),
                 What::Control { channel, control } => match control {
                     Control::Pedal(down) => self.synth.pedal(channel, down),
                     Control::Pan(to) => self.synth.pan(channel, to),
@@ -303,6 +422,7 @@ mod tests {
             part: 1,
             key,
             velocity: 80,
+            glide: Default::default(),
         };
         let mut sequence = Sequence::new(&[note(0.0, 60), note(2.5, 64)]);
         let controls = [

@@ -1,4 +1,5 @@
 use super::export::MidiExporter;
+use super::glide::Glide;
 use super::performance::{
     perform, Control, FeedbackNote, Performance, PlayedControl, PlayedNote, Sound,
 };
@@ -270,6 +271,7 @@ fn the_player_says_where_it_is_and_stops() {
         end,
         key: 69,
         velocity: 80,
+        glide: Default::default(),
         part: 1,
     };
     let mut player = Player::new(sounds(), RATE).unwrap();
@@ -413,6 +415,7 @@ fn a_performance_with_controls() {
             end: 200.0,
             key: 69,
             velocity: 100,
+            glide: Default::default(),
             part: 1,
         }],
         controls: vec![
@@ -458,4 +461,73 @@ fn a_performance_with_controls() {
     // It is asked for a little at a time, and the last of it is silent.
     (0..10).for_each(|_| _ = hear(&mut player, 1000));
     assert!(player.is_silent());
+}
+
+/// A bend is heard at its new pitch, and the other note of the chord stays where it is, also by
+/// way of the numbers for a browser.
+#[test]
+fn a_bend_is_heard_and_moves_no_other_note() {
+    use crate::ornaments::{MOD_BEND, MOD_FALL};
+    let note = |key, glide| PlayedNote {
+        start: 0.0,
+        end: 1000.0,
+        key,
+        velocity: 100,
+        glide,
+        part: 1,
+    };
+    for (code, data, by, from) in [(MOD_BEND, 4, 2, 0.5), (MOD_FALL, 1, -5, 0.99)] {
+        let performance = Performance {
+            notes: vec![
+                note(50, Glide::default()),
+                note(69, Glide::of([(code, data)], 0)),
+            ],
+            controls: vec![PlayedControl {
+                start: 0.0,
+                part: 1,
+                control: Control::Patch(16),
+            }],
+            ..Default::default()
+        };
+        let request = Request::Play(Sequence::of(&performance));
+        let request = Request::from_numbers(&request.to_numbers()).unwrap();
+        let mut player = Player::new(sounds(), RATE).unwrap();
+        player.handle(request);
+        let mut all = vec![[0.0; 2]; RATE as usize];
+        for part in all.chunks_mut(441) {
+            player.render(part);
+        }
+        let all: Vec<f32> = all.iter().map(|s| s[0]).collect();
+        let is_heard = |samples: &[f32], key: i32, no: i32| {
+            let [yes, no] = [key, no].map(|k| strength(samples, frequency(k as u8)));
+            assert!(yes > 3.0 * no, "{code}: {key} {yes}, {no}");
+        };
+        let end = &all[(from * RATE as f64) as usize..];
+        if code == MOD_BEND {
+            is_heard(end, 69 + by, 69);
+            is_heard(end, 50, 50 + by);
+        } else {
+            is_heard(&all[RATE as usize / 4..RATE as usize / 2], 69, 69 + by);
+        }
+    }
+}
+
+/// The marks of a score get to what is played, and a line from note to note is a slide.
+#[test]
+fn marks_of_a_score_are_played() {
+    let path = "/tests/tab_samples/spandex_sunrise.ngl";
+    let bytes = std::fs::read(format!("{}{path}", env!("CARGO_MANIFEST_DIR"))).unwrap();
+    let editor = Editor::open(&bytes).unwrap();
+    let played = editor.perform(PlayWhat::Entire).notes;
+    assert_eq!(played.len(), 127);
+    let moving = played.iter().filter(|n| !n.glide.is_none());
+    let last = |n: &PlayedNote| n.glide.at(n.end - n.start, n.end - n.start).round() as i32;
+    let mut ends: Vec<i32> = moving.map(last).collect();
+    ends.sort_unstable();
+    // Bends of a whole step, the slide from the 15th fret to the 19th, and the fall
+    assert_eq!(ends.iter().filter(|e| **e == 2).count(), 4, "{ends:?}");
+    assert!(ends.contains(&4) && ends.contains(&-3), "{ends:?}");
+    // Swiss Ann has none.
+    let plain = open("wedding_12_swiss_ann_violin_i").perform(PlayWhat::Entire);
+    assert!(plain.notes.iter().all(|n| n.glide.is_none()));
 }
