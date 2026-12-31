@@ -197,8 +197,7 @@ impl NglFile {
         let mut heaps = Vec::with_capacity(HIGH_TYPE as usize);
         for heap_index in 0..HIGH_TYPE {
             let is_object_heap = heap_index == OBJ_TYPE;
-            let remaining = remaining_bytes(&cursor);
-            let heap = read_heap(&mut cursor, heap_index, is_object_heap, remaining)?;
+            let heap = read_heap(&mut cursor, heap_index, is_object_heap)?;
             heaps.push(heap);
         }
 
@@ -242,12 +241,7 @@ fn remaining_bytes(cursor: &Cursor<&[u8]>) -> usize {
         .saturating_sub(cursor.position() as usize)
 }
 
-fn read_heap<R: Read>(
-    reader: &mut R,
-    heap_index: u8,
-    is_object_heap: bool,
-    remaining_before_hdr: usize,
-) -> Result<HeapData> {
+fn read_heap(reader: &mut Cursor<&[u8]>, heap_index: u8, is_object_heap: bool) -> Result<HeapData> {
     // Read nFObjs (2 bytes, big-endian)
     // Source: ReadHeapHdr() calls FSRead for nFObjs
     let mut count_buf = [0u8; 2];
@@ -262,9 +256,6 @@ fn read_heap<R: Read>(
     // Extract obj_size from the HEAP header (bytes 4-5, big-endian i16)
     let obj_size = u16::from_be_bytes([heap_hdr[4], heap_hdr[5]]);
 
-    // Account for the 2-byte count and 16-byte HEAP header already read.
-    let remaining_after_hdr = remaining_before_hdr.saturating_sub(18);
-
     // Read heap data
     let obj_data = if is_object_heap {
         // Object heap (type 24): variable-length entries preceded by 4-byte total size
@@ -272,7 +263,7 @@ fn read_heap<R: Read>(
         let mut size_buf = [0u8; 4];
         reader.read_exact(&mut size_buf)?;
         let total_size = u32::from_be_bytes(size_buf) as usize;
-        let remaining_data = remaining_after_hdr.saturating_sub(4);
+        let remaining_data = remaining_bytes(reader);
         if total_size > remaining_data {
             return Err(NglError::HeapError(format!(
                 "object heap size {total_size} exceeds remaining {remaining_data} bytes"
@@ -298,9 +289,10 @@ fn read_heap<R: Read>(
         let file_bytes = (file_obj_count as usize)
             .checked_mul(obj_sz)
             .ok_or_else(|| NglError::HeapError("subobject heap byte size overflow".to_string()))?;
-        if file_bytes > remaining_after_hdr {
+        let remaining_data = remaining_bytes(reader);
+        if file_bytes > remaining_data {
             return Err(NglError::HeapError(format!(
-                "subobject heap {heap_index} size {file_bytes} exceeds remaining {remaining_after_hdr} bytes"
+                "subobject heap {heap_index} size {file_bytes} exceeds remaining {remaining_data} bytes"
             )));
         }
         let alloc_size = obj_sz.checked_add(file_bytes).ok_or_else(|| {
