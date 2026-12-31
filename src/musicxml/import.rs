@@ -13,6 +13,7 @@ use super::xml::El;
 use crate::basic_types::{Ddist, Link, Rect, NILINK};
 use crate::chord_frame::ChordFrame;
 use crate::defs::*;
+use crate::draw::draw_beam::{FEATHER_LEFT, FEATHER_RIGHT};
 use crate::draw::draw_object::ENDING_LABELS;
 use crate::draw::draw_pedal::PedalLook;
 use crate::draw::draw_tab::LINES_APART;
@@ -138,6 +139,8 @@ struct Note {
     in_tuplet: bool,
     /// By level
     beams: Vec<String>,
+    /// `feather` of the beam
+    fan: u8,
     /// Whether each starts or stops, and its number
     slurs: Vec<(bool, String)>,
     /// A hammer-on or pull-off to the next note
@@ -756,6 +759,11 @@ impl Music {
             note.beams
                 .resize(note.beams.len().max(level), String::new());
             note.beams[level - 1] = beam.text().trim().to_owned();
+            match beam.get("fan") {
+                Some("accel") => note.fan = FEATHER_LEFT,
+                Some("rit") => note.fan = FEATHER_RIGHT,
+                _ => {}
+            }
             self.has_beams = true;
         }
         if let Some(head) = xml.first("notehead") {
@@ -2521,6 +2529,7 @@ impl Music {
         }
         // Those that are open, with how the second beam goes on from each
         let mut open: HashMap<i8, Vec<(Link, String)>> = HashMap::new();
+        let mut fans: HashMap<i8, u8> = HashMap::new();
         for (n, at) in self.notes.iter().zip(refs) {
             let (Some(at), Some(first)) = (at, n.beams.first()) else {
                 continue;
@@ -2530,6 +2539,10 @@ impl Music {
             let beam = open.entry(voice).or_default();
             if first == "begin" {
                 beam.clear();
+                fans.remove(&voice);
+            }
+            if n.fan != 0 {
+                fans.insert(voice, n.fan);
             }
             beam.push((at.sync, second));
             if first != "end" {
@@ -2544,9 +2557,10 @@ impl Music {
                 continue;
             };
             let syncs = all.get(from..=to).unwrap_or_default();
-            if spans::beam_notes(score, syncs, voice).is_err() {
+            let Ok(made) = spans::beam_notes(score, syncs, voice) else {
                 continue;
-            }
+            };
+            beaming::set_feather(score, &made, fans.remove(&voice).unwrap_or(0));
             for pair in beam.windows(2) {
                 if pair[0].1 == "end" && pair[1].1 == "begin" {
                     let _ = beaming::break_beam_before(score, pair[1].0, voice);

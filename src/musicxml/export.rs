@@ -15,6 +15,7 @@ use crate::basic_types::{Ddist, KsInfo, Link, NILINK};
 use crate::chord_frame::ChordFrame;
 use crate::context::ContextState;
 use crate::defs::*;
+use crate::draw::draw_beam::FEATHER_LEFT;
 use crate::draw::draw_object::{
     ending_label, is_sonata_font, normalize_chord_symbol, resolve_graphic_font, resolve_tempo_font,
 };
@@ -1101,7 +1102,12 @@ impl<'a> Exporter<'a> {
                         _ if sub.frac_go_left != 0 => "backward hook",
                         _ => "forward hook",
                     };
-                    beams.push(text("beam", value).attr("number", level));
+                    let mut beam = text("beam", value).attr("number", level);
+                    if value == "begin" && b.feather != 0 {
+                        let is_left = b.feather == FEATHER_LEFT;
+                        beam = beam.attr("fan", if is_left { "accel" } else { "rit" });
+                    }
+                    beams.push(beam);
                 }
                 self.beams.insert((sub.bp_sync, b.voice), beams);
             }

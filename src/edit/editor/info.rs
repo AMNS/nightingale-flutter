@@ -221,7 +221,10 @@ fn details(score: &mut InterpretedScore, what: &Selected, with: &mut dyn Details
             with.distance("Right end H", &mut g.info);
             with.distance("Right end V", &mut g.info2);
         }
-        ObjData::BeamSet(b) => b.thin = with.number("Thin", b.thin as i32, 0, 1) as _,
+        ObjData::BeamSet(b) => {
+            b.thin = with.number("Thin", b.thin as i32, 0, 1) as _;
+            b.feather = with.number("Feathered", b.feather as i32, 0, 2) as _;
+        }
         ObjData::Slur(_) => {
             let Selected::Mark(MarkRef::Slur(_, i)) = what else {
                 return;

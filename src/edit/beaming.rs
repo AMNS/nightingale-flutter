@@ -214,6 +214,30 @@ pub fn flip_fractional(
     }
 }
 
+/// The next way of feathering for the beams of these notes: the one after that of the first
+pub fn feather(score: &mut InterpretedScore, syncs: &[Link], voice: i8) {
+    let all = beams_of(score, syncs, voice);
+    let now = all.first().and_then(|b| score.get(*b)).map(|o| &o.data);
+    let next = match now {
+        Some(ObjData::BeamSet(b)) => (b.feather + 1) % 3,
+        _ => return,
+    };
+    set_feather(score, &all, next);
+}
+
+/// Feather beams, with their other halves on other systems
+pub(crate) fn set_feather(score: &mut InterpretedScore, beams: &[Link], how: u8) {
+    for &beam in beams {
+        for half in [Some(beam), super::spans::other_half(score, beam)] {
+            if let Some(ObjData::BeamSet(b)) =
+                half.and_then(|h| score.get_mut(h)).map(|o| &mut o.data)
+            {
+                b.feather = how;
+            }
+        }
+    }
+}
+
 /// `FlipSelDirection`, for notes of one voice: turn stems the other way, as long as they
 /// are. A beam goes to the other side of its notes, with new stems. One across staves is made
 /// again between them.

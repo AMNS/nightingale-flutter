@@ -390,6 +390,9 @@ steps are the cheapest, and the most use while composing.
         artificial harmonics (stopped and touched fret, `2<14>`) and the vibrato bar. They are above the
         staff, on linked tablature and not on its notation. MusicXML has no names for slap, pop, let ring
         and the kind of harmonic: these are `other-technical` and `other-play`
+- [x] Feathered beams: Feather Beam in the Groups menu goes from accelerando to ritardando to none. It is in
+      `feather` of OG's beams, which OG reads and doesn't draw. MusicXML has them as `fan`. Not in
+      center beams, and playback is as if they weren't there
 - [ ] Nested tuplets, a tuplet inside another
 - [ ] Time signatures above the staff, once per bracket, and large time signatures, per layout
 - [x] Unpitched percussion notation (`src/drums.rs`)

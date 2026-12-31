@@ -128,6 +128,7 @@ pub struct RemovedBeam {
     voice: i8,
     beam_rests: u8,
     thin: u8,
+    feather: u8,
     /// The half in the other system
     other: Option<Link>,
 }
@@ -143,6 +144,7 @@ pub fn remove_beam(score: &mut InterpretedScore, beam: Link) -> Option<RemovedBe
         voice: b.voice,
         beam_rests: b.beam_rests,
         thin: b.thin,
+        feather: b.feather,
         other: other_half(score, beam),
         syncs,
     };
@@ -323,7 +325,7 @@ pub(super) fn create_beam(
             voice,
             thin,
             beam_rests,
-            feather: 0,
+            feather: like.feather,
             grace: 0,
             first_system: 0,
             cross_staff: (bottom > staffn) as u8,
@@ -438,6 +440,7 @@ pub fn beam_notes(
         voice,
         beam_rests: super::beaming::beam_rests(score) as u8,
         thin: 0,
+        feather: 0,
         other: None,
     };
     let mut beams = Vec::new();
