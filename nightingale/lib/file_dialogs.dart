@@ -74,29 +74,58 @@ Future<void> downloadWritten() async {
   }
 }
 
-/// Open a file or a web page in the application that the system has for it.
-Future<void> openInViewer(String path) async {
+/// Validate and normalize a URL or local path before passing it to a system launcher.
+String validateViewerTarget(
+  String rawPath, {
+  required bool isWeb,
+  required bool isWindows,
+  bool Function(String path)? fileExists,
+}) {
+  final path = rawPath.trim();
+  if (path.isEmpty) {
+    throw ArgumentError.value(rawPath, 'path', 'Empty viewer target');
+  }
   final isWebOrMail = RegExp(
     r'^(https?|mailto):',
     caseSensitive: false,
   ).hasMatch(path);
   final hasOtherScheme = RegExp(r'^[a-zA-Z][a-zA-Z0-9+.-]*:').hasMatch(path);
-  // Reject non-http/mailto URI schemes (Windows drive letters still fall through).
   final isWindowsDrive =
-      !kIsWeb && Platform.isWindows && RegExp(r'^[a-zA-Z]:[\\/]').hasMatch(path);
-  if (!isWebOrMail && hasOtherScheme && !isWindowsDrive) {
-    throw ArgumentError.value(path, 'path', 'Unsupported URL scheme');
+      !isWeb && isWindows && RegExp(r'^[a-zA-Z]:[\\/]').hasMatch(path);
+  final isExistingFile =
+      !isWeb && (fileExists ?? (p) => File(p).existsSync())(path);
+  if (!isWebOrMail && hasOtherScheme && !isWindowsDrive && !isExistingFile) {
+    throw ArgumentError.value(rawPath, 'path', 'Unsupported URL scheme');
   }
   if (!isWebOrMail && path.startsWith('-')) {
-    throw ArgumentError.value(path, 'path', 'Refusing path starting with -');
+    throw ArgumentError.value(rawPath, 'path', 'Refusing path starting with -');
   }
+  // Windows Explorer treats leading "/" arguments as switches (e.g. /select,).
+  if (!isWeb && isWindows && !isWebOrMail && path.startsWith('/')) {
+    throw ArgumentError.value(rawPath, 'path', 'Refusing Windows / switch');
+  }
+  return path;
+}
+
+/// Open a file or a web page in the application that the system has for it.
+Future<void> openInViewer(String rawPath) async {
+  final isWindows = !kIsWeb && Platform.isWindows;
+  final path = validateViewerTarget(
+    rawPath,
+    isWeb: kIsWeb,
+    isWindows: isWindows,
+  );
   if (kIsWeb) return openTab(address: path);
+  final isWebOrMail = RegExp(
+    r'^(https?|mailto):',
+    caseSensitive: false,
+  ).hasMatch(path);
   final (program, arguments) = Platform.isMacOS
       ? ('/usr/bin/open', [path])
-      : Platform.isWindows && isWebOrMail
+      : isWindows && isWebOrMail
       // Explorer can take what comes after a question mark for options of its own.
       ? ('rundll32', ['url.dll,FileProtocolHandler', path])
-      : Platform.isWindows
+      : isWindows
       ? ('explorer', [path])
       : ('xdg-open', [path]);
   await Process.start(program, arguments);
