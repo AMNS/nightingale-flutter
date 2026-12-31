@@ -1096,6 +1096,7 @@ impl Music {
             let theirs = on(from);
             for ((_, to), (_, own)) in theirs.into_iter().zip(ours) {
                 self.notes[to].string = self.notes[own].string;
+                self.notes[to].changes = self.notes[own].changes.clone();
                 let own: Vec<_> = self.notes[own].mods.clone();
                 for m in own {
                     if !self.notes[to].mods.contains(&m) {
@@ -2209,7 +2210,8 @@ impl Music {
                 lose("strings");
             }
             if !n.changes.is_empty() {
-                let tuning = crate::tablature::tuning_on(score, n.staffn);
+                let staffn = crate::follow::tab_for(score, n.staffn);
+                let tuning = staffn.and_then(|s| crate::tablature::tuning_on(score, s));
                 let known = tuning.map_or(Vec::new(), |t| t.changes);
                 let number = |name: &String| known.iter().position(|c| c.name == *name);
                 let numbers = n.changes.iter().filter_map(number).map(|i| i as i8 + 1);

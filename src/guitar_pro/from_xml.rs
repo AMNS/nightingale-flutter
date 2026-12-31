@@ -39,6 +39,8 @@ struct Line {
     /// By measure and voice, when each beat starts
     bars: Vec<BTreeMap<u32, Vec<(f64, Beat)>>>,
     marks: Vec<Vec<(f64, Mark)>>,
+    /// Whether pedals and levers change its strings, which Guitar Pro has none of
+    has_levers: bool,
 }
 
 pub(super) fn from_xml(root: &El) -> Song {
@@ -388,6 +390,9 @@ impl Reader<'_> {
                         self.mark(xml, at, Mark::Text(text.to_owned()));
                     }
                 }
+                "other-direction" if t.text().starts_with("TAB:") && t.text().contains('=') => {
+                    self.line(xml).has_levers = true;
+                }
                 "rehearsal" => bar.section = t.text().trim().to_owned(),
                 "segno" => bar.targets.push("Segno"),
                 "coda" => {
@@ -439,6 +444,8 @@ impl Reader<'_> {
         let known = instrument.and_then(|id| self.drums.get(id)).copied();
         let line = self.line(xml);
         let (is_tab, strings) = (line.is_tab, line.staff.strings.len());
+        let open = line.staff.strings.clone();
+        let (has_levers, capo) = (line.has_levers, line.staff.capo);
         let Some(bar) = line.bars.last_mut() else {
             return;
         };
@@ -485,6 +492,14 @@ impl Reader<'_> {
         }
         if !is_tab || note.string as usize > strings {
             note.string = 0;
+        }
+        // The fret that sounds as the one does with its pedals
+        let open = open.get((note.string as usize).wrapping_sub(1));
+        if let (true, Some(open), Some(key)) = (has_levers, open, note.key) {
+            let fret = key.checked_sub(open.saturating_add(capo));
+            note.fret = fret
+                .filter(|_| note.harmonic.is_none())
+                .unwrap_or(note.fret);
         }
         beat.notes.push(note);
         for (i, lyric) in xml.all("lyric").enumerate() {

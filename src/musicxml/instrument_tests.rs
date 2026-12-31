@@ -168,7 +168,38 @@ fn pedals_and_levers_stay() {
         });
         (tuning, frets.collect::<Vec<_>>())
     };
-    let (tuning, frets) = both(&file("", STEEL, &music), frets);
+    let (tuning, places) = both(&file("", STEEL, &music), frets);
     assert!(tuning.contains("A=2+2 E=1-1"), "{tuning}");
-    assert_eq!(frets, [(2, 1), (2, 3), (2, 3), (2, 5)].map(Some));
+    assert_eq!(places, [(2, 1), (2, 3), (2, 3), (2, 5)].map(Some));
+
+    // The same below a staff that has the notes
+    let on_staff = |xml: &str, n: u8| {
+        let xml = xml.replace("<notations>", &format!("<staff>{n}</staff><notations>"));
+        let xml = xml.replace("</direction>", &format!("<staff>{n}</staff></direction>"));
+        xml.replace("<voice>1", &format!("<voice>{n}"))
+    };
+    let above: String = ["C", "E", "E", "E"]
+        .map(|s| note(s.chars().next().unwrap(), "<staff>1</staff>"))
+        .concat();
+    let both_staves = above + "<backup><duration>4</duration></backup>" + &on_staff(&music, 2);
+    let two = r#"<staves>2</staves><clef number="1"><sign>G</sign><line>2</line></clef>"#
+        .to_owned()
+        + &STEEL
+            .replace("<clef>", r#"<clef number="2">"#)
+            .replace("<staff-details>", r#"<staff-details number="2">"#);
+    let linked = |score: &InterpretedScore| {
+        let score = crate::follow::shown(score);
+        let tuning = crate::tablature::tuning_on(&score, 2).unwrap();
+        assert!(tuning.follows);
+        let syncs = score.walk().filter(|o| matches!(o.data, ObjData::Sync(_)));
+        let places = syncs.map(|o| {
+            let notes = crate::edit::place::notes_of(&score, o.index);
+            let ours = notes.iter().find(|n| n.header.staffn == 2).unwrap();
+            let tuning = crate::tablature::tuning_at(&score, 2, o.index, true).unwrap();
+            let place = tuning.place_of(&score, ours, notes);
+            place.map(|p| (p.string, p.fret))
+        });
+        places.collect::<Vec<_>>()
+    };
+    assert_eq!(both(&file("", &two, &both_staves), linked), places);
 }

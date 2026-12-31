@@ -257,7 +257,8 @@ New:
    - [ ] Fades, wah, golpes, rasgueados and slashes
    - [x] Export Guitar Pro File: version 7, by way of our MusicXML (`from_xml.rs`, `write.rs`). Linked
          tablature is one track with its notation, and notes without strings get those of a guitar.
-         alphaTab reads in what we write what it reads in the originals. Not tried in Guitar Pro itself
+         alphaTab reads in what we write what it reads in the originals. Guitar Pro 8 and Soundslice open it. Pedals
+         and levers become the frets that sound the same without them
    - [ ] Repeats that are played more than twice: a score has no place for that
 - [x] Ties and slurs of Notelists are objects, as in OG (`CreateAllTies`, `IICreateAllSlurs`)
 - [x] From an import of an old Finale file: tuplets go where the file has them, close to the beams;
