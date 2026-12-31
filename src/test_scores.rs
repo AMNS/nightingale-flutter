@@ -5,7 +5,9 @@
 use std::path::PathBuf;
 
 /// Between them they have nearly all that is in any of the scores.
-const SOME: [&str; 14] = [
+const SOME: [&str; 15] = [
+    // Drums, on the MIDI channel for them
+    "02_cloning_frank_blacks",
     // The band: chord symbols, tuplets in changing meters
     "08_darling_sunshine",
     // Percussion, X and diamond noteheads, 32nds, tuplets of 6 and 12

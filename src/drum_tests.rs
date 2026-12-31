@@ -261,7 +261,7 @@ fn other_heads_are_other_drums() {
 }
 
 #[test]
-fn drums_move_but_have_no_key() {
+fn transposing_leaves_drums() {
     let mut score = beat();
     let all: Vec<NoteRef> = (0..4).map(|n| note(&score, n)).collect();
     let up = Change::Chromatic {
@@ -272,18 +272,51 @@ fn drums_move_but_have_no_key() {
     let before: Vec<i8> = all.iter().map(|n| yqpit(&score, *n)).collect();
     change_pitches(&mut score, &all, &[], up, false).unwrap();
     change_pitches(&mut score, &all, &[], Change::Respell, false).unwrap();
+    let down = Change::Diatonic {
+        octaves: -1,
+        steps: -3,
+    };
+    change_pitches(&mut score, &all, &[], down, false).unwrap();
+    // An octave sign does this.
+    change_pitches(&mut score, &all, &[], Change::Place { up: -7 }, true).unwrap();
     assert_eq!(heard(&score), BEAT);
     assert_eq!(
         all.iter().map(|n| yqpit(&score, *n)).collect::<Vec<_>>(),
         before
     );
-    // A step up from the snare drum there is a tom.
-    let step = Change::Diatonic {
-        octaves: 0,
-        steps: 1,
+}
+
+/// A score from OG, whose drums are all written as one note
+#[test]
+fn drums_of_an_old_score_stay_when_it_is_transposed() {
+    let bytes = std::fs::read("tests/fixtures/02_cloning_frank_blacks.ngl").unwrap();
+    let mut score = Editor::open(&bytes).unwrap().score().clone();
+    let all = |score: &InterpretedScore| -> Vec<(NoteRef, i8, u8, bool)> {
+        let syncs = syncs(score).into_iter();
+        let notes = syncs.flat_map(|sync| {
+            let notes = place::notes_of(score, sync).iter().enumerate();
+            let notes = notes.filter(|(_, n)| !n.rest);
+            notes.map(move |(index, n)| {
+                let is_drum = is_kit(score, sync, n.header.staffn);
+                (NoteRef { sync, index }, n.yqpit, n.note_num, is_drum)
+            })
+        });
+        notes.collect()
     };
-    change_pitches(&mut score, &all[2..3], &[], step, false).unwrap();
-    assert_eq!(heard(&score), [36, 42, 47, 46]);
+    let before = all(&score);
+    assert!(before.iter().filter(|n| n.3).count() > 100);
+    let notes: Vec<NoteRef> = before.iter().map(|n| n.0).collect();
+    let down = Change::Diatonic {
+        octaves: 0,
+        steps: -2,
+    };
+    change_pitches(&mut score, &notes, &[], down, true).unwrap();
+    for (a, b) in before.iter().zip(&all(&score)) {
+        match a.3 {
+            true => assert_eq!(a, b),
+            false => assert!(a.2 > b.2, "{a:?} {b:?}"),
+        }
+    }
 }
 
 fn yqpit(score: &InterpretedScore, at: NoteRef) -> i8 {

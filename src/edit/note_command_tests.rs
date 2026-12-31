@@ -71,7 +71,13 @@ fn transposing_up_and_down_a_key() {
         let new = all_notes(e.score());
         assert_eq!(new.len(), notes.len());
         for (a, b) in notes.iter().zip(&new) {
-            assert!(a.3 || b.2 == a.2 + 2, "{name}: {a:?} {b:?}");
+            let staffn = super::note_at(e.score(), a.0).unwrap().header.staffn;
+            // Drums stay.
+            let up = match crate::drums::is_kit(e.score(), a.0.sync, staffn) {
+                true => 0,
+                false => 2,
+            };
+            assert!(a.3 || b.2 == a.2 + up, "{name}: {a:?} {b:?}");
         }
         assert!(faults(e.score()).len() <= faulty, "{name}");
         assert!(contradictions(e.score()).len() <= contrary, "{name}");
