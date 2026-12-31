@@ -1,8 +1,8 @@
 //! Which notes sound when, and how loud, when a score is played.
 //!
 //! Port of the parts of `PlaySequence` (OG `CFilesBoth/MIDIPlay.cp`) and
-//! `Utilities/MIDIUtils.cp` that decide it. As in OG, repeats and grace notes are not
-//! played.
+//! `Utilities/MIDIUtils.cp` that decide it. As in OG, grace notes are not
+//! played, and `repeats` has what is repeated.
 
 use super::export::tied_dur;
 use super::glide::Glide;

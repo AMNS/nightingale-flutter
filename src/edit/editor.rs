@@ -52,6 +52,7 @@ use crate::basic_types::{Link, NILINK};
 use crate::draw::view::View;
 use crate::midi::map::NoteMap;
 use crate::midi::performance::{self, FeedbackNote, Performance};
+use crate::midi::repeats::perform_repeats;
 use crate::ngl::interpret::{InterpretedScore, ObjData};
 use crate::ngl::writer::NglWriter;
 use crate::ngl::{interpret_heap, NglFile};
@@ -1404,7 +1405,7 @@ impl Editor {
         let score = self.score();
         let start = score.walk().next().map_or(NILINK, |o| o.index);
         if what == PlayWhat::Entire {
-            return performance::perform(score, start, None, self.muted);
+            return self.perform_from(start);
         }
         let selected: HashSet<Selected> = self.selected.iter().copied().collect();
         let all = select::items(score, None);
@@ -1420,7 +1421,15 @@ impl Editor {
             return performance::perform(score, first.unwrap_or(NILINK), Some(&notes), self.muted);
         }
         let from = first.or(self.caret.map(|c| c.before));
-        performance::perform(score, from.unwrap_or(start), None, self.muted)
+        self.perform_from(from.unwrap_or(start))
+    }
+
+    fn perform_from(&self, from: Link) -> Performance {
+        let score = self.score();
+        match crate::prefs::with(|p| p.play_repeats) {
+            true => perform_repeats(score, from, self.muted),
+            false => performance::perform(score, from, None, self.muted),
+        }
     }
 
     /// `Sel2Part`: number, from 1, and name of the part with what is selected or the insertion
