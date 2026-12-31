@@ -101,15 +101,18 @@ fn description(score: &InterpretedScore) -> String {
 /// The samples on the web site. Of three, the notes were compared with their sources.
 #[test]
 fn samples_can_be_played() {
+    // As General MIDI counts, from 1. It has no lute.
+    const NYLON: u8 = 25;
+    const OVERDRIVEN: u8 = 30;
     let tunings = |score: &InterpretedScore| -> Vec<_> {
         let of = |s| tuning_on(score, s).map(|t| t.to_string());
         (1..=2).map(of).collect()
     };
-    for (name, count) in [
-        ("carcassi_etude", 367),
-        ("milan_pavana", 204),
-        ("weiss_tombeau", 695),
-        ("spandex_sunrise", 127),
+    for (name, count, patch) in [
+        ("carcassi_etude", 367, NYLON),
+        ("milan_pavana", 204, NYLON),
+        ("weiss_tombeau", 695, NYLON),
+        ("spandex_sunrise", 127, OVERDRIVEN),
     ] {
         let path = format!(
             "{}/tests/tab_samples/{name}.ngl",
@@ -117,6 +120,8 @@ fn samples_can_be_played() {
         );
         let editor = Editor::open(&std::fs::read(path).unwrap()).unwrap();
         let score = editor.score();
+        let mut parts = score.part_infos.iter().skip(1);
+        assert!(parts.all(|p| p.patch_num == patch), "{name}");
         let mut all = 0;
         for o in score.walk().filter(|o| matches!(o.data, ObjData::Sync(_))) {
             let notes = score.notes.get(&o.header.first_sub_obj);
