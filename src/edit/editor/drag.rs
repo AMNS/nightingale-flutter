@@ -22,7 +22,8 @@ use crate::edit::{note_at, remove_all, texts, EditError, MarkRef, SignRef};
 use crate::ngl::interpret::{InterpretedScore, ObjData, TextStyle};
 use crate::obj_types::GraphicType;
 use crate::ornaments::{
-    is_bend, usual_data, MOD_BEND, MOD_DOIT, MOD_FALL, MOD_PLUCK, MOD_TRILL, OTHER_BENDS, PLUCKS,
+    is_artificial, is_bar, is_bend, usual_data, MOD_BEND, MOD_DOIT, MOD_FALL, MOD_GHOST, MOD_PLUCK,
+    MOD_TRILL, OTHER_BENDS, OTHER_TECHNIQUES, PLUCKS,
 };
 use crate::ui::tools::{palette, ToolKind};
 
@@ -99,6 +100,10 @@ fn modifiers() -> Vec<(u8, String)> {
     if let Some(bend) = all.iter().position(|m| m.0 == MOD_BEND) {
         let others = OTHER_BENDS.map(|(code, name)| (code, name.to_string()));
         all.splice(bend + 1..bend + 1, others);
+    }
+    if let Some(ghost) = all.iter().position(|m| m.0 == MOD_GHOST) {
+        let others = OTHER_TECHNIQUES.map(|(code, name)| (code, name.to_string()));
+        all.splice(ghost + 1..ghost + 1, others);
     }
     let after = all
         .iter()
@@ -500,7 +505,8 @@ impl Editor {
                         m.data = usual_data(code);
                     }
                     m.mod_code = code;
-                    if matches!(code, MOD_FALL | MOD_DOIT | MOD_TRILL) || is_bend(code) {
+                    let has_reach = [is_bend, is_bar, is_artificial].iter().any(|is| is(code));
+                    if matches!(code, MOD_FALL | MOD_DOIT | MOD_TRILL) || has_reach {
                         m.data = reach_of(code, asked.number());
                     }
                 }

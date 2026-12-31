@@ -1975,7 +1975,13 @@ impl<'a> Exporter<'a> {
                 new.push(text("stem", stem));
             }
             if !note.rest {
-                new = new.with(notehead(head));
+                let head = notehead(head);
+                let is_ghost = self.has_mod(note, MOD_GHOST);
+                let head = head.or_else(|| is_ghost.then(|| text("notehead", "normal")));
+                new = new.with(head.map(|h| match is_ghost {
+                    true => h.attr("parentheses", "yes"),
+                    false => h,
+                }));
             }
             if part.last > part.first {
                 new.push(text("staff", staffn - part.first + 1));
@@ -1992,9 +1998,26 @@ impl<'a> Exporter<'a> {
             if i == 0 {
                 new = new.with(lyrics.iter().cloned());
             }
+            let mut play = el("play");
+            if self.has_mod(note, MOD_PALM_MUTE) {
+                play.push(text("mute", "palm"));
+            }
+            if self.has_mod(note, MOD_LET_RING) {
+                // MusicXML has the tie below for it, but that is another sign.
+                play.push(text("other-play", "yes").attr("type", LET_RING));
+            }
+            if !play.is_empty() {
+                new.push(play);
+            }
             made.push(new);
         }
         made
+    }
+
+    fn has_mod(&self, note: &ANote, code: u8) -> bool {
+        let mods = self.score.modnrs.get(&note.first_mod);
+        let mods = mods.filter(|_| note.first_mod != NILINK);
+        mods.is_some_and(|m| m.iter().any(|m| m.mod_code == code))
     }
 
     /// The lyrics on this staff that are of this voice, or that no voice here has
@@ -2161,6 +2184,29 @@ impl<'a> Exporter<'a> {
                         bend = el("bend").with([alter(-m.data), el("release")]);
                     }
                     (1, bend)
+                }
+                MOD_LET_RING | MOD_LAISSEZ_VIBRER => {
+                    new.push(el("tied").attr("type", "let-ring"));
+                    continue;
+                }
+                MOD_TAP => (1, text("tap", "T")),
+                code @ (MOD_SLAP | MOD_POP) => {
+                    let name = if code == MOD_SLAP { "slap" } else { "pop" };
+                    (1, text("other-technical", name))
+                }
+                code if is_artificial(code) => {
+                    groups[1].push(el("harmonic").with([el("artificial"), el("base-pitch")]));
+                    // MusicXML can't say how it is done, nor how far above.
+                    let how = letters(code).unwrap_or_default();
+                    (
+                        1,
+                        text("other-technical", format!("{how} {}", touched(m.data))),
+                    )
+                }
+                code if is_bar(code) => {
+                    let how = if code == MOD_BAR_DIP { "dip" } else { "dive" };
+                    let alter = text("bend-alter", -m.data as f32 / 2.0);
+                    (1, el("bend").with([alter, text("with-bar", how)]))
                 }
                 MOD_WAVY => {
                     groups[0].push(el("wavy-line").attr("type", "start"));

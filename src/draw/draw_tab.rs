@@ -20,7 +20,7 @@ use crate::defs::{HALF_L_DUR, WHOLEMR_L_DUR, WHOLE_L_DUR};
 use crate::ngl::interpret::{InterpretedObject, InterpretedScore, ObjData};
 use crate::obj_types::{AModNr, ANote, Context, HeadShape, XSTD_OFFSET};
 use crate::objects::VoiceRole;
-use crate::ornaments::{MOD_CIRCLE, MOD_WAVY};
+use crate::ornaments::{is_artificial, touched, MOD_CIRCLE, MOD_GHOST, MOD_WAVY};
 use crate::render::text_width::text_width;
 use crate::render::types::{ddist_to_render, Color, MusicGlyph, TextFont};
 use crate::render::MusicRenderer;
@@ -301,6 +301,7 @@ pub(super) fn draw_frets(
             true => head_width,
             false => text_width(&text, &font),
         };
+        let middle = middle + aside(&text, &font);
         // A gap in the line
         renderer.set_color(Color::rgb(1.0, 1.0, 1.0));
         let (up, down) = (y - height / 2.0, y + height / 2.0);
@@ -467,13 +468,29 @@ fn fret_text(
         true => format!("<{text}>"),
         false => text,
     };
+    // Both where it is stopped and where it is touched
+    let artificial = |m: &AModNr| (is_artificial(m.mod_code) && m.visible).then(|| touched(m.data));
+    let artificial = mods.and_then(|mods| mods.iter().find_map(artificial));
+    let text = match (artificial, place) {
+        (Some(up), Some(p)) => format!("{text}<{}>", p.fret + up),
+        _ => text,
+    };
+    let is_ghost = |m: &AModNr| m.mod_code == MOD_GHOST && m.visible;
+    let is_ghost = mods.is_some_and(|mods| mods.iter().any(is_ghost));
     // Tied to one before it
-    let text = if note.tied_l {
+    let text = if note.tied_l || is_ghost {
         format!("({text})")
     } else {
         text
     };
     (string, text)
+}
+
+/// How far to the right what is written goes, so that the fret of an artificial harmonic is where
+/// others are, and what comes after it is beside it
+fn aside(text: &str, font: &TextFont) -> f32 {
+    let after = text.find('<').filter(|at| *at > 0).map(|at| &text[at..]);
+    after.map_or(0.0, |t| text_width(t.trim_end_matches(')'), font) / 2.0)
 }
 
 /// Where the fret of a note is on tablature: its left and right edge, top and bottom
@@ -490,6 +507,7 @@ pub(crate) fn fret_box(
     let head = 1.125 * space / LINES_APART;
     let middle = d2r_sum3(staff.measure_left, obj.header.xd, note.xd) + head / 2.0;
     let y = d2r_sum(staff.staff_top, 0) + tuning.row(string) as f32 * space;
+    let middle = middle + aside(&text, &font);
     let half = text_width(&text, &font).max(head) / 2.0;
     [
         middle - half,

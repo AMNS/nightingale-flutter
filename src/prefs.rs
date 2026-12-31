@@ -367,10 +367,10 @@ pub fn usual_place() -> Option<PathBuf> {
 mod tests {
     use super::*;
 
-    /// Palettes that were kept before there was a 13th row show it, with tools where they were.
+    /// Palettes that were kept before there were 14 rows show them, with tools where they were.
     /// Those that were made smaller stay so.
     #[test]
-    fn old_palettes_get_the_new_row() {
+    fn old_palettes_get_the_new_rows() {
         let read = |text: &str| {
             let mut palette: Palette = toml::from_str(text).unwrap();
             palette.lengthen();
@@ -382,7 +382,7 @@ mod tests {
         let mut order: Vec<usize> = (0..96).collect();
         order.swap(1, 95);
         let swapped = read(&format!("across = 8\ndown = 12\norder = {order:?}"));
-        let mut expected: Vec<usize> = (0..104).collect();
+        let mut expected: Vec<usize> = (0..112).collect();
         expected.swap(1, 95);
         assert_eq!(swapped.order, expected);
         // For a day there were 9 columns. What doesn't fit is shown as usual.

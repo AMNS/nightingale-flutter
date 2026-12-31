@@ -51,6 +51,8 @@ const List<int> modifierTools = [
   0x2C, 0x3A, 0x5C, 0x4A, 0x6E, // scoop, plop, fall, doit and bend
   0x2A, // muted
   0x39, 0x25, 0x24, 0x4E, // breath, caesura, snap pizzicato and inverted turn
+  0x6B, 0x4C, 0x69, 0x4B, 0x5A, // palm mute, let ring, l.v. tie, tap and slap
+  0x43, 0x49, 0x76, // ghost note, artificial harmonic and vibrato bar
 ];
 
 /// The tool palette, drawn with the original's bitmap. As in the original, its corner can be
@@ -81,14 +83,14 @@ class ToolPalette extends StatefulWidget {
   static const int maxAcross = 8;
 
   /// The original has 12.
-  static const int maxDown = 13;
+  static const int maxDown = 14;
 
   // Cells in the original's palette, including the line on their right and below. In
   // tool_palette.png, made from tool_palette.svg, they are 8 times as large.
   static const double _cellWidth = 17;
   static const double _cellHeight = 25;
   static const double _imageWidth = 135;
-  static const double _imageHeight = 324;
+  static const double _imageHeight = 349;
   static const double _scale = 1.5;
 
   @override

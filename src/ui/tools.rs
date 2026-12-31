@@ -184,7 +184,7 @@ pub const TOOLS: &[Tool] = &[
     tool(b'!', "Ending", ToolKind::Ending),
     tool(b'd', "Threader", ToolKind::Threader),
     tool(b'j', "Drag", Drag),
-    // OG doesn't have these. They are in cells that it leaves empty, and in a row below.
+    // OG doesn't have these. They are in cells that it leaves empty, and in two rows below.
     tool(b',', "Scoop", Modifier(MOD_SCOOP)),
     tool(b':', "Plop", Modifier(MOD_PLOP)),
     tool(b'\\', "Fall", Modifier(MOD_FALL)),
@@ -197,6 +197,14 @@ pub const TOOLS: &[Tool] = &[
     tool(b'%', "Caesura", Modifier(MOD_CAESURA)),
     tool(b'$', "Snap pizzicato", Modifier(MOD_SNAP)),
     tool(b'N', "Inverted turn", Modifier(MOD_INV_TURN)),
+    tool(b'k', "Palm mute", Modifier(MOD_PALM_MUTE)),
+    tool(b'L', "Let ring", Modifier(MOD_LET_RING)),
+    tool(b'i', "Laissez vibrer tie", Modifier(MOD_LAISSEZ_VIBRER)),
+    tool(b'K', "Tap", Modifier(MOD_TAP)),
+    tool(b'Z', "Slap", Modifier(MOD_SLAP)),
+    tool(b'C', "Ghost note", Modifier(MOD_GHOST)),
+    tool(b'I', "Artificial harmonic", Modifier(MOD_ARTIFICIAL)),
+    tool(b'v', "Vibrato bar dive", Modifier(MOD_BAR_DIVE)),
 ];
 
 /// The tool with this input code.
@@ -221,7 +229,7 @@ fn data() -> &'static PaletteData {
 
 /// Columns and rows of the palette: `maxAcross` and `maxDown`. OG has 12 rows.
 pub const ACROSS: usize = 8;
-pub const DOWN: usize = 13;
+pub const DOWN: usize = 14;
 
 /// The usual cell that is in each place of the palette, row by row, now
 fn order() -> Vec<usize> {
@@ -406,6 +414,6 @@ mod tests {
         // In the shipped map, 1 is staccato and 4 is a time signature.
         assert_eq!(tool_for_key(b'1').map(|t| t.name), Some("Staccato"));
         assert_eq!(tool_for_key(b'4').map(|t| t.name), Some("Time signature"));
-        assert_eq!(tool_for_key(b'l'), None, "mapped to no tool");
+        assert_eq!(tool_for_key(b'U'), None, "mapped to no tool");
     }
 }

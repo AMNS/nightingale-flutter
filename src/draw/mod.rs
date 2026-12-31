@@ -29,6 +29,7 @@ pub mod draw_nrgr;
 pub mod draw_object;
 pub(crate) mod draw_ornament;
 pub(crate) mod draw_tab;
+pub(crate) mod draw_technique;
 pub mod draw_tuplet;
 pub mod draw_utils;
 pub mod helpers;

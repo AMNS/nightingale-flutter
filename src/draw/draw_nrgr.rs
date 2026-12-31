@@ -21,6 +21,7 @@ use crate::utility::{acc_x_offset, std2d};
 
 use super::draw_ornament::{draw_ornament, At};
 use super::draw_tab::{draw_frets, draw_marks, draw_rhythm};
+use super::draw_technique::draw_techniques;
 use super::draw_utils::{
     accidental_glyph, flag_glyph, notehead_glyph, resolve_rest_l_dur, rest_glyph_for_duration,
     REST_Y_OFFSET,
@@ -101,6 +102,7 @@ pub fn draw_sync(
                 draw_marks(score, obj, ctx, &all, renderer);
             }
         }
+        draw_techniques(score, obj, ctx, renderer);
         for anote in anote_list {
             // OG: DrawNRGR.cp:1009 and 1443
             let is_nothing = anote.head_shape == HeadShape::NothingVis as u8;

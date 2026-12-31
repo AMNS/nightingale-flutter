@@ -17,6 +17,7 @@ use crate::duration::code_to_l_dur;
 use crate::edit::NoteRef;
 use crate::ngl::interpret::{InterpretedObject, InterpretedScore, ObjData};
 use crate::obj_types::{ANote, Graphic, GraphicType, PartInfo};
+use crate::ornaments::{MOD_GHOST, MOD_PALM_MUTE};
 use std::collections::{HashMap, HashSet};
 
 /// `config.defaultTempoMM`, in quarter notes per minute.
@@ -38,6 +39,9 @@ fn effect_of(modifier: u8) -> (i32, i64) {
             16 => m.tenuto,
             25 => m.heavy_accent_staccato,
             30 => return (0, 50),
+            // They stop the strings a little with the side of the hand.
+            MOD_PALM_MUTE => return (-10, 40),
+            MOD_GHOST => return (-25, 100),
             _ => return (0, 100),
         };
         (effect.velocity, effect.duration as i64)
@@ -514,7 +518,8 @@ pub fn perform(
                     let (louder, percent) = effects(score, chord, note);
                     let how = techniques.at(score, NoteRef { sync, index }, note);
                     let ticks = tied_dur(score, sync, note, measure as u32, played) as i64;
-                    let end = start + ticks * percent / 100;
+                    let at = NoteRef { sync, index };
+                    let end = techniques.end(at, start, ticks * percent / 100);
                     let loudness = |own: u8| {
                         let velocity = velocity(score, note, own, true) as i32;
                         (velocity + louder - how.softer).clamp(1, 127) as u8
