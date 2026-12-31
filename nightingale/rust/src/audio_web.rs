@@ -144,7 +144,11 @@ impl Output {
     /// Seconds from when the browser plays something until it is heard. Speakers are late, those
     /// without a wire by a note or more. Not all browsers know how late.
     fn latency(&self) -> f64 {
-        let ask = |what: &str| js_sys::Reflect::get(&self.context, &what.into()).ok()?.as_f64();
+        let ask = |what: &str| {
+            js_sys::Reflect::get(&self.context, &what.into())
+                .ok()?
+                .as_f64()
+        };
         let mut known = ["outputLatency", "baseLatency"].into_iter().filter_map(ask);
         known.find(|l| *l > 0.0).unwrap_or(0.0)
     }
