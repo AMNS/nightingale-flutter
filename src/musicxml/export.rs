@@ -24,6 +24,7 @@ use crate::edit::notes::ottava_offset;
 use crate::edit::notes::voice_role;
 use crate::edit::texts::equated_beat;
 use crate::midi::performance::is_transposed;
+use crate::midi::repeats::{self, Sign};
 use crate::ngl::interpret::{InterpretedScore, ObjData};
 use crate::ngl::reader::mac_roman_to_string;
 use crate::obj_types::{
@@ -189,6 +190,19 @@ impl Numbers {
         // There are 16 at most.
         number % 16 + 1
     }
+}
+
+/// What tells other programs how to play one of these
+fn sound_of(sign: Sign) -> El {
+    let (name, value) = match sign {
+        Sign::Segno => ("segno", "segno"),
+        Sign::Coda => ("coda", "coda"),
+        Sign::ToCoda => ("tocoda", "coda"),
+        Sign::Fine => ("fine", "yes"),
+        Sign::FromStart(_) => ("dacapo", "yes"),
+        Sign::FromSegno(_) => ("dalsegno", "segno"),
+    };
+    el("sound").attr(name, value)
 }
 
 /// The first staff of the part that this one is in
@@ -531,6 +545,8 @@ impl<'a> Exporter<'a> {
     /// Everything that is attached to something at some time
     fn find_marks(&mut self) {
         let score = self.score;
+        let signs = repeats::signs(score).into_iter();
+        let signs: HashMap<Link, Sign> = signs.map(|(link, _, sign)| (link, sign)).collect();
         let mut events: Vec<(usize, Event)> = Vec::new();
         let mut wedges: HashMap<i8, Numbers> = HashMap::new();
         let mut shifts: HashMap<i8, Numbers> = HashMap::new();
@@ -709,8 +725,22 @@ impl<'a> Exporter<'a> {
                 ObjData::Graphic(g) if !score.is_page_type(g.first_obj) => {
                     let voice = g.voice;
                     match self.graphic(g, link, yd) {
-                        Some(kind) => {
-                            add(self.place_of(g.first_obj), g.ext_header.staffn, false, kind)
+                        Some(mut kind) => {
+                            let mut place = self.place_of(g.first_obj);
+                            if let (Some(&sign), Kind::Direction { sound, .. }) =
+                                (signs.get(&link), &mut kind)
+                            {
+                                *sound = Some(sound_of(sign));
+                                // One that ends a measure is in that, not in the next.
+                                if let Some((i @ 1.., 0)) = place.filter(|_| {
+                                    let at = score.get(g.first_obj).map(|o| &o.data);
+                                    let is_line = matches!(at, Some(ObjData::Measure(_)));
+                                    is_line && !sign.is_at_start()
+                                }) {
+                                    place = Some((i - 1, self.bars[i - 1].len));
+                                }
+                            }
+                            add(place, g.ext_header.staffn, false, kind)
                         }
                         None if g.graphic_type == GraphicType::GrArpeggio as i8 => {
                             let non = (g.info2 as u16) >> 13 == 1;
@@ -821,6 +851,9 @@ impl<'a> Exporter<'a> {
                 match string.trim() {
                     "%" => el("segno"),
                     "\u{fb01}" => el("coda"),
+                    // MusicXML has no signs for these.
+                    "D" => text("words", "D.C.").attr("default-y", y),
+                    "d" => text("words", "D.S.").attr("default-y", y),
                     "°" => pedal("start"),
                     "*" => pedal("stop"),
                     s => match sonata_dynamic(s) {
