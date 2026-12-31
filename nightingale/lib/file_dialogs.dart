@@ -74,6 +74,8 @@ Future<void> downloadWritten() async {
   }
 }
 
+final _webOrMailRe = RegExp(r'^(https?|mailto):', caseSensitive: false);
+
 /// Validate and normalize a URL or local path before passing it to a system launcher.
 String validateViewerTarget(
   String rawPath, {
@@ -85,17 +87,16 @@ String validateViewerTarget(
   if (path.isEmpty) {
     throw ArgumentError.value(rawPath, 'path', 'Empty viewer target');
   }
-  final isWebOrMail = RegExp(
-    r'^(https?|mailto):',
-    caseSensitive: false,
-  ).hasMatch(path);
+  final isWebOrMail = _webOrMailRe.hasMatch(path);
   final hasOtherScheme = RegExp(r'^[a-zA-Z][a-zA-Z0-9+.-]*:').hasMatch(path);
   final isWindowsDrive =
       !isWeb && isWindows && RegExp(r'^[a-zA-Z]:[\\/]').hasMatch(path);
-  final isExistingFile =
-      !isWeb && (fileExists ?? (p) => File(p).existsSync())(path);
-  if (!isWebOrMail && hasOtherScheme && !isWindowsDrive && !isExistingFile) {
-    throw ArgumentError.value(rawPath, 'path', 'Unsupported URL scheme');
+  if (!isWebOrMail && hasOtherScheme && !isWindowsDrive) {
+    final isExistingFile =
+        !isWeb && !isWindows && (fileExists ?? (p) => File(p).existsSync())(path);
+    if (!isExistingFile) {
+      throw ArgumentError.value(rawPath, 'path', 'Unsupported URL scheme');
+    }
   }
   if (!isWebOrMail && path.startsWith('-')) {
     throw ArgumentError.value(rawPath, 'path', 'Refusing path starting with -');
@@ -116,10 +117,7 @@ Future<void> openInViewer(String rawPath) async {
     isWindows: isWindows,
   );
   if (kIsWeb) return openTab(address: path);
-  final isWebOrMail = RegExp(
-    r'^(https?|mailto):',
-    caseSensitive: false,
-  ).hasMatch(path);
+  final isWebOrMail = _webOrMailRe.hasMatch(path);
   final (program, arguments) = Platform.isMacOS
       ? ('/usr/bin/open', [path])
       : isWindows && isWebOrMail
