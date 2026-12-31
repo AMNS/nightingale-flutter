@@ -76,10 +76,24 @@ Future<void> downloadWritten() async {
 
 /// Open a file or a web page in the application that the system has for it.
 Future<void> openInViewer(String path) async {
+  final isWebOrMail = RegExp(
+    r'^(https?|mailto):',
+    caseSensitive: false,
+  ).hasMatch(path);
+  final hasOtherScheme = RegExp(r'^[a-zA-Z][a-zA-Z0-9+.-]*:').hasMatch(path);
+  // Reject non-http/mailto URI schemes (Windows drive letters still fall through).
+  final isWindowsDrive =
+      !kIsWeb && Platform.isWindows && RegExp(r'^[a-zA-Z]:[\\/]').hasMatch(path);
+  if (!isWebOrMail && hasOtherScheme && !isWindowsDrive) {
+    throw ArgumentError.value(path, 'path', 'Unsupported URL scheme');
+  }
+  if (!isWebOrMail && path.startsWith('-')) {
+    throw ArgumentError.value(path, 'path', 'Refusing path starting with -');
+  }
   if (kIsWeb) return openTab(address: path);
   final (program, arguments) = Platform.isMacOS
       ? ('/usr/bin/open', [path])
-      : Platform.isWindows && path.startsWith(RegExp('https:|mailto:'))
+      : Platform.isWindows && isWebOrMail
       // Explorer can take what comes after a question mark for options of its own.
       ? ('rundll32', ['url.dll,FileProtocolHandler', path])
       : Platform.isWindows
