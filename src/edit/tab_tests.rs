@@ -195,6 +195,41 @@ fn rhythm_is_above_or_below() {
     }
 }
 
+/// A lute has signs only where the rhythm changes and at the start of measures, and no beams.
+#[test]
+fn a_lute_has_signs_where_rhythm_changes() {
+    let bar = |lengths: &[(&str, u8)]| -> String {
+        let one = |(kind, length): &(&str, u8)| {
+            format!(
+                "<note><pitch><step>A</step><octave>3</octave></pitch>\
+                 <duration>{length}</duration><type>{kind}</type></note>"
+            )
+        };
+        lengths.iter().map(one).collect()
+    };
+    let (q, e, w) = (("quarter", 2), ("eighth", 1), ("whole", 8));
+    let bars = [bar(&[q, q, e, e, q]), bar(&[q, q, q, q]), bar(&[w])];
+    let xml = format!(
+        "<score-partwise><part-list><score-part id=\"P1\"><part-name/></score-part></part-list>\
+         <part id=\"P1\"><measure><attributes><divisions>2</divisions><time><beats>4</beats>\
+         <beat-type>4</beat-type></time><clef><sign>G</sign><line>2</line></clef></attributes>\
+         {}</measure><measure>{}</measure><measure>{}</measure></part></score-partwise>",
+        bars[0], bars[1], bars[2]
+    );
+    let notation = Editor::open_musicxml(xml.as_bytes()).unwrap().0;
+    let guitar = tab(notation.score(), &format!("{GUITAR} rhythm above"));
+    assert_eq!(stems(&guitar).len(), 9);
+    let lute = tab(
+        notation.score(),
+        "TAB G2 C3 F3 A3 D4 G4 rhythm above letters",
+    );
+    assert_eq!(stems(&lute).len(), 4);
+    let whole = drawn(&lute).into_iter().filter(|c| {
+        matches!(c, RenderCommand::MusicChar { glyph, .. } if *glyph == MusicGlyph::smufl(0xE0A2))
+    });
+    assert_eq!(whole.count(), 1);
+}
+
 /// Pedals change frets, are written after them, and are saved.
 #[test]
 fn pedals_are_written_and_saved() {
@@ -875,6 +910,35 @@ fn ornaments_are_tools() {
         assert_eq!(e.form(info).unwrap().answers()[1], answer);
         click_on(&mut e, rect);
     }
+}
+
+/// What is above the staff is above stems too, and is clicked on there.
+#[test]
+fn marks_are_above_stems() {
+    let mut score = tab(four_notes().score(), &format!("{GUITAR} rhythm above"));
+    let note = NoteRef {
+        sync: syncs(&score)[0],
+        index: 0,
+    };
+    super::marks::add_modifier(&mut score, note, crate::ornaments::MOD_WAVY, None).unwrap();
+    let wave = drawn(&score).into_iter().find_map(|c| match c {
+        RenderCommand::MusicChar { x, y, glyph, .. } if glyph == MusicGlyph::smufl(0xEAA4) => {
+            Some((x, y))
+        }
+        _ => None,
+    });
+    let (x, y) = wave.unwrap();
+    assert!(y < stems(&score)[0].0);
+    let all = super::select::items(&score, None).into_iter();
+    let mut mark = all.filter(|i| {
+        let is_it = super::MarkRef::Modifier(note, 0);
+        matches!(i.what, super::select::Selected::Mark(m) if m == is_it)
+    });
+    let r = mark.next().unwrap().rect;
+    assert!(
+        r.left <= x + 1.0 && x < r.right && r.top < y && y < r.bottom,
+        "{r:?} {x} {y}"
+    );
 }
 
 /// Double-clicking a bend asks how far it goes, and so does choosing one there.
