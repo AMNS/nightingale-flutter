@@ -259,7 +259,7 @@ fn track(e: &El) -> Track {
     // Version 6 says how much in semitones.
     let sounding = e.first("PartSounding");
     let sounding = sounding.and_then(|p| number::<i32>(p.text_of("TranspositionPitch")));
-    let octave: i8 = octave.unwrap_or_else(|| (sounding.unwrap_or(0) / 12) as i8);
+    let octave: i8 = octave.unwrap_or((sounding.unwrap_or(0) / 12) as i8);
 
     let mut new = Track {
         name: text("Name"),
