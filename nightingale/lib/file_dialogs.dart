@@ -79,7 +79,7 @@ Future<void> openInViewer(String path) async {
   if (kIsWeb) return openTab(address: path);
   final (program, arguments) = Platform.isMacOS
       ? ('/usr/bin/open', [path])
-      : Platform.isWindows && path.startsWith('https:')
+      : Platform.isWindows && path.startsWith(RegExp('https:|mailto:'))
       // Explorer can take what comes after a question mark for options of its own.
       ? ('rundll32', ['url.dll,FileProtocolHandler', path])
       : Platform.isWindows

@@ -1,0 +1,14 @@
+# See README.md. The two secrets, FORWARD_TO and GITHUB_TOKEN, are not here.
+name = "nightingale-report-mail"
+main = "worker.js"
+compatibility_date = "2026-12-01"
+workers_dev = false
+# `deploy` makes the rule that sends its mail here.
+addresses = ["report@ngale.app"]
+
+[vars]
+REPO = "AMNS/nightingale-flutter"
+MOST_A_DAY = "20"
+
+[observability]
+enabled = true

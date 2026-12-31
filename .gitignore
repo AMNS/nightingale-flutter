@@ -45,3 +45,6 @@ assets/fonts/Sonata.ttf
 /Nightingale-macos.zip
 /coverage/
 /nightingale/coverage/
+
+# Libraries of the Worker for reports by email
+node_modules/
