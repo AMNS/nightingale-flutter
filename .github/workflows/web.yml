@@ -1,10 +1,13 @@
 name: Web
 
-# Builds the app for browsers, and tries it in Chrome. What `main` gives goes to a branch of its
-# own, `web-preview`, that GitHub Pages serves.
+# Builds the app for browsers, and tries it in Chrome. The branch `web-preview`, which GitHub Pages
+# serves, gets it then: a release that is published as https://ngale.app, and what `main` has as
+# https://ngale.app/next/. To put an older release there again, run this by hand for its tag.
 on:
   push:
     branches: [main, 'feat/web-*']
+  release:
+    types: [published]
   workflow_dispatch:
 
 concurrency:
@@ -75,14 +78,12 @@ jobs:
       - name: Try it in Chrome
         run: PATH="$CHROMEWEBDRIVER:$PATH" timeout 900 scripts/test-web.sh
 
-      - name: Put it in its branch
-        if: github.ref == 'refs/heads/main'
+      - name: Publish it
+        if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')
         run: |
-          cd nightingale/build/web
-          touch .nojekyll
-          git init -q -b web-preview
-          git add -A
-          git -c user.name='github-actions[bot]' \
-            -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
-            commit -q -m "The app for browsers, from ${GITHUB_SHA}"
-          git push -q --force "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" web-preview
+          case $GITHUB_REF in
+            refs/tags/*) what=release ;;
+            *) what=next ;;
+          esac
+          scripts/publish-web.sh $what \
+            "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}"
