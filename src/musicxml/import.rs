@@ -300,6 +300,7 @@ impl Music {
             new.bars[n.bar].times.insert(n.time);
         }
         new.words_after_dynamics();
+        new.find_techniques();
         new.read_page(&root);
         new.read_credits(&root);
         Ok(new)
@@ -719,6 +720,21 @@ impl Music {
         }
         for notations in xml.all("notations") {
             read_notations(&mut note, notations);
+        }
+        let head = xml.first("notehead");
+        if head.is_some_and(|h| h.get("parentheses") == Some("yes")) {
+            note.mods.push((MOD_GHOST, 0));
+        }
+        for how in xml.all("play").flat_map(|p| p.inside()) {
+            let is_palm = how.is("mute") && how.text().trim() == "palm";
+            let is_ring = how.is("other-play") && how.get("type") == Some(LET_RING);
+            if is_palm {
+                note.mods.push((MOD_PALM_MUTE, 0));
+            }
+            if is_ring {
+                note.mods.retain(|m| m.0 != MOD_LAISSEZ_VIBRER);
+                note.mods.push((MOD_LET_RING, 0));
+            }
         }
         for (i, lyric) in xml.all("lyric").enumerate() {
             // Such as "part1verse2"
@@ -2010,6 +2026,67 @@ impl Music {
     }
 
     /// Everything else. Returns what couldn't be, and how many of each.
+    /// "P.M." and "let ring" as texts with dashes, as many programs have them, are for all notes
+    /// below the dashes. Of ties to nothing, those on tablature mean the same.
+    fn find_techniques(&mut self) {
+        let code_of = |text: &str| {
+            let text = text.to_lowercase().replace([' ', '.'], "");
+            match text.as_str() {
+                "pm" | "palmmute" => Some(MOD_PALM_MUTE),
+                "letring" => Some(MOD_LET_RING),
+                _ => None,
+            }
+        };
+        let mut gone = Vec::new();
+        for (i, m) in self.marks.iter().enumerate() {
+            let MarkKind::Text(_, text, _) = &m.kind else {
+                continue;
+            };
+            let Some(code) = code_of(text) else { continue };
+            let here = (m.bar, m.time, m.staffn);
+            let mut rest = self.marks.iter().enumerate();
+            let start = rest.find_map(|(j, o)| match &o.kind {
+                MarkKind::Stroke(Some(_), number)
+                    if (o.bar, o.time, o.staffn) == here && !gone.contains(&j) =>
+                {
+                    Some((j, number))
+                }
+                _ => None,
+            });
+            let Some((start, number)) = start else {
+                continue;
+            };
+            let mut rest = self.marks.iter().enumerate();
+            let end = rest.find(|(j, o)| {
+                let is_end = matches!(&o.kind, MarkKind::Stroke(None, n) if n == number);
+                let is_later = (o.bar, o.time) > (m.bar, m.time) || *j > start;
+                is_end && is_later && o.staffn == m.staffn
+            });
+            let Some((end, last)) = end else { continue };
+            for n in &mut self.notes {
+                let at = (n.bar, n.time);
+                let below =
+                    at == (m.bar, m.time) || at > (m.bar, m.time) && at < (last.bar, last.time);
+                if below && n.staffn == m.staffn && !n.rest && !n.mods.iter().any(|m| m.0 == code) {
+                    n.mods.push((code, 0));
+                }
+            }
+            gone.extend([i, start, end]);
+        }
+        let mut index = 0;
+        self.marks.retain(|_| {
+            index += 1;
+            !gone.contains(&(index - 1))
+        });
+        for n in &mut self.notes {
+            if self.tabs.contains(&n.staffn) && !n.mods.iter().any(|m| m.0 == MOD_LET_RING) {
+                for m in n.mods.iter_mut().filter(|m| m.0 == MOD_LAISSEZ_VIBRER) {
+                    m.0 = MOD_LET_RING;
+                }
+            }
+        }
+    }
+
     pub(crate) fn add_marks(&self, score: &mut InterpretedScore) -> BTreeMap<&'static str, usize> {
         let mut lost = BTreeMap::new();
         // Tablature first, since it changes the staves that the notes are on
@@ -2819,6 +2896,7 @@ fn read_notations(note: &mut Note, xml: &El) {
             "tied" => match e.get("type") {
                 Some("start") => note.tied_r = true,
                 Some("stop") => note.tied_l = true,
+                Some("let-ring") => note.mods.push((MOD_LAISSEZ_VIBRER, 0)),
                 _ => {}
             },
             "slur" | "glissando" | "slide" => {
@@ -2884,6 +2962,14 @@ fn read_notations(note: &mut Note, xml: &El) {
                                 trill.1 = accidental;
                             }
                         }
+                        // How the harmonic before it is done, as we write it
+                        _ if mark.is("other-technical") && harmonic_kind(mark.text()).is_some() => {
+                            let kind = harmonic_kind(mark.text());
+                            let harmonic = note.mods.iter_mut().rfind(|m| is_artificial(m.0));
+                            if let (Some(m), Some(kind)) = (harmonic, kind) {
+                                *m = kind;
+                            }
+                        }
                         _ => note.mods.extend(mod_code(mark)),
                     }
                 }
@@ -2905,6 +2991,18 @@ fn read_notations(note: &mut Note, xml: &El) {
     }
 }
 
+/// An artificial harmonic as it is written, such as "P.H. 5"
+fn harmonic_kind(text: &str) -> Option<(u8, i8)> {
+    let (how, up) = text.trim().split_once(' ')?;
+    let code = (MOD_ARTIFICIAL..=MOD_HARP).find(|c| letters(*c) == Some(how))?;
+    let up = up
+        .trim()
+        .parse::<i8>()
+        .ok()
+        .filter(|n| (1..=24).contains(n))?;
+    Some((code, up))
+}
+
 /// The code of a modifier, and its data
 fn mod_code(mark: &El) -> Option<(u8, i8)> {
     let how_far = match mark.get("line-length") {
@@ -2918,6 +3016,17 @@ fn mod_code(mark: &El) -> Option<(u8, i8)> {
         "scoop" => MOD_SCOOP,
         "plop" => MOD_PLOP,
         "wavy-line" if mark.get("type") == Some("start") => MOD_WAVY,
+        "bend" if mark.first("with-bar").is_some() => {
+            let alter = parsed::<f32>(mark.text_of("bend-alter"))?;
+            let how = mark.text_of("with-bar").unwrap_or_default().trim();
+            let code = if how == "dip" {
+                MOD_BAR_DIP
+            } else {
+                MOD_BAR_DIVE
+            };
+            // Pulled up, it is no dive.
+            return (alter < 0.0).then(|| (code, (-2.0 * alter).round().min(127.0) as i8));
+        }
         "bend" => {
             let alter = mark.inside().iter().find(|e| e.is("bend-alter"))?;
             let alter = parsed::<f32>(Some(alter.text())).filter(|a| *a > 0.0)?;
@@ -2945,6 +3054,22 @@ fn mod_code(mark: &El) -> Option<(u8, i8)> {
             MOD_PLUCK + finger as u8
         }
         "stopped" => 20,
+        "tap" => MOD_TAP,
+        "other-technical" => {
+            let text = mark.text().trim().to_lowercase();
+            match text.as_str() {
+                "slap" => MOD_SLAP,
+                "pop" | "popped" => MOD_POP,
+                _ => return None,
+            }
+        }
+        "harmonic" if mark.first("artificial").is_some() => {
+            // One note says where it is touched, and maybe others what else.
+            if mark.first("touching-pitch").is_some() || mark.first("sounding-pitch").is_some() {
+                return None;
+            }
+            return Some((MOD_ARTIFICIAL, 12));
+        }
         "harmonic" | "open-string" => 21,
         "up-bow" => 22,
         "down-bow" => 23,
@@ -3111,3 +3236,7 @@ mod tests;
 #[cfg(test)]
 #[path = "variant_tests.rs"]
 mod variant_tests;
+
+#[cfg(test)]
+#[path = "technique_tests.rs"]
+mod technique_tests;

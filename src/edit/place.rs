@@ -13,6 +13,7 @@ use crate::context::ContextState;
 use crate::defs::{AC_DBLFLAT, AC_DBLSHARP, AC_FLAT, AC_NATURAL, AC_SHARP, NOONE};
 use crate::draw::draw_nrgr::{find_stem_down, graph_width_pt};
 use crate::draw::draw_tab::{fret_box, mark_place, top_of};
+use crate::draw::draw_technique::draw_technique;
 use crate::draw::view::GraphMode;
 use crate::midi::performance::transposition;
 use crate::ngl::interpret::{InterpretedObject, InterpretedScore, ObjData};
@@ -1330,7 +1331,8 @@ pub(super) fn mark_rects(
                 for (index, m) in mods.iter().enumerate().filter(|(_, m)| m.visible) {
                     // Tablature has places of its own for those of OG, or doesn't show them.
                     let on_tab_at = mark_place(score, obj, context, n, index);
-                    let is_ornament = (MOD_FALL..MOD_SNAP).contains(&m.mod_code);
+                    let is_ornament =
+                        (MOD_FALL..MOD_SNAP).contains(&m.mod_code) || is_technique(m.mod_code);
                     if on_tab && !is_ornament && on_tab_at.is_none() {
                         continue;
                     }
@@ -1338,6 +1340,20 @@ pub(super) fn mark_rects(
                         sync: obj.index,
                         index: i,
                     };
+                    if is_technique(m.mod_code) {
+                        let size = crate::draw::draw_tab::music_size(context);
+                        let mut drawing = CommandRenderer::new();
+                        draw_technique(score, obj, context, n, m, &mut drawing);
+                        // One that is part of the fret has its place.
+                        let rect = match m.mod_code == MOD_GHOST && on_tab {
+                            true => Some(head),
+                            false => drawn_box(&drawing, size, page),
+                        };
+                        let new =
+                            rect.map(|r| (MarkRef::Modifier(note, index), n.header.staffn, r));
+                        found.extend(new);
+                        continue;
+                    }
                     // Those that OG doesn't have are before the note, or after it.
                     if crate::ornaments::is_beside_note(m.mod_code) {
                         let size = crate::draw::draw_tab::music_size(context);
@@ -1583,6 +1599,7 @@ fn drawn_box(drawing: &CommandRenderer, size: f32, page: usize) -> Option<PageRe
                 let [left, up, right, down] = extent.unwrap_or(usual);
                 (x - left, y - up, x + right, y + down)
             }
+            RenderCommand::Slur { p0, c1, p3, .. } => (p0.x, p0.y.min(c1.y), p3.x, p0.y.max(c1.y)),
             RenderCommand::Line { x0, y0, x1, y1, .. } => (
                 x0.min(*x1) - 1.0,
                 y0.min(*y1) - 1.0,

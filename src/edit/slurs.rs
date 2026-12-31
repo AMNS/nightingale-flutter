@@ -27,7 +27,7 @@ const SLUR_CURVATURE: i32 = 100;
 const TIE_CURVATURE: i32 = 85;
 
 /// A voice's notes at a sync, with their places in the list.
-fn voice_notes(score: &InterpretedScore, sync: Link, voice: i8) -> Vec<(usize, &ANote)> {
+pub(crate) fn voice_notes(score: &InterpretedScore, sync: Link, voice: i8) -> Vec<(usize, &ANote)> {
     let Some(obj) = score.get(sync) else {
         return Vec::new();
     };

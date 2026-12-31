@@ -12,6 +12,8 @@ pub struct Glide {
     /// A scoop or plop, before it
     into: Option<u8>,
     vibrato: bool,
+    /// The vibrato bar
+    bar: Option<(u8, i8)>,
     /// How many semitones to the note that it slides to
     slide: i8,
 }
@@ -36,6 +38,7 @@ impl Glide {
                 code if is_bend(code) => new.bend = Some((code, data)),
                 code @ (MOD_FALL | MOD_DOIT) => new.away = Some((code, data)),
                 code @ (MOD_SCOOP | MOD_PLOP) => new.into = Some(code),
+                code if is_bar(code) => new.bar = Some((code, data)),
                 MOD_WAVY => new.vibrato = true,
                 _ => {}
             }
@@ -82,6 +85,14 @@ impl Glide {
         if self.slide != 0 {
             off += self.slide as f64 * after(length - quick, quick);
         }
+        if let Some((code, quarters)) = self.bar {
+            let down = match code {
+                // Slowly, to the end of the note
+                MOD_BAR_DIVE => after(length * 0.25, length * 0.7),
+                _ => after(length * 0.3, quick) * (1.0 - after(length * 0.3 + quick, quick)),
+            };
+            off -= quarters as f64 / 2.0 * down;
+        }
         if self.vibrato {
             let turns = (ms - VIBRATO_AFTER).max(0.0) / 1000.0 * VIBRATO_RATE;
             off += VIBRATO_DEPTH * (turns * std::f64::consts::TAU).sin();
@@ -110,6 +121,11 @@ mod tests {
         assert_eq!(heard(glide(MOD_BEND_RELEASE, 4)), [0.0, 2.0, 0.0]);
         assert_eq!(heard(glide(MOD_PREBEND, 2)), [1.0, 1.0, 1.0]);
         assert_eq!(heard(glide(MOD_PREBEND_RELEASE, 2)), [1.0, 1.0, 0.0]);
+        let dive = heard(glide(MOD_BAR_DIVE, 4));
+        assert_eq!((dive[0], dive[2]), (0.0, -2.0));
+        assert!(-2.0 < dive[1] && dive[1] < 0.0);
+        let dip = glide(MOD_BAR_DIP, 2);
+        assert_eq!((dip.at(450.0, 1000.0), dip.at(1000.0, 1000.0)), (-1.0, 0.0));
         assert_eq!(heard(glide(MOD_FALL, 0)), [0.0, 0.0, -3.0]);
         assert_eq!(heard(glide(MOD_DOIT, 2)), [0.0, 0.0, 8.0]);
         assert_eq!(heard(glide(MOD_SCOOP, 0)), [-2.0, 0.0, 0.0]);

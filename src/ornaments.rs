@@ -34,6 +34,82 @@ pub(crate) const PLUCKS: [(&str, &str); 4] = [
     ("m", "Right hand: m (middle)"),
     ("a", "Right hand: a (ring)"),
 ];
+/// How a string is played. Palm mute and let ring are for all notes that have them in a row.
+pub const MOD_PALM_MUTE: u8 = 83;
+pub const MOD_LET_RING: u8 = 84;
+/// A tie to nothing: the note sounds on.
+pub const MOD_LAISSEZ_VIBRER: u8 = 85;
+/// A right hand that taps, slaps or pops the string
+pub const MOD_TAP: u8 = 86;
+pub const MOD_SLAP: u8 = 87;
+pub const MOD_POP: u8 = 88;
+/// Hardly played: in parentheses
+pub const MOD_GHOST: u8 = 89;
+/// Artificial harmonics, by how they are done: by touching the string with the plucking hand, with
+/// the pick, by tapping it, or as on a harp. `data` is how many frets above the note that is, or 0 for
+/// an octave.
+pub const MOD_ARTIFICIAL: u8 = 90;
+pub const MOD_PINCH: u8 = 91;
+pub const MOD_TAPPED: u8 = 92;
+pub const MOD_HARP: u8 = 93;
+/// The vibrato bar goes down, or down and up again. `data` is how far, in quarter tones.
+pub const MOD_BAR_DIVE: u8 = 94;
+pub const MOD_BAR_DIP: u8 = 95;
+/// `data` of an artificial harmonic on a bowed string: touched a fourth above
+pub(crate) const BOWED: i8 = 5;
+
+/// Those that have no tool, but are choices for one that is there
+pub(crate) const OTHER_TECHNIQUES: [(u8, &str); 5] = [
+    (MOD_POP, "Pop"),
+    (MOD_PINCH, "Pinch harmonic"),
+    (MOD_TAPPED, "Tapped harmonic"),
+    (MOD_HARP, "Harp harmonic"),
+    (MOD_BAR_DIP, "Vibrato bar dip"),
+];
+
+/// What we call that in MusicXML
+pub(crate) const LET_RING: &str = "let-ring";
+
+/// Whether `draw_technique` draws it
+pub(crate) fn is_technique(code: u8) -> bool {
+    (MOD_PALM_MUTE..=MOD_BAR_DIP).contains(&code)
+}
+
+pub(crate) fn is_span(code: u8) -> bool {
+    matches!(code, MOD_PALM_MUTE | MOD_LET_RING)
+}
+
+pub(crate) fn is_artificial(code: u8) -> bool {
+    (MOD_ARTIFICIAL..=MOD_HARP).contains(&code)
+}
+
+pub(crate) fn is_bar(code: u8) -> bool {
+    matches!(code, MOD_BAR_DIVE | MOD_BAR_DIP)
+}
+
+/// How many frets above its note an artificial harmonic is touched
+pub(crate) fn touched(data: i8) -> u8 {
+    if data > 0 {
+        data as u8
+    } else {
+        12
+    }
+}
+
+/// The letters that are written for one
+pub(crate) fn letters(code: u8) -> Option<&'static str> {
+    Some(match code {
+        MOD_TAP => "T",
+        MOD_SLAP => "S",
+        MOD_POP => "P",
+        MOD_ARTIFICIAL => "A.H.",
+        MOD_PINCH => "P.H.",
+        MOD_TAPPED => "T.H.",
+        MOD_HARP => "H.H.",
+        _ => return None,
+    })
+}
+
 /// OG's trill. Its `data`, which OG doesn't use, is the accidental of its other note, by OG's
 /// codes: 2 for a flat, 3 for a natural and 4 for a sharp.
 pub const MOD_TRILL: u8 = 11;
@@ -63,24 +139,30 @@ pub(crate) fn is_bend(code: u8) -> bool {
 /// Whether it is one of those here, which a note has once: the tools put them on and take them
 /// off
 pub fn is_ours(code: u8) -> bool {
-    (MOD_FALL..=MOD_CAESURA).contains(&code)
+    (MOD_FALL..=MOD_CAESURA).contains(&code) || is_technique(code)
 }
 
 /// Those that a note can't have together: they go the same way from it, or to it
 pub(crate) fn excludes(code: u8, other: u8) -> bool {
-    const PAIRS: [[u8; 2]; 3] = [
+    const PAIRS: [[u8; 2]; 6] = [
+        [MOD_TAP, MOD_SLAP],
+        [MOD_TAP, MOD_POP],
+        [MOD_SLAP, MOD_POP],
         [MOD_FALL, MOD_DOIT],
         [MOD_SCOOP, MOD_PLOP],
         [MOD_BREATH, MOD_CAESURA],
     ];
     let both = |pair: &[u8; 2]| pair.contains(&code) && pair.contains(&other);
-    code == other || is_bend(code) && is_bend(other) || PAIRS.iter().any(both)
+    let kinds: [fn(u8) -> bool; 3] = [is_bend, is_artificial, is_bar];
+    let same_kind = kinds.iter().any(|is| is(code) && is(other));
+    code == other || same_kind || PAIRS.iter().any(both)
 }
 
 /// The `data` of a new one: a bend goes up a whole step.
 pub(crate) fn usual_data(code: u8) -> i8 {
     match code {
-        code if is_bend(code) => 4,
+        code if is_bend(code) || is_bar(code) => 4,
+        code if is_artificial(code) => 12,
         _ => 0,
     }
 }
@@ -93,14 +175,25 @@ pub(crate) const BENDS: i8 = 12;
 /// The usual length of a wavy line, in half-spaces
 pub(crate) const USUAL_WAVY: i8 = 6;
 
-/// Those that are beside the note, wherever that is
+/// Those that have no height of their own: they are beside the note, or above all else
 pub fn is_beside_note(code: u8) -> bool {
-    (MOD_FALL..=MOD_BEND).contains(&code) || is_bend(code)
+    (MOD_FALL..=MOD_BEND).contains(&code) || is_bend(code) || is_technique(code)
 }
 
 pub(crate) fn wavy_length(data: i8) -> f32 {
     let length = if data > 0 { data } else { USUAL_WAVY };
     length as f32 / 2.0
+}
+
+/// The deepest dive that is offered, in quarter tones: an octave
+pub(crate) const DIVES: i8 = 24;
+
+/// What is written at the vibrato bar: how many whole steps
+pub(crate) fn bar_label(quarter_tones: i8) -> String {
+    match bend_label(quarter_tones).as_str() {
+        "full" => "1".into(),
+        label => label.into(),
+    }
 }
 
 /// What is written at a bend: `full` for a whole step, and otherwise how many
