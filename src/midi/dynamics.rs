@@ -1,50 +1,66 @@
 //! How loud notes are by the dynamic marks before them, as far as their velocities don't say.
 //!
 //! In OG, a mark gives its velocity to all notes as far as the next one. So hairpins do nothing,
-//! what comes after `sf` is as loud as that, and `più p` is the same as `mf`. Here, notes under a
-//! hairpin go from one level to the next, `sf` is for its own note, and after `fp` it is `p`.
+//! what comes after `sf` is as loud as that, and `più p` is the same as `mf`. Here:
+//!
+//! - Notes under a hairpin go from one level to the next, and so they do after `cresc.`, `dim.` and
+//!   the like, as far as the next mark.
+//! - `sf` is for its own note and louder than what is around it, and after `fp` it is `p`.
+//! - Marks that OG doesn't have, such as `ffp` or `sub. p`, are texts, and count too.
+//! - A staff without any marks goes with another of its part, as the left hand of a piano does.
+//!
 //! Notes that were given other velocities, such as recorded ones, are played with those.
 
 use super::export::dynamic_to_velocity;
+use super::performance::part_of;
 use crate::basic_types::Link;
-use crate::defs::{FIRSTHAIRPIN_DYNAM, FIRSTREL_DYNAM, FIRSTSF_DYNAM};
+use crate::draw::draw_object::is_sonata_font;
 use crate::ngl::interpret::{InterpretedScore, ObjData};
-use crate::obj_types::{ANote, DynamicType};
-use std::collections::HashMap;
+use crate::obj_types::{ANote, DynamicType, GraphicType};
+use std::collections::{BTreeMap, HashMap};
 
-/// From one level to another between two times. Before the next one it stays there.
+/// The most measures that `cresc.` and the like are for, unless they say `poco a poco`
+const MOST_MEASURES: usize = 4;
+/// `n`, for niente
+const NOTHING: f32 = 1.0;
+
+/// What a mark or a word says
 #[derive(Debug, Clone, Copy, PartialEq)]
-struct Curve {
-    start: i64,
-    end: i64,
-    from: f32,
-    to: f32,
+enum Meaning {
+    /// This loud from here on
+    Level(f32),
+    /// This many levels louder, or softer
+    Steps(i8),
+    /// For its own note alone
+    Accent(Attack),
+    /// For its own note, and then this loud
+    AccentThen(Attack, f32),
+    /// Little by little, this many levels
+    Hairpin(i8),
+    /// The same in words, which don't say how far it goes. `long` is whether they say it takes long.
+    Word { steps: i8, long: bool },
 }
 
-/// A mark or hairpin, and its times in ticks
-#[derive(Debug, Clone, Copy)]
-struct Mark {
-    start: i64,
-    end: i64,
-    kind: u8,
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Attack {
+    /// `sf`: louder than what is around it
+    Sforzando,
+    /// This loud
+    Level(f32),
 }
 
-impl Mark {
-    fn is_hairpin(&self) -> bool {
-        self.kind >= FIRSTHAIRPIN_DYNAM
+impl Attack {
+    fn level(self, around: f32) -> f32 {
+        match self {
+            Self::Sforzando => next_level(next_level(around, true), true),
+            Self::Level(level) => level,
+        }
     }
 }
 
-#[derive(Debug, Default)]
-struct OfStaff {
-    /// What the marks have given to notes, from when on
-    given: Vec<(i64, u8)>,
-    curves: Vec<Curve>,
+fn level_of(kind: DynamicType) -> f32 {
+    dynamic_to_velocity(kind as i8) as f32
 }
-
-/// The dynamics of each staff
-#[derive(Debug, Default)]
-pub struct Dynamics(HashMap<i8, OfStaff>);
 
 /// One level louder or softer than a velocity
 fn next_level(from: f32, louder: bool) -> f32 {
@@ -57,6 +73,196 @@ fn next_level(from: f32, louder: bool) -> f32 {
     .unwrap_or(from)
 }
 
+fn steps_from(from: f32, steps: i8) -> f32 {
+    (0..steps.abs()).fold(from, |level, _| next_level(level, steps > 0))
+}
+
+impl Meaning {
+    /// Of one of OG's marks
+    fn of(kind: i8) -> Option<Self> {
+        use DynamicType::*;
+        let is = |other: DynamicType| kind == other as i8;
+        Some(match kind {
+            k if (PpppDynam as i8..=FfffDynam as i8).contains(&k) => {
+                Self::Level(dynamic_to_velocity(k) as f32)
+            }
+            _ if is(PiupDynam) || is(MenofDynam) => Self::Steps(-1),
+            _ if is(PiufDynam) || is(MenopDynam) => Self::Steps(1),
+            _ if is(FpDynam) => Self::AccentThen(Attack::Level(level_of(FDynam)), level_of(PDynam)),
+            _ if is(SfpDynam) => Self::AccentThen(Attack::Sforzando, level_of(PDynam)),
+            k if (SfDynam as i8..=RfzDynam as i8).contains(&k) => Self::Accent(Attack::Sforzando),
+            _ if is(DimDynam) => Self::Hairpin(-1),
+            _ if is(CrescDynam) => Self::Hairpin(1),
+            _ => return None,
+        })
+    }
+
+    /// Of letters such as `ffp`
+    fn of_letters(text: &str) -> Option<Self> {
+        let run = |text: &str, letter: char| text.chars().take_while(|c| *c == letter).count();
+        // More of them than OG has are as loud or soft as those.
+        let soft = |count: usize| {
+            let all = [
+                DynamicType::PDynam,
+                DynamicType::PpDynam,
+                DynamicType::PppDynam,
+                DynamicType::PpppDynam,
+            ];
+            level_of(all[count.clamp(1, 4) - 1])
+        };
+        let loud = |count: usize| {
+            let all = [
+                DynamicType::FDynam,
+                DynamicType::FfDynam,
+                DynamicType::FffDynam,
+                DynamicType::FfffDynam,
+            ];
+            level_of(all[count.clamp(1, 4) - 1])
+        };
+        match text {
+            "n" | "niente" => return Some(Self::Level(NOTHING)),
+            "mp" => return Some(Self::Level(level_of(DynamicType::MpDynam))),
+            "mf" => return Some(Self::Level(level_of(DynamicType::MfDynam))),
+            _ => {}
+        }
+        let (p, f) = (run(text, 'p'), run(text, 'f'));
+        if p > 0 && p == text.len() {
+            return Some(Self::Level(soft(p)));
+        }
+        if f > 0 && f == text.len() {
+            return Some(Self::Level(loud(f)));
+        }
+        // sf, sfz, sffz, rf, rfz, fz, sfp, sffzpp, ffp, fmp and so on
+        let is_forced = text.starts_with(['s', 'r']);
+        let rest = text.trim_start_matches(['s', 'r']);
+        let f = run(rest, 'f');
+        let after = &rest[f..];
+        let is_z = after.starts_with('z');
+        let after = after.strip_prefix('z').unwrap_or(after);
+        if f == 0 || text.len() - rest.len() > 1 {
+            return None;
+        }
+        let attack = match (is_forced || is_z, f) {
+            (true, 1) => Attack::Sforzando,
+            (true, f) => Attack::Level(loud(f + 1)),
+            (false, f) => Attack::Level(loud(f)),
+        };
+        if after.is_empty() {
+            return Some(Self::Accent(attack));
+        }
+        match Self::of_letters(after)? {
+            Self::Level(level) => Some(Self::AccentThen(attack, level)),
+            _ => None,
+        }
+    }
+
+    /// Of a text, which is in the music font or not
+    fn read(text: &str, is_music: bool) -> Option<Self> {
+        if is_music {
+            return Self::of_letters(text.trim());
+        }
+        let text = text.to_lowercase();
+        let words = text.split(|c: char| !c.is_alphanumeric());
+        let words: Vec<&str> = words.filter(|w| !w.is_empty()).collect();
+        let (mut steps, mut level, mut more) = (None, None, None);
+        let (mut much, mut poco) = (false, 0);
+        for &word in &words {
+            match word {
+                "cresc" | "crescendo" => steps = Some(1),
+                "dim" | "dimin" | "diminuendo" | "decresc" | "decrescendo" | "calando" => {
+                    steps = Some(-1)
+                }
+                // To nothing, or nearly
+                "morendo" | "smorz" | "smorzando" | "perdendosi" | "perdendo" => steps = Some(-3),
+                "molto" => much = true,
+                "poco" => poco += 1,
+                "più" | "piu" => more = Some(true),
+                "meno" => more = Some(false),
+                "sub" | "subito" => {}
+                "a" | "e" | "ed" | "sempre" | "ma" | "non" | "troppo" | "un" | "marc"
+                | "marcato" | "espr" | "espressivo" | "dolce" | "cantabile" | "legato"
+                | "leggiero" | "possibile" => {}
+                "rit" | "ritard" | "ritardando" | "rall" | "rallentando" | "allarg"
+                | "allargando" | "accel" | "accelerando" | "string" | "stringendo" => {}
+                "piano" => level = Some("p"),
+                "pianissimo" => level = Some("pp"),
+                "pianississimo" => level = Some("ppp"),
+                "forte" => level = Some("f"),
+                "fortissimo" => level = Some("ff"),
+                "fortississimo" => level = Some("fff"),
+                "sforzando" | "sforzato" | "rinforzando" | "forzando" => level = Some("sf"),
+                "mezzo" => {}
+                _ if level.is_none() && Self::of_letters(word).is_some() => level = Some(word),
+                _ => return None,
+            }
+        }
+        if let Some(steps) = steps {
+            let steps = if much { 2 * steps } else { steps };
+            let long = poco > 1;
+            return Some(Self::Word { steps, long });
+        }
+        let level = level?;
+        // A letter alone can be a finger, a rehearsal mark, or the name of an instrument, as "piano"
+        // can.
+        if words.len() == 1 && matches!(level, "p" | "f" | "n") {
+            return (words == ["forte"]).then(|| Self::Level(level_of(DynamicType::FDynam)));
+        }
+        if let (Some(more), "p" | "f") = (more, level) {
+            return Some(Self::Steps(if more == (level == "f") { 1 } else { -1 }));
+        }
+        match (words.contains(&"mezzo"), level) {
+            (true, "p") => Self::of_letters("mp"),
+            (true, "f") => Self::of_letters("mf"),
+            _ => Self::of_letters(level),
+        }
+    }
+}
+
+/// A mark, and its times in ticks
+#[derive(Debug, Clone, Copy)]
+struct Mark {
+    start: i64,
+    end: i64,
+    /// OG's kind, or 0 for a text
+    kind: u8,
+    meaning: Meaning,
+}
+
+impl Mark {
+    fn is_gradual(&self) -> bool {
+        matches!(self.meaning, Meaning::Hairpin(_) | Meaning::Word { .. })
+    }
+}
+
+/// From one level to another between two times. Before the next one it stays there.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct Curve {
+    start: i64,
+    end: i64,
+    from: f32,
+    to: f32,
+}
+
+#[derive(Debug, Default, Clone)]
+struct OfStaff {
+    /// What the marks have given to notes, from when on
+    given: Vec<(i64, u8)>,
+    curves: Vec<Curve>,
+    /// Accents, by when they are
+    attacks: BTreeMap<i64, f32>,
+}
+
+/// The dynamics of each staff
+#[derive(Debug, Default)]
+pub struct Dynamics(HashMap<i8, OfStaff>);
+
+/// Times that the marks of all staves need, in ticks
+#[derive(Debug, Default)]
+struct Times {
+    measures: Vec<i64>,
+    end: i64,
+}
+
 impl Dynamics {
     pub fn of(score: &InterpretedScore) -> Self {
         if !crate::prefs::with(|p| p.expression) {
@@ -65,7 +271,8 @@ impl Dynamics {
         let mut places = HashMap::<Link, i64>::new();
         let mut marks = HashMap::<i8, Vec<Mark>>::new();
         let mut notes = HashMap::<i8, Vec<i64>>::new();
-        let mut first = HashMap::<i8, u8>::new();
+        let mut first = BTreeMap::<i8, u8>::new();
+        let mut times = Times::default();
         let mut measure = 0;
         for obj in score.walk() {
             let key = &obj.header.first_sub_obj;
@@ -79,10 +286,15 @@ impl Dynamics {
                 ObjData::Measure(m) => {
                     measure = m.l_time_stamp.max(0) as i64;
                     places.insert(obj.index, measure);
+                    if times.measures.last().is_none_or(|last| *last < measure) {
+                        times.measures.push(measure);
+                    }
+                    times.end = times.end.max(measure);
                 }
                 ObjData::Sync(s) => {
                     let now = measure + s.time_stamp as i64;
                     places.insert(obj.index, now);
+                    times.end = times.end.max(now);
                     for n in score.notes.get(key).into_iter().flatten() {
                         notes.entry(n.header.staffn).or_default().push(now);
                     }
@@ -91,30 +303,62 @@ impl Dynamics {
             }
         }
         for obj in score.walk() {
-            let ObjData::Dynamic(d) = &obj.data else {
-                continue;
-            };
-            let Some(&start) = places.get(&d.first_sync_l) else {
-                continue;
-            };
-            let end = places.get(&d.last_sync_l).copied().unwrap_or(start);
-            for sub in score
-                .dynamics
-                .get(&obj.header.first_sub_obj)
-                .into_iter()
-                .flatten()
-            {
-                marks.entry(sub.header.staffn).or_default().push(Mark {
-                    start,
-                    end: end.max(start),
-                    kind: d.dynamic_type.max(0) as u8,
-                });
+            match &obj.data {
+                ObjData::Dynamic(d) => {
+                    let (Some(&start), Some(meaning)) =
+                        (places.get(&d.first_sync_l), Meaning::of(d.dynamic_type))
+                    else {
+                        continue;
+                    };
+                    let end = places.get(&d.last_sync_l).copied().unwrap_or(start);
+                    let mark = Mark {
+                        start,
+                        end: end.max(start),
+                        kind: d.dynamic_type.max(0) as u8,
+                        meaning,
+                    };
+                    let subs = score.dynamics.get(&obj.header.first_sub_obj);
+                    for sub in subs.into_iter().flatten() {
+                        marks.entry(sub.header.staffn).or_default().push(mark);
+                    }
+                }
+                ObjData::Graphic(g) if g.graphic_type == GraphicType::GrString as i8 => {
+                    let text = score.graphic_strings.get(&obj.header.first_sub_obj);
+                    let meaning = text.and_then(|t| Meaning::read(t, is_sonata_font(g, score)));
+                    let (Some(&start), Some(meaning)) = (places.get(&g.first_obj), meaning) else {
+                        continue;
+                    };
+                    marks.entry(g.ext_header.staffn).or_default().push(Mark {
+                        start,
+                        end: start,
+                        kind: 0,
+                        meaning,
+                    });
+                }
+                _ => {}
             }
         }
-        let all = marks.into_iter().map(|(staffn, marks)| {
+        let of_staff = |staffn: i8, marks: Vec<Mark>| {
             let notes = notes.get(&staffn).map_or(&[][..], |n| n);
-            let first = first.get(&staffn).copied().unwrap_or(0);
-            (staffn, OfStaff::of(marks, notes, first))
+            OfStaff::of(
+                marks,
+                notes,
+                first.get(&staffn).copied().unwrap_or(0),
+                &times,
+            )
+        };
+        let all = first.keys().filter_map(|&staffn| {
+            let own = marks.get(&staffn).cloned();
+            let marks = own.or_else(|| {
+                let part = part_of(score, staffn)?;
+                let others = part.first_staff..=part.last_staff;
+                let nearest = others.filter(|s| marks.contains_key(s));
+                let nearest = nearest.min_by_key(|s| (s - staffn).abs())?;
+                // They didn't give anything to the notes here.
+                let marks = marks[&nearest].iter();
+                Some(marks.map(|m| Mark { kind: 0, ..*m }).collect())
+            })?;
+            Some((staffn, of_staff(staffn, marks)))
         });
         Self(all.collect())
     }
@@ -129,9 +373,9 @@ impl Dynamics {
 
 impl OfStaff {
     /// `notes` are the times of notes and rests, and `first` is the dynamic at the start.
-    fn of(mut marks: Vec<Mark>, notes: &[i64], first: u8) -> Self {
+    fn of(mut marks: Vec<Mark>, notes: &[i64], first: u8, times: &Times) -> Self {
         // A mark at the start of a hairpin is where that begins.
-        marks.sort_by_key(|m| (m.start, m.is_hairpin()));
+        marks.sort_by_key(|m| (m.start, m.is_gradual()));
         let mut level = dynamic_to_velocity(first as i8) as f32;
         let mut result = Self {
             given: vec![(i64::MIN, first)],
@@ -141,45 +385,59 @@ impl OfStaff {
                 from: level,
                 to: level,
             }],
+            attacks: BTreeMap::new(),
         };
         let any_between = |from: i64, to: i64| notes.iter().any(|time| *time > from && *time < to);
         let mut at = 0;
         while let Some(&mark) = marks.get(at) {
             at += 1;
+            if mark.kind != 0 && !mark.is_gradual() {
+                result.given.push((mark.start, mark.kind));
+            }
             let mut end = mark.end;
             let before = level;
-            if !mark.is_hairpin() {
-                result.given.push((mark.start, mark.kind));
-                level = match mark.kind {
-                    k if k < FIRSTREL_DYNAM => dynamic_to_velocity(k as i8) as f32,
-                    k if k < FIRSTSF_DYNAM => {
-                        let louder = [DynamicType::MenopDynam, DynamicType::PiufDynam];
-                        next_level(level, louder.iter().any(|l| *l as u8 == k))
-                    }
-                    k if [DynamicType::FpDynam, DynamicType::SfpDynam]
-                        .iter()
-                        .any(|l| *l as u8 == k) =>
-                    {
-                        dynamic_to_velocity(DynamicType::PDynam as i8) as f32
-                    }
-                    _ => continue,
-                };
-            } else {
-                // One that goes on in the next system is two.
-                while let Some(more) = marks
-                    .get(at)
-                    .filter(|m| m.kind == mark.kind && m.start >= end && !any_between(end, m.start))
-                {
-                    end = more.end;
-                    at += 1;
+            match mark.meaning {
+                Meaning::Level(new) => level = new,
+                Meaning::Steps(steps) => level = steps_from(level, steps),
+                Meaning::Accent(attack) => {
+                    // That of a hairpin goes on.
+                    let around = result.level(mark.start);
+                    result.attacks.insert(mark.start, attack.level(around));
+                    continue;
                 }
-                let louder = mark.kind == DynamicType::CrescDynam as u8;
-                let next = marks[at..].iter().find(|m| m.start >= end);
-                let next = next.filter(|m| m.kind < FIRSTREL_DYNAM);
-                let next = next.filter(|m| !any_between(end, m.start));
-                let goal = next.map(|m| dynamic_to_velocity(m.kind as i8) as f32);
-                let goal = goal.filter(|g| *g != level && (*g > level) == louder);
-                level = goal.unwrap_or(next_level(level, louder));
+                Meaning::AccentThen(attack, new) => {
+                    let around = result.level(mark.start);
+                    result.attacks.insert(mark.start, attack.level(around));
+                    level = new;
+                }
+                Meaning::Hairpin(steps) => {
+                    // One that goes on in the next system is two.
+                    while let Some(more) = marks.get(at).filter(|m| {
+                        m.meaning == mark.meaning && m.start >= end && !any_between(end, m.start)
+                    }) {
+                        end = more.end;
+                        at += 1;
+                    }
+                    level = goal(&marks[at..], level, steps, |start| {
+                        start >= end && !any_between(end, start)
+                    });
+                }
+                Meaning::Word { steps, long } => {
+                    let last = result.curves.last();
+                    let is_in_hairpin = last.is_some_and(|c| c.end > mark.start);
+                    let later = marks[at..].iter();
+                    let mut later = later.filter(|m| !matches!(m.meaning, Meaning::Accent(_)));
+                    let next = later.next().map(|m| m.start);
+                    // A hairpin there says the same.
+                    if is_in_hairpin || next == Some(mark.start) {
+                        continue;
+                    }
+                    let most = MOST_MEASURES * if long { 4 } else { 1 };
+                    let measures = times.measures.iter().filter(|m| **m > mark.start);
+                    let furthest = measures.copied().nth(most - 1).unwrap_or(times.end);
+                    end = next.unwrap_or(times.end).min(furthest).max(mark.start);
+                    level = goal(&marks[at..], level, steps, |start| start <= end);
+                }
             }
             result.curves.push(Curve {
                 start: mark.start,
@@ -191,29 +449,39 @@ impl OfStaff {
         result
     }
 
+    /// How loud it is at a time, without accents
+    fn level(&self, time: i64) -> f32 {
+        let Some(curve) = self.curves.iter().rfind(|c| c.start <= time) else {
+            return 0.0;
+        };
+        if time >= curve.end {
+            return curve.to;
+        }
+        let part = (time - curve.start) as f32 / (curve.end - curve.start) as f32;
+        curve.from + part * (curve.to - curve.from)
+    }
+
     fn velocity(&self, old: u8, time: i64) -> u8 {
         let given = self.given.iter().rfind(|g| g.0 <= time);
-        let (from, kind) = *given.unwrap_or(&(i64::MIN, 0));
-        if old != dynamic_to_velocity(kind as i8) {
+        if given.is_none_or(|g| old != dynamic_to_velocity(g.1 as i8)) {
             return old;
         }
-        if kind >= FIRSTSF_DYNAM && from == time {
-            return match kind == DynamicType::FpDynam as u8 {
-                true => dynamic_to_velocity(DynamicType::FDynam as i8),
-                false => old,
-            };
-        }
-        let Some(curve) = self.curves.iter().rfind(|c| c.start <= time) else {
-            return old;
-        };
-        let level = if time >= curve.end {
-            curve.to
-        } else {
-            let part = (time - curve.start) as f32 / (curve.end - curve.start) as f32;
-            curve.from + part * (curve.to - curve.from)
-        };
+        let attack = self.attacks.get(&time).copied();
+        let level = attack.unwrap_or_else(|| self.level(time));
         level.round().clamp(1.0, 127.0) as u8
     }
+}
+
+/// Where something gradual goes to from a level: to the mark after it, if that is `right_after` and
+/// it goes that way. Otherwise it is this many levels.
+fn goal(later: &[Mark], from: f32, steps: i8, right_after: impl Fn(i64) -> bool) -> f32 {
+    let mut later = later.iter().filter(|m| right_after(m.start));
+    let next = later.next().and_then(|m| match m.meaning {
+        Meaning::Level(level) => Some(level),
+        _ => None,
+    });
+    let next = next.filter(|level| *level != from && (*level > from) == (steps > 0));
+    next.unwrap_or_else(|| steps_from(from, steps))
 }
 
 #[cfg(test)]
@@ -223,14 +491,31 @@ mod tests {
 
     const NOTES: [i64; 9] = [0, 10, 20, 30, 40, 50, 60, 70, 80];
 
-    /// What notes 10 ticks apart are played with, after marks from one time to another
-    fn velocities(marks: &[(DynamicType, i64, i64)]) -> Vec<u8> {
-        let all = marks.iter().map(|&(kind, start, end)| Mark {
+    fn mark(kind: DynamicType, start: i64, end: i64) -> Mark {
+        Mark {
             start,
             end,
             kind: kind as u8,
-        });
-        let staff = OfStaff::of(all.collect(), &NOTES, 0);
+            meaning: Meaning::of(kind as i8).unwrap(),
+        }
+    }
+
+    fn text(text: &str, start: i64) -> Mark {
+        Mark {
+            start,
+            end: start,
+            kind: 0,
+            meaning: Meaning::read(text, false).unwrap(),
+        }
+    }
+
+    /// What notes 10 ticks apart are played with, two to a measure
+    fn velocities(marks: &[Mark]) -> Vec<u8> {
+        let times = Times {
+            measures: vec![0, 20, 40, 60, 80],
+            end: 80,
+        };
+        let staff = OfStaff::of(marks.to_vec(), &NOTES, 0, &times);
         let played = NOTES.iter().map(|&time| {
             let given = staff.given.iter().rfind(|g| g.0 <= time).unwrap().1;
             staff.velocity(dynamic_to_velocity(given as i8), time)
@@ -242,45 +527,170 @@ mod tests {
     fn hairpins_go_from_level_to_level() {
         // p to f, which is at its end or at the next note
         let to_f = [35, 35, 49, 63, 76, 90, 90, 90, 90];
-        let hairpin = (CrescDynam, 10, 50);
-        assert_eq!(
-            velocities(&[(PDynam, 0, 0), hairpin, (FDynam, 50, 50)]),
-            to_f
-        );
-        let next = velocities(&[(PDynam, 0, 0), hairpin, (FDynam, 60, 60)]);
-        assert_eq!(next, to_f);
+        let p = mark(PDynam, 0, 0);
+        let hairpin = mark(CrescDynam, 10, 50);
+        assert_eq!(velocities(&[p, hairpin, mark(FDynam, 50, 50)]), to_f);
+        assert_eq!(velocities(&[p, hairpin, mark(FDynam, 60, 60)]), to_f);
         // Without a mark after it, or with one that is softer, to the next level
-        let alone = velocities(&[(PDynam, 0, 0), hairpin]);
+        let alone = velocities(&[p, hairpin]);
         assert_eq!(alone, [35, 35, 40, 45, 50, 55, 55, 55, 55]);
-        let sudden = velocities(&[(PDynam, 0, 0), hairpin, (PDynam, 60, 60)]);
+        let sudden = velocities(&[p, hairpin, mark(PDynam, 60, 60)]);
         assert_eq!(sudden, [35, 35, 40, 45, 50, 55, 35, 35, 35]);
         // In two systems
-        let halves = [(PDynam, 0, 0), (CrescDynam, 10, 30), (CrescDynam, 30, 50)];
+        let halves = [p, mark(CrescDynam, 10, 30), mark(CrescDynam, 30, 50)];
         assert_eq!(velocities(&halves), alone);
         // There and back
-        let both = [(PDynam, 0, 0), (CrescDynam, 0, 20), (DimDynam, 20, 40)];
+        let both = [p, mark(CrescDynam, 0, 20), mark(DimDynam, 20, 40)];
         assert_eq!(velocities(&both), [35, 45, 55, 45, 35, 35, 35, 35, 35]);
     }
 
     #[test]
     fn accents_are_for_their_own_notes() {
-        let sf = velocities(&[(PDynam, 0, 0), (SfDynam, 20, 20)]);
-        assert_eq!(sf[..4], [35, 35, 127, 35]);
-        assert_eq!(velocities(&[(FpDynam, 10, 10)])[..4], [75, 90, 35, 35]);
-        assert_eq!(velocities(&[(SfpDynam, 10, 10)])[..4], [75, 127, 35, 35]);
-        assert_eq!(velocities(&[(PiufDynam, 10, 10)])[..3], [75, 90, 90]);
-        assert_eq!(velocities(&[(PiupDynam, 10, 10)])[..3], [75, 55, 55]);
+        let sf = velocities(&[mark(PDynam, 0, 0), mark(SfDynam, 20, 20)]);
+        assert_eq!(sf[..4], [35, 35, 75, 35]);
+        let loud = velocities(&[mark(FDynam, 0, 0), mark(SfzDynam, 20, 20)]);
+        assert_eq!(loud[..4], [90, 90, dynamic_to_velocity(9), 90]);
+        assert_eq!(velocities(&[mark(FpDynam, 10, 10)])[..4], [75, 90, 35, 35]);
+        assert_eq!(
+            velocities(&[mark(SfpDynam, 10, 10)])[..4],
+            [75, 105, 35, 35]
+        );
+        assert_eq!(velocities(&[mark(PiufDynam, 10, 10)])[..3], [75, 90, 90]);
+        assert_eq!(velocities(&[mark(PiupDynam, 10, 10)])[..3], [75, 55, 55]);
+    }
+
+    #[test]
+    fn words_go_as_far_as_the_next_mark() {
+        let p = mark(PDynam, 0, 0);
+        let to_f = velocities(&[p, text("cresc.", 10), mark(FDynam, 50, 50)]);
+        assert_eq!(to_f, [35, 35, 49, 63, 76, 90, 90, 90, 90]);
+        // With none, to the end or for four measures
+        let alone = velocities(&[mark(FDynam, 0, 0), text("dim.", 0)]);
+        assert!(alone.is_sorted_by(|a, b| a > b), "{alone:?}");
+        assert_eq!((alone[0], alone[8]), (90, 75));
+        // A hairpin at the same note says how far.
+        let both = velocities(&[p, text("cresc.", 10), mark(CrescDynam, 10, 30)]);
+        assert_eq!(both, [35, 35, 45, 55, 55, 55, 55, 55, 55]);
+    }
+
+    #[test]
+    fn texts_are_read() {
+        use Meaning::*;
+        let (p, pp, f, ff) = (
+            level_of(PDynam),
+            level_of(PpDynam),
+            level_of(FDynam),
+            level_of(FfDynam),
+        );
+        for (text, meaning) in [
+            (
+                "cresc.",
+                Word {
+                    steps: 1,
+                    long: false,
+                },
+            ),
+            (
+                "cresc. poco a poco",
+                Word {
+                    steps: 1,
+                    long: true,
+                },
+            ),
+            (
+                "molto cresc.",
+                Word {
+                    steps: 2,
+                    long: false,
+                },
+            ),
+            (
+                "dim. e rit.",
+                Word {
+                    steps: -1,
+                    long: false,
+                },
+            ),
+            (
+                "morendo",
+                Word {
+                    steps: -3,
+                    long: false,
+                },
+            ),
+            ("sub. p", Level(p)),
+            ("pp subito", Level(pp)),
+            ("sempre ff", Level(ff)),
+            ("fortissimo", Level(ff)),
+            ("mezzo forte", Level(level_of(MfDynam))),
+            ("ppppp", Level(level_of(PpppDynam))),
+            ("niente", Level(NOTHING)),
+            ("più f", Steps(1)),
+            ("piu piano", Steps(-1)),
+            ("meno f", Steps(-1)),
+            ("sfz", Accent(Attack::Sforzando)),
+            ("sffz", Accent(Attack::Level(level_of(FffDynam)))),
+            ("ffp", AccentThen(Attack::Level(ff), p)),
+            ("sfpp", AccentThen(Attack::Sforzando, pp)),
+            ("sfzp", AccentThen(Attack::Sforzando, p)),
+            ("fmp", AccentThen(Attack::Level(f), level_of(MpDynam))),
+        ] {
+            assert_eq!(Meaning::read(text, false), Some(meaning), "{text}");
+        }
+        for text in [
+            "",
+            "p",
+            "F",
+            "n",
+            "Piano",
+            "poco",
+            "molto",
+            "sul pont.",
+            "f# minor",
+            "sempre",
+        ] {
+            assert_eq!(Meaning::read(text, false), None, "{text}");
+        }
+        assert_eq!(Meaning::read("p", true), Some(Level(p)));
     }
 
     #[test]
     fn other_velocities_stay() {
-        let marks = vec![Mark {
-            start: 0,
+        let times = Times {
+            measures: vec![0],
             end: 80,
-            kind: CrescDynam as u8,
-        }];
-        let staff = OfStaff::of(marks, &NOTES, 0);
+        };
+        let staff = OfStaff::of(vec![mark(CrescDynam, 0, 80)], &NOTES, 0, &times);
         assert_eq!(staff.velocity(75, 40), 83);
         assert_eq!(staff.velocity(64, 40), 64);
+    }
+
+    /// The left hand of a piano, below marks for both
+    #[test]
+    fn a_staff_without_marks_goes_with_its_part() {
+        let note = |staff: u8, step: &str| {
+            format!(
+                "<note><pitch><step>{step}</step><octave>4</octave></pitch><duration>1</duration>\
+                 <voice>{staff}</voice><type>quarter</type><staff>{staff}</staff></note>"
+            )
+        };
+        let xml = format!(
+            "<score-partwise><part-list><score-part id=\"P1\"><part-name/></score-part>\
+             </part-list><part id=\"P1\"><measure><attributes><divisions>1</divisions><time>\
+             <beats>2</beats><beat-type>4</beat-type></time><staves>2</staves></attributes>{}\
+             <direction placement=\"below\"><direction-type><dynamics><ff/></dynamics>\
+             </direction-type><staff>1</staff></direction>{}<backup><duration>2</duration></backup>\
+             {}{}</measure></part></score-partwise>",
+            note(1, "C"),
+            note(1, "C"),
+            note(2, "E"),
+            note(2, "E")
+        );
+        let e = crate::edit::editor::Editor::open_musicxml(xml.as_bytes()).unwrap();
+        let all = e.0.perform(crate::edit::editor::PlayWhat::Entire).notes;
+        let mut left: Vec<_> = all.iter().filter(|n| n.key == 64).collect();
+        left.sort_by(|a, b| a.start.total_cmp(&b.start));
+        let velocities: Vec<_> = left.iter().map(|n| n.velocity).collect();
+        assert_eq!(velocities, [75, dynamic_to_velocity(8)]);
     }
 }
