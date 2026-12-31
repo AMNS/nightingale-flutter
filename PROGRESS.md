@@ -336,6 +336,8 @@ steps are the cheapest, and the most use while composing.
    - [x] Slurs, over the frets, on linked tablature too
    - [x] Octave signs aren't drawn there on purpose: a fret is where it is, whatever the notation says.
          Notes in a beam that goes to another staff have flags instead
+   - [x] The line tool draws slides to the next system too, from a note to one of its voice on the same
+         staff. It says so where that isn't the case
    - [x] A slide to a note after a line break is drawn in two parts, and moving measures no longer cuts it
          short. OG has no such lines
    - [x] A hammer-on or pull-off between chords has one letter, and is about every string that both have

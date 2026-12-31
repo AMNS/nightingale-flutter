@@ -9,7 +9,7 @@ use super::notes::{fix_sync_voice, ottava_offset};
 use super::reformat::{
     find_left, find_right, is_system, link_before, range, staff_length, system_end,
 };
-use super::{insert_object, spans, unlink};
+use super::{insert_object, place, spans, unlink, NoteRef};
 use crate::basic_types::{Ddist, Link, NILINK};
 use crate::context::get_context_at;
 use crate::defs::SLUR_TYPE;
@@ -52,6 +52,21 @@ fn system_of(score: &InterpretedScore, link: Link) -> Option<Link> {
 pub(crate) fn crosses_system(score: &InterpretedScore, a: Link, b: Link) -> bool {
     let systems = system_of(score, a).zip(system_of(score, b));
     systems.is_some_and(|(a, b)| a != b)
+}
+
+/// Whether a line can go from one note to another in the next system: both are of one voice, on
+/// one staff.
+pub(crate) fn can_cross(score: &InterpretedScore, a: NoteRef, b: NoteRef) -> bool {
+    let note = |at: NoteRef| {
+        let is_sync = matches!(score.get(at.sync).map(|o| &o.data), Some(ObjData::Sync(_)));
+        let note = place::notes_of(score, at.sync).get(at.index);
+        note.filter(|n| is_sync && !n.rest)
+            .map(|n| (n.header.staffn, n.voice))
+    };
+    let systems = system_of(score, a.sync).zip(system_of(score, b.sync));
+    let is_next = systems
+        .is_some_and(|(a, b)| next_system(score, a) == Some(b) || next_system(score, b) == Some(a));
+    is_next && note(a).is_some() && note(a) == note(b)
 }
 
 fn next_system(score: &InterpretedScore, system: Link) -> Option<Link> {

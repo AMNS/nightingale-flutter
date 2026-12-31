@@ -357,18 +357,19 @@ fn symbols_that_are_rarely_opened() {
                         e.score().get(s.link).unwrap().data, ObjData::TimeSig(_)))
                 })
             };
-            // Beats in groups are the numerator, unless that alone is given.
+            // Beats in groups are the numerator, and have to agree with one that is given.
             for (beats, groups, wanted, left) in [
                 ("4", "3+2+2", 7, "3+2+2"),
-                ("5", "3+2+2", 5, ""),
-                ("5", "2+x", 5, ""),
+                ("5", "3+2+2", 7, "3+2+2"),
+                ("7", "2+x", 7, "3+2+2"),
+                ("5", "", 5, ""),
             ] {
                 e.opened = Some(Thing::Item(time_sign(&e).unwrap().what));
                 let mut answers = e.form(drag::code::OPEN_SYMBOL).unwrap().answers();
                 (answers[0], answers[1]) = ("0".into(), beats.into());
                 answers[3] = groups.into();
                 let ok = e.submit(drag::code::OPEN_SYMBOL, &answers).is_ok();
-                assert_eq!(ok, groups != "2+x");
+                assert_eq!(ok, (beats, groups) != ("5", "3+2+2") && groups != "2+x");
                 e.opened = Some(Thing::Item(time_sign(&e).unwrap().what));
                 let answers = e.form(drag::code::OPEN_SYMBOL).unwrap().answers();
                 assert_eq!(
@@ -1008,4 +1009,125 @@ fn rare_things_in_files() {
         left.len() == 3 && left.is_sorted_by(|a, b| a > b),
         "{left:?}"
     );
+}
+
+/// In a new score, whose only measure is empty and open, there is room for signatures too, and the
+/// first notes don't collide with them (3+2+2 and the like did).
+#[test]
+fn signatures_of_a_new_score_have_room() {
+    let find = |e: &Editor| {
+        let is_sign = |i: &select::Item| {
+            matches!(i.what, Selected::Sign(s) if matches!(
+                e.score().get(s.link).unwrap().data, ObjData::TimeSig(_)))
+        };
+        let mut all = select::items(e.score(), None).into_iter();
+        all.find(is_sign).unwrap().what
+    };
+    let set = |e: &mut Editor, num: &str, denom: &str, groups: &str| {
+        e.opened = Some(Thing::Item(find(e)));
+        let mut answers = e.form(drag::code::OPEN_SYMBOL).unwrap().answers();
+        (answers[1], answers[2]) = (num.into(), denom.into());
+        answers[3] = groups.into();
+        e.submit(drag::code::OPEN_SYMBOL, &answers).unwrap();
+    };
+    // From the sign to the first barline, and what the sign needs
+    let gap = |e: &Editor| {
+        let sign = e
+            .score()
+            .walk()
+            .find(|o| matches!(o.data, ObjData::TimeSig(_)));
+        let first = e
+            .score()
+            .walk()
+            .find(|o| matches!(o.data, ObjData::Measure(_)));
+        let (sign, first) = (sign.unwrap(), first.unwrap());
+        let sub = &e.score().timesigs[&sign.header.first_sub_obj][0];
+        let height = crate::context::get_context_at(e.score(), sign.index, 1).staff_height;
+        let needs = crate::meter::width(sub) as i32 * height as i32 / 32;
+        (first.header.xd as i32 - sign.header.xd as i32, needs)
+    };
+    let mut e = Editor::new_score().unwrap();
+    let (usual, _) = gap(&e);
+    for (num, denom, groups) in [
+        ("7", "4", "2+2+3"),
+        ("7", "8", "3+2+2"),
+        ("8", "8", "3+3+2"),
+        ("12", "8", "3+2+2+3+2"),
+    ] {
+        set(&mut e, num, denom, groups);
+        let (there, needs) = gap(&e);
+        assert!(there > needs && there > usual, "{groups}: {there}, {needs}");
+        assert!(faults(e.score()).is_empty());
+    }
+    set(&mut e, "4", "4", "");
+    assert_eq!(gap(&e).0, usual);
+
+    // A score that was made without the room gets it when its signature is set again.
+    set(&mut e, "7", "8", "2+2+3");
+    let mut score = e.score().clone();
+    let link = score.walk().find(|o| matches!(o.data, ObjData::Measure(_)));
+    let link = link.unwrap().index;
+    let sign = score.walk().find(|o| matches!(o.data, ObjData::TimeSig(_)));
+    let at = sign.unwrap().header.xd + usual as i16;
+    score.get_mut(link).unwrap().header.xd = at;
+    let mut e = Editor::of(score);
+    set(&mut e, "7", "8", "2+2+3");
+    let (there, needs) = gap(&e);
+    assert!(there > needs, "{there}, {needs}");
+    set(&mut e, "4", "4", "");
+    assert_eq!(gap(&e).0, usual);
+
+    // Seven sharps
+    let mut score = Editor::new_score().unwrap().score().clone();
+    let first = |s: &InterpretedScore| {
+        let mut all = s.walk().filter(|o| matches!(o.data, ObjData::Measure(_)));
+        all.next().unwrap().header.xd
+    };
+    let before = first(&score);
+    crate::edit::signs::insert_key_sig(&mut score, crate::edit::signs::SignPlace::Opening, None, 7)
+        .unwrap();
+    assert!(first(&score) > before);
+}
+
+/// Seven eighths, and their meter set by the dialog: how they are beamed, and whether the measure is
+/// marked for its duration
+#[test]
+fn beams_and_durations_in_an_additive_meter() {
+    let note = "<note><pitch><step>G</step><octave>4</octave></pitch><duration>1</duration>
+<voice>1</voice><type>eighth</type><staff>1</staff></note>"
+        .repeat(7);
+    let xml = format!(
+        r#"<score-partwise version="4.0"><part-list><score-part id="P1"><part-name>A</part-name>
+</score-part></part-list><part id="P1"><measure number="1"><attributes><divisions>2</divisions>
+<time><beats>4</beats><beat-type>4</beat-type></time><staves>2</staves>
+<clef number="1"><sign>G</sign><line>2</line></clef><clef number="2"><sign>F</sign><line>4</line></clef>
+</attributes>{note}</measure></part></score-partwise>"#
+    );
+    for (denom, wanted, is_off) in [("8", vec![2, 2, 3], false), ("4", vec![4, 3], true)] {
+        let mut e = Editor::open_musicxml(xml.as_bytes()).unwrap().0;
+        let is_sign = |i: &select::Item| {
+            matches!(i.what, Selected::Sign(s) if matches!(
+                e.score().get(s.link).unwrap().data, ObjData::TimeSig(_)))
+        };
+        let mut all = select::items(e.score(), None).into_iter();
+        let sign = all.find(is_sign).unwrap().what;
+        e.opened = Some(Thing::Item(sign));
+        let mut answers = e.form(drag::code::OPEN_SYMBOL).unwrap().answers();
+        (answers[2], answers[3]) = (denom.into(), "2+2+3".into());
+        e.submit(drag::code::OPEN_SYMBOL, &answers).unwrap();
+        e.select_all();
+        e.beam_by_beat(true).unwrap();
+        let beams = e.score().walk().filter_map(|o| match &o.data {
+            ObjData::BeamSet(_) => Some(e.score().notebeams[&o.header.first_sub_obj].len()),
+            _ => None,
+        });
+        assert_eq!(beams.collect::<Vec<_>>(), wanted, "over {denom}");
+        let first = e
+            .score()
+            .walk()
+            .find(|o| matches!(o.data, ObjData::Measure(_)));
+        let first = first.unwrap().index;
+        let problem = crate::draw::view::duration_problem(e.score(), first);
+        assert_eq!(problem.is_some(), is_off, "over {denom}: {problem:?}");
+    }
 }

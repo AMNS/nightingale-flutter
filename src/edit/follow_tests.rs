@@ -892,3 +892,64 @@ fn slides_move_with_their_notes() {
     }
     assert_eq!(places(e.score()), before);
 }
+
+/// The line tool draws a slide to a note in the next system, dragged either way, but not to one
+/// further on.
+#[test]
+fn the_line_tool_goes_over_line_breaks() {
+    use super::cross_system::crosses_system;
+    use super::master_tests::{middle, mouse};
+    use super::select;
+    let measure = |i: usize| {
+        let clef = r#"<attributes><divisions>1</divisions><time><beats>4</beats>
+<beat-type>4</beat-type></time><clef><sign>G</sign><line>2</line></clef></attributes>"#;
+        let note = "<note><pitch><step>B</step><octave>4</octave></pitch><duration>2</duration>
+<voice>1</voice><type>half</type></note>";
+        let clef = if i == 0 { clef } else { "" };
+        format!(
+            r#"<measure number="{}">{clef}{note}{note}</measure>"#,
+            i + 1
+        )
+    };
+    let measures: String = (0..40).map(measure).collect();
+    let xml = format!(
+        r#"<score-partwise version="4.0"><part-list><score-part id="P1"><part-name>A</part-name>
+</score-part></part-list><part id="P1">{measures}</part></score-partwise>"#
+    );
+    let mut e = Editor::open_musicxml(xml.as_bytes()).unwrap().0;
+    let notes: Vec<_> = select::items(e.score(), None)
+        .into_iter()
+        .filter_map(|i| match i.what {
+            Selected::Note(n) => Some((n.sync, middle(&i.rect))),
+            _ => None,
+        })
+        .filter(|(_, at)| at.page == 0)
+        .collect();
+    let score = e.score().clone();
+    let crossing = |w: &[(crate::basic_types::Link, super::place::PagePoint)]| {
+        crosses_system(&score, w[0].0, w[1].0)
+    };
+    let breaks: Vec<usize> = (0..notes.len() - 1)
+        .filter(|&i| crossing(&notes[i..i + 2]))
+        .collect();
+    assert!(breaks.len() > 1);
+    let line = crate::ui::tools::tool_for_code(b'_').unwrap();
+    let (last, next) = (notes[breaks[0]].1, notes[breaks[0] + 1].1);
+    let far = notes[breaks[1] + 1].1;
+    let count = |e: &Editor| {
+        let all = e.score().walk().filter(|o| {
+            matches!(&o.data, ObjData::Graphic(g)
+                if super::tab::slide_notes(e.score(), g, o.header.yd).is_some())
+        });
+        all.count()
+    };
+    for drag in [mouse(last, next), mouse(next, last)] {
+        assert!(e.click(line, drag).unwrap().is_some());
+        assert_eq!(count(&e), 1);
+        assert_eq!(slides(e.score()).len(), 2);
+        assert!(faults(e.score()).is_empty());
+        e.undo().unwrap();
+        assert_eq!(count(&e), 0);
+    }
+    assert!(e.click(line, mouse(last, far)).is_err());
+}

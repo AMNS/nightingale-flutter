@@ -852,7 +852,12 @@ pub(crate) fn divide_beats(score: &mut InterpretedScore, link: Link, on: &[i8], 
     let key = score.get(link).map_or(NILINK, |o| o.header.first_sub_obj);
     let widest = |score: &InterpretedScore| {
         let subs = score.timesigs.get(&key).into_iter().flatten();
-        subs.map(meter::width).max().unwrap_or(0)
+        // Others have the room of 4/4, as in OG, however many digits they have.
+        let room = |t: &ATimeSig| match meter::groups(t) {
+            Some(_) => meter::width(t),
+            None => timesig_width_right(4, 4),
+        };
+        subs.map(room).max().unwrap_or(0)
     };
     let was = widest(score);
     let subs = score.timesigs.get_mut(&key).into_iter().flatten();
@@ -863,7 +868,18 @@ pub(crate) fn divide_beats(score: &mut InterpretedScore, link: Link, on: &[i8], 
     if opening(score, |d| matches!(d, ObjData::TimeSig(_))) == Some(link) {
         let height = get_context_at(score, link, 1).staff_height;
         let after = right_of(score, link);
-        widen_openings(score, after, after, stdist_to_ddist(wider as f32, height));
+        let mut shift = stdist_to_ddist(wider as f32, height);
+        let first = {
+            let mut all = score.walk().skip_while(|o| o.index != link);
+            all.find(|o| matches!(o.data, ObjData::Measure(_)))
+        };
+        // Room that was never made can't be taken away: scores made before that was fixed
+        if let Some((sign, first)) = score.get(link).zip(first).filter(|_| wider < 0) {
+            if first.header.xd - sign.header.xd < stdist_to_ddist(was as f32, height) {
+                shift = 0;
+            }
+        }
+        widen_openings(score, after, after, shift);
     } else if wider != 0 {
         make_space(score, link);
     }

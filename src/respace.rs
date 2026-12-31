@@ -979,8 +979,9 @@ pub fn move_system_start(score: &mut InterpretedScore, first: Link, shift: Ddist
     };
     let last = measures[measures.len() - 1];
     let context = get_context_at(score, end, 1);
-    let edge = if end_meas_search(score, last) == score.get(last).map_or(end, |o| o.header.right) {
-        // The last barline ends the system.
+    let is_empty = end_meas_search(score, last) == score.get(last).map_or(end, |o| o.header.right);
+    let edge = if is_empty && last != first {
+        // The last barline ends the system. The only one of a new score doesn't.
         xd_of(score, last)
     } else {
         (context.staff_right - context.staff_left) as i32

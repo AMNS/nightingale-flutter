@@ -499,7 +499,10 @@ impl Editor {
                     .number("Numerator", now.numerator as i32, 1, 99)
                     .number("Denominator", now.denominator as i32, 1, 64)
                     .text("Beats in groups", &groups)
-                    .note("Such as 3+2+2, or nothing. They are the numerator then.");
+                    .note(
+                        "Such as 3+2+2, or nothing. They have to add up to the numerator, which can be \
+                         left as it was. For eighth notes, the denominator is 8.",
+                    );
                 match subs.len() {
                     1 => form,
                     _ => form.check("On all staves that have one here", subs.iter().all(same)),
@@ -670,30 +673,15 @@ impl Editor {
                     3 => (2, 2),
                     _ => (num as i8, denom as i8),
                 };
-                let groups = asked.text().trim().to_owned();
-                // Other beats without a word about how they are divided
                 let was = new.timesigs.get(&key).and_then(|t| t.first());
-                let was = was.and_then(meter::groups);
-                let is_old = was.is_some_and(|g| {
-                    meter::text(&g) == groups && g.iter().sum::<i32>() != num as i32
-                });
-                let groups = match groups.is_empty() || kind != 1 || is_old {
-                    true => None,
-                    false => Some(meter::parse(&groups).ok_or_else(|| {
-                        let most = meter::MOST_BEATS;
-                        alert(format!(
-                            "The groups of beats are numbers with + between them, such as 3+2+2, \
-                             and no more than {most} beats altogether."
-                        ))
-                    })?),
-                };
+                let was = was.map_or(num as i32, |t| t.numerator as i32);
+                let asked_groups = meter::asked(asked.text(), kind, num as i32, was);
+                let groups = asked_groups.map_err(|e| alert(&e))?;
                 let several = new.timesigs.get(&key).is_some_and(|k| k.len() > 1);
                 let all = !several || asked.is_on();
                 again(new, s, all, |score, place, staffn| match &groups {
-                    Some(g) if g.len() > 1 => {
-                        signs::insert_additive_time_sig(score, place, staffn, g, denom)
-                    }
-                    _ => signs::insert_time_sig(score, place, staffn, kind, num, denom),
+                    Some(g) => signs::insert_additive_time_sig(score, place, staffn, g, denom),
+                    None => signs::insert_time_sig(score, place, staffn, kind, num, denom),
                 })
             }
             (ObjData::Tuplet(_), _) => {

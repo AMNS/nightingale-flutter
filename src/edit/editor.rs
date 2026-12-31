@@ -1035,10 +1035,17 @@ impl Editor {
         if dx.abs() < LINE_MIN_LENGTH && dy.abs() < LINE_MIN_LENGTH {
             return Ok(None);
         }
-        if !place::same_system(self.score(), mouse.down, mouse.up) {
-            return Err("A line cannot start and end on different systems.".into());
-        }
         let ends = [mouse.down, mouse.up].map(|p| place::note_at_point(self.score(), p));
+        // A slide can go on in the next system. In OG no line can.
+        let can_cross = matches!(ends, [Some(a), Some(b)]
+            if super::cross_system::can_cross(self.score(), a, b));
+        if !can_cross && !place::same_system(self.score(), mouse.down, mouse.up) {
+            return Err(
+                "A line to another system has to go from a note to one of the same voice, \
+                        on the same staff, in the system after it."
+                    .into(),
+            );
+        }
         let [Some(from), Some(to)] = ends else {
             return Err("Lines can be attached only to notes, rests, or grace notes.".into());
         };

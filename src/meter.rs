@@ -54,6 +54,53 @@ pub fn parse(text: &str) -> Option<Vec<i32>> {
     (all.iter().all(|n| *n > 0) && sum <= MOST_BEATS).then_some(all)
 }
 
+/// What the time signature dialog was given for the groups: `None` for nothing, or why it won't do.
+/// They have to add up to the numerator, unless that is what it `was` before and so wasn't given.
+pub(crate) fn asked(
+    given: &str,
+    kind: i8,
+    numerator: i32,
+    was: i32,
+) -> Result<Option<Vec<i32>>, String> {
+    let given = given.trim();
+    if given.is_empty() {
+        return Ok(None);
+    }
+    if kind != N_OVER_D {
+        return Err(
+            "Only a time signature with a numerator and a denominator can have its beats \
+                    in groups. Clear the groups, or choose that kind."
+                .into(),
+        );
+    }
+    let numbers = given.split('+').map(|n| n.trim().parse::<u8>().ok());
+    let numbers: Option<Vec<i32>> = numbers
+        .map(|n| n.filter(|n| *n > 0).map(i32::from))
+        .collect();
+    let Some(groups) = numbers.filter(|g| g.len() > 1) else {
+        return Err(
+            "The groups of beats are two or more numbers with + between them, such as \
+                    3+2+2."
+                .into(),
+        );
+    };
+    let sum: i32 = groups.iter().sum();
+    if sum > MOST_BEATS {
+        return Err(format!(
+            "{} is {sum} beats. A time signature with groups can have no more than {MOST_BEATS}.",
+            text(&groups)
+        ));
+    }
+    if sum != numerator && numerator != was {
+        return Err(format!(
+            "{} is {sum} beats, but the numerator is {numerator}. Change one of them, or clear the \
+             groups.",
+            text(&groups)
+        ));
+    }
+    Ok(Some(groups))
+}
+
 pub fn text(groups: &[i32]) -> String {
     let all: Vec<String> = groups.iter().map(i32::to_string).collect();
     all.join("+")
@@ -180,6 +227,28 @@ mod tests {
         assert_eq!(beams("3+2+2"), [3, 2, 2, 3, 2, 2]);
         assert_eq!(beams("2+2+3"), [2, 2, 3, 2, 2, 3]);
         assert_eq!(beams("7"), [4, 3, 4, 3]);
+    }
+
+    #[test]
+    fn what_the_dialog_takes() {
+        let ok = |given, num, was| asked(given, N_OVER_D, num, was).unwrap();
+        assert_eq!(ok(" ", 7, 4), None);
+        assert_eq!(ok("3 + 2+2", 7, 4), Some(vec![3, 2, 2]));
+        // The numerator wasn't touched.
+        assert_eq!(ok("3+2+2", 4, 4), Some(vec![3, 2, 2]));
+        for (given, kind, num, was, why) in [
+            ("3+2+2", 2, 4, 4, "Only"),
+            ("7", 1, 7, 7, "two or more"),
+            ("3+x", 1, 7, 7, "two or more"),
+            ("3+0+4", 1, 7, 7, "two or more"),
+            ("3++4", 1, 7, 7, "two or more"),
+            ("300+4", 1, 7, 7, "two or more"),
+            ("5+5+5", 1, 15, 15, "15 beats"),
+            ("3+2+2", 1, 5, 7, "numerator is 5"),
+        ] {
+            let e = asked(given, kind, num, was).unwrap_err();
+            assert!(e.contains(why), "{given}: {e}");
+        }
     }
 
     /// Only the groups change, and later there are none.
