@@ -18,6 +18,7 @@ use crate::defs::*;
 use crate::draw::draw_object::{
     ending_label, is_sonata_font, normalize_chord_symbol, resolve_graphic_font, resolve_tempo_font,
 };
+use crate::draw::draw_pedal::{self, PedalLook};
 use crate::duration::simple_l_dur;
 use crate::edit::barlines::is_fake;
 use crate::edit::notes::ottava_offset;
@@ -564,9 +565,9 @@ impl<'a> Exporter<'a> {
             .collect();
         for (at, n) in plays {
             // What is at a barline is about the measure before it.
-            let is_line = matches!(score.get(at).map(|o| &o.data), Some(ObjData::Measure(_)));
+            let is_before = repeats::ends_measure(score, at, Sign::Times(n));
             let bar = self.place_of(at);
-            let bar = bar.map(|(i, _)| i.saturating_sub(is_line as usize));
+            let bar = bar.map(|(i, _)| i.saturating_sub(is_before as usize));
             // It can be at the start of the repeat.
             let ends = |b: &Bar| matches!(b.right as u8, BAR_RPT_R | BAR_RPT_LR);
             let bar = bar.and_then(|i| self.bars[i..].iter().position(ends).map(|n| i + n));
@@ -759,11 +760,9 @@ impl<'a> Exporter<'a> {
                             {
                                 *sound = sound_of(sign);
                                 // One that ends a measure is in that, not in the next.
-                                if let Some((i @ 1.., 0)) = place.filter(|_| {
-                                    let at = score.get(g.first_obj).map(|o| &o.data);
-                                    let is_line = matches!(at, Some(ObjData::Measure(_)));
-                                    is_line && !sign.is_at_start()
-                                }) {
+                                if let Some((i @ 1.., 0)) = place
+                                    .filter(|_| repeats::ends_measure(score, g.first_obj, sign))
+                                {
                                     place = Some((i - 1, self.bars[i - 1].len));
                                 }
                             }
@@ -844,7 +843,20 @@ impl<'a> Exporter<'a> {
         let kind = |k: GraphicType| g.graphic_type == k as i8;
         let y = tidy(self.tenths(yd));
         let mut above = Some(self.is_above(yd));
-        let pedal = |what: &str| el("pedal").attr("type", what).attr("line", "no");
+        let first = draw_pedal::pair(self.score, link).and_then(|p| self.score.get(p.0));
+        let look = first.map_or(PedalLook::Signs, |o| match &o.data {
+            ObjData::Graphic(g) => PedalLook::of(g),
+            _ => PedalLook::Signs,
+        });
+        let pedal = |what: &str| {
+            let (line, sign) = match look {
+                PedalLook::Signs => ("no", "yes"),
+                PedalLook::SignAndLine => ("yes", "yes"),
+                PedalLook::Line => ("yes", "no"),
+            };
+            let new = el("pedal").attr("type", what).attr("line", line);
+            new.attr("sign", sign)
+        };
         let enclosure = ["none", "rectangle", "circle"];
         let enclosure = enclosure.get(g.enclosure as usize).unwrap_or(&"none");
         let mark = match () {

@@ -11,6 +11,7 @@ use crate::basic_types::{Link, NILINK};
 use crate::chord_frame::ChordFrame;
 use crate::defs::{FIRSTHAIRPIN_DYNAM, FONT_THISITEMONLY};
 use crate::draw::draw_object::ENDING_LABELS;
+use crate::draw::draw_pedal::{self, PedalLook};
 use crate::edit::drag::{self, Axis, Grip, Thing};
 use crate::edit::form::{Answers, Form};
 use crate::edit::marks;
@@ -88,6 +89,12 @@ fn sharps_of(score: &InterpretedScore, link: Link) -> Vec<(i8, i32)> {
     subs.map(|s| (s.header.staffn, sharps(&s.ks_info)))
         .collect()
 }
+
+const PEDALS: [(PedalLook, &str); 3] = [
+    (PedalLook::Signs, "Signs for down and up"),
+    (PedalLook::SignAndLine, "A sign and a line"),
+    (PedalLook::Line, "A line"),
+];
 
 const ARPEGGIOS: [(ArpeggioType, &str); 4] = [
     (ArpeggioType::Arp, "Arpeggio"),
@@ -376,6 +383,16 @@ impl Editor {
                 let now = (d.dynamic_type - 1).max(0) as usize;
                 Form::new("Dynamic").menu("Change it to", names, now)
             }
+            (ObjData::Graphic(_), _) if draw_pedal::pair(score, link).is_some() => {
+                let first = draw_pedal::pair(score, link).and_then(|p| score.get(p.0));
+                let look = first.and_then(|o| match &o.data {
+                    ObjData::Graphic(g) => Some(PedalLook::of(g)),
+                    _ => None,
+                });
+                let names = PEDALS.map(|p| p.1.to_owned()).to_vec();
+                let now = PEDALS.iter().position(|p| Some(p.0) == look);
+                Form::new("Pedal").menu("Show it with", names, now.unwrap_or(0))
+            }
             (ObjData::Graphic(g), _) if g.graphic_type == GraphicType::GrArpeggio as i8 => {
                 let names = ARPEGGIOS.map(|a| a.1.to_owned()).to_vec();
                 let now = ArpeggioType::of(g.info2);
@@ -528,6 +545,14 @@ impl Editor {
             (ObjData::Dynamic(_), _) => {
                 let kind = asked.choice().min(DYNAMICS.len() - 1) as i8 + 1;
                 marks::change_dynamic(new, link, kind);
+                Ok(())
+            }
+            (ObjData::Graphic(_), _) if draw_pedal::pair(new, link).is_some() => {
+                let look = PEDALS.get(asked.choice()).map_or(PedalLook::Signs, |p| p.0);
+                let first = draw_pedal::pair(new, link).map_or(link, |p| p.0);
+                if let Some(ObjData::Graphic(g)) = new.get_mut(first).map(|o| &mut o.data) {
+                    g.info2 = look as i16;
+                }
                 Ok(())
             }
             (ObjData::Graphic(g), _) if g.graphic_type == GraphicType::GrArpeggio as i8 => {

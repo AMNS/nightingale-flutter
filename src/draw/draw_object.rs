@@ -1734,7 +1734,7 @@ fn shown_staff(ctx: &ContextState, staffn: i8) -> Option<(i8, &Context)> {
 
 /// `LNSPACE`. A staff of one line has the space of its height, and before there is any it is
 /// that of the usual rastral size.
-fn space_of(staff: &Context) -> Ddist {
+pub(super) fn space_of(staff: &Context) -> Ddist {
     match staff.staff_height / (staff.staff_lines as Ddist - 1).max(1) {
         space if space > 0 => space,
         _ => 72,
@@ -1752,7 +1752,7 @@ fn base_of(staff: &Context) -> Ddist {
 /// `GetGraphicOrTempoDrawInfo`: where on the page a graphic is. One that is attached to the page
 /// has its place there, and others go by what they are attached to, whose system isn't always
 /// the one that is being drawn.
-fn place_of_graphic(
+pub(super) fn place_of_graphic(
     score: &InterpretedScore,
     obj: &InterpretedObject,
     graphic: &crate::obj_types::Graphic,
@@ -2204,6 +2204,10 @@ pub fn draw_graphic(
         return;
     }
 
+    if super::draw_pedal::draw_pedal_line(score, obj, gfx, ctx, renderer) {
+        return;
+    }
+
     // Only handle text-based graphic types for the remaining path
     let gtype = match gfx.graphic_type as u8 {
         x if x == GraphicType::GrString as u8 => GraphicType::GrString,
@@ -2381,7 +2385,7 @@ pub fn draw_graphic(
 
 /// `GraphicPageRelxd`, from the left edge of the staff: where the object that a GRAPHIC is
 /// attached to is, or in it, the voice's note or the staff's sign.
-fn graphic_rel_xd(
+pub(super) fn graphic_rel_xd(
     score: &InterpretedScore,
     gfx: &crate::obj_types::Graphic,
     rel: crate::basic_types::Link,

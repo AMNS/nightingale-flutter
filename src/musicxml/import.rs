@@ -14,6 +14,7 @@ use crate::basic_types::{Ddist, Link, Rect, NILINK};
 use crate::chord_frame::ChordFrame;
 use crate::defs::*;
 use crate::draw::draw_object::ENDING_LABELS;
+use crate::draw::draw_pedal::PedalLook;
 use crate::draw::draw_tab::LINES_APART;
 use crate::duration::simple_l_dur;
 use crate::edit::marks::HairpinEnd;
@@ -160,7 +161,8 @@ enum MarkKind {
     Wedge(Option<u8>, String),
     /// An octave sign of a type, or its end
     Shift(Option<u8>, String),
-    Pedal(bool),
+    /// How it looks from where it goes down, or `None` where it goes up
+    Pedal(Option<PedalLook>),
     /// A MIDI program, from 1
     Patch(u8),
     /// Pedals and levers of a steel guitar: `A down, E up`
@@ -965,15 +967,23 @@ impl Music {
                     Some("stop") => MarkKind::Stroke(None, format!("{} {number}", t.name())),
                     _ => continue,
                 },
-                "pedal" => match t.get("type") {
-                    Some("start") => MarkKind::Pedal(true),
-                    Some("stop") => MarkKind::Pedal(false),
-                    Some("change") => {
-                        self.add_mark(&at, staff, half_ln, above, MarkKind::Pedal(false));
-                        MarkKind::Pedal(true)
+                "pedal" => {
+                    // Without a word about signs there are some only if there is no line.
+                    let look = match (t.get("line"), t.get("sign")) {
+                        (Some("yes"), Some("yes")) => PedalLook::SignAndLine,
+                        (Some("yes"), _) => PedalLook::Line,
+                        _ => PedalLook::Signs,
+                    };
+                    match t.get("type") {
+                        Some("start") => MarkKind::Pedal(Some(look)),
+                        Some("stop") => MarkKind::Pedal(None),
+                        Some("change") => {
+                            self.add_mark(&at, staff, half_ln, above, MarkKind::Pedal(None));
+                            MarkKind::Pedal(Some(look))
+                        }
+                        _ => continue,
                     }
-                    _ => continue,
-                },
+                }
                 _ => continue,
             };
             self.add_mark(&at, staff, half_ln, above, kind);
@@ -2696,9 +2706,16 @@ impl Music {
                         voice: NOONE,
                         half_ln: m.half_ln.unwrap_or(BELOW + 2),
                     };
-                    let new = texts::pedal(score, *down).ok_or("pedal marks");
+                    let new = texts::pedal(score, down.is_some()).ok_or("pedal marks");
                     new.and_then(|new| {
-                        texts::insert_text(score, place, &new).map_err(|_| "pedal marks")
+                        let before: BTreeSet<Link> = score.walk().map(|o| o.index).collect();
+                        let done = texts::insert_text(score, place, &new);
+                        let new = score.walk().map(|o| o.index).find(|l| !before.contains(l));
+                        let new = new.and_then(|l| score.get_mut(l)).map(|o| &mut o.data);
+                        if let (Some(ObjData::Graphic(g)), Some(look)) = (new, down) {
+                            g.info2 = *look as i16;
+                        }
+                        done.map_err(|_| "pedal marks")
                     })
                 }
                 MarkKind::Patch(program) => {

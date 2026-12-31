@@ -89,6 +89,22 @@ impl Sign {
     }
 }
 
+/// Whether a sign is about the measure before what it is attached to: that is at a barline, and the sign
+/// says what to do there. How often to repeat something can also be said where that begins.
+pub(crate) fn ends_measure(score: &InterpretedScore, at: Link, sign: Sign) -> bool {
+    let is_line = |o: &InterpretedObject| match &o.data {
+        ObjData::Measure(_) => {
+            let subs = score.measures.get(&o.header.first_sub_obj);
+            let kind = subs
+                .and_then(|s| s.first())
+                .map(|s| s.header.sub_type as u8);
+            !matches!(sign, Sign::Times(_)) || kind != Some(BAR_RPT_L)
+        }
+        _ => false,
+    };
+    !sign.is_at_start() && score.get(at).is_some_and(is_line)
+}
+
 /// How often to play something, as it is written over a repeat sign: `3x`, `x3`, `4 x total`, `play 3
 /// times` and the like, in brackets or not
 fn read_times(words: &[&str]) -> Option<u8> {
@@ -249,9 +265,7 @@ fn bars(score: &InterpretedScore) -> Vec<Bar> {
         let Some(bar) = bars.iter().rposition(|b| b.start <= measure) else {
             continue;
         };
-        // What is at a barline can be the end of the measure before it.
-        let is_line = |o: &InterpretedObject| matches!(o.data, ObjData::Measure(_));
-        let is_before = !sign.is_at_start() && score.get(at).is_some_and(is_line);
+        let is_before = ends_measure(score, at, sign);
         bars[bar.saturating_sub(is_before as usize)]
             .signs
             .push(sign);
@@ -826,6 +840,30 @@ mod tests {
                 .map(|(i, _)| ['C', 'D', 'E', 'F', 'G'][i])
                 .collect();
             assert_eq!(played, "CCCDEDFDEDFG");
+        }
+    }
+
+    /// Prelude C says so at the barline where its second repeat begins.
+    #[test]
+    fn a_barline_can_be_the_start() {
+        let path = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/tests/fixtures/wedding_17_prelude_c.ngl"
+        );
+        let e = crate::edit::editor::Editor::open(&std::fs::read(path).unwrap()).unwrap();
+        let bars = bars(e.score());
+        let order = order(&bars, 0);
+        let times = |i: usize| order.iter().filter(|r| r.contains(&bars[i].start)).count();
+        let first = bars.iter().position(|b| b.right).unwrap();
+        let from = bars.iter().rposition(|b| b.left).unwrap();
+        let to = bars.iter().rposition(|b| b.right).unwrap();
+        assert!(first < from && from < to);
+        let expected = |i: usize| match i <= first || (from..=to).contains(&i) {
+            true => 4,
+            false => 1,
+        };
+        for i in 0..bars.len() {
+            assert_eq!(times(i), expected(i), "{i}");
         }
     }
 

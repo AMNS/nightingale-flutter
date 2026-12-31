@@ -82,6 +82,9 @@
 - [x] Repeats of more than twice (#213): a text over the repeat says so, such as `3x`, `play 4 times` or
       `4 x total`, at its start or end. OG opens that as the text it is. MusicXML and Guitar Pro have the
       number. Endings can have more labels, such as `1.3.`: codes from 18 on, which OG has no names for
+- [x] Pedal lines (`draw_pedal.rs`): double-click the sign for down or up to have a line after `Ped.`, or a
+      bracket, with a notch where the pedal changes. OG shows the signs. MusicXML has all three. Not yet:
+      the line in a system that it goes through from end to end
 - [x] Each staff has its own dots at a repeat sign, also where the lines go through (`DrawRptBar`)
 - [x] New; Notelists open as scores to edit (`src/notelist/editable.rs`)
 - [x] MIDI keyboards: Step Record Insert and Merge, MIDI Thru (`src/edit/record.rs`,
