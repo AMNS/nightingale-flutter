@@ -105,6 +105,9 @@ make run          # the desktop application
 make web          # in a browser, at http://localhost:8000
 ```
 
+What is in `main` can be tried at https://ngale.app/next/ some 15 minutes after a merge. The site
+itself, https://ngale.app, changes when a release is published.
+
 This installs `flutter_rust_bridge_codegen` if it is missing, gets the Dart packages,
 generates the Dart side of the Rust API when it is out of date, and starts the app
 (`nightingale/`). `make help` lists the other commands. On Linux, building needs
