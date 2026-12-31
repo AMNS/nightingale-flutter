@@ -2666,7 +2666,14 @@ impl Music {
                             voice: NOONE,
                             half_ln: ABOVE,
                         };
-                        texts::insert_text(score, place, &new).map_err(|_| "instrument changes")
+                        let before: BTreeSet<Link> = score.walk().map(|o| o.index).collect();
+                        let done = texts::insert_text(score, place, &new);
+                        // It is only for playing, as in the file.
+                        let new = score.walk().map(|o| o.index).find(|l| !before.contains(l));
+                        if let Some(o) = new.and_then(|l| score.get_mut(l)) {
+                            o.header.visible = false;
+                        }
+                        done.map_err(|_| "instrument changes")
                     })
                 }
                 MarkKind::Levers(moves) => {
