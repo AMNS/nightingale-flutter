@@ -459,7 +459,7 @@ fn record_into_scores() {
 }
 
 /// A new score with four quarters, C to F, and the insertion point before the second
-pub(super) fn four_notes() -> Editor {
+pub(crate) fn four_notes() -> Editor {
     let mut e = new_score();
     e.start_step(false, Some(Note(4))).unwrap();
     let keys = [72, 74, 76, 77].iter().enumerate();

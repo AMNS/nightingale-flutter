@@ -12,6 +12,7 @@ pub mod performance;
 pub mod player;
 pub mod repeats;
 pub mod synth;
+pub mod techniques;
 
 #[cfg(test)]
 mod performance_tests;

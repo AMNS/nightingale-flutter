@@ -307,6 +307,8 @@ steps are the cheapest, and the most use while composing.
          with Option move notes to the next string, and in another tuning notes can keep their frets
    - [x] Bends, falls, doits, scoops, plops, wavy lines and slides are played, each note on a channel of
          its own (`midi/glide.rs`). Not in MIDI files, where a staff has one channel
+   - [x] Harmonics are heard at their own pitch, muted notes are short, and notes that hammer-ons and
+         pull-offs lead to are softer (`midi/techniques.rs`). Not in MIDI files
    - [x] Where the page has no room for another staff, the dialog offers the staff size that has (#171)
    - [x] A note that two voices have is on one string, and both move together
    - [x] Systems go on to the next page if they don't fit once there is tablature
