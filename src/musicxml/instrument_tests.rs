@@ -203,3 +203,33 @@ fn pedals_and_levers_stay() {
     };
     assert_eq!(both(&file("", &two, &both_staves), linked), places);
 }
+
+/// Two whole notes, above and below the staff
+#[test]
+fn a_chord_of_whole_notes_has_ledger_lines() {
+    let one = |step: char, octave: u8, chord: &str| {
+        format!(
+            "<note>{chord}<pitch><step>{step}</step><octave>{octave}</octave></pitch>
+<duration>4</duration><voice>1</voice><type>whole</type></note>"
+        )
+    };
+    let clef = "<clef><sign>G</sign><line>2</line></clef>";
+    let xml = file("", clef, &(one('B', 3, "") + &one('B', 5, "<chord/>")));
+    let lines = |score: &InterpretedScore| {
+        let mut renderer = crate::render::CommandRenderer::new();
+        crate::draw::render_score(score, &mut renderer);
+        let commands = renderer.take_commands();
+        let is_ledger = |c: &&crate::render::RenderCommand| {
+            matches!(c, crate::render::RenderCommand::LedgerLine { .. })
+        };
+        commands.iter().filter(is_ledger).count()
+    };
+    let score = open(&xml).score().clone();
+    assert_eq!(lines(&score), 2);
+    // Files that were saved before have no stem on either.
+    let mut old = score;
+    for n in old.notes.values_mut().flatten() {
+        n.ystem = n.yd;
+    }
+    assert_eq!(lines(&old), 2);
+}

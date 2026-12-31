@@ -217,19 +217,17 @@ pub fn process_sync_chords(
             let far_note_yd = notes[far_idx].yd;
             let far_note_dur = notes[far_idx].header.sub_type;
 
-            let chord_ystem = if far_note_dur >= 3 {
-                calc_ystem(
-                    far_note_yd,
-                    nflags(far_note_dur),
-                    stem_down,
-                    staff_height,
-                    n_staff_lines,
-                    chord_qtr_sp,
-                    false,
-                )
-            } else {
-                far_note_yd
-            };
+            // Also for whole notes, as in OG: what is there once for a chord, such as ledger lines,
+            // is drawn with the note that has the stem.
+            let chord_ystem = calc_ystem(
+                far_note_yd,
+                nflags(far_note_dur),
+                stem_down,
+                staff_height,
+                n_staff_lines,
+                chord_qtr_sp,
+                false,
+            );
 
             // Far note gets real ystem; others get ystem=yd (hiding stem)
             for &idx in indices {
@@ -250,12 +248,18 @@ pub fn process_sync_chords(
             }
 
             // ArrangeNCAccs: compute xmove_acc for accidental staggering
-            let acc_pairs: Vec<(i16, u8)> = indices
+            // It goes from the main note to the end of the stem.
+            let mut order = indices.clone();
+            order.sort_by_key(|&idx| match stem_down {
+                true => notes[idx].yd,
+                false => -notes[idx].yd,
+            });
+            let acc_pairs: Vec<(i16, u8)> = order
                 .iter()
                 .map(|&idx| (notes[idx].yd, notes[idx].accident))
                 .collect();
-            let xmove_accs = arrange_nc_accs(&acc_pairs, stem_down);
-            for (i, &idx) in indices.iter().enumerate() {
+            let xmove_accs = arrange_nc_accs(&acc_pairs, stem_down, half_ln);
+            for (i, &idx) in order.iter().enumerate() {
                 notes[idx].xmove_acc = xmove_accs[i];
             }
         } else {
@@ -387,9 +391,10 @@ pub fn arrange_chord_notes(yds: &[i16], stem_down: bool, half_ln: i16) -> Vec<bo
 /// - `notes`: slice of (yd, accident) pairs in the chord's display order
 ///   (sorted from extreme note toward stem end)
 /// - `stem_down`: true if stem goes down
+/// - `half_ln`: the height of a diatonic step
 ///
 /// Returns a Vec of `xmove_acc` values (0-31) indexed by position in `notes`.
-pub fn arrange_nc_accs(notes: &[(i16, u8)], stem_down: bool) -> Vec<u8> {
+pub fn arrange_nc_accs(notes: &[(i16, u8)], stem_down: bool, half_ln: i16) -> Vec<u8> {
     let n = notes.len();
     if n == 0 {
         return vec![];
@@ -399,18 +404,6 @@ pub fn arrange_nc_accs(notes: &[(i16, u8)], stem_down: bool) -> Vec<u8> {
     }
 
     // Count accidentals and find the closest interval between two accidentals.
-    // OG uses yqpit (quarter-pitch units); we use yd (DDIST).
-    // QD_SECOND in the OG = 2 quarter-pitch units = one diatonic step.
-    // The threshold "6 * QD_SECOND" = 12 qd = "less than a 7th apart".
-    // In our coordinate system: 6 diatonic steps * half_ln DDIST per step.
-    // But since we're comparing yd values directly, and yd = half_ln * halflines,
-    // we need the half_ln to compute the threshold. Instead, we can count
-    // the diatonic interval directly from yd differences.
-    //
-    // However, the OG code compares yqpit (which is in quarter-spaces, 2 per step).
-    // For simplicity, we replicate the logic using sorted yd positions and
-    // compute the threshold in terms of the actual yd spacing.
-
     let mut acc_count = 0i16;
     let mut closest_yd: i32 = i32::MAX;
     let mut prev_acc_yd: i32 = 0;
@@ -441,38 +434,8 @@ pub fn arrange_nc_accs(notes: &[(i16, u8)], stem_down: bool) -> Vec<u8> {
         max_step
     };
 
-    // Threshold: accidentals more than ~6 diatonic steps apart don't need staggering.
-    // We can't know half_ln here, so we use the yd values directly.
-    // The notes are already sorted, so we check if any consecutive pair of
-    // accidentals is "close". We'll check against 6 half-lines, approximated
-    // from the yd spacing between consecutive notes in the sorted list.
-    //
-    // Actually, the simplest approach: if we have the minimum yd gap between
-    // accidentals, we compare it against a threshold. The OG threshold is
-    // 6 * QD_SECOND = 12 in yqpit terms. In yd terms for NGL (half_ln=8):
-    // 6*8=48. For Notelist (half_ln=48): 6*48=288.
-    // Rather than requiring half_ln, we can check: if all accidental pairs
-    // are >= 6 * (first detected step size), use defaults.
-    //
-    // Simpler: compute half_ln from the actual yd data. The minimum non-zero
-    // interval between any two notes gives us half_ln.
-    let mut min_step: i32 = i32::MAX;
-    if notes.len() >= 2 {
-        for i in 1..notes.len() {
-            let diff = (notes[i].0 as i32 - notes[i - 1].0 as i32).abs();
-            if diff > 0 && diff < min_step {
-                min_step = diff;
-            }
-        }
-    }
-    // If no useful step found, default everything
-    if min_step == i32::MAX {
-        return vec![DFLT_XMOVEACC as u8; n];
-    }
-
-    // The threshold is 6 * half_ln (6 diatonic steps = a 7th)
-    let threshold = 6 * min_step;
-    let needs_stagger = closest_yd < threshold;
+    // `closest < 6*QD_SECOND`: any accidentals less than a 7th apart?
+    let needs_stagger = closest_yd < 6 * half_ln as i32;
 
     let hacc_step = crate::prefs::with(|p| p.engraving.accidental_offset) as i16;
     let mut result = vec![DFLT_XMOVEACC as u8; n];
@@ -540,6 +503,24 @@ mod tests {
         assert_eq!(ks.ks_item[0].sharp, 0);
         assert_eq!(ks.ks_item[1].letcode, 1); // E
         assert_eq!(ks.ks_item[2].letcode, 5); // A
+    }
+
+    /// Accidentals an octave apart are over each other, and only those less than a seventh apart
+    /// make room.
+    #[test]
+    fn accidentals_make_room_only_if_they_are_near() {
+        const HALF_LN: i16 = 8;
+        const SHARP: u8 = 4;
+        let usual = DFLT_XMOVEACC as u8;
+        let place = |steps: i16| {
+            let notes = [(0, SHARP), (steps * HALF_LN, SHARP)];
+            arrange_nc_accs(&notes, true, HALF_LN)
+        };
+        assert_eq!(place(7), [usual; 2]);
+        assert_eq!(place(12), [usual; 2]);
+        assert_eq!(place(6), [usual; 2]);
+        assert_ne!(place(5), [usual; 2]);
+        assert_ne!(place(2), [usual; 2]);
     }
 
     #[test]

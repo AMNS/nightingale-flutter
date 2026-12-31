@@ -479,7 +479,13 @@ fn draw_note(
     }
 
     // A chord's ledger lines are drawn once, with the note that has the stem.
-    let is_main = !anote.in_chord || anote.ystem != anote.yd;
+    let staffn = anote.header.staffn;
+    // In some files, chords of whole notes have none with a stem. Then it is the first.
+    let ours = |n: &&ANote| n.voice == anote.voice && n.header.staffn == staffn && !n.rest;
+    let has_stem = |n: &ANote| n.ystem != n.yd;
+    let mut chord = anote_list.iter().filter(ours);
+    let is_first = chord.clone().next().is_some_and(|n| std::ptr::eq(n, anote));
+    let is_main = !anote.in_chord || has_stem(anote) || is_first && !chord.any(has_stem);
     if is_main {
         draw_ledgers(anote, anote_list, note_ctx, note_x, lnspace, renderer);
     }
