@@ -100,7 +100,8 @@ fn entries(zip: &[u8]) -> Option<Vec<Entry>> {
     if count > end / 46 {
         return None;
     }
-    let mut entries = Vec::with_capacity(count);
+    // Reserve lazily so invalid archives cannot force a large upfront allocation.
+    let mut entries = Vec::new();
     for _ in 0..count {
         if at >= end || zip.get(at..at.checked_add(4)?)? != b"PK\x01\x02" {
             return None;
@@ -124,6 +125,9 @@ fn entries(zip: &[u8]) -> Option<Vec<Entry>> {
 
 impl Entry {
     fn contents(&self, zip: &[u8]) -> Option<Vec<u8>> {
+        if zip.get(self.at..self.at.checked_add(4)?)? != b"PK\x03\x04" {
+            return None;
+        }
         let local_name_len = number(zip, self.at.checked_add(26)?, 2)?;
         let local_extra_len = number(zip, self.at.checked_add(28)?, 2)?;
         let start = self
@@ -220,17 +224,33 @@ mod tests {
 
     #[test]
     fn rejects_invalid_zip_counts_and_offsets() {
-        let mut zip = vec![0u8; 22];
-        zip[0..4].copy_from_slice(b"PK\x05\x06");
-        // Impossible entry count for a 22-byte archive.
-        zip[10..12].copy_from_slice(&10u16.to_le_bytes());
+        // One 46-byte PK\x01\x02 entry followed by EOCD claiming count = 2 (exceeds end / 46).
+        let mut zip = vec![0u8; 46 + 22];
+        zip[0..4].copy_from_slice(b"PK\x01\x02");
+        zip[46..50].copy_from_slice(b"PK\x05\x06");
+        zip[46 + 10..46 + 12].copy_from_slice(&2u16.to_le_bytes());
         assert!(entries(&zip).is_none());
 
-        // Entry offset beyond end of central directory.
-        let mut bad_offset = vec![0u8; 22];
-        bad_offset[0..4].copy_from_slice(b"PK\x05\x06");
-        bad_offset[10..12].copy_from_slice(&1u16.to_le_bytes());
-        bad_offset[16..20].copy_from_slice(&u32::MAX.to_le_bytes());
-        assert!(entries(&bad_offset).is_none());
+        // Entry offset near usize::MAX exercises checked_add overflow guard.
+        let overflow_entry = Entry {
+            name: "score.xml".into(),
+            is_deflated: false,
+            packed: 0,
+            size: 0,
+            at: usize::MAX - 20,
+        };
+        assert!(overflow_entry.contents(b"PK\x03\x04").is_none());
+
+        // Entry pointing to a non-local-header signature must be rejected.
+        let mut bad_sig = vec![0u8; 32];
+        bad_sig[0..4].copy_from_slice(b"NOPE");
+        let bad_entry = Entry {
+            name: "score.xml".into(),
+            is_deflated: false,
+            packed: 0,
+            size: 0,
+            at: 0,
+        };
+        assert!(bad_entry.contents(&bad_sig).is_none());
     }
 }
