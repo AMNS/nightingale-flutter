@@ -18,7 +18,7 @@ use crate::space_time::multibar_rest_length;
 use crate::utility::{acc_x_offset, std2d};
 
 use super::draw_ornament::{draw_ornament, At};
-use super::draw_tab::{draw_frets, draw_rhythm};
+use super::draw_tab::{draw_frets, draw_marks, draw_rhythm};
 use super::draw_utils::{
     accidental_glyph, flag_glyph, notehead_glyph, resolve_rest_l_dur, rest_glyph_for_duration,
     REST_Y_OFFSET,
@@ -96,6 +96,7 @@ pub fn draw_sync(
                 draw_frets(score, obj, ctx, (staff, tuning), (&notes, 1.0), renderer);
                 let all = [notes, rests].concat();
                 draw_rhythm(score, obj, ctx, staff, &all, renderer);
+                draw_marks(score, obj, ctx, &all, renderer);
             }
         }
         for anote in anote_list {
@@ -1238,7 +1239,7 @@ mod mod_glyphs {
 /// Modifier code constants matching OG NObjTypes.h lines 525-549.
 /// These are matched against AModNr.mod_code.
 const MOD_FERMATA: u8 = 10;
-const MOD_TRILL: u8 = 11;
+pub(super) const MOD_TRILL: u8 = 11;
 const MOD_ACCENT: u8 = 12;
 const MOD_HEAVYACCENT: u8 = 13;
 const MOD_STACCATO: u8 = 14;
@@ -1266,7 +1267,7 @@ const FINGERING_SIZEPCT: f32 = 65.0;
 ///
 /// Returns (glyph, x_offset, y_offset, size_pct) where offsets are in eighth-spaces.
 /// `above` determines which variant to use for directional glyphs.
-fn get_modnr_info(code: u8, above: bool, small: bool) -> Option<(u32, i16, i16, f32)> {
+pub(super) fn get_modnr_info(code: u8, above: bool, small: bool) -> Option<(u32, i16, i16, f32)> {
     let size_pct = if small { 75.0 } else { 100.0 };
 
     match code {
