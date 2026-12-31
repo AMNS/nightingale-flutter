@@ -574,7 +574,7 @@ fn test_all_notelists_command_stream_hashes() {
         ("KillingMe_36", 11144797423488471175),
         ("ledger_lines", 2396464642998648319),
         ("MahlerLiedVonDE_25", 1308841193710619210),
-        ("MendelssohnOp7N1_2", 5204488257464367998),
+        ("MendelssohnOp7N1_2", 16740369516716605403),
         ("mixed_durations", 1070242771764950778),
         ("RavelScarbo_15", 7016428886888583488),
         ("rests_all_durations", 6333270292709982740),

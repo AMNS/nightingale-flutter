@@ -493,6 +493,11 @@ pub fn draw_measure(
                     };
                     renderer.bar_line(top_y, bottom_y, x, bar_type, ls_render);
                 }
+                if measure_ctx.visible && ameasure.header.visible {
+                    let x = ddist_to_render(measure_ctx.measure_left);
+                    let bar_type = map_barline_type(ameasure.header.sub_type);
+                    draw_repeat_dots(ctx, ameasure.header.staffn, x, bar_type, renderer);
+                }
 
                 // --- Measure number ---
                 // Reference: DrawObject.cp:2885-2911
@@ -516,6 +521,36 @@ pub fn draw_measure(
             }
         }
     }
+}
+
+/// The dots of a repeat bar on one staff. `DrawRptBar`: each has its own, not where the lines go.
+fn draw_repeat_dots(
+    ctx: &ContextState,
+    staffn: i8,
+    x: f32,
+    bar_type: BarLineType,
+    renderer: &mut dyn MusicRenderer,
+) {
+    let is_repeat = matches!(
+        bar_type,
+        BarLineType::RepeatLeft | BarLineType::RepeatRight | BarLineType::RepeatBoth
+    );
+    let Some(staff) = ctx.get(staffn).filter(|s| is_repeat && s.visible) else {
+        return;
+    };
+    let space = lnspace_for_staff(staff.staff_height, staff.staff_lines);
+    let middle = ddist_to_render(staff.staff_top) + ddist_to_render(staff.staff_height) / 2.0;
+    // In the spaces beside the middle line, or with an even number of lines beside the middle space
+    let away = match staff.staff_lines % 2 {
+        0 => space,
+        _ => space / 2.0,
+    };
+    // They are as large on tablature as on other staves, and below those.
+    let size = match ctx.tuning(staffn) {
+        Some(_) => super::draw_tab::music_size(ctx) / 4.0,
+        None => space,
+    };
+    renderer.repeat_dots([middle - away, middle + away], x, bar_type, size);
 }
 
 /// Determine if a measure number should be drawn for this AMeasure subobject.
@@ -2906,6 +2941,11 @@ pub fn draw_rptend(
         };
 
         let x = d2r_sum(staff_ctx.measure_left, obj.header.xd);
+        draw_repeat_dots(ctx, staffn, x, bar_type, renderer);
+        // `ShouldREDrawBarline`: the lines of the staff above go through this one.
+        if arptend.conn_above != 0 && arptend.conn_staff == 0 {
+            continue;
+        }
         let top_y = ddist_to_render(staff_ctx.staff_top);
         let bottom_y = if arptend.conn_staff > 0 {
             // Extend barline to connected staff below
@@ -3312,10 +3352,44 @@ pub fn ending_label(end_num: u8) -> &'static str {
         .unwrap_or_default()
 }
 
-/// STR# 360 in OG's resources. The first is for an ending without a label.
-pub const ENDING_LABELS: [&str; 18] = [
-    "", "1.", "2.", "3.", "4.", "1.2.", "1.2.3.", "1.2.3.4.", "2.3.", "2.3.4.", "3.4.", "Fine",
-    "5.", "6.", "7.", "8.", "9.", "10.",
+/// How many of the labels OG has
+pub const OG_ENDING_LABELS: usize = 18;
+
+/// STR# 360 in OG's resources. The first is for an ending without a label. Those from
+/// `OG_ENDING_LABELS` on are ours, up to the 31 that OG has room for (`MAX_ENDING_STRINGS`): it opens
+/// them, but doesn't know what they are called.
+pub const ENDING_LABELS: [&str; 31] = [
+    "",
+    "1.",
+    "2.",
+    "3.",
+    "4.",
+    "1.2.",
+    "1.2.3.",
+    "1.2.3.4.",
+    "2.3.",
+    "2.3.4.",
+    "3.4.",
+    "Fine",
+    "5.",
+    "6.",
+    "7.",
+    "8.",
+    "9.",
+    "10.",
+    "1.3.",
+    "2.4.",
+    "1.4.",
+    "1.2.4.",
+    "1.3.4.",
+    "1.3.5.",
+    "2.4.6.",
+    "3.4.5.",
+    "4.5.",
+    "5.6.",
+    "7.8.",
+    "1.2.3.4.5.",
+    "1.3.5.7.",
 ];
 
 /// Resolve the tempo mark font from the FONT_TM text style (index 8).

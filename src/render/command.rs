@@ -66,6 +66,13 @@ pub enum RenderCommand {
         bar_type: BarLineType,
     },
 
+    /// Draw the dots of a repeat bar on one staff.
+    RepeatDots {
+        ys: [f32; 2],
+        x: f32,
+        bar_type: BarLineType,
+    },
+
     /// Draw a system connector line.
     ConnectorLine { top: f32, bottom: f32, x: f32 },
 
@@ -168,6 +175,7 @@ impl RenderCommand {
             RenderCommand::StaffLine { .. } => "StaffLine",
             RenderCommand::Staff { .. } => "Staff",
             RenderCommand::BarLine { .. } => "BarLine",
+            RenderCommand::RepeatDots { .. } => "RepeatDots",
             RenderCommand::ConnectorLine { .. } => "ConnectorLine",
             RenderCommand::LedgerLine { .. } => "LedgerLine",
             RenderCommand::Beam { .. } => "Beam",
