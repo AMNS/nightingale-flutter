@@ -1127,7 +1127,7 @@ mod parts_tests;
 #[cfg(test)]
 mod pitches_tests;
 #[cfg(test)]
-mod record_tests;
+pub(crate) mod record_tests;
 #[cfg(test)]
 mod reformat_tests;
 #[cfg(test)]

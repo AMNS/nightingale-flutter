@@ -6,6 +6,7 @@
 
 use super::export::tied_dur;
 use super::glide::Glide;
+use super::techniques::{Techniques, MUTED};
 use crate::basic_types::Link;
 use crate::duration::code_to_l_dur;
 use crate::edit::NoteRef;
@@ -443,6 +444,8 @@ pub fn perform(
     // Controllers wait for the next sync that is played.
     let mut waiting: Vec<(u8, Control)> = sounds(score);
     let slides = slides(score);
+    let techniques = Techniques::of(score);
+    let mut muted_notes = Vec::new();
 
     for obj in score.walk() {
         started |= obj.index == from;
@@ -499,6 +502,10 @@ pub fn perform(
                         continue;
                     }
                     let (louder, percent) = effects(score, note);
+                    let how = techniques.at(score, NoteRef { sync, index }, note);
+                    if how.is_muted {
+                        muted_notes.push(result.notes.len());
+                    }
                     let ticks = tied_dur(score, sync, note, measure as u32, played) as i64;
                     let end = start + ticks * percent / 100;
                     result.notes.push(PlayedNote {
@@ -506,14 +513,15 @@ pub fn perform(
                         // In ticks, as the tempo can change before it ends. Those that come
                         // later are not known yet.
                         end: end as f64,
-                        key: key(score, note),
+                        key: (key(score, note) as i16 + how.up).clamp(1, 127) as u8,
                         part: part_number(score, note.header.staffn),
                         glide: glide(
                             score,
                             note,
                             slides.get(&NoteRef { sync, index }).copied().unwrap_or(0),
                         ),
-                        velocity: (velocity(score, note, true) as i32 + louder).clamp(1, 127) as u8,
+                        velocity: (velocity(score, note, true) as i32 + louder - how.softer)
+                            .clamp(1, 127) as u8,
                     });
                 }
             }
@@ -523,6 +531,10 @@ pub fn perform(
     let offset = offset.unwrap_or(0.0);
     for note in &mut result.notes {
         note.end = clock.milliseconds(note.end as i64) - offset;
+    }
+    for i in muted_notes {
+        let note = &mut result.notes[i];
+        note.end = note.end.min(note.start + MUTED);
     }
     result
 }
