@@ -14,6 +14,7 @@ use nightingale_core::edit::pitches::Change;
 use nightingale_core::edit::place::{self, PagePoint, PageRect};
 use nightingale_core::edit::reformat::Reformat;
 use nightingale_core::edit::texts::{self, NewTempo, NewText, TextPlace};
+use nightingale_core::guitar_pro::is_guitar_pro;
 use nightingale_core::midi::import::{is_midi, MidiFile};
 use nightingale_core::midi::player::{Request, Sequence};
 use nightingale_core::music_font;
@@ -268,7 +269,7 @@ fn act(action: impl FnOnce(&mut Editor) -> Result<Option<usize>, String>) -> Edi
     }
 }
 
-/// Open the contents of an .ngl, Notelist, or MusicXML file, or a new score if there are none, in front of
+/// Open the contents of an .ngl, Notelist, MusicXML or Guitar Pro file, or a new score if there are none, in front of
 /// any others. If that can't be done, the score in front stays there. For a MIDI file, `answers`
 /// are those to `midi_form`. If there is an alert and a new score in front, it is about what
 /// couldn't be brought into the score.
@@ -279,6 +280,10 @@ pub fn editor_open(data: Vec<u8>, answers: Vec<String>) -> EditorStateDto {
         None => Editor::new_score(),
         Some(b'%') => Editor::open_notelist(&data),
         _ if is_midi(&data) => Editor::open_midi(&data, &answers),
+        _ if is_guitar_pro(&data) => Editor::open_guitar_pro(&data).map(|(new, message)| {
+            lost = message;
+            new
+        }),
         _ if is_musicxml(&data) => Editor::open_musicxml(&data).map(|(new, message)| {
             lost = message;
             new

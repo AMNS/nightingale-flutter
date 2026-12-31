@@ -477,7 +477,7 @@ void main() {
     await t.tap(find.text('Save').last);
     await t.until(() => lengthOf(path) > 1000, 'the file');
 
-    expect(await t.choose(Command.openMusicXml), 'Open MusicXML File…');
+    expect(await t.choose(Command.openMusicXml), 'Open MusicXML or Guitar Pro File…');
     await t.until(() => find.byType(TextField).evaluate().isNotEmpty, 'a dialog');
     await t.enterText(find.byType(TextField), path);
     await t.pump();

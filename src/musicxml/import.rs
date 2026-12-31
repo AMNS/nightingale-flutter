@@ -14,6 +14,7 @@ use crate::basic_types::{Ddist, Link, Rect, NILINK};
 use crate::chord_frame::ChordFrame;
 use crate::defs::*;
 use crate::draw::draw_object::ENDING_LABELS;
+use crate::draw::draw_tab::LINES_APART;
 use crate::duration::simple_l_dur;
 use crate::edit::marks::HairpinEnd;
 use crate::edit::master::{Master, STAFF_SIZES};
@@ -1911,6 +1912,7 @@ impl Music {
             new.set_staff_size(size as i16, true);
             let staff = *points as f32 * 16.0;
             let (tops, height) = self.staff_places(&new, staff);
+            let room = room - self.more_for_tabs(staff);
             if height <= room || size == STAFF_SIZES.len() - 1 {
                 // As close as they must be if even the smallest is too tall
                 let squeeze = |n: i32| match height > room {
@@ -1922,6 +1924,15 @@ impl Music {
             }
         }
         None
+    }
+
+    /// How much higher tablature is than the five lines that it is until it is made
+    fn more_for_tabs(&self, staff: f32) -> i32 {
+        let more = self.tabs.iter().filter_map(|t| {
+            let lines = self.tuning(*t)?.lines() as f32;
+            Some(((lines - 1.0) * LINES_APART / 4.0 - 1.0).max(0.0) * staff)
+        });
+        more.sum::<f32>() as i32
     }
 
     /// Where the staves of a system go if five lines are as high as `staff`, and its height

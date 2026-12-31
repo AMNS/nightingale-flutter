@@ -237,11 +237,19 @@ New:
 **Status**: Done
 - [x] Export MusicXML File (`src/musicxml/export.rs`): everything but changes of patch
       and pan. All the test scores are valid by the DTD, sound the same, and open in a third program
-- [x] Open MusicXML File (`src/musicxml/import.rs`), compressed or not: the music goes through a
+- [x] Open MusicXML or Guitar Pro File (`src/musicxml/import.rs`), compressed or not: the music goes through a
       Notelist, as MIDI files do, and marks, texts, lyrics, chord symbols, brackets, and the look of
       the page are added to that. A message says what couldn't come along: slurs in slurs, slurs
       from grace notes, and scripts that OG's fonts don't have. All the samples and our own exports
       come back with the same notes, ties, and beams
+- [x] Open Guitar Pro files, versions 3 to 8: `.gp3`, `.gp4`, `.gp5`, `.gpx` and `.gp` (`src/guitar_pro`). All
+      become a `Song`, that MusicXML, and that a score, so what tablature can do in one it can in the other.
+      A track with strings is notation with tablature that follows it. Read against alphaTab with the 419
+      files of its tests: notes, rhythms and marks are the same but for a few that are odd in the files
+   - [ ] Slides over the end of a system, and endings such as "1. 3.", which OG has no label for
+   - [ ] Drums sound as what they are written as, not as the drum that the file says
+   - [ ] Changes of the instrument within a track, fades, wah, golpes, rasgueados and slashes
+   - [ ] Write them
 - [x] Ties and slurs of Notelists are objects, as in OG (`CreateAllTies`, `IICreateAllSlurs`)
 - [x] From an import of an old Finale file: tuplets go where the file has them, close to the beams;
       one distance for all staves; `relative-x`; no second page number

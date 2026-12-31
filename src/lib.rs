@@ -36,6 +36,7 @@ pub mod duration;
 pub mod edit;
 pub mod files;
 pub mod follow;
+pub mod guitar_pro;
 pub mod layout;
 pub mod limits;
 pub mod midi;

@@ -122,6 +122,13 @@ impl Editor {
         Ok((new, message))
     }
 
+    /// The same from a Guitar Pro file, which becomes MusicXML on the way
+    pub fn open_guitar_pro(bytes: &[u8]) -> Result<(Self, String), String> {
+        let song = crate::guitar_pro::read(bytes)?;
+        let (new, message) = Self::open_musicxml(crate::guitar_pro::to_musicxml(&song).as_bytes())?;
+        Ok((new, message.replace("MusicXML", "Guitar Pro")))
+    }
+
     /// `AddControlChanges`: the symbol for what a controller does, at the first notes or rests
     /// from that time on, or else the last.
     fn add_control(&mut self, staffn: i8, time: f64, control: Control) -> Result<(), String> {

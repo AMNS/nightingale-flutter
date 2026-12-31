@@ -39,6 +39,7 @@ nightingale-flutter/
 ├── src/                    # Rust core library (nightingale_core crate)
 │   ├── ngl/                # .ngl files, reading and writing
 │   ├── notelist/           # Notelist text format parser + score converter
+│   ├── guitar_pro/         # Guitar Pro import
 │   ├── musicxml/           # MusicXML import and export
 │   ├── midi/               # Playback, MIDI files
 │   ├── edit/               # Everything that changes a score
@@ -69,7 +70,7 @@ nightingale-flutter/
 
 ### Formats
 
-`.ngl` files, Notelists, MusicXML and MIDI files all become an `InterpretedScore`, which is what
+`.ngl` files, Notelists, MusicXML, Guitar Pro and MIDI files all become an `InterpretedScore`, which is what
 is edited and drawn.
 
 ### Three rendering backends
@@ -169,7 +170,7 @@ See `TESTING.md`.
 ## Status
 
 Nearly everything that Nightingale 6.0 could do works, from entering notes to playback, MIDI and
-printing (as PDF), and it reads and writes MusicXML and has tablature besides. `PROGRESS.md` has the details, and
+printing (as PDF), and it reads and writes MusicXML, reads Guitar Pro files, and has tablature besides. `PROGRESS.md` has the details, and
 what is left.
 
 ---
