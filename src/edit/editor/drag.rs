@@ -20,6 +20,7 @@ use crate::edit::select::{self, Selected};
 use crate::edit::signs::{self, SignPlace};
 use crate::edit::texts::equated_beat;
 use crate::edit::{note_at, remove_all, texts, EditError, MarkRef, SignRef};
+use crate::meter;
 use crate::ngl::interpret::{InterpretedScore, ObjData, TextStyle};
 use crate::obj_types::{ArpeggioType, GraphicType};
 use crate::ornaments::{
@@ -479,13 +480,25 @@ impl Editor {
                 let kinds = TIMES.iter().map(|t| t.0.to_string()).collect();
                 let kind = TIMES.iter().position(|t| t.1 == now.header.sub_type);
                 let same = |t: &crate::obj_types::ATimeSig| {
-                    (t.header.sub_type, t.numerator, t.denominator)
-                        == (now.header.sub_type, now.numerator, now.denominator)
+                    (
+                        t.header.sub_type,
+                        t.numerator,
+                        t.denominator,
+                        meter::groups(t),
+                    ) == (
+                        now.header.sub_type,
+                        now.numerator,
+                        now.denominator,
+                        meter::groups(now),
+                    )
                 };
+                let groups = meter::groups(now).map_or(String::new(), |g| meter::text(&g));
                 let form = Form::new("Time Signature")
                     .menu("Kind", kinds, kind.unwrap_or(0))
                     .number("Numerator", now.numerator as i32, 1, 99)
-                    .number("Denominator", now.denominator as i32, 1, 64);
+                    .number("Denominator", now.denominator as i32, 1, 64)
+                    .text("Beats in groups", &groups)
+                    .note("Such as 3+2+2, or nothing. They are the numerator then.");
                 match subs.len() {
                     1 => form,
                     _ => form.check("On all staves that have one here", subs.iter().all(same)),
@@ -656,10 +669,30 @@ impl Editor {
                     3 => (2, 2),
                     _ => (num as i8, denom as i8),
                 };
+                let groups = asked.text().trim().to_owned();
+                // Other beats without a word about how they are divided
+                let was = new.timesigs.get(&key).and_then(|t| t.first());
+                let was = was.and_then(meter::groups);
+                let is_old = was.is_some_and(|g| {
+                    meter::text(&g) == groups && g.iter().sum::<i32>() != num as i32
+                });
+                let groups = match groups.is_empty() || kind != 1 || is_old {
+                    true => None,
+                    false => Some(meter::parse(&groups).ok_or_else(|| {
+                        let most = meter::MOST_BEATS;
+                        alert(format!(
+                            "The groups of beats are numbers with + between them, such as 3+2+2, \
+                             and no more than {most} beats altogether."
+                        ))
+                    })?),
+                };
                 let several = new.timesigs.get(&key).is_some_and(|k| k.len() > 1);
                 let all = !several || asked.is_on();
-                again(new, s, all, |score, place, staffn| {
-                    signs::insert_time_sig(score, place, staffn, kind, num, denom)
+                again(new, s, all, |score, place, staffn| match &groups {
+                    Some(g) if g.len() > 1 => {
+                        signs::insert_additive_time_sig(score, place, staffn, g, denom)
+                    }
+                    _ => signs::insert_time_sig(score, place, staffn, kind, num, denom),
                 })
             }
             (ObjData::Tuplet(_), _) => {

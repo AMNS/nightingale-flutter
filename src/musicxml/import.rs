@@ -19,6 +19,7 @@ use crate::draw::draw_tab::LINES_APART;
 use crate::duration::simple_l_dur;
 use crate::edit::marks::HairpinEnd;
 use crate::edit::master::{Master, STAFF_SIZES};
+use crate::edit::signs;
 use crate::edit::texts::{NewEnding, NewTempo, NewText, TextPlace};
 use crate::edit::{
     barlines, beaming, clipboard, grace, marks, master, notes, ottavas, settings, slurs, spans,
@@ -197,13 +198,14 @@ struct Mark {
     kind: MarkKind,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 enum Sign {
     Clef(u8),
     /// Sharps, or flats if less than 0
     Key(i8),
-    /// Numerator, denominator and `TimeSigType`
-    Time(i8, i8, i8),
+    /// Numerator, denominator, `TimeSigType` and the groups of beats, which are one if it isn't
+    /// additive
+    Time(i8, i8, i8, Vec<i32>),
 }
 
 /// A text on the first page: where it is as a part of the page, from the left and the top
@@ -567,6 +569,13 @@ impl Music {
                 continue;
             };
             let num: i32 = all.iter().map(|(n, d)| n * denom / d.max(&1)).sum();
+            // Of 3/8 + 2/4, 3+4 is what there can be here.
+            let beats = time.all("beats").zip(&all).map(|(b, (_, d))| {
+                let groups = crate::meter::parse(b.text().trim())?;
+                Some(groups.iter().map(|g| g * denom / d.max(&1)).collect())
+            });
+            let groups: Option<Vec<Vec<i32>>> = beats.collect();
+            let groups = groups.map_or(vec![num], |g| g.concat());
             if !(1..=99).contains(&num) || denom > 64 || !(denom as u32).is_power_of_two() {
                 continue;
             }
@@ -577,7 +586,7 @@ impl Music {
                 _ => N_OVER_D,
             };
             for staffn in staves_of(time) {
-                let sign = Sign::Time(num as i8, denom as i8, kind);
+                let sign = Sign::Time(num as i8, denom as i8, kind, groups.clone());
                 self.signs.push((at.bar, now, staffn, sign));
             }
             nominal = Some(num * 4 * QUARTER as i32 / denom);
@@ -1712,7 +1721,7 @@ impl Music {
                             }
                         }
                         Sign::Key(sharps) => key_record(*staff, *sharps),
-                        Sign::Time(numerator, denominator, _) => NotelistRecord::TimeSig {
+                        Sign::Time(numerator, denominator, ..) => NotelistRecord::TimeSig {
                             staff: *staff,
                             numerator: *numerator,
                             denominator: *denominator,
@@ -2249,7 +2258,7 @@ impl Music {
         let refs = self.find_notes(score, &places);
         let mut rolled = BTreeSet::new();
         self.set_looks(score, &refs);
-        self.set_time_signs(score);
+        self.set_time_signs(score, &places);
         self.set_roles(score, &places, &refs);
         self.add_beams(score, &places, &refs);
         self.place_tuplets(score, &refs);
@@ -2381,10 +2390,10 @@ impl Music {
     }
 
     /// C and the like
-    fn set_time_signs(&self, score: &mut InterpretedScore) {
+    fn set_time_signs(&self, score: &mut InterpretedScore, places: &Places) {
         let mut kinds: HashMap<i8, Vec<(i8, i8, i8)>> = HashMap::new();
         for (.., staffn, sign) in &self.signs {
-            if let Sign::Time(num, denom, kind) = sign {
+            if let Sign::Time(num, denom, kind, _) = sign {
                 let of_staff = kinds.entry(*staffn).or_default();
                 // Notelists leave out those that change nothing.
                 if of_staff.last().is_none_or(|t| (t.0, t.1) != (*num, *denom)) {
@@ -2409,7 +2418,61 @@ impl Music {
                 }
             }
         }
+        self.divide_beats(score, places);
         crate::notelist::editable::fill_contexts(score);
+    }
+
+    /// The groups of beats of additive meters. Where only those change, there is no time signature
+    /// yet.
+    fn divide_beats(&self, score: &mut InterpretedScore, places: &Places) {
+        let mut last: HashMap<i8, &Sign> = HashMap::new();
+        let mut new: BTreeMap<(usize, i8, &[i32]), Vec<i8>> = BTreeMap::new();
+        for (bar, time, staffn, sign) in &self.signs {
+            let Sign::Time(_, denom, _, groups) = sign else {
+                continue;
+            };
+            let before = last.insert(*staffn, sign);
+            let is_same = before.is_some_and(|b| b == sign);
+            let none = !matches!(before, Some(Sign::Time(.., g)) if g.len() > 1);
+            if *time == 0 && !is_same && !(groups.len() < 2 && none) {
+                new.entry((*bar, *denom, groups)).or_default().push(*staffn);
+            }
+        }
+        let count = crate::draw::helpers::count_staves(score);
+        for ((bar, denom, groups), on) in new {
+            // It is before the first barline, or after the one of its measure.
+            let measure = places.bars.get(bar).map_or(NILINK, |b| b.measure);
+            let mut here = NILINK;
+            let mut at = NILINK;
+            for o in score.walk() {
+                match o.data {
+                    ObjData::Measure(_) if o.index == measure => at = measure,
+                    ObjData::Measure(_) if bar == 0 => break,
+                    ObjData::Measure(_) | ObjData::Sync(_) if at == measure => break,
+                    ObjData::TimeSig(_) if bar == 0 || at == measure => here = o.index,
+                    _ => {}
+                }
+            }
+            if here != NILINK {
+                signs::divide_beats(score, here, &on, groups);
+                continue;
+            }
+            let Some(next) = score.get(measure).map(|o| o.header.right) else {
+                continue;
+            };
+            let place = signs::SignPlace::Before(next);
+            let beats = groups.iter().sum::<i32>() as i8;
+            let staves = match on.len() == count {
+                true => vec![None],
+                false => on.into_iter().map(Some).collect(),
+            };
+            for staffn in staves {
+                let _ = match groups.len() {
+                    1 => signs::insert_time_sig(score, place, staffn, N_OVER_D, beats, denom),
+                    _ => signs::insert_additive_time_sig(score, place, staffn, groups, denom),
+                };
+            }
+        }
     }
 
     /// Of three or more voices on a staff, the middle ones have stems on the side that most of

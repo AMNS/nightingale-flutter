@@ -351,6 +351,32 @@ fn symbols_that_are_rarely_opened() {
         assert!(faults(e.score()).is_empty());
         opened.push(form.title);
         if opened.last().unwrap() == "Time Signature" {
+            let time_sign = |e: &Editor| {
+                select::items(e.score(), None).into_iter().find(|i| {
+                    matches!(i.what, Selected::Sign(s) if matches!(
+                        e.score().get(s.link).unwrap().data, ObjData::TimeSig(_)))
+                })
+            };
+            // Beats in groups are the numerator, unless that alone is given.
+            for (beats, groups, wanted, left) in [
+                ("4", "3+2+2", 7, "3+2+2"),
+                ("5", "3+2+2", 5, ""),
+                ("5", "2+x", 5, ""),
+            ] {
+                e.opened = Some(Thing::Item(time_sign(&e).unwrap().what));
+                let mut answers = e.form(drag::code::OPEN_SYMBOL).unwrap().answers();
+                (answers[0], answers[1]) = ("0".into(), beats.into());
+                answers[3] = groups.into();
+                let ok = e.submit(drag::code::OPEN_SYMBOL, &answers).is_ok();
+                assert_eq!(ok, groups != "2+x");
+                e.opened = Some(Thing::Item(time_sign(&e).unwrap().what));
+                let answers = e.form(drag::code::OPEN_SYMBOL).unwrap().answers();
+                assert_eq!(
+                    (&answers[1], &answers[3]),
+                    (&wanted.to_string(), &left.into())
+                );
+                assert!(faults(e.score()).is_empty());
+            }
             // Then cut time, and a bad one
             for (kind, ok) in [("2", true), ("0", false)] {
                 let sign = select::items(e.score(), None).into_iter().find(|i| {

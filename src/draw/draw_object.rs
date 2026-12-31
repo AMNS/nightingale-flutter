@@ -1008,7 +1008,7 @@ pub fn draw_timesig(
                         let denom_y = top + (6.0 * lnspace / 2.0);
 
                         // Each in the middle of the width of the wider one
-                        let num = numerals(atimesig.numerator as u32, false);
+                        let num = crate::meter::numerator(atimesig);
                         let denom = numerals(atimesig.denominator as u32, false);
                         let width = |n: &[(u32, f32)]| n.iter().map(|d| d.1).sum::<f32>();
                         let wider = width(&num).max(width(&denom));

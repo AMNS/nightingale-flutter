@@ -106,6 +106,10 @@ struct Bar {
     contexts: Vec<Context>,
     /// Whether there is a time signature to be seen at its start
     shows_time: bool,
+    /// The groups of beats of an additive meter that begins there
+    groups: Option<Vec<i32>>,
+    /// They aren't those there were before.
+    regrouped: bool,
     events: Vec<Event>,
     /// The number in the list of endings
     ending_starts: Option<u8>,
@@ -428,6 +432,7 @@ impl<'a> Exporter<'a> {
         let mut state = ContextState::new(staves);
         let mut current: Option<usize> = None;
         let mut done = 0;
+        let mut groups = None;
         let snapshot = |state: &ContextState| -> Vec<Context> {
             let staves = 1..=staves as i8;
             staves.filter_map(|s| state.get(s).cloned()).collect()
@@ -459,6 +464,10 @@ impl<'a> Exporter<'a> {
                 let i = place.map_or(done, |p| p.0);
                 if let Some(bar) = self.bars.get_mut(i) {
                     bar.shows_time |= shows;
+                    let first = subs.and_then(|s| s.first());
+                    bar.groups = first.and_then(crate::meter::groups);
+                    bar.regrouped |=
+                        std::mem::replace(&mut groups, bar.groups.clone()) != bar.groups;
                 }
             }
             let Some((i, time)) = place.filter(|p| p.0 < done) else {
@@ -1650,7 +1659,7 @@ impl<'a> Exporter<'a> {
             }
         }
         let time = |c: &Context| (c.numerator, c.denominator, c.time_sig_type);
-        if changed(&|a, b| time(a) != time(b)) {
+        if changed(&|a, b| time(a) != time(b)) || bar.regrouped {
             if let Some(c) = now.first() {
                 let mut time = el("time");
                 if !bar.shows_time {
@@ -1668,8 +1677,12 @@ impl<'a> Exporter<'a> {
                     }
                     _ => {}
                 }
+                let beats = match &bar.groups {
+                    Some(groups) => crate::meter::text(groups),
+                    None => c.numerator.max(1).to_string(),
+                };
                 new.push(time.with([
-                    text("beats", c.numerator.max(1)),
+                    text("beats", beats),
                     text("beat-type", c.denominator.max(1)),
                 ]));
             }

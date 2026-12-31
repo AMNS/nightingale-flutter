@@ -1003,7 +1003,11 @@ pub(super) fn sign_rects(
             let subs = subs.filter(|t| t.header.visible);
             subs.filter_map(|t| {
                 let wide = t.numerator >= 10 || t.denominator >= 10;
-                let width = if wide { 3.2 } else { 1.8 };
+                let width = match crate::meter::groups(t) {
+                    Some(_) => crate::meter::width(t) as f32 / 8.0,
+                    None if wide => 3.2,
+                    None => 1.8,
+                };
                 on_staff(t.header.staffn, t.header.staffn, xd + pt(t.xd), 0.0, width)
             })
             .collect()

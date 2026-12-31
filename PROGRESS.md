@@ -392,7 +392,11 @@ steps are the cheapest, and the most use while composing.
         and the kind of harmonic: these are `other-technical` and `other-play`
 - [ ] Nested tuplets, a tuplet inside another
 - [ ] Time signatures above the staff, once per bracket, and large time signatures, per layout
-- [ ] Unpitched percussion notation
+- [x] Unpitched percussion notation (`src/drums.rs`)
+- [x] Additive meters, such as 3+2+2 (`src/meter.rs`): asked for by double-clicking a time signature, read
+      from MusicXML and written there, and Beam by Beat follows them. The groups are in two fields of
+      OG's time signatures that it doesn't use, so there it is 7/8. Up to 12 beats. Notelists have only
+      the sum
 - [ ] New durations for notes in tuplets (refused today, `src/edit/mod.rs`)
 - [ ] D.C., D.S. and segno as objects of their own: OG has the types, but doesn't draw them either
       (`DrawRptBar`). The double heavy barline (`BAR_HEAVYDBL`)

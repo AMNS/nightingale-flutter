@@ -12,7 +12,8 @@ use crate::accidentals::keep_pitches_in_key;
 use crate::basic_types::{Ddist, KsInfo, Link, NILINK};
 use crate::context::get_context_at;
 use crate::defs::{CLEF_TYPE, KEYSIG_TYPE, SPACER_TYPE, TIMESIG_TYPE, WHOLEMR_L_DUR};
-use crate::ngl::interpret::{InterpretedScore, ObjData};
+use crate::meter;
+use crate::ngl::interpret::{InterpretedObject, InterpretedScore, ObjData};
 use crate::obj_types::{
     AClef, AKeySig, ATimeSig, Clef, ExtObjHeader, KeySig, Spacer, SubObjHeader, TimeSig,
 };
@@ -769,6 +770,8 @@ pub fn insert_time_sig(
         // ReplaceTimeSig
         let first = opening(score, |d| matches!(d, ObjData::TimeSig(_)));
         let link = first.ok_or(EditError::NotInMeasure(NILINK))?;
+        // The space of groups of beats goes with them.
+        divide_beats(score, link, &on, &[]);
         let staff = opening(score, |d| matches!(d, ObjData::Staff(_))).unwrap_or(NILINK);
         let key = score.get(link).map_or(NILINK, |o| o.header.first_sub_obj);
         let mut was_visible = false;
@@ -815,6 +818,57 @@ pub fn insert_time_sig(
     Ok(())
 }
 
+/// The same with beats in groups: `3+2+2`
+pub fn insert_additive_time_sig(
+    score: &mut InterpretedScore,
+    place: SignPlace,
+    staffn: Option<i8>,
+    groups: &[i32],
+    denominator: i8,
+) -> Result<(), EditError> {
+    const N_OVER_D: i8 = 1;
+    let numerator = groups.iter().sum::<i32>().clamp(1, 99) as i8;
+    let is_sign = |o: &InterpretedObject| matches!(o.data, ObjData::TimeSig(_));
+    let before: Vec<Link> = score
+        .walk()
+        .filter(|o| is_sign(o))
+        .map(|o| o.index)
+        .collect();
+    insert_time_sig(score, place, staffn, N_OVER_D, numerator, denominator)?;
+    let link = match place {
+        SignPlace::Opening => opening(score, |d| matches!(d, ObjData::TimeSig(_))),
+        _ => {
+            let mut all = score.walk().filter(|o| is_sign(o)).map(|o| o.index);
+            all.find(|l| !before.contains(l))
+        }
+    };
+    let link = link.ok_or(EditError::NotInMeasure(NILINK))?;
+    divide_beats(score, link, &staves(score, staffn), groups);
+    Ok(())
+}
+
+/// Put the beats of a time signature in groups on the staves `on`, and make space for that.
+pub(crate) fn divide_beats(score: &mut InterpretedScore, link: Link, on: &[i8], groups: &[i32]) {
+    let key = score.get(link).map_or(NILINK, |o| o.header.first_sub_obj);
+    let widest = |score: &InterpretedScore| {
+        let subs = score.timesigs.get(&key).into_iter().flatten();
+        subs.map(meter::width).max().unwrap_or(0)
+    };
+    let was = widest(score);
+    let subs = score.timesigs.get_mut(&key).into_iter().flatten();
+    for t in subs.filter(|t| on.contains(&t.header.staffn)) {
+        meter::set_groups(t, groups);
+    }
+    let wider = widest(score) - was;
+    if opening(score, |d| matches!(d, ObjData::TimeSig(_))) == Some(link) {
+        let height = get_context_at(score, link, 1).staff_height;
+        let after = right_of(score, link);
+        widen_openings(score, after, after, stdist_to_ddist(wider as f32, height));
+    } else if wider != 0 {
+        make_space(score, link);
+    }
+}
+
 /// `NewSpace`: blank space on some staves, in STDIST. It is in the way of what comes after it on
 /// all staves.
 pub fn insert_space(
@@ -856,7 +910,10 @@ pub fn add_cautionary(score: &mut InterpretedScore) -> Result<(usize, Option<i16
                 let Some(first) = subs.and_then(|s| s.first()) else {
                     continue;
                 };
-                let time = |t: &ATimeSig| (t.header.sub_type, t.numerator, t.denominator);
+                let time = |t: &ATimeSig| {
+                    let groups = meter::groups(t);
+                    (t.header.sub_type, t.numerator, t.denominator, groups)
+                };
                 let all = subs.map_or(0, Vec::len);
                 let same = subs.into_iter().flatten().all(|t| time(t) == time(first));
                 if !same || all != staves(score, None).len() {
@@ -882,9 +939,12 @@ pub fn add_cautionary(score: &mut InterpretedScore) -> Result<(usize, Option<i16
         }
     }
     let count = places.len();
-    for (before, (kind, numerator, denominator)) in places {
+    for (before, (kind, numerator, denominator, groups)) in places {
         let place = SignPlace::Before(before);
-        insert_time_sig(score, place, None, kind, numerator, denominator)?;
+        match groups {
+            Some(groups) => insert_additive_time_sig(score, place, None, &groups, denominator)?,
+            None => insert_time_sig(score, place, None, kind, numerator, denominator)?,
+        }
     }
     Ok((count, stopped))
 }
@@ -1141,7 +1201,7 @@ fn hide_opening(score: &mut InterpretedScore, link: Link, on: &[i8]) -> bool {
         }
         Some(ObjData::TimeSig(_)) => {
             for t in score.timesigs.get_mut(&key).into_iter().flatten() {
-                width = width.max(timesig_width_right(t.numerator as u8, t.denominator as u8));
+                width = width.max(meter::width(t));
                 if on.contains(&t.header.staffn) {
                     t.header.visible = false;
                     (t.header.sub_type, t.numerator, t.denominator) = COMMON_TIME;

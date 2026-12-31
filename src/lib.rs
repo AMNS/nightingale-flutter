@@ -40,6 +40,7 @@ pub mod follow;
 pub mod guitar_pro;
 pub mod layout;
 pub mod limits;
+pub mod meter;
 pub mod midi;
 pub mod music_font;
 pub mod musicxml;

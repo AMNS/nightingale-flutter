@@ -108,7 +108,7 @@ pub fn stdist_to_ddist(stdist: f32, staff_height: Ddist) -> Ddist {
 //   6. Scale to fit system width (done at caller level)
 
 /// STD_LINEHT as i16 (duplicated from basic_types for local use).
-const STD_LINEHT: i16 = 8;
+pub(crate) const STD_LINEHT: i16 = 8;
 
 // --- Spacing config constants (OG Initialize.cp:933-937) ---
 // Values in STDIST = eighth-spaces of an interline space.
