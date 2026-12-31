@@ -5,12 +5,13 @@
 //! played.
 
 use super::export::tied_dur;
+use super::glide::Glide;
 use crate::basic_types::Link;
 use crate::duration::code_to_l_dur;
 use crate::edit::NoteRef;
-use crate::ngl::interpret::{InterpretedScore, ObjData};
+use crate::ngl::interpret::{InterpretedObject, InterpretedScore, ObjData};
 use crate::obj_types::{ANote, Graphic, GraphicType, PartInfo, Tempo};
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 /// `config.defaultTempoMM`, in quarter notes per minute.
 pub const DEFAULT_TEMPO: i16 = 100;
@@ -48,6 +49,8 @@ pub struct PlayedNote {
     /// The number of its part, from 1. Each has a sound, even if they are all on one MIDI
     /// channel.
     pub part: u8,
+    /// How its pitch moves
+    pub glide: Glide,
 }
 
 /// What a part sounds like
@@ -347,6 +350,33 @@ fn effects(score: &InterpretedScore, note: &ANote) -> (i32, i64) {
     result
 }
 
+/// How the pitch of a note moves
+fn glide(score: &InterpretedScore, note: &ANote, slide: i8) -> Glide {
+    if !crate::prefs::with(|p| p.use_modifiers) {
+        return Glide::default();
+    }
+    let mods = score.modnrs.get(&note.first_mod);
+    let mods = mods.filter(|_| note.first_mod != 0).into_iter().flatten();
+    Glide::of(mods.map(|m| (m.mod_code, m.data)), slide)
+}
+
+/// The notes that slide to others, and how many semitones that is
+fn slides(score: &InterpretedScore) -> HashMap<NoteRef, i8> {
+    let key_of = |at: NoteRef| {
+        let note = crate::edit::note_at(score, at).ok()?;
+        Some(key(score, note) as i32)
+    };
+    let of = |o: &InterpretedObject| {
+        let ObjData::Graphic(g) = &o.data else {
+            return None;
+        };
+        let (from, to) = crate::edit::tab::slide_notes(score, g, o.header.yd)?;
+        let far = key_of(to)? - key_of(from)?;
+        Some((from, i8::try_from(far).ok()?))
+    };
+    score.walk().filter_map(of).collect()
+}
+
 /// When things are in a score, by its tempo marks
 #[derive(Debug)]
 pub(crate) struct Tempi(Clock);
@@ -412,6 +442,7 @@ pub fn perform(
     let mut offset = None;
     // Controllers wait for the next sync that is played.
     let mut waiting: Vec<(u8, Control)> = sounds(score);
+    let slides = slides(score);
 
     for obj in score.walk() {
         started |= obj.index == from;
@@ -462,7 +493,7 @@ pub fn perform(
                         part,
                         control,
                     }));
-                for (_, note) in notes {
+                for (index, note) in notes {
                     // UseMIDINoteNum
                     if note.tied_l || note.on_velocity == 0 {
                         continue;
@@ -477,6 +508,11 @@ pub fn perform(
                         end: end as f64,
                         key: key(score, note),
                         part: part_number(score, note.header.staffn),
+                        glide: glide(
+                            score,
+                            note,
+                            slides.get(&NoteRef { sync, index }).copied().unwrap_or(0),
+                        ),
                         velocity: (velocity(score, note, true) as i32 + louder).clamp(1, 127) as u8,
                     });
                 }

@@ -143,6 +143,19 @@ impl Synth {
         self.send(channel, 0xb0, [0x0a, to as i32]);
     }
 
+    /// Move the pitch of all notes of a channel, in cents: hundredths of a semitone.
+    pub fn bend(&mut self, channel: u8, cents: i16) {
+        /// The furthest it can go, in semitones
+        const RANGE: i32 = 24;
+        // Registered parameter 0 is the range.
+        for (controller, to) in [(0x65, 0), (0x64, 0), (0x06, RANGE), (0x26, 0)] {
+            self.send(channel, 0xb0, [controller, to]);
+        }
+        let to = 8192 + cents as i32 * 8192 / (100 * RANGE);
+        let to = to.clamp(0, 0x3fff);
+        self.send(channel, 0xe0, [to & 0x7f, to >> 7]);
+    }
+
     /// `ResetMIDISustain` and `ResetMIDIPan`, and end all notes.
     pub fn reset(&mut self) {
         self.held.clear();
