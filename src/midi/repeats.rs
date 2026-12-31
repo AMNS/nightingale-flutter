@@ -2,16 +2,129 @@
 //!
 //! What is between repeat signs is played twice, or as often as the endings after it say. The
 //! sign at the start can be missing, as at the start of a piece. Endings that can't be meant so,
-//! such as those without a repeat sign, are played as they are written. D.C., D.S. and Fine don't
-//! do anything yet.
+//! such as those without a repeat sign, are played as they are written.
+//!
+//! D.C., D.S., segno, coda and Fine are texts, in words or as signs of the music font. Each D.C.
+//! and D.S. is followed once, at the end of its measure, after the repeats before it. What was
+//! played already then has no repeats, and only its last endings, as is usual.
 
 use super::performance::{perform, Control, Performance, PlayedControl, Tempi};
 use crate::basic_types::Link;
 use crate::defs::{BAR_RPT_L, BAR_RPT_LR, BAR_RPT_R};
-use crate::draw::draw_object::ending_label;
-use crate::ngl::interpret::{InterpretedScore, ObjData};
+use crate::draw::draw_object::{ending_label, is_sonata_font};
+use crate::ngl::interpret::{InterpretedObject, InterpretedScore, ObjData};
+use crate::obj_types::{GraphicType, RptEndType};
 use std::collections::{BTreeMap, HashMap};
 use std::ops::Range;
+
+/// What a text or sign says about the order in which a score is played
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Sign {
+    Segno,
+    /// Where the coda begins, and from where to go to it
+    Coda,
+    ToCoda,
+    Fine,
+    /// D.C.
+    FromStart(Until),
+    /// D.S.
+    FromSegno(Until),
+}
+
+/// Where what is played again after a D.C. or D.S. ends: `al Fine`, `al Coda`, or whichever comes
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Until {
+    Fine,
+    Coda,
+    Any,
+}
+
+impl Sign {
+    /// Whether it is about the start of its measure, and not the end
+    pub(crate) fn is_at_start(self) -> bool {
+        matches!(self, Self::Segno | Self::Coda)
+    }
+
+    /// What a text says, if it is one of the music font (`is_music`) or not
+    fn read(text: &str, is_music: bool) -> Option<Self> {
+        let text = text.trim_matches(|c: char| c.is_whitespace() || c.is_control());
+        if is_music {
+            return match text {
+                "%" => Some(Self::Segno),
+                "D" => Some(Self::FromStart(Until::Any)),
+                "d" => Some(Self::FromSegno(Until::Any)),
+                // MacRoman's 0xDE and 0x9E
+                "\u{fb01}" | "\u{fb}" => Some(Self::Coda),
+                _ => None,
+            };
+        }
+        let text = text.to_lowercase().replace('.', " ");
+        let words: Vec<&str> = text.split_whitespace().collect();
+        let (back, rest): (fn(Until) -> Self, _) = match words.as_slice() {
+            ["fine"] | ["al", "fine"] => return Some(Self::Fine),
+            ["segno"] => return Some(Self::Segno),
+            ["coda"] => return Some(Self::Coda),
+            ["to", "coda"] | ["al", "coda"] => return Some(Self::ToCoda),
+            ["d", "c", rest @ ..] | ["dc", rest @ ..] | ["da", "capo", rest @ ..] => {
+                (Self::FromStart, rest)
+            }
+            ["d", "s", rest @ ..] | ["ds", rest @ ..] | ["dal", "segno", rest @ ..] => {
+                (Self::FromSegno, rest)
+            }
+            _ => return None,
+        };
+        match rest {
+            [] => Some(back(Until::Any)),
+            ["al", "fine", ..] => Some(back(Until::Fine)),
+            ["al", "coda", ..] | ["al", "segno", ..] => Some(back(Until::Coda)),
+            ["al" | "e" | "con" | "senza", ..] => Some(back(Until::Any)),
+            _ => None,
+        }
+    }
+}
+
+/// The texts of a score that are such signs, with where they are attached
+pub fn signs(score: &InterpretedScore) -> Vec<(Link, Link, Sign)> {
+    let mut all: Vec<_> = score
+        .walk()
+        .filter_map(|o| {
+            let (at, sign) = match &o.data {
+                ObjData::Graphic(g) => {
+                    let is = |kind: GraphicType| g.graphic_type == kind as i8;
+                    let is_text = is(GraphicType::GrString) || is(GraphicType::GrRehearsal);
+                    let text = score.graphic_strings.get(&o.header.first_sub_obj);
+                    let text = text.filter(|_| is_text && !score.is_page_type(g.first_obj))?;
+                    (g.first_obj, Sign::read(text, is_sonata_font(g, score))?)
+                }
+                ObjData::Ending(e) if ending_label(e.end_num) == "Fine" => {
+                    (e.first_obj_l, Sign::Fine)
+                }
+                ObjData::RptEnd(r) => {
+                    let is = |kind: RptEndType| r.sub_type == kind as i8;
+                    let sign = match () {
+                        _ if is(RptEndType::RptDc) => Sign::FromStart(Until::Any),
+                        _ if is(RptEndType::RptDs) => Sign::FromSegno(Until::Any),
+                        _ if is(RptEndType::RptSegno1) || is(RptEndType::RptSegno2) => Sign::Segno,
+                        _ => return None,
+                    };
+                    (o.index, sign)
+                }
+                _ => return None,
+            };
+            Some((o.index, at, sign))
+        })
+        .collect();
+    // Of two signs for a coda, one says to go to the other. They can be on many staves.
+    if !all.iter().any(|s| s.2 == Sign::ToCoda) {
+        let last = all.iter().rfind(|s| s.2 == Sign::Coda).map(|s| s.1);
+        for sign in &mut all {
+            if sign.2 == Sign::Coda && Some(sign.1) != last {
+                sign.2 = Sign::ToCoda;
+            }
+        }
+    }
+    all
+}
 
 /// What is from one barline to the next
 #[derive(Debug, Clone, Default)]
@@ -25,6 +138,7 @@ struct Bar {
     /// among
     times: Vec<usize>,
     group: Option<usize>,
+    signs: Vec<Sign>,
 }
 
 fn times_of(label: u8) -> Vec<usize> {
@@ -34,7 +148,7 @@ fn times_of(label: u8) -> Vec<usize> {
 
 fn bars(score: &InterpretedScore) -> Vec<Bar> {
     // Signs at a time, before and after it
-    let mut signs = BTreeMap::<i64, (bool, bool)>::new();
+    let mut lines = BTreeMap::<i64, (bool, bool)>::new();
     // The time of an object, and of the measure it is in
     let mut places = HashMap::<Link, (i64, i64)>::new();
     let (mut measure, mut now) = (0, 0);
@@ -62,13 +176,13 @@ fn bars(score: &InterpretedScore) -> Vec<Bar> {
         if let Some(kind) = kind {
             let is_repeat = matches!(kind, BAR_RPT_L | BAR_RPT_R | BAR_RPT_LR);
             if is_repeat || matches!(obj.data, ObjData::Measure(_)) {
-                let sign = signs.entry(now).or_default();
-                sign.0 |= matches!(kind, BAR_RPT_R | BAR_RPT_LR);
-                sign.1 |= matches!(kind, BAR_RPT_L | BAR_RPT_LR);
+                let line = lines.entry(now).or_default();
+                line.0 |= matches!(kind, BAR_RPT_R | BAR_RPT_LR);
+                line.1 |= matches!(kind, BAR_RPT_L | BAR_RPT_LR);
             }
         }
     }
-    let mut bars: Vec<Bar> = signs
+    let mut bars: Vec<Bar> = lines
         .iter()
         .map(|(&start, &(_, left))| Bar {
             start,
@@ -76,7 +190,7 @@ fn bars(score: &InterpretedScore) -> Vec<Bar> {
             ..Bar::default()
         })
         .collect();
-    let ends = signs.values().skip(1).map(|s| s.0);
+    let ends = lines.values().skip(1).map(|s| s.0);
     for (bar, right) in bars.iter_mut().zip(ends) {
         bar.right = right;
     }
@@ -94,11 +208,42 @@ fn bars(score: &InterpretedScore) -> Vec<Bar> {
         }
     }
     group(&mut bars);
+    for (_, at, sign) in signs(score) {
+        let Some(&(_, measure)) = places.get(&at) else {
+            continue;
+        };
+        let Some(bar) = bars.iter().rposition(|b| b.start <= measure) else {
+            continue;
+        };
+        // What is at a barline can be the end of the measure before it.
+        let is_line = |o: &InterpretedObject| matches!(o.data, ObjData::Measure(_));
+        let is_before = !sign.is_at_start() && score.get(at).is_some_and(is_line);
+        bars[bar.saturating_sub(is_before as usize)]
+            .signs
+            .push(sign);
+    }
     bars
 }
 
 /// Find which endings belong together, and forget those that make no sense.
 fn group(bars: &mut [Bar]) {
+    // One that would go on in the next system stops at the end of the first, as in OG. So it goes
+    // on to a repeat sign, if there is another ending right after that.
+    for i in 1..bars.len() {
+        let is_open = |b: &Bar| b.times.is_empty() && !b.left;
+        if !is_open(&bars[i]) || bars[i - 1].right || bars[i - 1].times.is_empty() {
+            continue;
+        }
+        let rest = &bars[i..];
+        let more = rest.iter().take_while(|b| is_open(b)).count();
+        let ends = rest.iter().take(more).position(|b| b.right);
+        if ends.is_some_and(|end| end + 1 == more && more < rest.len() && !rest[more].left) {
+            let times = bars[i - 1].times.clone();
+            for bar in &mut bars[i..i + more] {
+                bar.times.clone_from(&times);
+            }
+        }
+    }
     let mut at = 0;
     while at < bars.len() {
         let mut end = at + 1;
@@ -158,9 +303,22 @@ fn order(bars: &[Bar], from: i64) -> Vec<Range<i64>> {
     let mut time = bars.get(at).and_then(|b| b.times.first()).map_or(1, |t| *t);
     let mut section = sections.get(at).copied().unwrap_or(0);
     let mut result: Vec<Range<i64>> = Vec::new();
+    // Those D.C. and D.S. that were followed, and of the last one, where it is and until where it
+    // goes, while what comes was played already
+    let mut followed = Vec::new();
+    let mut again: Option<(usize, Until)> = None;
+    let endings_of = |section: usize| -> Vec<Bar> {
+        let all = bars.iter().zip(&sections);
+        let endings = all.filter(|(b, s)| **s == section && b.group.is_some());
+        endings.map(|(b, _)| b.clone()).collect()
+    };
     while let Some(bar) = bars.get(at) {
+        again = again.filter(|(last, _)| at <= *last);
         if sections[at] != section {
             (section, time) = (sections[at], 1);
+        }
+        if again.is_some() {
+            time = count(&endings_of(section));
         }
         if !bar.times.is_empty() && !bar.times.contains(&time) {
             at += 1;
@@ -171,16 +329,38 @@ fn order(bars: &[Bar], from: i64) -> Vec<Range<i64>> {
             Some(last) => last.end = end(at),
             None => result.push(start..end(at)),
         }
-        let endings: Vec<Bar> = bars[section..]
-            .iter()
-            .zip(&sections[section..])
-            .filter(|(b, s)| **s == section && b.group.is_some())
-            .map(|(b, _)| b.clone())
-            .collect();
-        if bar.right && time < count(&endings) {
+        if bar.right && time < count(&endings_of(section)) {
             (at, time) = (section, time + 1);
-        } else {
-            at += 1;
+            continue;
+        }
+        if let Some((_, until)) = again {
+            if bar.signs.contains(&Sign::Fine) && until != Until::Coda {
+                break;
+            }
+            let coda = bars.iter().rposition(|b| b.signs.contains(&Sign::Coda));
+            let coda = coda.filter(|c| *c > at && until != Until::Fine);
+            if let Some(coda) = coda.filter(|_| bar.signs.contains(&Sign::ToCoda)) {
+                (at, section, again) = (coda, sections[coda], None);
+                time = bars[coda].times.first().map_or(1, |t| *t);
+                continue;
+            }
+        }
+        let back = bar.signs.iter().find_map(|s| match s {
+            Sign::FromStart(until) => Some((0, *until)),
+            Sign::FromSegno(until) => {
+                let mut before = bars[..=at].iter();
+                let segno = before.rposition(|b| b.signs.contains(&Sign::Segno))?;
+                Some((segno, *until))
+            }
+            _ => None,
+        });
+        match back.filter(|_| !followed.contains(&at)) {
+            Some((to, until)) => {
+                followed.push(at);
+                again = Some((at, until));
+                (at, section) = (to, sections[to]);
+            }
+            None => at += 1,
         }
     }
     result
@@ -306,6 +486,15 @@ mod tests {
                 "|:" => left = true,
                 ":|" => bars.last_mut().unwrap().right = true,
                 "]" => times.clear(),
+                // Signs come after the bar that they are in.
+                _ if word.starts_with('(') => {
+                    let sign = word.trim_matches(['(', ')']).replace('_', " ");
+                    let sign = match sign.as_str() {
+                        "%" => Sign::Segno,
+                        text => Sign::read(text, false).unwrap(),
+                    };
+                    bars.last_mut().unwrap().signs.push(sign);
+                }
                 _ if word.starts_with('[') => {
                     let digits = word.chars().filter_map(|c| c.to_digit(10));
                     times = digits.map(|d| d as usize).collect();
@@ -352,8 +541,110 @@ mod tests {
             // Not meant to be repeated
             ("a [1 b [2 c ] d", "abcd"),
             ("a [2 b ] c", "abc"),
+            // The first goes on in another system.
+            ("|: a [1 b ] c d :| [2 e ] f", "abcdaef"),
+            ("|: a [1 b :| ] c d :| [2 e ] f", "abacdcdef"),
         ] {
             assert_eq!(played_from(text, "a"), played, "{text}");
+        }
+    }
+
+    #[test]
+    fn what_is_after_da_capo_and_dal_segno() {
+        for (text, played) in [
+            ("a b (Fine) c (D.C._al_Fine)", "abcab"),
+            ("a b (%) c (Fine) d (D.S._al_Fine)", "abcdbc"),
+            // Whichever is there, or to the end
+            ("a b (Fine) c (D.C.)", "abcab"),
+            ("a b c (D.C.) d", "abcabcd"),
+            ("a b (%) c (D.S.) d", "abcbcd"),
+            ("a b (To_Coda) c (D.C._al_Coda) d (Coda) e", "abcabde"),
+            ("a b (%) c (To_Coda) d (D.S.) e (Coda)", "abcdbce"),
+            // Fine is not where it is to go
+            ("a (Fine) b (To_Coda) c (D.C._al_Coda) d (Coda)", "abcabd"),
+            // To the last segno before it
+            ("a (%) b (D.S.) c (%) d (D.S.) e", "ababcdcde"),
+            // Repeats before it are played first, and then not again, but those of the coda are.
+            ("|: a b :| c (Fine) d (D.C.)", "ababcdabc"),
+            (
+                "|: a [1 b :| [2 c ] (To_Coda) d (D.C.) |: e (Coda) f :|",
+                "abacdacefef",
+            ),
+            // Past where it was, there are new repeats.
+            ("a b (D.C.) |: c :|", "ababcc"),
+            // To nothing
+            ("a b (D.S.) c", "abc"),
+            ("a b (Fine) c (To_Coda) d", "abcd"),
+        ] {
+            assert_eq!(played_from(text, "a"), played, "{text}");
+        }
+    }
+
+    #[test]
+    fn signs_are_read() {
+        use Until::*;
+        let read = |text| Sign::read(text, false);
+        for text in ["D.C.", "DC", "D. C.", "Da Capo", "da capo "] {
+            assert_eq!(read(text), Some(Sign::FromStart(Any)), "{text}");
+        }
+        for text in [
+            "D.S. al Coda",
+            "Dal Segno al coda",
+            "D.S. al Coda (no rep.)",
+        ] {
+            assert_eq!(read(text), Some(Sign::FromSegno(Coda)), "{text}");
+        }
+        assert_eq!(read("D.C. al Fine"), Some(Sign::FromStart(Fine)));
+        assert_eq!(read("Fine."), Some(Sign::Fine));
+        assert_eq!(read("To Coda"), Some(Sign::ToCoda));
+        for text in [
+            "D",
+            "d",
+            "dolce",
+            "D.J. Fontana",
+            "fine tune",
+            "%",
+            "D.C. Smith",
+            "",
+        ] {
+            assert_eq!(read(text), None, "{text}");
+        }
+        assert_eq!(Sign::read("d", true), Some(Sign::FromSegno(Any)));
+        assert_eq!(Sign::read("f", true), None);
+    }
+
+    /// Capital Regiment March has a segno, a sign to go to the coda, D.S. and the coda.
+    #[test]
+    fn a_march_goes_to_its_coda() {
+        let path = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/tests/fixtures/17_capital_regiment_march.ngl"
+        );
+        let e = crate::edit::editor::Editor::open(&std::fs::read(path).unwrap()).unwrap();
+        // And so it does after it was MusicXML.
+        let xml = e.to_musicxml("March");
+        for sound in ["sound segno=", "tocoda=", "dalsegno=", "sound coda="] {
+            assert_eq!(xml.matches(sound).count(), 1, "{sound}");
+        }
+        let again = crate::edit::editor::Editor::open_musicxml(xml.as_bytes()).unwrap();
+        for e in [e, again.0] {
+            let bars = bars(e.score());
+            let number = |t: i64| bars.iter().position(|b| b.start == t).map(|i| i + 1);
+            let order = order(&bars, 0).into_iter();
+            let played: Vec<_> = order.map(|r| (number(r.start), number(r.end))).collect();
+            let to = |from, to| (Some(from), Some(to));
+            assert_eq!(
+                played,
+                [
+                    to(1, 48),
+                    to(40, 46),
+                    to(48, 50),
+                    to(6, 34),
+                    to(50, 60),
+                    to(52, 58),
+                    (Some(60), None)
+                ]
+            );
         }
     }
 
