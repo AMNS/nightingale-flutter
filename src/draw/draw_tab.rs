@@ -15,6 +15,7 @@ use super::draw_ornament::{draw_mordent, draw_ornament, At};
 use super::draw_utils::{flag_glyph, notehead_glyph};
 use super::helpers::{d2r_sum, d2r_sum3, lnspace_for_staff};
 use super::view::voice_color;
+use crate::basic_types::Link;
 use crate::context::ContextState;
 use crate::defs::{HALF_L_DUR, WHOLEMR_L_DUR, WHOLE_L_DUR};
 use crate::ngl::interpret::{InterpretedObject, InterpretedScore, ObjData};
@@ -169,7 +170,9 @@ pub(super) fn draw_rhythm(
             false if stems.signs && goes_on(score, obj, note) => {}
             false => {
                 let x = x + 1.125 * stems.space / 2.0;
-                draw_stem(note, x, &stems, renderer);
+                // Beams that go to another staff aren't drawn here, so there are flags instead.
+                let has_beam = note.beamed && has_beam(score, obj.index, note);
+                draw_stem(note, x, (&stems, has_beam), renderer);
                 let chord = notes.iter().filter(|n| n.voice == note.voice);
                 let slashes = chord.map(|n| slashes_of(score, n)).max();
                 draw_slashes(note, slashes.unwrap_or(0), x, &stems, renderer);
@@ -224,7 +227,27 @@ fn draw_slashes(note: &ANote, n: u8, x: f32, stems: &Stems, renderer: &mut dyn M
     }
 }
 
-fn draw_stem(note: &ANote, x: f32, stems: &Stems, renderer: &mut dyn MusicRenderer) {
+/// Whether the beam of a note that has one is drawn on its staff
+fn has_beam(score: &InterpretedScore, sync: Link, note: &ANote) -> bool {
+    let beam = crate::edit::beaming::beam_before(score, sync, note.voice);
+    let Some(beam) = beam.and_then(|b| score.get(b)) else {
+        return false;
+    };
+    let mut subs = score
+        .notebeams
+        .get(&beam.header.first_sub_obj)
+        .into_iter()
+        .flatten();
+    let is_in = subs.any(|s| s.bp_sync == sync);
+    is_in && matches!(&beam.data, ObjData::BeamSet(b) if b.cross_staff == 0)
+}
+
+fn draw_stem(
+    note: &ANote,
+    x: f32,
+    (stems, has_beam): (&Stems, bool),
+    renderer: &mut dyn MusicRenderer,
+) {
     let Stems {
         above, far, space, ..
     } = *stems;
@@ -236,7 +259,7 @@ fn draw_stem(note: &ANote, x: f32, stems: &Stems, renderer: &mut dyn MusicRender
     if l_dur >= HALF_L_DUR {
         renderer.note_stem(x, near.min(far), near.max(far), 0.08 * space);
     }
-    if let Some(flag) = flag_glyph(l_dur, above).filter(|_| !note.beamed || stems.signs) {
+    if let Some(flag) = flag_glyph(l_dur, above).filter(|_| !has_beam || stems.signs) {
         let y = far + crate::music_font::fit(flag).down * space;
         renderer.music_char(x, y, MusicGlyph::smufl(flag), 100.0);
     }

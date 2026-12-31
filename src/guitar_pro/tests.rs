@@ -400,3 +400,52 @@ fn a_file_has_a_title_and_named_tracks() {
     assert!(header.contains("%TITLE%"));
     assert!(header.contains("A &amp; B &lt;100&#37;>"), "{header}");
 }
+
+/// Signs of beats, and hammer-ons on two strings at once
+#[test]
+fn signs_and_double_hammer_ons() {
+    let beats = BEATS
+        .replacen(
+            "<Dynamic>",
+            "<Fadding>FadeIn</Fadding><Wah>Open</Wah><Golpe>Thumb</Golpe><Dynamic>",
+            1,
+        )
+        .replace("\"-50\"", "\"25\"")
+        .replacen("<Notes>2</Notes>", "<Notes>2 3</Notes><Properties><Property name=\"Rasgueado\"><Rasgueado>ii_1</Rasgueado></Property></Properties>", 1);
+    let hammer = r#"<Property name="HopoOrigin"><Enable/></Property>"#;
+    let notes = NOTES.replace(
+        r#"<Property name="Slide"><Flags>1</Flags></Property>"#,
+        hammer,
+    );
+    let notes = notes.replace(r#"<Property name="PalmMuted"><Enable/></Property>"#, hammer);
+    let notes = notes
+        + r#"<Note id="3"><Properties><Property name="String"><String>0</String></Property>
+<Property name="Fret"><Fret>5</Fret></Property></Properties></Note>"#;
+    let song = super::gpif::read(gpif(&beats, &notes).as_bytes()).unwrap();
+    let check = |song: &Song, by_thumb: bool| {
+        let beats = &song.tracks[0].staves[0].bars[0].voices[0];
+        let b = &beats[0];
+        assert_eq!(
+            (b.fade, b.wah, b.golpe),
+            (Some(Fade::In), Some(true), Some(by_thumb))
+        );
+        assert!(b.bar.iter().any(|p| p.1 == 1.0), "{:?}", b.bar);
+        assert_eq!(b.notes.len(), 2);
+        assert!(b.notes.iter().all(|n| n.hammer), "{:?}", b.notes);
+        assert!(beats[1].notes.iter().all(|n| !n.hammer));
+    };
+    check(&song, true);
+    assert!(song.tracks[0].staves[0].bars[0].voices[0][1].is_rasgueado);
+    let file = zip("Content/score.gpif", gpif(&beats, &notes).as_bytes());
+    let (e, message) = Editor::open_guitar_pro(&file).unwrap();
+    assert_eq!(message, "");
+    // One letter is drawn for both.
+    let slurs = e.score().slurs.values().flatten();
+    assert_eq!(slurs.filter(|s| s.reserved == b'H' as i32).count(), 1);
+    assert!(
+        e.to_musicxml("").contains("<words>rasg.</words>") || e.to_musicxml("").contains(">rasg.<")
+    );
+    let again = read(&e.to_guitar_pro("").unwrap()).unwrap();
+    // MusicXML doesn't say which finger it is.
+    check(&again, false);
+}

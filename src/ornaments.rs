@@ -56,9 +56,60 @@ pub const MOD_ARTIFICIAL: u8 = 90;
 pub const MOD_PINCH: u8 = 91;
 pub const MOD_TAPPED: u8 = 92;
 pub const MOD_HARP: u8 = 93;
-/// The vibrato bar goes down, or down and up again. `data` is how far, in quarter tones.
+/// The vibrato bar goes down, or down and up again. `data` is how far, in quarter tones, and less
+/// than 0 if it goes the other way.
 pub const MOD_BAR_DIVE: u8 = 94;
 pub const MOD_BAR_DIP: u8 = 95;
+/// Signs of guitar music, above notes: how loud a note begins or ends, a wah pedal, and a tap on the
+/// body of the guitar
+pub const MOD_FADE_IN: u8 = 96;
+pub const MOD_FADE_OUT: u8 = 97;
+pub const MOD_SWELL: u8 = 98;
+pub const MOD_WAH_OPEN: u8 = 99;
+pub const MOD_WAH_CLOSED: u8 = 100;
+pub const MOD_GOLPE: u8 = 101;
+
+/// What such a sign is called, there and in SMuFL, with its character there, which only Bravura
+/// has, and its width in eighth-spaces
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct GuitarSign {
+    pub code: u8,
+    pub name: &'static str,
+    pub smufl: &'static str,
+    pub glyph: u32,
+    pub width: i16,
+}
+
+const fn sign(
+    code: u8,
+    name: &'static str,
+    smufl: &'static str,
+    glyph: u32,
+    width: i16,
+) -> GuitarSign {
+    GuitarSign {
+        code,
+        name,
+        smufl,
+        glyph,
+        width,
+    }
+}
+
+/// They have no tool, but are choices for a modifier that is there.
+pub(crate) const GUITAR_SIGNS: [GuitarSign; 6] = [
+    sign(MOD_FADE_IN, "Fade in", "guitarFadeIn", 0xE843, 12),
+    sign(MOD_FADE_OUT, "Fade out", "guitarFadeOut", 0xE844, 12),
+    sign(MOD_SWELL, "Volume swell", "guitarVolumeSwell", 0xE845, 23),
+    sign(MOD_WAH_OPEN, "Wah open", "guitarOpenPedal", 0xE83D, 9),
+    sign(MOD_WAH_CLOSED, "Wah closed", "guitarClosePedal", 0xE83F, 9),
+    sign(MOD_GOLPE, "Golpe", "guitarGolpe", 0xE842, 9),
+];
+
+pub(crate) fn guitar_sign(code: u8) -> Option<&'static GuitarSign> {
+    GUITAR_SIGNS.iter().find(|s| s.code == code)
+}
+
 /// `data` of an artificial harmonic on a bowed string: touched a fourth above
 pub(crate) const BOWED: i8 = 5;
 
@@ -143,12 +194,13 @@ pub(crate) fn is_bend(code: u8) -> bool {
 /// Whether it is one of those here, which a note has once: the tools put them on and take them
 /// off
 pub fn is_ours(code: u8) -> bool {
-    (MOD_FALL..=MOD_CAESURA).contains(&code) || is_technique(code)
+    (MOD_FALL..=MOD_CAESURA).contains(&code) || is_technique(code) || guitar_sign(code).is_some()
 }
 
 /// Those that a note can't have together: they go the same way from it, or to it
 pub(crate) fn excludes(code: u8, other: u8) -> bool {
-    const PAIRS: [[u8; 2]; 6] = [
+    const PAIRS: [[u8; 2]; 7] = [
+        [MOD_WAH_OPEN, MOD_WAH_CLOSED],
         [MOD_TAP, MOD_SLAP],
         [MOD_TAP, MOD_POP],
         [MOD_SLAP, MOD_POP],
@@ -157,7 +209,8 @@ pub(crate) fn excludes(code: u8, other: u8) -> bool {
         [MOD_BREATH, MOD_CAESURA],
     ];
     let both = |pair: &[u8; 2]| pair.contains(&code) && pair.contains(&other);
-    let kinds: [fn(u8) -> bool; 3] = [is_bend, is_artificial, is_bar];
+    let is_fade = |code| (MOD_FADE_IN..=MOD_SWELL).contains(&code);
+    let kinds: [fn(u8) -> bool; 4] = [is_bend, is_artificial, is_bar, is_fade];
     let same_kind = kinds.iter().any(|is| is(code) && is(other));
     code == other || same_kind || PAIRS.iter().any(both)
 }
@@ -214,11 +267,15 @@ pub(crate) fn mordent_waves(code: u8, data: i8) -> Option<i8> {
 /// The deepest dive that is offered, in quarter tones: an octave
 pub(crate) const DIVES: i8 = 24;
 
-/// What is written at the vibrato bar: how many whole steps
+/// The farthest up: three whole steps
+pub(crate) const PULLS: i8 = 12;
+
+/// What is written at the vibrato bar: how many whole steps, up or down
 pub(crate) fn bar_label(quarter_tones: i8) -> String {
-    match bend_label(quarter_tones).as_str() {
-        "full" => "1".into(),
-        label => label.into(),
+    let way = if quarter_tones < 0 { "+" } else { "-" };
+    match bend_label(quarter_tones.saturating_abs()).as_str() {
+        "full" => format!("{way}1"),
+        label => format!("{way}{label}"),
     }
 }
 

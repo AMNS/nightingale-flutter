@@ -11,6 +11,7 @@ use super::{signs, spans, EditError, MarkRef, NoteRef, SignRef};
 use crate::basic_types::{DPoint, Ddist, Link, NILINK};
 use crate::context::{get_context_at, ContextState};
 use crate::defs::FIRSTHAIRPIN_DYNAM;
+use crate::edit::cross_system::crosses_system;
 use crate::ngl::interpret::{InterpretedObject, InterpretedScore, ObjData};
 use crate::obj_types::{ClefType, Context, GraphicType};
 use crate::pitch_utils::clef_middle_c_half_ln;
@@ -303,6 +304,12 @@ pub fn handles(score: &InterpretedScore, thing: Thing) -> Vec<(Grip, PagePoint)>
             let Some(obj) = score.get(link) else {
                 return Vec::new();
             };
+            // One that goes on in the next system follows its notes only.
+            if matches!(&obj.data, ObjData::Graphic(g)
+                if crosses_system(score, g.first_obj, g.last_obj))
+            {
+                return Vec::new();
+            }
             let context = ContextState::at(score, link);
             let mut drawing = CommandRenderer::new();
             crate::draw::draw_object::draw_graphic(score, obj, &context, &mut drawing);

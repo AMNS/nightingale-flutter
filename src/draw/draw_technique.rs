@@ -126,15 +126,17 @@ pub(crate) fn draw_technique(
     let middle = left + head / 2.0;
     let font = TextFont::new("Helvetica", LETTERS * space);
     if matches!(m.mod_code, MOD_BAR_DIVE | MOD_BAR_DIP) {
-        // Down for a dive, and up again for a dip, with how far that is
+        // Down for a dive, and up again for a dip, with how far that is. The other way if it is
+        // pulled up
         let (deep, half) = (1.3 * space, 0.8 * space);
         let width = 0.14 * space;
         let top = base - deep;
-        renderer.line(middle - half, top, middle, base, width);
+        let (from, to) = if m.data < 0 { (base, top) } else { (top, base) };
+        renderer.line(middle - half, from, middle, to, width);
         if m.mod_code == MOD_BAR_DIP {
-            renderer.line(middle, base, middle + half, top, width);
+            renderer.line(middle, to, middle + half, from, width);
         }
-        let text = format!("-{}", bar_label(m.data));
+        let text = bar_label(m.data);
         let x = middle - text_width(&text, &font) / 2.0;
         renderer.text_string(x, top - 0.3 * space, &text, &font);
         return true;

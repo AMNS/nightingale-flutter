@@ -620,7 +620,13 @@ fn read_mark(beat: &mut Beat, note: &mut Note, mark: &El) {
                 },
             })
         }
+        "golpe" => beat.golpe = Some(false),
         "other-technical" => match text {
+            "fade in" => beat.fade = Some(Fade::In),
+            "fade out" => beat.fade = Some(Fade::Out),
+            "volume swell" => beat.fade = Some(Fade::Swell),
+            "wah open" => beat.wah = Some(true),
+            "wah closed" => beat.wah = Some(false),
             "slap" => beat.hit = Some(Hit::Slap),
             "pop" => beat.hit = Some(Hit::Pop),
             text => {

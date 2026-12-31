@@ -679,6 +679,20 @@ impl Lists {
         if let Some(s) = stroke.filter(|s| !s.is_brush) {
             new.push(text("Arpeggio", way(s.goes_up)));
         }
+        new = new.with(beat.fade.map(|f| {
+            let name = match f {
+                Fade::In => "FadeIn",
+                Fade::Out => "FadeOut",
+                Fade::Swell => "VolumeSwell",
+            };
+            text("Fadding", name)
+        }));
+        new = new.with(
+            beat.wah
+                .map(|open| text("Wah", if open { "Open" } else { "Closed" })),
+        );
+        let by = |thumb: bool| if thumb { "Thumb" } else { "Finger" };
+        new = new.with(beat.golpe.map(|thumb| text("Golpe", by(thumb))));
         let ottava = match beat.ottava {
             1 => Some("8va"),
             -1 => Some("8vb"),

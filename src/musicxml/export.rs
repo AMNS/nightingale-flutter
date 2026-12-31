@@ -25,6 +25,7 @@ use crate::edit::barlines::is_fake;
 use crate::edit::notes::ottava_offset;
 use crate::edit::notes::voice_role;
 use crate::edit::texts::equated_beat;
+use crate::edit::{tab, NoteRef};
 use crate::midi::performance::is_transposed;
 use crate::midi::repeats::{self, Sign};
 use crate::ngl::interpret::{InterpretedScore, ObjData};
@@ -166,6 +167,8 @@ struct Exporter<'a> {
     slurs: HashMap<(Link, i8), Vec<El>>,
     /// Where slurs with letters start and end: `<hammer-on>` and `<pull-off>`
     letters: HashMap<(Link, i8), Vec<El>>,
+    /// The same for tablature, where they are about single notes
+    more_letters: HashMap<(Link, usize), Vec<El>>,
     /// `<slide>`, by the sync and place of the note
     slides: HashMap<(Link, usize), Vec<El>>,
     /// `<lyric>`s by staff
@@ -248,6 +251,7 @@ impl<'a> Exporter<'a> {
             beams: HashMap::new(),
             slurs: HashMap::new(),
             letters: HashMap::new(),
+            more_letters: HashMap::new(),
             slides: HashMap::new(),
             lyrics: HashMap::new(),
             arpeggios: HashMap::new(),
@@ -1189,13 +1193,57 @@ impl<'a> Exporter<'a> {
                 };
                 let mark = |of: El, what| of.attr("type", what).attr("number", number);
                 let first = mark(text(name, letter as char), "start");
-                self.letters.entry(from).or_default().push(first);
                 let last = mark(el(name), "stop");
-                self.letters.entry(to).or_default().insert(0, last);
+                let strings = self.hammered(from, to, letter);
+                for (a, b) in strings.iter().skip(1) {
+                    // One letter is enough for all notes of a chord, but it is about each.
+                    let (first, last) = (mark(el(name), "start"), mark(el(name), "stop"));
+                    self.more_letters.entry(*a).or_default().push(first);
+                    self.more_letters.entry(*b).or_default().insert(0, last);
+                }
+                match strings.first() {
+                    Some((a, b)) => {
+                        self.more_letters.entry(*a).or_default().push(first);
+                        self.more_letters.entry(*b).or_default().insert(0, last);
+                    }
+                    None => {
+                        self.letters.entry(from).or_default().push(first);
+                        self.letters.entry(to).or_default().insert(0, last);
+                    }
+                }
             }
             self.slurs.entry(from).or_default().push(start);
             self.slurs.entry(to).or_default().insert(0, slur("stop"));
         }
+    }
+
+    /// The notes of two chords that a hammer-on or pull-off is about: those on strings that both
+    /// have, where the fret goes up for one and down for the other
+    fn hammered(
+        &self,
+        from: (Link, i8),
+        to: (Link, i8),
+        letter: u8,
+    ) -> Vec<((Link, usize), (Link, usize))> {
+        let places = |(sync, voice): (Link, i8)| {
+            let notes = self.notes_of(sync).iter().enumerate();
+            let ours = notes.filter(move |(_, n)| n.voice == voice && !n.rest);
+            let place = move |(index, _)| {
+                let (string, fret, _) = tab::played(self.score, NoteRef { sync, index })?;
+                Some(((sync, index), string, fret?))
+            };
+            ours.filter_map(place).collect::<Vec<_>>()
+        };
+        let (from, to) = (places(from), places(to));
+        let is_right = |a: u8, b: u8| match letter {
+            crate::edit::slurs::HAMMER => b > a,
+            _ => b < a,
+        };
+        let pairs = from.iter().filter_map(|(a, string, fret)| {
+            let next = to.iter().find(|t| t.1 == *string)?;
+            is_right(*fret, next.2).then_some((*a, next.0))
+        });
+        pairs.collect()
     }
 
     /// The largest unit that everything is a multiple of
@@ -2226,6 +2274,14 @@ impl<'a> Exporter<'a> {
                 groups[1].push(letter.clone());
             }
         }
+        if !self.more_letters.is_empty() {
+            let mut all = crate::edit::place::notes_of(self.score, chord.sync).iter();
+            let index = all.position(|n| std::ptr::eq(n, note));
+            let letters = index.and_then(|i| self.more_letters.get(&(chord.sync, i)));
+            groups[1] = groups[1]
+                .clone()
+                .with(letters.into_iter().flatten().cloned());
+        }
         // As they are drawn, whether or not the note asks for a string
         if let Some(tuning) = self.tabs.get(&note.header.staffn).filter(|_| !note.rest) {
             let all = crate::edit::place::notes_of(self.score, chord.sync);
@@ -2339,6 +2395,14 @@ impl<'a> Exporter<'a> {
                     let how = if code == MOD_BAR_DIP { "dip" } else { "dive" };
                     let alter = text("bend-alter", -m.data as f32 / 2.0);
                     (1, el("bend").with([alter, text("with-bar", how)]))
+                }
+                MOD_GOLPE => (1, el("golpe")),
+                code if guitar_sign(code).is_some() => {
+                    let Some(sign) = guitar_sign(code) else {
+                        continue;
+                    };
+                    let name = sign.name.to_lowercase();
+                    (1, text("other-technical", name).attr("smufl", sign.smufl))
                 }
                 MOD_WAVY => {
                     groups[0].push(el("wavy-line").attr("type", "start"));

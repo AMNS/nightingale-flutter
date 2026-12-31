@@ -334,7 +334,12 @@ steps are the cheapest, and the most use while composing.
    - [x] Pedals and levers of steel guitars (`A=5+2,10+2` in the tuning), and strings after the 15th,
          are in modifiers with new codes. OG says these are illegal when it draws them
    - [x] Slurs, over the frets, on linked tablature too
-   - [ ] Octave signs and beams to other staves: left out for now (#147)
+   - [x] Octave signs aren't drawn there on purpose: a fret is where it is, whatever the notation says.
+         Notes in a beam that goes to another staff have flags instead
+   - [x] A slide to a note after a line break is drawn in two parts, and moving measures no longer cuts it
+         short. OG has no such lines
+   - [x] A hammer-on or pull-off between chords has one letter, and is about every string that both have
+         and whose fret goes that way
    - [x] Hammer-ons and pull-offs: slurs with a letter, `H` or `P`, on notation and tablature. It is in
          `reserved` of OG's slurs (`src/edit/slurs.rs`), which is always 0 in OG. Their tools are its
          slur tool with a letter
@@ -388,9 +393,12 @@ steps are the cheapest, and the most use while composing.
    - [x] Playing them (`midi/glide.rs`, `midi/ornaments.rs`)
   - [x] How a string is played (`src/draw/draw_technique.rs`): palm mute and let ring, each written once
         for all notes in a row that have it, a tie to nothing, tapping, slap and pop, ghost notes,
-        artificial harmonics (stopped and touched fret, `2<14>`) and the vibrato bar. They are above the
+        artificial harmonics (stopped and touched fret, `2<14>`) and the vibrato bar, down or up. They are above the
         staff, on linked tablature and not on its notation. MusicXML has no names for slap, pop, let ring
         and the kind of harmonic: these are `other-technical` and `other-play`
+- [x] Signs of guitar music, chosen by double-clicking another modifier: fades, volume swell, wah open and
+      closed, golpe. They come from Guitar Pro and MusicXML and go there. "rasg." for rasgueados is a text,
+      and which fingers play it is lost. Guitar Pro's slashes for rhythm are ordinary notes here
 - [x] Feathered beams: Feather Beam in the Groups menu goes from accelerando to ritardando to none. It is in
       `feather` of OG's beams, which OG reads and doesn't draw. MusicXML has them as `fan`. Not in
       center beams, and playback is as if they weren't there

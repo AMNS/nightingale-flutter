@@ -455,6 +455,19 @@ impl Lists<'_> {
             _ if is_on(e, "Popped") => Some(Hit::Pop),
             _ => None,
         };
+        new.fade = match e.text_of("Fadding").map(str::trim) {
+            Some("FadeIn") => Some(Fade::In),
+            Some("FadeOut") => Some(Fade::Out),
+            Some("VolumeSwell") => Some(Fade::Swell),
+            _ => None,
+        };
+        new.wah = match e.text_of("Wah").map(str::trim) {
+            Some("Open") => Some(true),
+            Some("Closed") => Some(false),
+            _ => None,
+        };
+        new.golpe = e.text_of("Golpe").map(|g| g.trim() == "Thumb");
+        new.is_rasgueado = property(e, "Rasgueado").is_some();
         new.tremolo = match e.text_of("Tremolo").map(str::trim) {
             Some("1/2") => 1,
             Some("1/4") => 2,

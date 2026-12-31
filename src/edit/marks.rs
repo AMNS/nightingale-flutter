@@ -14,8 +14,8 @@ use crate::ngl::interpret::{InterpretedScore, ObjData};
 use crate::obj_types::{ADynamic, AModNr, ANote, Dynamic, HeadShape, SubObjHeader, XSTD_OFFSET};
 use crate::objects::VoiceRole;
 use crate::ornaments::{
-    excludes, pluck, usual_data, MOD_BREATH, MOD_CAESURA, MOD_INV_TURN, MOD_SNAP, MOD_TREMOLO1,
-    MOD_TREMOLO6, MOD_WAVY,
+    excludes, guitar_sign, pluck, usual_data, MOD_BREATH, MOD_CAESURA, MOD_INV_TURN, MOD_SNAP,
+    MOD_TREMOLO1, MOD_TREMOLO6, MOD_WAVY,
 };
 use crate::pitch_utils::clef_middle_c_half_ln;
 use crate::time_stamps::end_meas_search;
@@ -376,6 +376,7 @@ fn modifier_info(code: u8) -> (bool, bool, i16, i16) {
         12 => (false, false, 2, -1),
         13 | 30 => (false, false, 3, -2),
         17 | 22 | 23 | MOD_SNAP => (false, true, 0, -3),
+        code if guitar_sign(code).is_some() => (false, true, 0, -3),
         _ => (true, false, 0, 0),
     }
 }

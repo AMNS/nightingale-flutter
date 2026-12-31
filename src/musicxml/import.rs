@@ -2309,7 +2309,7 @@ impl Music {
             // They can still be had from the menu.
             let _ = settings::set_measure_numbers(score, settings::MeasureNumbers { every, ..old });
         }
-        self.add_glissandi(score, &places, &refs, &mut lose);
+        self.add_glissandi(score, &refs, &mut lose);
         self.add_directions(score, &places, &mut lose);
         self.add_endings(score, &places, &mut lose);
         for credit in &self.credits {
@@ -2663,12 +2663,17 @@ impl Music {
                 lose("slurs");
             }
         }
-        // They are slurs with letters here, also if the file has no slurs for them.
+        // They are slurs with letters here, also if the file has no slurs for them. One is for all
+        // notes of a chord.
+        let mut done = BTreeSet::new();
         for (n, at) in self.notes.iter().zip(refs) {
             let (Some(letter), Some(at)) = (n.letter, *at) else {
                 continue;
             };
             let voice = crate::edit::note_at(score, at).map_or(0, |n| n.voice);
+            if !done.insert((at.sync, voice)) {
+                continue;
+            }
             let to = slurs::next_in_voice(score, at.sync, voice);
             if to.is_none_or(|to| slurs::letter_slur(score, at, to, letter).is_err()) {
                 lose("hammer-ons and pull-offs");
@@ -2848,7 +2853,6 @@ impl Music {
     fn add_glissandi(
         &self,
         score: &mut InterpretedScore,
-        places: &Places,
         refs: &[Option<NoteRef>],
         lose: &mut dyn FnMut(&'static str),
     ) {
@@ -2865,7 +2869,6 @@ impl Music {
                     continue;
                 };
                 let ends = refs[from].zip(refs[i]);
-                let ends = ends.filter(|(a, b)| self.same_system(places, a.sync, b.sync));
                 let made = ends.is_some_and(|(a, b)| texts::insert_line(score, a, b).is_ok());
                 if !made {
                     lose("glissandi");
@@ -3310,8 +3313,9 @@ fn mod_code(mark: &El) -> Option<(u8, i8)> {
             } else {
                 MOD_BAR_DIVE
             };
-            // Pulled up, it is no dive.
-            return (alter < 0.0).then(|| (code, (-2.0 * alter).round().min(127.0) as i8));
+            // Less than 0 is up.
+            let data = (-2.0 * alter).round().clamp(-PULLS as f32, 127.0) as i8;
+            return (data != 0).then_some((code, data));
         }
         "bend" => {
             let alter = mark.inside().iter().find(|e| e.is("bend-alter"))?;
@@ -3336,6 +3340,7 @@ fn mod_code(mark: &El) -> Option<(u8, i8)> {
         "snap-pizzicato" => MOD_SNAP,
         "breath-mark" => MOD_BREATH,
         "caesura" => MOD_CAESURA,
+        "golpe" => MOD_GOLPE,
         "pluck" => {
             let finger = PLUCKS.iter().position(|p| p.0 == mark.text().trim())?;
             MOD_PLUCK + finger as u8
@@ -3344,6 +3349,10 @@ fn mod_code(mark: &El) -> Option<(u8, i8)> {
         "tap" => MOD_TAP,
         "other-technical" => {
             let text = mark.text().trim().to_lowercase();
+            let sign = mark.get("smufl").unwrap_or_default();
+            if let Some(sign) = GUITAR_SIGNS.iter().find(|s| s.smufl == sign) {
+                return Some((sign.code, 0));
+            }
             match text.as_str() {
                 "slap" => MOD_SLAP,
                 "pop" | "popped" => MOD_POP,

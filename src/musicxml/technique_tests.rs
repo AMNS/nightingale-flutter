@@ -158,3 +158,55 @@ fn harmonics_of_a_chord_are_beyond_it() {
         assert!(circles.windows(2).all(|c| c[1] - c[0] >= 8), "{circles:?}");
     }
 }
+
+/// Signs of guitar music, and a vibrato bar that is pulled up
+#[test]
+fn guitar_signs_go_there_and_back() {
+    let technical = |t: &str| format!("<notations><technical>{t}</technical></notations>");
+    let sign = |name: &str| format!(r#"<other-technical smufl="{name}">x</other-technical>"#);
+    let bar =
+        |how: &str| format!("<bend><bend-alter>1</bend-alter><with-bar>{how}</with-bar></bend>");
+    let notes = [
+        technical(&sign("guitarFadeIn")) + &technical(&bar("dive")),
+        technical(&(sign("guitarOpenPedal") + "<golpe/>")),
+        technical(&(sign("guitarVolumeSwell") + &bar("dip"))),
+        technical(&(sign("guitarFadeOut") + &sign("guitarClosePedal"))),
+    ];
+    let first = open(&file([""; 4], notes.each_ref().map(|n| n.as_str())));
+    let sorted = |e: &Editor| {
+        let mut all = mods(e.score());
+        all.iter_mut().for_each(|m| m.sort_unstable());
+        all
+    };
+    let expected = [
+        vec![(MOD_BAR_DIVE, -2), (MOD_FADE_IN, 0)],
+        vec![(MOD_WAH_OPEN, 0), (MOD_GOLPE, 0)],
+        vec![(MOD_BAR_DIP, -2), (MOD_SWELL, 0)],
+        vec![(MOD_FADE_OUT, 0), (MOD_WAH_CLOSED, 0)],
+    ];
+    assert_eq!(sorted(&first), expected);
+    let again = open(&crate::musicxml::export_musicxml(first.score()));
+    assert_eq!(sorted(&again), expected);
+    // As drawn: each sign, and how far the bar goes
+    let mut r = crate::render::CommandRenderer::new();
+    // On notation: tablature without rhythm leaves the signs to that.
+    let xml = file([""; 4], notes.each_ref().map(|n| n.as_str()));
+    let (start, end) = (
+        xml.find("<clef>").unwrap(),
+        xml.find("</attributes>").unwrap(),
+    );
+    let clef = "<clef><sign>G</sign><line>2</line></clef>";
+    let on_staff = open(&format!("{}{clef}{}", &xml[..start], &xml[end..]));
+    crate::draw::render_score(on_staff.score(), &mut r);
+    let drawn = format!("{:?}", r.commands());
+    for sign in GUITAR_SIGNS {
+        assert!(
+            drawn.contains(&format!("Smufl({})", sign.glyph)),
+            "{sign:?}"
+        );
+    }
+    assert_eq!(
+        drawn.matches("\"+1/2\"").count() + drawn.matches("\"+\u{bd}\"").count(),
+        2
+    );
+}

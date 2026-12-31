@@ -11,7 +11,7 @@ use crate::music_font::{fit, numerals};
 use crate::ngl::interpret::{InterpretedObject, InterpretedScore};
 use crate::obj_types::{AModNr, ANote, Context, HeadShape, XSTD_OFFSET};
 use crate::ornaments::{
-    pluck, trill_accidental, MOD_BREATH, MOD_CAESURA, MOD_INV_MORDENT, MOD_INV_TURN,
+    guitar_sign, pluck, trill_accidental, MOD_BREATH, MOD_CAESURA, MOD_INV_MORDENT, MOD_INV_TURN,
     MOD_LONG_INVMORDENT, MOD_MORDENT, MOD_SNAP, MOD_TREMOLO1, MOD_TREMOLO6, MOD_WAVY,
 };
 use crate::pitch_utils::clef_middle_c_half_ln;
@@ -1395,7 +1395,11 @@ pub(super) fn get_modnr_info(code: u8, above: bool, small: bool) -> Option<(u32,
             ))
         }
 
-        _ => None, // Unknown modifier code
+        // In the middle of the note
+        code => {
+            let sign = guitar_sign(code)?;
+            Some((sign.glyph, (9 - sign.width) / 2, 4, size_pct))
+        }
     }
 }
 

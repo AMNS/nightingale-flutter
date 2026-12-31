@@ -48,6 +48,12 @@ fn system_of(score: &InterpretedScore, link: Link) -> Option<Link> {
     find_left(score, link, is_system)
 }
 
+/// Whether two objects are in different systems
+pub(crate) fn crosses_system(score: &InterpretedScore, a: Link, b: Link) -> bool {
+    let systems = system_of(score, a).zip(system_of(score, b));
+    systems.is_some_and(|(a, b)| a != b)
+}
+
 fn next_system(score: &InterpretedScore, system: Link) -> Option<Link> {
     find_right(score, system_end(score, system), is_system)
 }
@@ -385,6 +391,11 @@ fn fix_line(score: &mut InterpretedScore, link: Link, truncated: &mut Truncated)
         return;
     };
     if g.graphic_type != GraphicType::GrDraw as i8 || g.last_obj == NILINK {
+        return;
+    }
+    // Slides go on to their note, in two parts.
+    let yd = score.get(link).map_or(0, |o| o.header.yd);
+    if super::tab::slide_notes(score, g, yd).is_some() {
         return;
     }
     let from = system_of(score, g.first_obj);

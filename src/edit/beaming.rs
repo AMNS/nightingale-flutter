@@ -148,7 +148,7 @@ pub enum CantBeam {
 }
 
 /// The beam of a voice before or at a place (`LVSearch`), if it isn't one of grace notes.
-fn beam_before(score: &InterpretedScore, sync: Link, voice: i8) -> Option<Link> {
+pub(crate) fn beam_before(score: &InterpretedScore, sync: Link, voice: i8) -> Option<Link> {
     let mut cur = sync;
     while let Some(obj) = score.get(cur) {
         if let ObjData::BeamSet(b) = &obj.data {

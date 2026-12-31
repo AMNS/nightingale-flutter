@@ -433,8 +433,12 @@ impl<'a> Part<'a> {
                 None => {}
             }
         }
-        if !beat.text.is_empty() {
-            new.push(mark(true, text("words", &beat.text)));
+        let words = match beat.text.is_empty() && beat.is_rasgueado {
+            true => "rasg.",
+            false => &beat.text,
+        };
+        if !words.is_empty() {
+            new.push(mark(true, text("words", words)));
         }
         let has_notes = !beat.notes.is_empty() && !beat.is_grace;
         if place.voice == 0 && has_notes && beat.dynamic > 0 && beat.dynamic != self.dynamic {
@@ -687,6 +691,7 @@ impl<'a> Part<'a> {
         }
         if n == 0 {
             technical = technical.with(whammy(&beat.bar));
+            technical = technical.with(guitar_signs(beat));
             technical = technical.with(
                 beat.pick_up
                     .map(|up| el(if up { "up-bow" } else { "down-bow" })),
@@ -979,12 +984,33 @@ fn bend(points: &[(f32, f32)]) -> Vec<El> {
     [new].into_iter().chain(release).collect()
 }
 
+/// Fades, wah pedals and golpes, by the names that they have in our MusicXML
+fn guitar_signs(beat: &Beat) -> Vec<El> {
+    use crate::ornaments::*;
+    let fade = beat.fade.map(|f| match f {
+        Fade::In => MOD_FADE_IN,
+        Fade::Out => MOD_FADE_OUT,
+        Fade::Swell => MOD_SWELL,
+    });
+    let wah = beat.wah.map(|open| match open {
+        true => MOD_WAH_OPEN,
+        false => MOD_WAH_CLOSED,
+    });
+    let signs = [fade, wah].into_iter().flatten().filter_map(guitar_sign);
+    let signs =
+        signs.map(|s| text("other-technical", s.name.to_lowercase()).attr("smufl", s.smufl));
+    signs.chain(beat.golpe.map(|_| el("golpe"))).collect()
+}
+
 fn whammy(points: &[(f32, f32)]) -> Option<El> {
-    let lowest = points.iter().map(|p| p.1).fold(0.0, f32::min);
+    // Down or up, whichever is farther
+    let all = points.iter().map(|p| p.1);
+    let (lowest, highest) = (all.clone().fold(0.0, f32::min), all.fold(0.0, f32::max));
+    let most = if highest > -lowest { highest } else { lowest };
     let last = points.last()?.1;
-    let how = if last > lowest { "dip" } else { "dive" };
-    let alter = text("bend-alter", lowest / 2.0);
-    (lowest < 0.0).then(|| el("bend").with([alter, text("with-bar", how)]))
+    let how = if last != most { "dip" } else { "dive" };
+    let alter = text("bend-alter", most / 2.0);
+    (most != 0.0).then(|| el("bend").with([alter, text("with-bar", how)]))
 }
 
 /// How high above a staff's top line the frame of a chord goes, in tenths of a space: over its notes

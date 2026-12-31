@@ -24,8 +24,8 @@ use crate::meter;
 use crate::ngl::interpret::{InterpretedScore, ObjData, TextStyle};
 use crate::obj_types::{ArpeggioType, GraphicType};
 use crate::ornaments::{
-    is_artificial, is_bar, is_bend, usual_data, MOD_BEND, MOD_DOIT, MOD_FALL, MOD_GHOST, MOD_PLUCK,
-    MOD_TRILL, OTHER_BENDS, OTHER_TECHNIQUES, PLUCKS,
+    is_artificial, is_bar, is_bend, usual_data, GUITAR_SIGNS, MOD_BEND, MOD_DOIT, MOD_FALL,
+    MOD_GHOST, MOD_PLUCK, MOD_TRILL, OTHER_BENDS, OTHER_TECHNIQUES, PLUCKS,
 };
 use crate::ui::tools::{palette, ToolKind};
 
@@ -118,7 +118,8 @@ fn modifiers() -> Vec<(u8, String)> {
     }
     if let Some(ghost) = all.iter().position(|m| m.0 == MOD_GHOST) {
         let others = OTHER_TECHNIQUES.map(|(code, name)| (code, name.to_string()));
-        all.splice(ghost + 1..ghost + 1, others);
+        let signs = GUITAR_SIGNS.map(|s| (s.code, s.name.to_string()));
+        all.splice(ghost + 1..ghost + 1, others.into_iter().chain(signs));
     }
     let after = all
         .iter()

@@ -338,9 +338,16 @@ pub(super) fn ask_reach(form: Form, code: u8, data: i8) -> Form {
             form.menu("Up by, in whole steps", all, data as usize - 1)
         }
         code if is_bar(code) => {
-            let data = data.max(1);
-            let all = (1..=DIVES.max(data)).map(bar_label).collect();
-            form.menu("Down by, in whole steps", all, data as usize - 1)
+            // Up first, from the highest, and then down
+            let all = (-PULLS..=DIVES.max(data)).filter(|d| *d != 0);
+            let all: Vec<i8> = all.collect();
+            let now = if data == 0 { 1 } else { data.max(-PULLS) };
+            let now = all.iter().position(|d| *d == now).unwrap_or(0);
+            form.menu(
+                "How far, in whole steps",
+                all.into_iter().map(bar_label).collect(),
+                now,
+            )
         }
         code if is_artificial(code) => form
             .number("Touched", touched(data) as i32, 1, 24)
@@ -369,9 +376,13 @@ pub(super) fn reach_of(code: u8, answer: i32) -> i8 {
     if mordent_waves(code, 0).is_some_and(|usual| usual as i32 == answer) {
         return 0;
     }
+    if is_bar(code) {
+        let data = answer - PULLS as i32;
+        return (data + (data >= 0) as i32).clamp(-128, 127) as i8;
+    }
     // The first bend in the menu is up by 1.
     let is_accidental = code == MOD_TRILL && answer > 0;
-    let data = answer + (is_bend(code) || is_bar(code) || is_accidental) as i32;
+    let data = answer + (is_bend(code) || is_accidental) as i32;
     data.clamp(-128, 127) as i8
 }
 

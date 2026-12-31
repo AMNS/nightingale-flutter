@@ -8,6 +8,7 @@
 use crate::basic_types::Ddist;
 use crate::chord_frame::ChordFrame;
 use crate::context::{get_context_at, ContextState};
+use crate::edit::cross_system::crosses_system;
 use crate::music_font::{fit, numerals};
 use crate::ngl::interpret::{InterpretedObject, InterpretedScore};
 use crate::obj_types::{Context, PartInfo};
@@ -2158,7 +2159,41 @@ fn draw_gr_draw(
     let x1 = ddist_wide_to_render(xd2);
     let y1 = ddist_wide_to_render(yd2);
 
+    if crosses_system(score, gfx.first_obj, gfx.last_obj) {
+        // As far as the barline, and half as far up or down. `draw_line_end` draws the rest.
+        let x1 = ddist_to_render(staff_ctx.staff_right) - 0.3 * ddist_to_render(line_space);
+        if x1 > x0 {
+            renderer.line(x0, y0, x1, (y0 + y1) / 2.0, thickness);
+        }
+        return;
+    }
     renderer.line(x0, y0, x1, y1, thickness);
+}
+
+/// The end of a line that begins in the system before, or in one before that: a slide to a note after
+/// a line break. OG's lines don't do that: it cuts them short.
+pub(super) fn draw_line_end(
+    score: &InterpretedScore,
+    obj: &InterpretedObject,
+    ctx: &ContextState,
+    renderer: &mut dyn MusicRenderer,
+) {
+    use crate::render::types::ddist_wide_to_render;
+    let crate::ngl::interpret::ObjData::Graphic(gfx) = &obj.data else {
+        return;
+    };
+    let Some((_, staff)) = shown_staff(ctx, gfx.ext_header.staffn) else {
+        return;
+    };
+    let space = space_of(staff) as i32;
+    let xd = staff.staff_left as i32 + graphic_rel_xd(score, gfx, gfx.last_obj) + gfx.info as i32;
+    let base = base_of(staff) as i32;
+    let from = base + (obj.header.yd as i32 + gfx.info2 as i32) / 2;
+    let thick = ddist_wide_to_render(gfx.gu_thickness as i32 * space / 100).max(0.5);
+    // From a little before the note, after the clef
+    let [x0, x1] = [xd - 5 * space / 4, xd].map(ddist_wide_to_render);
+    let [y0, y1] = [from, base + gfx.info2 as i32].map(ddist_wide_to_render);
+    renderer.line(x0, y0, x1, y1, thick);
 }
 
 /// Draw a GRAPHIC object (text strings, lyrics, rehearsal marks, etc.).

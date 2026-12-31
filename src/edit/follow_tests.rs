@@ -781,3 +781,68 @@ fn staves_get_smaller_for_it() {
         answers.len() - 1
     );
 }
+
+/// A slide to a note after a line break is drawn in two parts, on notation and on the tablature below
+/// it, and is still one when its notes are in one system again.
+#[test]
+fn slides_go_over_line_breaks() {
+    use crate::ngl::interpret::InterpretedObject;
+    let stop = r#"<slide type="stop" number="1"/>"#;
+    let start = r#"<slide type="start" number="1"/>"#;
+    let count = 24;
+    let measure = |i: usize| {
+        let clef = r#"<attributes><divisions>1</divisions><time><beats>4</beats>
+<beat-type>4</beat-type></time><clef><sign>G</sign><line>2</line></clef></attributes>"#;
+        let step = ["G", "B"][i % 2];
+        let note = |step: &str, slides: &str| {
+            format!(
+                "<note><pitch><step>{step}</step><octave>4</octave></pitch><duration>2</duration>
+<voice>1</voice><type>half</type><notations>{slides}</notations></note>"
+            )
+        };
+        format!(
+            r#"<measure number="{}">{}{}{}</measure>"#,
+            i + 1,
+            if i == 0 { clef } else { "" },
+            note(step, if i > 0 { stop } else { "" }),
+            note(step, if i + 1 < count { start } else { "" }),
+        )
+    };
+    let measures: String = (0..count).map(measure).collect();
+    let xml = format!(
+        r#"<score-partwise version="4.0"><part-list><score-part id="P1"><part-name>A</part-name>
+</score-part></part-list><part id="P1">{measures}</part></score-partwise>"#
+    );
+    let (mut e, message) = Editor::open_musicxml(xml.as_bytes()).unwrap();
+    assert_eq!(message, "");
+    add_guitar(&mut e);
+    let lines = |e: &Editor| -> Vec<InterpretedObject> {
+        let is_line = |o: &&InterpretedObject| {
+            matches!(&o.data, ObjData::Graphic(g)
+                if super::tab::slide_notes(e.score(), g, o.header.yd).is_some())
+        };
+        e.score().walk().filter(is_line).cloned().collect()
+    };
+    let crosses = |o: &&InterpretedObject| match &o.data {
+        ObjData::Graphic(g) => {
+            super::cross_system::crosses_system(e.score(), g.first_obj, g.last_obj)
+        }
+        _ => false,
+    };
+    let all = lines(&e);
+    assert_eq!(all.len(), count - 1);
+    let across = all.iter().filter(crosses).count();
+    assert!(across > 0);
+    // Those have two parts, on each of the two staves.
+    let slides = slides(e.score());
+    assert_eq!(
+        slides.len(),
+        2 * (all.len() + across),
+        "{across} {slides:?}"
+    );
+    assert!(slides.iter().all(|[x0, _, x1, _]| x1 > x0), "{slides:?}");
+    assert!(faults(e.score()).is_empty());
+    let xml = e.to_musicxml("");
+    let again = Editor::open_musicxml(xml.as_bytes()).unwrap().0;
+    assert_eq!(lines(&again).len(), all.len());
+}
