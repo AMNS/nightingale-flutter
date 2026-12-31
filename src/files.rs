@@ -77,14 +77,14 @@ mod memory {
     }
 }
 
-#[cfg(any(not(target_family = "wasm"), test))]
-#[cfg_attr(all(test, target_family = "wasm"), allow(dead_code))]
+#[cfg(not(target_family = "wasm"))]
 mod system {
-    use std::io::{ErrorKind, Result, Write};
+    use std::io::{Error, ErrorKind, Result, Write};
     use std::path::{Path, PathBuf};
     use std::sync::atomic::{AtomicU64, Ordering};
 
     static TEMP_SEQ: AtomicU64 = AtomicU64::new(0);
+    const MAX_TEMP_ATTEMPTS: usize = 64;
 
     pub fn read(path: &Path) -> Result<Vec<u8>> {
         std::fs::read(path)
@@ -95,7 +95,8 @@ mod system {
     /// is never overwritten or followed.
     pub fn write(path: &Path, bytes: &[u8]) -> Result<()> {
         let pid = std::process::id();
-        let (partial, mut file) = loop {
+        let mut temp = None;
+        for _ in 0..MAX_TEMP_ATTEMPTS {
             let seq = TEMP_SEQ.fetch_add(1, Ordering::Relaxed);
             let mut candidate = path.as_os_str().to_owned();
             candidate.push(format!(".{pid}.{seq}.partial"));
@@ -105,11 +106,20 @@ mod system {
                 .create_new(true)
                 .open(&candidate)
             {
-                Ok(file) => break (candidate, file),
+                Ok(file) => {
+                    temp = Some((candidate, file));
+                    break;
+                }
                 Err(e) if e.kind() == ErrorKind::AlreadyExists => continue,
                 Err(e) => return Err(e),
             }
-        };
+        }
+        let (partial, mut file) = temp.ok_or_else(|| {
+            Error::new(
+                ErrorKind::AlreadyExists,
+                "could not allocate a unique temporary file",
+            )
+        })?;
         file.write_all(bytes)
             .and_then(|_| file.sync_all())
             .and_then(|_| {
@@ -161,19 +171,38 @@ mod tests {
 
     #[cfg(not(target_family = "wasm"))]
     #[test]
-    fn atomic_write_preserves_existing_partial_file() {
-        let dir =
-            std::env::temp_dir().join(format!("nightingale_files_test_{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
-        let target = dir.join("score.ngl");
-        let unrelated_partial = dir.join("score.ngl.partial");
+    fn atomic_write_preserves_existing_partial_and_cleans_up() {
+        struct TempDir(std::path::PathBuf);
+        impl Drop for TempDir {
+            fn drop(&mut self) {
+                let _ = std::fs::remove_dir_all(&self.0);
+            }
+        }
+
+        let dir = TempDir(
+            std::env::temp_dir().join(format!("nightingale_files_test_{}", std::process::id())),
+        );
+        let _ = std::fs::remove_dir_all(&dir.0);
+        std::fs::create_dir_all(&dir.0).unwrap();
+
+        let target = dir.0.join("score.ngl");
+        let unrelated_partial = dir.0.join("score.ngl.partial");
         std::fs::write(&unrelated_partial, b"keep-me").unwrap();
 
         super::system::write(&target, b"new-score").unwrap();
 
         assert_eq!(std::fs::read(&target).unwrap(), b"new-score");
         assert_eq!(std::fs::read(&unrelated_partial).unwrap(), b"keep-me");
-        let _ = std::fs::remove_dir_all(&dir);
+
+        // Writing over an existing directory fails on rename and must leave no temp file behind.
+        let blocked = dir.0.join("dir_target");
+        std::fs::create_dir_all(&blocked).unwrap();
+        assert!(super::system::write(&blocked, b"data").is_err());
+        let leftovers: Vec<_> = std::fs::read_dir(&dir.0)
+            .unwrap()
+            .filter_map(Result::ok)
+            .filter(|e| e.file_name().to_string_lossy().contains("dir_target."))
+            .collect();
+        assert!(leftovers.is_empty(), "leftover temp files: {leftovers:?}");
     }
 }
