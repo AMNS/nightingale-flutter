@@ -2535,6 +2535,9 @@ fn sonata_dynamic(s: &str) -> Option<u8> {
 }
 
 fn notehead(shape: u8) -> Option<El> {
+    if let Some(ours) = crate::noteheads::of(shape) {
+        return Some(text("notehead", ours.musicxml));
+    }
     let shapes = [
         (HeadShape::NoVis, "none", None),
         (HeadShape::XShape, "x", None),

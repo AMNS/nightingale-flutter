@@ -58,6 +58,12 @@ enum Quick {
 
 const VISIBLE: [&str; 2] = ["visible", "invisible"];
 const SIZES: [&str; 2] = ["normal", "small"];
+/// Those of OG and ours
+fn shapes() -> impl Iterator<Item = (&'static str, u8)> {
+    let ours = crate::noteheads::HEADS.iter().map(|h| (h.name, h.code));
+    SHAPES.into_iter().chain(ours)
+}
+
 /// Note shapes in OG's order, and their codes
 const SHAPES: [(&str, u8); 11] = [
     ("normal", 1),
@@ -335,7 +341,7 @@ impl Editor {
             }
             Quick::Velocity => number(form, first.map_or(75, |n| n.on_velocity) as i32, 0, 127),
             Quick::Appearance => {
-                let names = SHAPES.map(|s| s.0.to_string()).to_vec();
+                let names = shapes().map(|s| s.0.to_string()).collect();
                 form.menu("to", names, 0)
             }
             Quick::Size | Quick::DynamicSize => form.radio("to", &SIZES, 0),
@@ -509,7 +515,7 @@ fn apply(
         Quick::Velocity | Quick::Appearance | Quick::Size | Quick::Accidental => {
             let value = match what {
                 Quick::Velocity => asked.number().clamp(0, 127) as u8,
-                Quick::Appearance => SHAPES[asked.choice().min(SHAPES.len() - 1)].1,
+                Quick::Appearance => shapes().nth(asked.choice()).map_or(1, |s| s.1),
                 _ => asked.choice() as u8,
             };
             for at in &c.notes {

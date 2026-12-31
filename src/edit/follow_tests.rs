@@ -846,3 +846,49 @@ fn slides_go_over_line_breaks() {
     let again = Editor::open_musicxml(xml.as_bytes()).unwrap().0;
     assert_eq!(lines(&again).len(), all.len());
 }
+
+/// Slides on notation stay with their notes when these get other pitches, also when that is undone.
+#[test]
+fn slides_move_with_their_notes() {
+    let e = super::record_tests::four_notes();
+    let syncs = e
+        .score()
+        .walk()
+        .filter(|o| matches!(o.data, ObjData::Sync(_)));
+    let syncs: Vec<_> = syncs.map(|o| o.index).collect();
+    let note = |i: usize| NoteRef {
+        sync: syncs[i],
+        index: 0,
+    };
+    let mut score = e.score().clone();
+    super::texts::insert_line(&mut score, note(0), note(1)).unwrap();
+    let mut e = super::EditSession::new(score);
+    let slide = |score: &InterpretedScore| {
+        let mut all = score.walk().filter_map(|o| match &o.data {
+            ObjData::Graphic(g) => super::tab::slide_notes(score, g, o.header.yd),
+            _ => None,
+        });
+        all.next()
+    };
+    let there = Some((note(0), note(1)));
+    let places = |s: &InterpretedScore| slides(s);
+    let before = places(e.score());
+    assert_eq!(slide(e.score()), there);
+    // Each of its notes far up and down
+    let mut times = 0;
+    for (i, half_ln) in [(1, -4), (0, 9), (1, 12), (0, -3)] {
+        let op = super::EditOp::SetNotePitch {
+            note: note(i),
+            half_ln,
+            accident: 0,
+        };
+        e.apply(op).unwrap();
+        times += 1;
+        assert_eq!(slide(e.score()), there, "{half_ln}");
+        assert_ne!(places(e.score()), before);
+    }
+    for _ in 0..times {
+        assert!(e.undo());
+    }
+    assert_eq!(places(e.score()), before);
+}

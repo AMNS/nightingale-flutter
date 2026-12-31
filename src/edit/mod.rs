@@ -391,6 +391,7 @@ impl EditSession {
         if crate::follow::has_strays(&score) {
             return Err(EditError::Follows);
         }
+        tab::keep_slides(&self.score, &mut score);
         // The raw heap bytes from the file no longer match the objects. Without
         // them the writer rebuilds the heaps.
         score.heaps_raw = None;

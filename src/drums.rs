@@ -84,7 +84,7 @@ pub(crate) fn is_kit(score: &InterpretedScore, at: Link, staffn: i8) -> bool {
 pub(crate) fn usual(yqpit: i8, head: u8) -> u8 {
     let up = -(yqpit as i32).div_euclid(2);
     let step = b"CDEFGAB"[up.rem_euclid(7) as usize] as char;
-    let head = match head {
+    let head = match crate::noteheads::like(head) {
         h if h == HeadShape::XShape as u8 => "x",
         h if h == HeadShape::HarmonicShape as u8 => "diamond",
         h if h == HeadShape::DiamondHShape as u8 => "diamond",

@@ -396,6 +396,10 @@ steps are the cheapest, and the most use while composing.
         artificial harmonics (stopped and touched fret, `2<14>`) and the vibrato bar, down or up. They are above the
         staff, on linked tablature and not on its notation. MusicXML has no names for slap, pop, let ring
         and the kind of harmonic: these are `other-technical` and `other-play`
+- [x] Slides go up and down with their notes when those get other pitches (`tab::keep_slides`)
+- [x] Seven more noteheads (`src/noteheads.rs`): circled x, plus, triangles, slashed both ways and circled,
+      in Quick Change and Get Info and in MusicXML. OG draws them as ordinary heads. Its own hollow
+      diamonds and squares had the wrong codes of SMuFL, which showed only without Briard
 - [x] Signs of guitar music, chosen by double-clicking another modifier: fades, volume swell, wah open and
       closed, golpe. They come from Guitar Pro and MusicXML and go there. "rasg." for rasgueados is a text,
       and which fingers play it is lost. Guitar Pro's slashes for rhythm are ordinary notes here

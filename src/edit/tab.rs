@@ -255,6 +255,47 @@ pub(crate) fn slide_notes(
     (off <= height / spaces).then_some((from, to))
 }
 
+/// After a change from `old`, slides go up and down with their notes. Those that were moved
+/// themselves stay where they were put.
+pub(super) fn keep_slides(old: &InterpretedScore, new: &mut InterpretedScore) {
+    let mut moved = Vec::new();
+    for obj in old.walk() {
+        let (ObjData::Graphic(g), yd) = (&obj.data, obj.header.yd) else {
+            continue;
+        };
+        let Some((from, to)) = slide_notes(old, g, yd) else {
+            continue;
+        };
+        let now = new.get(obj.index).map(|o| (&o.data, o.header.yd));
+        let is_same = matches!(now, Some((ObjData::Graphic(n), y))
+            if (n.first_obj, n.last_obj, n.info2, y) == (g.first_obj, g.last_obj, g.info2, yd));
+        // Chords with other notes than before may have these in other places.
+        let as_many = |s: Link| place::notes_of(old, s).len() == place::notes_of(new, s).len();
+        if !is_same || !as_many(from.sync) || !as_many(to.sync) {
+            continue;
+        }
+        let ends = |score: &InterpretedScore| {
+            let staffn = g.ext_header.staffn;
+            let yd = |at: NoteRef| {
+                let note = place::notes_of(score, at.sync).get(at.index)?;
+                (!note.rest && note.header.staffn == staffn).then_some(note.yd)
+            };
+            slide_ends(score, staffn, (from, to)).or_else(|| Some([yd(from)?, yd(to)?]))
+        };
+        if let Some((was, now)) = ends(old).zip(ends(new)).filter(|(a, b)| a != b) {
+            moved.push((obj.index, now[0] - was[0], now[1] - was[1]));
+        }
+    }
+    for (link, first, last) in moved {
+        if let Some(o) = new.get_mut(link) {
+            o.header.yd += first;
+            if let ObjData::Graphic(g) = &mut o.data {
+                g.info2 += last;
+            }
+        }
+    }
+}
+
 /// The height of a staff, and how many spaces it has
 pub(crate) fn staff_size(score: &InterpretedScore, staffn: i8) -> (i32, i32) {
     let first = score.walk().find(|o| matches!(o.data, ObjData::Staff(_)));

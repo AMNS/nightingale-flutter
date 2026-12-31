@@ -45,6 +45,7 @@ pub mod midi;
 pub mod music_font;
 pub mod musicxml;
 pub mod ngl;
+pub mod noteheads;
 pub mod notelist;
 pub mod obj_types;
 pub mod objects;

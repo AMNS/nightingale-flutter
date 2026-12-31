@@ -10,6 +10,7 @@ use crate::edit::place::notes_of;
 use crate::edit::select::Selected;
 use crate::edit::{note_at, MarkRef, NoteRef};
 use crate::ngl::interpret::{InterpretedScore, ObjData};
+use crate::noteheads::LAST;
 use crate::obj_types::{AModNr, ANote, GraphicType};
 use crate::ornaments::*;
 
@@ -482,7 +483,7 @@ impl Editor {
             form = form.check("Small?", n.small);
             if !n.rest {
                 form = number(form, "Accidental H-", n.xmove_acc as i32, 0, 31);
-                form = number(form, "Shape", n.head_shape as i32, 0, 10);
+                form = number(form, "Shape", n.head_shape as i32, 0, LAST as i32);
                 form = number(form, "MIDI note no.", n.note_num as i32, 1, 127);
                 form = number(form, "Velocity: On", n.on_velocity as i32, 0, 127);
                 form = number(form, "Velocity: Off", n.off_velocity as i32, 0, 127);
@@ -535,7 +536,7 @@ impl Editor {
                     n.small = asked.is_on();
                     if !n.rest {
                         n.xmove_acc = asked.number().clamp(0, 31) as u8;
-                        n.head_shape = asked.number().clamp(0, 10) as u8;
+                        n.head_shape = asked.number().clamp(0, LAST as i32) as u8;
                         n.note_num = asked.number().clamp(1, 127) as u8;
                         n.on_velocity = asked.number().clamp(0, 127) as u8;
                         n.off_velocity = asked.number().clamp(0, 127) as u8;

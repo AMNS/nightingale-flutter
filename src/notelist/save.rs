@@ -316,7 +316,8 @@ fn note(score: &InterpretedScore, at: NoteRef, n: &ANote, grace: bool, out: &mut
             flag(n.in_tuplet, 'T'),
         ]);
     }
-    let _ = write!(text, " appear={}", n.head_shape);
+    // OG reads its own only.
+    let _ = write!(text, " appear={}", crate::noteheads::like(n.head_shape));
     let mods = score
         .modnrs
         .get(&n.first_mod)

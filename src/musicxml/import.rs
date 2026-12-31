@@ -773,15 +773,19 @@ impl Music {
             };
             note.head = match head.text().trim() {
                 "none" => HeadShape::NoVis,
-                "x" | "cross" | "circle-x" => HeadShape::XShape,
+                "x" => HeadShape::XShape,
                 "square" | "rectangle" if filled => HeadShape::SquareFShape,
                 "square" | "rectangle" => HeadShape::SquareHShape,
                 "diamond" if filled => HeadShape::DiamondFShape,
                 "diamond" => HeadShape::DiamondHShape,
-                "slash" | "slashed" => HeadShape::SlashShape,
+                "slash" => HeadShape::SlashShape,
                 "normal" if head.get("filled") == Some("no") => HeadShape::HalfnoteShape,
                 _ => HeadShape::NormalVis,
             } as u8;
+            let ours = |h: &&crate::noteheads::Head| h.musicxml == head.text().trim();
+            if let Some(ours) = crate::noteheads::HEADS.iter().find(ours) {
+                note.head = ours.code;
+            }
         }
         for notations in xml.all("notations") {
             read_notations(&mut note, notations);

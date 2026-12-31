@@ -399,6 +399,7 @@ fn draw_note(
     if graphs {
         // Below: over the stem, which would show in its hole
     } else if notehead != 0 {
+        let size = size * crate::music_font::fit(notehead).size;
         renderer.music_char(note_x, note_y, MusicGlyph::smufl(notehead), size);
     } else if anote.head_shape == crate::obj_types::HeadShape::SlashShape as u8 {
         // Slash notehead: drawn as a steep filled parallelogram
@@ -874,7 +875,7 @@ pub fn draw_grsync(
                         note_x,
                         note_y,
                         MusicGlyph::smufl(notehead),
-                        grace_size_pct,
+                        grace_size_pct * crate::music_font::fit(notehead).size,
                     );
                 }
 
