@@ -247,7 +247,7 @@ impl Editor {
                 prefs::with(|p| p.use_modifiers),
             )
             .check(
-                "Play hairpins, sf, rit., accel. and fermatas",
+                "Play hairpins, rit., fermatas, trills and so on",
                 prefs::with(|p| p.expression),
             )
             .check("Play repeats and endings", prefs::with(|p| p.play_repeats))

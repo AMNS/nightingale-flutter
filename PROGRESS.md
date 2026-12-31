@@ -60,6 +60,9 @@
 - [x] Changes of tempo and fermatas (`midi/tempi.rs`): after `rit.`, `rall.`, `accel.` and the like, the
       tempo changes little by little as far as the next tempo mark, `a tempo`, fermata or double bar. OG
       follows only metronome marks. Not yet: `più mosso` and other words for another tempo
+- [x] Trills, mordents, turns, tremolos and arpeggios are played as notes (`midi/ornaments.rs`), and
+      articulations are for all of a chord. OG plays the notes that are written. Not yet: tremolos
+      between two notes
 - [x] Repeats and endings are played, unless MIDI Preferences say not to (`midi/repeats.rs`). OG plays
       neither. So are D.C., D.S., segno, coda and Fine, which are texts, in words or as signs of the
       music font: once each, and without repeats of what was played already. MusicXML has them as
