@@ -344,12 +344,15 @@ steps are the cheapest, and the most use while composing.
          one, or Modifier Info, asks for its length or how far a bend goes: up to 3 whole steps,
          or farther if it came so from MusicXML. They can be clicked on wherever they are
          drawn, also on linked tablature. Double-clicking a fret asks for its string and fret
+   - [x] Signs above and below notes: breath, caesura, snap pizzicato and inverted turn, in the last four
+         cells of the palette; the fingers of a right hand (p i m a), chosen by double-clicking any
+         modifier; and an accidental for a trill's other note, asked for by double-clicking the trill
    - [ ] Room for those before notes and after them
    - [ ] Mordents of any length, instead of wavy lines, which look worse and have no tool any more.
          Those from MusicXML are still drawn
    - [x] Bends that are let go, and that are there before the note: other kinds of a bend, chosen by
          double-clicking it
-   - [ ] Playing them
+   - [x] Playing them (`midi/glide.rs`, `midi/ornaments.rs`)
 - [ ] Nested tuplets, a tuplet inside another
 - [ ] Time signatures above the staff, once per bracket, and large time signatures, per layout
 - [ ] Unpitched percussion notation

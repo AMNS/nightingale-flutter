@@ -8,7 +8,9 @@
 //! A lute has signs instead, as in a manuscript of Weiss: only where the rhythm changes and at the
 //! start of measures, without beams, and with a notehead for a whole note.
 
-use super::draw_nrgr::{draw_multibar_rest, draw_rest, get_modnr_info, MOD_TRILL};
+use super::draw_nrgr::{
+    draw_multibar_rest, draw_rest, draw_trill_accidental, get_modnr_info, MOD_TRILL,
+};
 use super::draw_ornament::{draw_ornament, At};
 use super::draw_utils::{flag_glyph, notehead_glyph};
 use super::helpers::{d2r_sum, d2r_sum3, lnspace_for_staff};
@@ -380,6 +382,8 @@ pub(super) fn draw_marks(
             let y = y + down as f32 * space / 8.0 + fit.down * space * size / 100.0;
             renderer.set_color(voice_color(score, &ctx.view, note.voice));
             renderer.music_char(x + across, y, MusicGlyph::smufl(glyph), size);
+            let y = y - fit.down * space * size / 100.0;
+            draw_trill_accidental(m, x + across, y, space, 100.0, renderer);
         }
     }
     renderer.set_color(Color::BLACK);

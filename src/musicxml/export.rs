@@ -2109,7 +2109,22 @@ impl<'a> Exporter<'a> {
                     new.push(el("fermata").attr("type", kind));
                     continue;
                 }
-                11 => (0, el("trill-mark")),
+                11 => {
+                    groups[0].push(el("trill-mark"));
+                    let Some(accidental) = trill_accidental(11, m.data) else {
+                        continue;
+                    };
+                    let names = ["flat", "natural", "sharp"];
+                    (0, text("accidental-mark", names[accidental as usize - 2]))
+                }
+                MOD_SNAP => (1, el("snap-pizzicato")),
+                MOD_INV_TURN => (0, el("inverted-turn")),
+                MOD_BREATH => (2, el("breath-mark")),
+                MOD_CAESURA => (2, el("caesura")),
+                code if pluck(code).is_some() => {
+                    let finger = pluck(code).unwrap_or(0);
+                    (1, text("pluck", PLUCKS[finger].0))
+                }
                 12 => (2, el("accent")),
                 13 => (2, el("strong-accent")),
                 14 => (2, el("staccato")),

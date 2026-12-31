@@ -234,11 +234,11 @@ fn heads_accidentals_and_marks() {
         has(&xml, &[inner.trim_end_matches("/>")]);
     }
     // These two are one sign of OG's, and neither of these is one.
-    let both = "<notations><articulations><staccato/><strong-accent/><caesura/></articulations>\
+    let both = "<notations><articulations><staccato/><strong-accent/><stress/></articulations>\
                 <technical><fingering>12</fingering></technical></notations>";
     let xml = through(&score("", &[&note(both)]));
     has(&xml, &["<staccato", "<strong-accent"]);
-    assert!(!xml.contains("fingering") && !xml.contains("caesura"));
+    assert!(!xml.contains("fingering") && !xml.contains("stress"));
 }
 
 #[test]
@@ -698,4 +698,28 @@ fn voices_that_overlap() {
         .collect();
     assert!(voices.len() > 1, "{xml}");
     assert_eq!(times(&xml, "<pitch>"), 3);
+}
+
+/// Signs that OG doesn't have come back, and a trill's accidental with it.
+#[test]
+fn newer_signs() {
+    let all = [
+        "<technical><snap-pizzicato/></technical>",
+        "<technical><pluck>p</pluck></technical>",
+        "<technical><pluck>a</pluck></technical>",
+        "<ornaments><inverted-turn/></ornaments>",
+        "<articulations><breath-mark/></articulations>",
+        "<articulations><caesura/></articulations>",
+        "<ornaments><trill-mark/><accidental-mark>flat</accidental-mark></ornaments>",
+        "<ornaments><trill-mark/></ornaments>",
+    ];
+    let notes = all.map(|n| note(&format!("<notations>{n}</notations>")));
+    let xml = through(&score("", &[&(time(8, 4) + &notes.concat())]));
+    for n in all {
+        let n = n.split_once('>').unwrap().1.rsplit_once("</").unwrap().0;
+        let first = n.split("><").next().unwrap().trim_matches(['<', '>', '/']);
+        assert!(xml.contains(&format!("<{first}")), "no {n} in\n{xml}");
+    }
+    assert_eq!(xml.matches("<trill-mark/>").count(), 2);
+    assert_eq!(xml.matches("<accidental-mark>flat<").count(), 1);
 }

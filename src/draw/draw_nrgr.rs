@@ -9,8 +9,10 @@ use crate::context::ContextState;
 use crate::defs::*;
 use crate::music_font::{fit, numerals};
 use crate::ngl::interpret::{InterpretedObject, InterpretedScore};
-use crate::obj_types::{ANote, Context, HeadShape, XSTD_OFFSET};
-use crate::ornaments::MOD_WAVY;
+use crate::obj_types::{AModNr, ANote, Context, HeadShape, XSTD_OFFSET};
+use crate::ornaments::{
+    pluck, trill_accidental, MOD_BREATH, MOD_CAESURA, MOD_INV_TURN, MOD_SNAP, MOD_WAVY,
+};
 use crate::pitch_utils::clef_middle_c_half_ln;
 use crate::render::types::{ddist_to_render, ddist_wide_to_render, MusicGlyph};
 use crate::render::{Color, MusicRenderer};
@@ -1226,12 +1228,20 @@ mod mod_glyphs {
     pub const INV_MORDENT: u32 = 0xE56C; // ornamentShortTrill
     pub const TURN: u32 = 0xE567; // ornamentTurn
     pub const LONG_INV_MORDENT: u32 = 0xE56E; // ornamentTremblement
+    pub const INV_TURN: u32 = 0xE568; // ornamentTurnInverted
+
+    // Between notes
+    pub const BREATH: u32 = 0xE4CE; // breathMarkComma
+    pub const CAESURA: u32 = 0xE4D1; // caesura
 
     // Bowing marks
     pub const UPBOW: u32 = 0xE612; // stringsUpBow
     pub const DOWNBOW: u32 = 0xE610; // stringsDownBow
 
     // Other
+    pub const SNAP: u32 = 0xE631; // pluckedSnapPizzicatoAbove
+    /// fingeringPLower, fingeringILower, fingeringMLower and fingeringALower
+    pub const PLUCK: [u32; 4] = [0xED17, 0xED19, 0xED1A, 0xED1B];
     pub const PLUS: u32 = 0xE633; // pluckedLeftHandPizzicato (+)
     pub const CIRCLE: u32 = 0xE614; // stringsHarmonic (natural harmonic circle)
 }
@@ -1366,6 +1376,21 @@ pub(super) fn get_modnr_info(code: u8, above: bool, small: bool) -> Option<(u32,
 
         MOD_LONG_INVMORDENT => Some((mod_glyphs::LONG_INV_MORDENT, -6, 4, size_pct)),
 
+        // Those that OG doesn't have
+        MOD_SNAP => Some((mod_glyphs::SNAP, 1, 5, size_pct)),
+        MOD_INV_TURN => Some((mod_glyphs::INV_TURN, -4, 0, size_pct)),
+        MOD_BREATH => Some((mod_glyphs::BREATH, 16, 4, size_pct)),
+        MOD_CAESURA => Some((mod_glyphs::CAESURA, 16, 12, size_pct)),
+        code if pluck(code).is_some() => {
+            let finger = pluck(code).unwrap_or(0);
+            Some((
+                mod_glyphs::PLUCK[finger],
+                1,
+                if above { 1 } else { 9 },
+                size_pct,
+            ))
+        }
+
         _ => None, // Unknown modifier code
     }
 }
@@ -1413,6 +1438,25 @@ fn draw_tremolo_slashes(
             slash_thick,
         );
     }
+}
+
+/// The accidental of a trill's other note, small and above its sign
+pub(super) fn draw_trill_accidental(
+    m: &AModNr,
+    x: f32,
+    y: f32,
+    space: f32,
+    size: f32,
+    renderer: &mut dyn MusicRenderer,
+) {
+    let accidental = trill_accidental(m.mod_code, m.data).and_then(accidental_glyph);
+    let Some(glyph) = accidental else { return };
+    let size = 0.65 * size / 100.0;
+    let y = y - 2.8 * space * size / 0.65;
+    let fit = fit(glyph);
+    let percent = 100.0 * size * fit.size;
+    let down = fit.down * space * size * fit.size;
+    renderer.music_char(x + 0.7 * space, y + down, MusicGlyph::smufl(glyph), percent);
 }
 
 /// Draw all modifiers (articulations, ornaments, etc.) for a note or rest.
@@ -1521,6 +1565,7 @@ pub fn draw_modnrs(
             let size = size_pct * fit.size;
             let down = fit.down * lnspace * size / 100.0;
             renderer.music_char(final_x, final_y + down, MusicGlyph::smufl(glyph), size);
+            draw_trill_accidental(modnr, final_x, final_y, lnspace, size_pct, renderer);
         }
     }
 }

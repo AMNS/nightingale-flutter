@@ -339,6 +339,11 @@ pub(super) fn ask_reach(form: Form, code: u8, data: i8) -> Form {
             form.number("Length", length as i32, 1, 127)
                 .after("half-spaces")
         }
+        MOD_TRILL => {
+            let all = ["None", "Flat", "Natural", "Sharp"].map(String::from);
+            let now = trill_accidental(code, data).map_or(0, |a| a as usize - 1);
+            form.menu("Accidental", all.to_vec(), now)
+        }
         _ => form,
     }
 }
@@ -346,7 +351,8 @@ pub(super) fn ask_reach(form: Form, code: u8, data: i8) -> Form {
 /// The `data` of a modifier for an answer to that
 pub(super) fn reach_of(code: u8, answer: i32) -> i8 {
     // The first bend in the menu is up by 1.
-    let data = answer + is_bend(code) as i32;
+    let is_accidental = code == MOD_TRILL && answer > 0;
+    let data = answer + (is_bend(code) || is_accidental) as i32;
     data.clamp(-128, 127) as i8
 }
 
@@ -561,7 +567,7 @@ impl Editor {
             .number("Vertical", m.ystdpit as i32, -127, 127)
             .after("eighth-spaces from middle C");
         Some(match m.mod_code {
-            MOD_WAVY => ask_reach(form, MOD_WAVY, m.data),
+            code @ (MOD_WAVY | MOD_TRILL) => ask_reach(form, code, m.data),
             _ => form.number("Data", m.data as i32, -128, 127),
         })
     }

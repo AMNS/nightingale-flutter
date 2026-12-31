@@ -50,6 +50,7 @@ const List<int> modifierTools = [
   0x56, 0x44, 0x6F, 0x2B, // up bow to plus
   0x2C, 0x3A, 0x5C, 0x4A, 0x6E, // scoop, plop, fall, doit and bend
   0x2A, // muted
+  0x39, 0x25, 0x24, 0x4E, // breath, caesura, snap pizzicato and inverted turn
 ];
 
 /// The tool palette, drawn with the original's bitmap. As in the original, its corner can be
