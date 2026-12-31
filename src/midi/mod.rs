@@ -9,6 +9,7 @@ pub mod export;
 pub mod glide;
 pub mod import;
 pub mod map;
+pub mod ornaments;
 pub mod performance;
 pub mod player;
 pub mod repeats;

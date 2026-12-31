@@ -1,0 +1,252 @@
+//! Notes that signs stand for: trills, mordents, turns, tremolos and arpeggios. OG plays only the
+//! notes that are written.
+
+use super::glide::Glide;
+use super::performance::{has_pitches, PlayedNote, QUARTER};
+use crate::basic_types::Link;
+use crate::context::get_context_at;
+use crate::defs::QTR_L_DUR;
+use crate::edit::transpose_key::sharps_of;
+use crate::ngl::interpret::{InterpretedScore, ObjData};
+use crate::obj_types::{ANote, GraphicType};
+use std::collections::HashSet;
+
+const MOD_TRILL: u8 = 11;
+const MOD_MORDENT: u8 = 17;
+const MOD_INV_MORDENT: u8 = 18;
+const MOD_TURN: u8 = 19;
+const MOD_TREMOLO1: u8 = 24;
+const MOD_TREMOLO6: u8 = 29;
+const MOD_LONG_INVMORDENT: u8 = 31;
+
+/// How long the notes of an ornament are, in milliseconds, unless there is no time for that
+const NOTE: f64 = 80.0;
+/// From one note of an arpeggio to the next
+const ARPEGGIO: f64 = 40.0;
+/// Tremolos are no faster than 32nds: more slashes than that say only that it is fast.
+const FASTEST: i64 = QUARTER / 8;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Ornament {
+    Trill,
+    /// Steps up and down of notes before the main one
+    Figure(&'static [i8]),
+    /// The same note again and again, this many ticks apart
+    Tremolo(i64),
+}
+
+impl Ornament {
+    /// `chord` are the codes of modifiers in a note's chord, and `own` those of the note.
+    fn of(l_dur: i8, own: &[u8], chord: &[u8]) -> Option<Self> {
+        let slashes = chord
+            .iter()
+            .find(|c| (MOD_TREMOLO1..=MOD_TREMOLO6).contains(c));
+        if let Some(code) = slashes {
+            let slashes = code - MOD_TREMOLO1 + 1;
+            let flags = (l_dur - QTR_L_DUR).max(0) as u8;
+            let apart = QUARTER >> (slashes + flags).min(10);
+            return Some(Self::Tremolo(apart.max(FASTEST)));
+        }
+        own.iter().find_map(|code| match *code {
+            MOD_TRILL => Some(Self::Trill),
+            MOD_MORDENT => Some(Self::Figure(&[0, -1])),
+            MOD_INV_MORDENT => Some(Self::Figure(&[0, 1])),
+            MOD_LONG_INVMORDENT => Some(Self::Figure(&[0, 1, 0, 1])),
+            MOD_TURN => Some(Self::Figure(&[1, 0, -1])),
+            _ => None,
+        })
+    }
+
+    /// The notes to play for one that is `ticks` long. `next` are the notes above and below it, in
+    /// semitones from it.
+    fn play(self, note: PlayedNote, ticks: i64, next: (i8, i8)) -> Vec<PlayedNote> {
+        let length = note.end - note.start;
+        let at = |step: i8, start: f64, end: f64| PlayedNote {
+            key: match step {
+                1 => note.key.saturating_add_signed(next.0).min(127),
+                -1 => note.key.saturating_add_signed(-next.1),
+                _ => note.key,
+            },
+            start,
+            end,
+            // A wavy line after a trill's sign is part of that, and no vibrato.
+            glide: Glide::default(),
+            ..note
+        };
+        match self {
+            Self::Trill => {
+                // It ends on the main note.
+                let count = ((length / NOTE) as usize).max(4) / 2 * 2 - 1;
+                let each = length / count as f64;
+                let time = |i: usize| note.start + i as f64 * each;
+                let all = (0..count).map(|i| at((i % 2) as i8, time(i), time(i + 1)));
+                all.collect()
+            }
+            Self::Figure(steps) => {
+                let each = NOTE.min(length / (steps.len() + 1) as f64);
+                let time = |i: usize| note.start + i as f64 * each;
+                let all = steps.iter().enumerate();
+                let mut all: Vec<_> = all.map(|(i, s)| at(*s, time(i), time(i + 1))).collect();
+                all.push(at(0, time(steps.len()), note.end));
+                all
+            }
+            Self::Tremolo(apart) => {
+                let count = (ticks / apart).max(1);
+                let time = |i: i64| note.start + length * i as f64 / count as f64;
+                (0..count).map(|i| at(0, time(i), time(i + 1))).collect()
+            }
+        }
+    }
+}
+
+/// The signs of a score that aren't modifiers
+#[derive(Debug, Default)]
+pub struct Ornaments {
+    are_played: bool,
+    /// Chords with an arpeggio sign, by their syncs and voices
+    arpeggios: HashSet<(Link, i8)>,
+}
+
+impl Ornaments {
+    pub fn of(score: &InterpretedScore) -> Self {
+        if !crate::prefs::with(|p| p.expression) {
+            return Self::default();
+        }
+        let arpeggio = |g: &crate::obj_types::Graphic| {
+            // The other kind says not to.
+            let is_other = (g.info2 as u16) >> 13 == 1;
+            g.graphic_type == GraphicType::GrArpeggio as i8 && !is_other
+        };
+        let all = score.walk().filter_map(|o| match &o.data {
+            ObjData::Graphic(g) if arpeggio(g) => Some((g.first_obj, g.voice)),
+            _ => None,
+        });
+        Self {
+            are_played: true,
+            arpeggios: all.collect(),
+        }
+    }
+
+    /// Codes of the modifiers of a note
+    fn codes(score: &InterpretedScore, note: &ANote) -> Vec<u8> {
+        let mods = score.modnrs.get(&note.first_mod);
+        let mods = mods.filter(|_| note.first_mod != 0).into_iter().flatten();
+        mods.map(|m| m.mod_code).collect()
+    }
+
+    /// What to play for the notes of a sync, which go with how many ticks they are long
+    pub fn play(
+        &self,
+        score: &InterpretedScore,
+        sync: Link,
+        notes: Vec<(&ANote, i64, PlayedNote)>,
+    ) -> Vec<PlayedNote> {
+        if !self.are_played {
+            return notes.into_iter().map(|n| n.2).collect();
+        }
+        let codes: Vec<_> = notes.iter().map(|n| Self::codes(score, n.0)).collect();
+        let mut result = Vec::new();
+        for (i, &(note, ticks, mut played)) in notes.iter().enumerate() {
+            let chord = notes.iter().zip(&codes);
+            let chord = chord.filter(|(n, _)| n.0.voice == note.voice);
+            if self.arpeggios.contains(&(sync, note.voice)) {
+                let below = chord.clone().filter(|(n, _)| n.2.key < played.key).count();
+                let count = chord.clone().count().max(1);
+                let apart = ARPEGGIO.min((played.end - played.start) / (2 * count) as f64);
+                played.start += below as f64 * apart;
+            }
+            let chord: Vec<u8> = chord.flat_map(|(_, c)| c).copied().collect();
+            let ornament = Ornament::of(note.header.sub_type, &codes[i], &chord);
+            // On drums, the next note is something else.
+            let ornament = ornament.filter(|o| {
+                matches!(o, Ornament::Tremolo(_)) || has_pitches(score, note.header.staffn)
+            });
+            match ornament {
+                Some(ornament) => {
+                    let ctx = get_context_at(score, sync, note.header.staffn);
+                    let next = neighbors(note.note_num, sharps_of(&ctx.ks_info));
+                    result.extend(ornament.play(played, ticks, next));
+                }
+                None => result.push(played),
+            }
+        }
+        result
+    }
+}
+
+/// How many semitones it is from a note to those above and below it, in a key with this many sharps,
+/// or flats if that is negative
+fn neighbors(key: u8, sharps: i8) -> (i8, i8) {
+    let is_in_key = |key: i32| {
+        let from_tonic = (key - 7 * sharps as i32).rem_euclid(12);
+        [0, 2, 4, 5, 7, 9, 11].contains(&from_tonic)
+    };
+    let to = |way: i32| (1..=2).find(|d| is_in_key(key as i32 + way * *d));
+    let (up, down) = (to(1).unwrap_or(2), to(-1).unwrap_or(2));
+    (up as i8, down as i8)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn played(ornament: Ornament, length: f64, ticks: i64) -> Vec<(u8, f64, f64)> {
+        let note = PlayedNote {
+            start: 1000.0,
+            end: 1000.0 + length,
+            key: 64,
+            velocity: 80,
+            glide: Default::default(),
+            part: 1,
+        };
+        // E in C major: F is above it and D below.
+        let all = ornament.play(note, ticks, neighbors(64, 0)).into_iter();
+        all.map(|n| (n.key, n.start - 1000.0, n.end - 1000.0))
+            .collect()
+    }
+
+    #[test]
+    fn neighbors_are_in_the_key() {
+        assert_eq!(neighbors(64, 0), (1, 2));
+        // F# in G major, and a note that isn't in the key
+        assert_eq!(neighbors(66, 1), (1, 2));
+        assert_eq!(neighbors(61, 0), (1, 1));
+        // E flat with three flats
+        assert_eq!(neighbors(63, -3), (2, 1));
+    }
+
+    #[test]
+    fn ornaments_are_notes() {
+        let trill = played(Ornament::Trill, 600.0, 480);
+        assert_eq!(trill.len(), 5);
+        assert_eq!(
+            trill.iter().map(|n| n.0).collect::<Vec<_>>(),
+            [64, 65, 64, 65, 64]
+        );
+        assert_eq!((trill[0].1, trill[4].2), (0.0, 600.0));
+        let mordent = Ornament::Figure(&[0, -1]);
+        assert_eq!(
+            played(mordent, 600.0, 480),
+            [(64, 0.0, 80.0), (62, 80.0, 160.0), (64, 160.0, 600.0)]
+        );
+        // On a short note
+        let short = played(mordent, 90.0, 60);
+        assert_eq!(short, [(64, 0.0, 30.0), (62, 30.0, 60.0), (64, 60.0, 90.0)]);
+        let tremolo = played(Ornament::Tremolo(QUARTER / 4), 600.0, 480);
+        assert_eq!(tremolo.len(), 4);
+        assert_eq!(tremolo[1], (64, 150.0, 300.0));
+    }
+
+    #[test]
+    fn slashes_count_with_flags() {
+        let of = |l_dur, code| Ornament::of(l_dur, &[], &[code]);
+        // One on a quarter is eighths, and on an eighth 16ths.
+        assert_eq!(of(QTR_L_DUR, 24), Some(Ornament::Tremolo(240)));
+        assert_eq!(
+            of(crate::defs::EIGHTH_L_DUR, 24),
+            Some(Ornament::Tremolo(120))
+        );
+        assert_eq!(of(crate::defs::HALF_L_DUR, 26), Some(Ornament::Tremolo(60)));
+        assert_eq!(of(QTR_L_DUR, 29), Some(Ornament::Tremolo(60)));
+    }
+}

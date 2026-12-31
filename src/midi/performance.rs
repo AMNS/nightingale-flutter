@@ -7,6 +7,7 @@
 use super::dynamics::Dynamics;
 use super::export::tied_dur;
 use super::glide::Glide;
+use super::ornaments::Ornaments;
 use super::techniques::{Techniques, MUTED};
 use super::tempi::Tempi;
 use crate::basic_types::Link;
@@ -307,21 +308,37 @@ pub(super) fn time_scale(tempo: &crate::obj_types::Tempo) -> Option<i64> {
     (!tempo.ignores_mm() && scale > 0).then_some(scale)
 }
 
-fn effects(score: &InterpretedScore, note: &ANote) -> (i32, i64) {
-    if !crate::prefs::with(|p| p.use_modifiers) {
+/// How much louder a note is, and how long in percent, by its modifiers. Those of a chord are on one
+/// of its notes, but meant for all of `chord`. In OG they are for that note alone.
+fn effects(score: &InterpretedScore, chord: &[ANote], note: &ANote) -> (i32, i64) {
+    let (use_modifiers, all) = crate::prefs::with(|p| (p.use_modifiers, p.expression));
+    if !use_modifiers {
         return (0, 100);
     }
-    let mods = score
-        .modnrs
-        .get(&note.first_mod)
-        .filter(|_| note.first_mod != 0);
-    let mut result = (0, 100);
-    for m in mods.into_iter().flatten() {
-        let (velocity, duration) = effect_of(m.mod_code);
-        // As in OG, the last one decides the duration.
-        result = (result.0 + velocity, duration);
+    let codes_of = |n: &ANote| {
+        let mods = score.modnrs.get(&n.first_mod);
+        let mods = mods.filter(|_| n.first_mod != 0).into_iter().flatten();
+        mods.map(|m| m.mod_code).collect::<Vec<_>>()
+    };
+    let mut codes = codes_of(note);
+    let others = chord.iter().filter(|n| all && n.voice == note.voice);
+    for code in others.flat_map(codes_of) {
+        if !codes.contains(&code) {
+            codes.push(code);
+        }
     }
-    result
+    // As in OG, the last one decides the duration. Those that say nothing about it don't.
+    codes.iter().fold((0, 100), |(velocity, duration), code| {
+        let (louder, longer) = effect_of(*code);
+        let keeps = all && longer == 100;
+        (velocity + louder, if keeps { duration } else { longer })
+    })
+}
+
+/// Whether a staff has notes, and not sounds without pitch
+pub(super) fn has_pitches(score: &InterpretedScore, staffn: i8) -> bool {
+    let part = part_of(score, staffn);
+    score.note_map.is_none() && part.is_none_or(|p| sound(score, p) != Sound::Drums)
 }
 
 /// How the pitch of a note moves
@@ -373,7 +390,7 @@ pub fn perform(
     let slides = slides(score);
     let techniques = Techniques::of(score);
     let dynamics = Dynamics::of(score);
-    let mut muted_notes = Vec::new();
+    let ornaments = Ornaments::of(score);
 
     for obj in score.walk() {
         started |= obj.index == from;
@@ -420,19 +437,19 @@ pub fn perform(
                         part,
                         control,
                     }));
+                let chord = score.notes.get(&obj.header.first_sub_obj);
+                let chord = chord.map_or(&[][..], |c| c);
+                let mut together = Vec::new();
                 for (index, note) in notes {
                     // UseMIDINoteNum
                     if note.tied_l || note.on_velocity == 0 {
                         continue;
                     }
-                    let (louder, percent) = effects(score, note);
+                    let (louder, percent) = effects(score, chord, note);
                     let how = techniques.at(score, NoteRef { sync, index }, note);
-                    if how.is_muted {
-                        muted_notes.push(result.notes.len());
-                    }
                     let ticks = tied_dur(score, sync, note, measure as u32, played) as i64;
                     let end = start + ticks * percent / 100;
-                    result.notes.push(PlayedNote {
+                    let mut new = PlayedNote {
                         start: start_ms - offset,
                         end: clock.milliseconds(end) - offset,
                         key: (key(score, note) as i16 + how.up).clamp(1, 127) as u8,
@@ -447,15 +464,16 @@ pub fn perform(
                             + louder
                             - how.softer)
                             .clamp(1, 127) as u8,
-                    });
+                    };
+                    if how.is_muted {
+                        new.end = new.end.min(new.start + MUTED);
+                    }
+                    together.push((note, ticks, new));
                 }
+                result.notes.extend(ornaments.play(score, sync, together));
             }
             _ => {}
         }
-    }
-    for i in muted_notes {
-        let note = &mut result.notes[i];
-        note.end = note.end.min(note.start + MUTED);
     }
     result
 }

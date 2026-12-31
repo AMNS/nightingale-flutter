@@ -32,6 +32,11 @@ fn first(score: &InterpretedScore) -> Link {
     score.walk().next().unwrap().index
 }
 
+/// Trills and tremolos, which are more notes than are written
+fn has_ornaments(name: &str) -> bool {
+    name.starts_with("og_03") || name.starts_with("og_04")
+}
+
 #[test]
 fn every_note_is_played_once_and_in_order() {
     for (name, editor) in all_scores() {
@@ -47,6 +52,10 @@ fn every_note_is_played_once_and_in_order() {
             }
         }
         let played = perform(score, first(score), None, None);
+        if has_ornaments(&name) {
+            assert!(played.notes.len() > expected, "{name}");
+            continue;
+        }
         assert_eq!(played.notes.len(), expected, "{name}");
         // These have only rests.
         let silent = ["og_02_rests", "og_06_clefs", "og_07_keys"].contains(&&*name);
@@ -369,7 +378,8 @@ fn no_part_of_a_tie_that_is_not_selected_is_played() {
 fn notes_are_mapped() {
     let file = std::env::temp_dir().join(format!("ngale-map-{}.txt", std::process::id()));
     let mut mapped = 0;
-    for (name, mut e) in all_scores().into_iter().step_by(3) {
+    let scores = all_scores().into_iter().step_by(3);
+    for (name, mut e) in scores.filter(|s| !has_ornaments(&s.0)) {
         let plain = e.perform(PlayWhat::Entire).notes;
         let midi = e.to_midi();
         let Some(first) = plain.first() else { continue };
@@ -605,4 +615,53 @@ fn an_etude_is_played_twice() {
         (all.syncs.last().unwrap().start - once.syncs.last().unwrap().start - 24.0 * bar).abs()
             < 1.0
     );
+}
+
+/// Notes of a chord come one after the other under an arpeggio sign, and an accent on one of them
+/// is for all. A trill goes to the next note of the key.
+#[test]
+fn signs_are_for_the_whole_chord() {
+    use crate::edit::{marks::add_modifier, texts::insert_arpeggio};
+    let note = |step: &str, more: &str| {
+        format!(
+            "<note>{more}<pitch><step>{step}</step><octave>4</octave></pitch>\
+             <duration>2</duration><type>half</type></note>"
+        )
+    };
+    let chord = [note("C", ""), note("E", "<chord/>"), note("G", "<chord/>")].concat();
+    let xml = format!(
+        "<score-partwise><part-list><score-part id=\"P1\"><part-name/></score-part></part-list>\
+         <part id=\"P1\"><measure><attributes><divisions>1</divisions><key><fifths>1</fifths></key>\
+         <time><beats>4</beats><beat-type>4</beat-type></time><clef><sign>G</sign><line>2</line>\
+         </clef></attributes>{chord}{}</measure></part></score-partwise>",
+        note("E", "")
+    );
+    let e = Editor::open_musicxml(xml.as_bytes()).unwrap().0;
+    let mut score = e.score().clone();
+    let syncs = score.walk().filter(|o| matches!(o.data, ObjData::Sync(_)));
+    let at: Vec<_> = syncs
+        .map(|o| NoteRef {
+            sync: o.index,
+            index: 0,
+        })
+        .collect();
+    let notes = |s: &InterpretedScore| perform(s, first(s), None, None).notes;
+    let plain = notes(&score);
+    let (accent, trill) = (12, 11);
+    add_modifier(&mut score, at[0], accent, None).unwrap();
+    add_modifier(&mut score, at[1], trill, None).unwrap();
+    insert_arpeggio(&mut score, at[0], false).unwrap();
+    let mut new = notes(&score);
+    new.sort_by(|a, b| a.start.total_cmp(&b.start));
+    assert_eq!(
+        new[..3].iter().map(|n| n.key).collect::<Vec<_>>(),
+        [60, 64, 67]
+    );
+    assert!(new[0].start < new[1].start && new[1].start < new[2].start);
+    assert!(new[..3]
+        .iter()
+        .all(|n| n.velocity > plain[0].velocity && n.end == plain[0].end));
+    // E and F sharp
+    let trill: Vec<_> = new[3..].iter().map(|n| n.key).collect();
+    assert_eq!((trill.len(), &trill[..3]), (13, &[64, 66, 64][..]));
 }
