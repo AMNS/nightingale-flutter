@@ -4,6 +4,7 @@
 //! everywhere. [`performance`] says which notes sound when, and [`player`] turns them into
 //! samples with [`synth`]. The front end only has to pass those on to the speakers.
 
+pub mod dynamics;
 pub mod export;
 pub mod glide;
 pub mod import;

@@ -501,7 +501,7 @@ fn staff_events(
                         channel,
                         note: key,
                         // OG has USEPARTVELO off for files.
-                        velocity: performance::velocity(score, note, false),
+                        velocity: performance::velocity(score, note, note.on_velocity, false),
                     };
                     events.push((start, on));
                     let stop = start + tied_dur(score, obj.index, note, measure, |_| true);
