@@ -2871,6 +2871,19 @@ fn read_notations(note: &mut Note, xml: &El) {
                             }
                         }
                         _ if is_release => {}
+                        // That of the trill before it
+                        _ if mark.is("accidental-mark") => {
+                            let accidental = match mark.text() {
+                                "flat" => 2,
+                                "natural" => 3,
+                                "sharp" => 4,
+                                _ => 0,
+                            };
+                            let trill = note.mods.iter_mut().rfind(|m| m.0 == MOD_TRILL);
+                            if let Some(trill) = trill {
+                                trill.1 = accidental;
+                            }
+                        }
                         _ => note.mods.extend(mod_code(mark)),
                     }
                 }
@@ -2923,6 +2936,14 @@ fn mod_code(mark: &El) -> Option<(u8, i8)> {
         "inverted-mordent" if mark.get("long") == Some("yes") => 31,
         "inverted-mordent" => 18,
         "turn" | "delayed-turn" => 19,
+        "inverted-turn" | "delayed-inverted-turn" => MOD_INV_TURN,
+        "snap-pizzicato" => MOD_SNAP,
+        "breath-mark" => MOD_BREATH,
+        "caesura" => MOD_CAESURA,
+        "pluck" => {
+            let finger = PLUCKS.iter().position(|p| p.0 == mark.text().trim())?;
+            MOD_PLUCK + finger as u8
+        }
         "stopped" => 20,
         "harmonic" | "open-string" => 21,
         "up-bow" => 22,

@@ -193,6 +193,10 @@ pub const TOOLS: &[Tool] = &[
     tool(b'(', "Hammer-on", Slur(Some(HAMMER))),
     tool(b')', "Pull-off", Slur(Some(PULL))),
     tool(b'*', "Muted", ToolKind::Muted),
+    tool(b'9', "Breath", Modifier(MOD_BREATH)),
+    tool(b'%', "Caesura", Modifier(MOD_CAESURA)),
+    tool(b'$', "Snap pizzicato", Modifier(MOD_SNAP)),
+    tool(b'N', "Inverted turn", Modifier(MOD_INV_TURN)),
 ];
 
 /// The tool with this input code.

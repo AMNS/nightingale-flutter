@@ -1330,7 +1330,8 @@ pub(super) fn mark_rects(
                 for (index, m) in mods.iter().enumerate().filter(|(_, m)| m.visible) {
                     // Tablature has places of its own for those of OG, or doesn't show them.
                     let on_tab_at = mark_place(score, obj, context, n, index);
-                    if on_tab && m.mod_code < MOD_FALL && on_tab_at.is_none() {
+                    let is_ornament = (MOD_FALL..MOD_SNAP).contains(&m.mod_code);
+                    if on_tab && !is_ornament && on_tab_at.is_none() {
                         continue;
                     }
                     let note = NoteRef {

@@ -13,7 +13,9 @@ use crate::defs::{DYNAMIC_TYPE, FIRSTHAIRPIN_DYNAM};
 use crate::ngl::interpret::{InterpretedScore, ObjData};
 use crate::obj_types::{ADynamic, AModNr, ANote, Dynamic, HeadShape, SubObjHeader, XSTD_OFFSET};
 use crate::objects::VoiceRole;
-use crate::ornaments::{excludes, usual_data, MOD_WAVY};
+use crate::ornaments::{
+    excludes, pluck, usual_data, MOD_BREATH, MOD_CAESURA, MOD_INV_TURN, MOD_SNAP, MOD_WAVY,
+};
 use crate::pitch_utils::clef_middle_c_half_ln;
 use crate::time_stamps::end_meas_search;
 use crate::utility::nflags;
@@ -367,10 +369,13 @@ pub(super) fn main_note(score: &InterpretedScore, key: Link, voice: i8) -> Optio
 fn modifier_info(code: u8) -> (bool, bool, i16, i16) {
     match code {
         0..=9 => (false, false, 2, -2),
-        10 | 11 | 18..=20 | 31 | MOD_WAVY => (false, true, 0, -2),
+        code if pluck(code).is_some() => (false, false, 2, -2),
+        10 | 11 | 18..=20 | 31 | MOD_WAVY | MOD_INV_TURN | MOD_BREATH | MOD_CAESURA => {
+            (false, true, 0, -2)
+        }
         12 => (false, false, 2, -1),
         13 | 30 => (false, false, 3, -2),
-        17 | 22 | 23 => (false, true, 0, -3),
+        17 | 22 | 23 | MOD_SNAP => (false, true, 0, -3),
         _ => (true, false, 0, 0),
     }
 }

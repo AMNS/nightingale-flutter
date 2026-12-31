@@ -1038,8 +1038,8 @@ fn double_clicking_a_bend_asks_how_far() {
         Some(form.answers())
     });
     let kinds: Vec<_> = kinds.collect();
-    // Falls and doits, and four bends
-    assert_eq!(kinds.iter().filter(|k| k.len() == 2).count(), 6);
+    // Falls and doits, four bends, and trills with their accidentals
+    assert_eq!(kinds.iter().filter(|k| k.len() == 2).count(), 7);
     assert_eq!(
         kinds
             .iter()

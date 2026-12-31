@@ -9,9 +9,9 @@ use crate::defs::QTR_L_DUR;
 use crate::edit::transpose_key::sharps_of;
 use crate::ngl::interpret::{InterpretedScore, ObjData};
 use crate::obj_types::{ANote, GraphicType};
+use crate::ornaments::{trill_accidental, MOD_INV_TURN, MOD_TRILL};
 use std::collections::HashSet;
 
-const MOD_TRILL: u8 = 11;
 const MOD_MORDENT: u8 = 17;
 const MOD_INV_MORDENT: u8 = 18;
 const MOD_TURN: u8 = 19;
@@ -53,6 +53,7 @@ impl Ornament {
             MOD_INV_MORDENT => Some(Self::Figure(&[0, 1])),
             MOD_LONG_INVMORDENT => Some(Self::Figure(&[0, 1, 0, 1])),
             MOD_TURN => Some(Self::Figure(&[1, 0, -1])),
+            MOD_INV_TURN => Some(Self::Figure(&[-1, 0, 1])),
             _ => None,
         })
     }
@@ -164,7 +165,16 @@ impl Ornaments {
             match ornament {
                 Some(ornament) => {
                     let ctx = get_context_at(score, sync, note.header.staffn);
-                    let next = neighbors(note.note_num, sharps_of(&ctx.ks_info));
+                    let mut next = neighbors(note.note_num, sharps_of(&ctx.ks_info));
+                    let mods = score.modnrs.get(&note.first_mod).into_iter().flatten();
+                    let mut accidental = mods.filter_map(|m| trill_accidental(m.mod_code, m.data));
+                    match accidental.next() {
+                        Some(2) => next.0 = 1,
+                        Some(4) => next.0 = 2,
+                        // Another than the key has
+                        Some(_) => next.0 = 3 - next.0,
+                        None => {}
+                    }
                     result.extend(ornament.play(played, ticks, next));
                 }
                 None => result.push(played),

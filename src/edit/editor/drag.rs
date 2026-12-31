@@ -21,7 +21,9 @@ use crate::edit::texts::equated_beat;
 use crate::edit::{note_at, remove_all, texts, EditError, MarkRef, SignRef};
 use crate::ngl::interpret::{InterpretedScore, ObjData, TextStyle};
 use crate::obj_types::GraphicType;
-use crate::ornaments::{is_bend, usual_data, MOD_BEND, MOD_DOIT, MOD_FALL, OTHER_BENDS};
+use crate::ornaments::{
+    is_bend, usual_data, MOD_BEND, MOD_DOIT, MOD_FALL, MOD_PLUCK, MOD_TRILL, OTHER_BENDS, PLUCKS,
+};
 use crate::ui::tools::{palette, ToolKind};
 
 /// What a dynamic mark can be, in OG's order from its code 1 on
@@ -98,6 +100,15 @@ fn modifiers() -> Vec<(u8, String)> {
         let others = OTHER_BENDS.map(|(code, name)| (code, name.to_string()));
         all.splice(bend + 1..bend + 1, others);
     }
+    let after = all
+        .iter()
+        .position(|m| m.0 == 5)
+        .map_or(all.len(), |i| i + 1);
+    let plucks = PLUCKS.iter().zip(MOD_PLUCK..);
+    all.splice(
+        after..after,
+        plucks.map(|(p, code)| (code, p.1.to_string())),
+    );
     all
 }
 
@@ -489,7 +500,7 @@ impl Editor {
                         m.data = usual_data(code);
                     }
                     m.mod_code = code;
-                    if matches!(code, MOD_FALL | MOD_DOIT) || is_bend(code) {
+                    if matches!(code, MOD_FALL | MOD_DOIT | MOD_TRILL) || is_bend(code) {
                         m.data = reach_of(code, asked.number());
                     }
                 }
