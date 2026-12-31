@@ -607,6 +607,33 @@ pub fn move_to_string(
     Ok(())
 }
 
+/// The staff size that a score needs for one more staff, if there is no room for that now
+pub fn size_for_tab(score: &InterpretedScore) -> Option<i16> {
+    let master = Master::of(score).ok()?;
+    match master.clone().add_parts(1, 1) {
+        Ok(()) => None,
+        Err(_) => master.size_with_room(1),
+    }
+}
+
+/// All staves in another size. Systems that were as long as their staves still are.
+pub fn resize_staves(score: &InterpretedScore, size: i16) -> Result<InterpretedScore, EditError> {
+    let mut master = Master::of(score)?;
+    master.set_staff_size(size, true);
+    let mut new = master.apply();
+    let systems = score.walk();
+    let systems = systems.filter(|o| matches!(o.data, ObjData::System(_)));
+    for system in systems.map(|o| o.index) {
+        let is_full = crate::respace::just_factor(score, system)
+            .is_some_and(|(factor, ..)| (factor - 1.0).abs() < 0.02);
+        if is_full {
+            // It stays as it is if that is too much.
+            let _ = crate::respace::justify_system(&mut new, system);
+        }
+    }
+    Ok(new)
+}
+
 /// Put a staff of tablature below the part of a staff, which shows the notes of that. Returns why
 /// that can't be.
 pub fn add_tab(
@@ -644,6 +671,13 @@ pub fn add_tab(
         master.make_room(new_staff + 1);
     }
     let mut new = master.apply();
+    // It is known by the name of the part above it.
+    for infos in [&mut new.part_infos, &mut new.master_part_infos] {
+        for info in infos.iter_mut().filter(|i| i.first_staff == new_staff) {
+            super::master::set_name(&mut info.name, "");
+            super::master::set_name(&mut info.short_name, "");
+        }
+    }
     copy_signs(&mut new, staffn, new_staff);
     follow(&mut new, staffn).map_err(alert)?;
     let mut tuning = tuning.clone();

@@ -121,7 +121,7 @@ impl Editor {
     /// The form after the answer at `changed` is another one: an instrument has strings, and
     /// strings are those of an instrument.
     pub(super) fn changed_tab_form(&self, code: i32, answers: Answers, changed: usize) -> Form {
-        self.form_of(code, &AskedTuning::read(answers, Some(changed)))
+        self.form_of(code, &AskedTuning::read(code, answers, Some(changed)))
     }
 
     fn form_of(&self, code: i32, asked: &AskedTuning) -> Form {
@@ -165,15 +165,30 @@ impl Editor {
                 keep,
             );
         }
+        if let Some(size) = self.smaller_for(code) {
+            form = form
+                .note("The page has no room for another staff.")
+                .check(&smaller_text(size), asked.smaller);
+        }
         form.ok(ok)
+    }
+
+    /// The staff size that is needed to add tablature, if that isn't what there is
+    fn smaller_for(&self, code: i32) -> Option<i16> {
+        (code == code::ADD).then(|| tab::size_for_tab(self.score()))?
     }
 
     /// Make Staff Tablature, Add Tablature Below and Tuning
     pub(super) fn set_tab(&mut self, code: i32, asked: Answers) -> Result<Done, PasteProblem> {
         let (staffn, old) = self.staff_for(code);
-        let asked = AskedTuning::read(asked, None);
+        let asked = AskedTuning::read(code, asked, None);
         let tuning = asked.tuning(old.as_ref()).map_err(PasteProblem::Alert)?;
-        let score = self.score();
+        let mut score = self.score();
+        let smaller;
+        if let Some(size) = self.smaller_for(code).filter(|_| asked.smaller) {
+            smaller = tab::resize_staves(score, size).map_err(|e| self.alert_of(e))?;
+            score = &smaller;
+        }
         let new = match code {
             code::ADD => tab::add_tab(score, staffn, &tuning).map_err(PasteProblem::Alert),
             _ if asked.keep_frets => {
@@ -421,6 +436,8 @@ struct AskedTuning {
     rhythm: Rhythm,
     /// Whether notes stay at their frets, and not at their pitches, in another tuning
     keep_frets: bool,
+    /// Whether all staves become smaller, if there is no room for another
+    smaller: bool,
 }
 
 impl AskedTuning {
@@ -433,18 +450,21 @@ impl AskedTuning {
             capo: tuning.capo(),
             rhythm: tuning.rhythm,
             keep_frets: false,
+            smaller: true,
         }
     }
 
     /// The answers, if the one at `changed` is new
-    fn read(mut asked: Answers, changed: Option<usize>) -> Self {
+    fn read(code: i32, mut asked: Answers, changed: Option<usize>) -> Self {
         let mut new = Self {
             instrument: asked.choice(),
             strings: asked.text().to_string(),
             letters: asked.choice() == 1,
             capo: asked.number() as u8,
             rhythm: RHYTHMS[asked.choice().min(2)],
-            keep_frets: asked.choice() == 1,
+            // Only one of these is asked.
+            keep_frets: code == code::TUNING && asked.choice() == 1,
+            smaller: code == code::ADD && asked.is_on(),
         };
         match changed {
             Some(INSTRUMENT) => {
@@ -476,6 +496,10 @@ impl AskedTuning {
         tuning.rhythm = self.rhythm;
         Ok(tuning)
     }
+}
+
+fn smaller_text(size: i16) -> String {
+    format!("Make all staves smaller, size {size}, so that it fits")
 }
 
 /// The pedals and levers that aren't held down, by number and name. Notes can have them.

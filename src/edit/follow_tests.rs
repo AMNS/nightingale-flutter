@@ -735,3 +735,49 @@ fn a_double_click_opens_a_fret() {
         }
     }
 }
+
+/// Where a page has no room for another staff, the dialog offers smaller ones.
+#[test]
+fn staves_get_smaller_for_it() {
+    use crate::edit::master::Master;
+    let path = "/tests/fixtures/07_new_york_debutante.ngl";
+    let bytes = std::fs::read(format!("{}{path}", env!("CARGO_MANIFEST_DIR"))).unwrap();
+    let mut e = Editor::open(&bytes).unwrap();
+    let before = e.to_bytes().unwrap().len();
+    let size = |e: &Editor| Master::of(e.score()).unwrap().staff_size();
+    let staves = |e: &Editor| Master::of(e.score()).unwrap().staves();
+    let (old_size, old_staves) = (size(&e), staves(&e));
+    let needed = super::tab::size_for_tab(e.score()).unwrap();
+    assert!(needed > old_size);
+
+    let mut answers = e.form(2703).unwrap().answers();
+    assert_eq!(answers.last().map(String::as_str), Some("1"));
+    // Not if one doesn't want it: then it says why it can't be.
+    *answers.last_mut().unwrap() = "0".into();
+    let Err(why) = e.submit(2703, &answers) else {
+        panic!("there is no room");
+    };
+    let why = format!("{why:?}");
+    assert!(why.contains("to add a staff."), "{why}");
+    assert!(why.contains(&format!("staff size {needed}.")), "{why}");
+    assert_eq!((size(&e), staves(&e)), (old_size, old_staves));
+
+    *answers.last_mut().unwrap() = "1".into();
+    e.submit(2703, &answers).unwrap();
+    assert_eq!((size(&e), staves(&e)), (needed, old_staves + 1));
+    let page = Master::of(e.score()).unwrap().margins.bottom as i32 * 16 + 16;
+    for o in e.score().walk() {
+        if let ObjData::System(s) = &o.data {
+            assert!(s.system_rect.bottom as i32 <= page);
+        }
+    }
+    assert_eq!(faults(e.score()), Vec::<String>::new());
+    e.undo();
+    assert_eq!((size(&e), staves(&e)), (old_size, old_staves));
+    assert_eq!(e.to_bytes().unwrap().len(), before);
+    // With room there is no such question.
+    assert_eq!(
+        followed().form(2703).unwrap().answers().len(),
+        answers.len() - 1
+    );
+}
