@@ -434,15 +434,24 @@ pub fn modifier_level(score: &InterpretedScore, at: NoteRef, code: u8) -> i16 {
     };
     level += if above { above_by } else { below_by };
 
-    // OG moves it only out of the way of the note's first modifier.
-    let first = score.modnrs.get(&main.first_mod);
-    if let Some(first) = first
-        .and_then(|v| v.first())
-        .filter(|_| main.first_mod != NILINK)
-    {
-        let apart = (first.ystdpit as i16 / 2 - level).abs();
-        if apart < 4 {
-            level += flip * (4 - apart);
+    // OG moves it only out of the way of the main note's first modifier. But there can be more, and a
+    // chord of harmonics has a circle for each note.
+    let key = super::sync_key(score, at.sync).unwrap_or(NILINK);
+    let chord = score.notes.get(&key).into_iter().flatten();
+    let chord = chord.filter(|n| n.voice == main.voice && n.first_mod != NILINK);
+    let mods = chord.flat_map(|n| score.modnrs.get(&n.first_mod).into_iter().flatten());
+    let is_there = |m: &&AModNr| {
+        let is_slash = (MOD_TREMOLO1..=MOD_TREMOLO6).contains(&m.mod_code);
+        !is_slash && !crate::ornaments::is_beside_note(m.mod_code)
+    };
+    let mut taken: Vec<i16> = mods
+        .filter(is_there)
+        .map(|m| m.ystdpit as i16 / 2)
+        .collect();
+    taken.sort_unstable_by_key(|t| t * flip);
+    for there in taken {
+        if (there - level).abs() < 4 {
+            level = there + flip * 4;
         }
     }
     level

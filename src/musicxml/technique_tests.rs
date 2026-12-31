@@ -108,3 +108,51 @@ fn one_sign_for_all_in_a_row() {
     );
     assert_eq!(texts.count(), 2);
 }
+
+/// The circles of a chord of harmonics are over one another, beyond the note that is furthest from
+/// the stem's end, which in OG is the main one.
+#[test]
+fn harmonics_of_a_chord_are_beyond_it() {
+    let harmonic = "<harmonic><natural/></harmonic>";
+    let note = |chord: &str, step: &str, octave: u8| {
+        format!(
+            "<note>{chord}<pitch><step>{step}</step><octave>{octave}</octave></pitch>
+<duration>4</duration><voice>1</voice><type>half</type>
+<notations><technical>{harmonic}</technical></notations></note>"
+        )
+    };
+    let chord = |notes: [(&str, u8); 3]| {
+        let all = notes.iter().enumerate();
+        let all = all.map(|(i, n)| note(if i > 0 { "<chord/>" } else { "" }, n.0, n.1));
+        all.collect::<String>()
+    };
+    let xml = format!(
+        r#"<score-partwise version="4.0"><part-list><score-part id="P1"><part-name>A</part-name>
+</score-part></part-list><part id="P1"><measure number="1"><attributes><divisions>2</divisions><time>
+<beats>4</beats><beat-type>4</beat-type></time><clef><sign>G</sign><line>2</line></clef></attributes>
+{}{}</measure></part></score-partwise>"#,
+        chord([("G", 5), ("B", 5), ("E", 6)]),
+        chord([("C", 4), ("E", 4), ("G", 4)])
+    );
+    let editor = open(&xml);
+    let score = editor.score();
+    let syncs = score.walk().filter_map(|o| match o.data {
+        crate::ngl::interpret::ObjData::Sync(_) => Some(crate::edit::place::notes_of(score, o.index)),
+        _ => None,
+    });
+    for (notes, above) in syncs.zip([true, false]) {
+        let main: Vec<_> = notes.iter().filter(|n| n.ystem != n.yd).collect();
+        assert_eq!(main.len(), 1);
+        let ends = notes.iter().map(|n| n.yd);
+        let end = if above { ends.min() } else { ends.max() };
+        assert_eq!(Some(main[0].yd), end);
+        // In 8ths of a space from the top of the staff, further away each time. A step is 4.
+        let head = 4 * main[0].yqpit as i16 / 2 + 40;
+        let away = |level: i16| if above { head - level } else { level - head };
+        let circles = notes.iter().flat_map(|n| &score.modnrs[&n.first_mod]);
+        let mut circles: Vec<i16> = circles.map(|m| away(m.ystdpit as i16)).collect();
+        circles.sort_unstable();
+        assert!(circles[0] > 4, "{circles:?}");
+        assert!(circles.windows(2).all(|c| c[1] - c[0] >= 8), "{circles:?}");
+    }
+}

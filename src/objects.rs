@@ -229,10 +229,12 @@ pub fn process_sync_chords(
                 false,
             );
 
-            // Far note gets real ystem; others get ystem=yd (hiding stem)
+            // `FixChordForYStem`: the stem belongs to the note at the other end, the main note,
+            // from which marks are placed. The others have ystem=yd (hiding stem).
+            let main_idx = if stem_down { hi_idx } else { lo_idx };
             for &idx in indices {
                 notes[idx].in_chord = true;
-                if idx == far_idx {
+                if idx == main_idx {
                     notes[idx].ystem = chord_ystem;
                 } else {
                     notes[idx].ystem = notes[idx].yd;
