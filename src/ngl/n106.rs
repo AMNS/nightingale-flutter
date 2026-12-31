@@ -53,14 +53,17 @@ impl Layout {
         }
         let mut bits = Bits::default();
         for &(at, bytes, n) in self.fields {
-            let field = if at == NONE {
-                None
-            } else {
-                let end = at
-                    .checked_add(bytes)
-                    .ok_or_else(|| NglError::HeapError("N106 field offset overflow".to_string()))?;
-                Some(new.get(at..end).ok_or(NglError::UnexpectedEof)?)
-            };
+            let field =
+                if at == NONE {
+                    None
+                } else {
+                    let end = at.checked_add(bytes).ok_or_else(|| {
+                        NglError::HeapError("N106 field offset overflow".to_string())
+                    })?;
+                    Some(new.get(at..end).ok_or_else(|| {
+                        NglError::HeapError("N106 field out of bounds".to_string())
+                    })?)
+                };
             if n == 0 {
                 match field {
                     Some(field) => out.extend_from_slice(field),
@@ -92,24 +95,18 @@ impl Layout {
                 self.old_size
             )));
         }
-        let start = out.len();
-        out.resize(start + self.size, 0);
-        let new = &mut out[start..];
+        let mut new = vec![0; self.size];
         let (mut from, mut taken) = (0usize, 0u32);
         for &(at, bytes, n) in self.fields {
             let from_end = from
                 .checked_add(bytes)
                 .ok_or_else(|| NglError::HeapError("N105 field offset overflow".to_string()))?;
-            let src = old.get(from..from_end).ok_or(NglError::UnexpectedEof)?;
+            let src = old
+                .get(from..from_end)
+                .ok_or_else(|| NglError::HeapError("N105 field out of bounds".to_string()))?;
             if n == 0 {
                 if at != NONE {
-                    let at_end = at.checked_add(bytes).ok_or_else(|| {
-                        NglError::HeapError("N106 field offset overflow".to_string())
-                    })?;
-                    let dst = new.get_mut(at..at_end).ok_or_else(|| {
-                        NglError::HeapError("N106 field out of bounds".to_string())
-                    })?;
-                    dst.copy_from_slice(src);
+                    field_mut(&mut new, at, bytes)?.copy_from_slice(src);
                 }
                 from = from_end;
                 continue;
@@ -121,20 +118,23 @@ impl Layout {
             let is_negative = bytes == 2 && n > 8 && value >> (n - 1) != 0;
             let value = if is_negative { value | !0 << n } else { value };
             if at != NONE {
-                let at_end = at
-                    .checked_add(bytes)
-                    .ok_or_else(|| NglError::HeapError("N106 field offset overflow".to_string()))?;
-                let dst = new
-                    .get_mut(at..at_end)
-                    .ok_or_else(|| NglError::HeapError("N106 field out of bounds".to_string()))?;
-                dst.copy_from_slice(&value.to_be_bytes()[4 - bytes..]);
+                field_mut(&mut new, at, bytes)?.copy_from_slice(&value.to_be_bytes()[4 - bytes..]);
             }
             if taken == 8 * bytes as u32 {
                 (from, taken) = (from_end, 0);
             }
         }
+        out.extend_from_slice(&new);
         Ok(())
     }
+}
+
+fn field_mut(buf: &mut [u8], at: usize, bytes: usize) -> Result<&mut [u8]> {
+    let end = at
+        .checked_add(bytes)
+        .ok_or_else(|| NglError::HeapError("N106 field offset overflow".to_string()))?;
+    buf.get_mut(at..end)
+        .ok_or_else(|| NglError::HeapError("N106 field out of bounds".to_string()))
 }
 
 #[derive(Default)]
@@ -242,7 +242,7 @@ pub fn to_n105(data: &[u8]) -> Result<(Vec<u8>, Segments)> {
 /// An N105 or N103 file as an N106 file, with segments
 pub fn from_n105(data: &[u8], segments: &Segments) -> Result<Vec<u8>> {
     let mut input = Input(data);
-    let mut out = Vec::with_capacity(2 * data.len());
+    let mut out = Vec::with_capacity(data.len().saturating_mul(2));
     input.take(4)?;
     out.extend_from_slice(b"N106");
     out.extend_from_slice(input.take(SCORE_HEADER_AT - 4)?);
@@ -284,7 +284,10 @@ pub fn from_n105(data: &[u8], segments: &Segments) -> Result<Vec<u8>> {
             layout.to_new(input.take(layout.old_size)?, &mut out)?;
             if let Some(own) = segments.get(&(heap, link)) {
                 let at = out.len() - layout.size + SEGMENTS;
-                out[at..at + 6].copy_from_slice(own);
+                let dst = out.get_mut(at..at + 6).ok_or_else(|| {
+                    NglError::HeapError("N106 segments field out of bounds".to_string())
+                })?;
+                dst.copy_from_slice(own);
             }
         }
     }
