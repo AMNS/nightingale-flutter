@@ -274,6 +274,24 @@ impl Marks {
 pub(crate) struct Tempi(Clock);
 
 impl Tempi {
+    /// With these tempi, in ticks per minute from some ticks on
+    pub(crate) fn from_changes(changes: &[(i64, i64)]) -> Self {
+        let mut clock = Clock::default();
+        for (time, scale) in changes {
+            clock.change(*time, *scale);
+        }
+        Self(clock)
+    }
+
+    /// The tempi between two times in ticks, with the one at the first
+    pub(crate) fn changes(&self, from: i64, to: i64) -> Vec<(i64, i64)> {
+        let later = self.0.tempi.iter().map(|t| (t.0, t.2));
+        let later = later.filter(|t| t.0 > from && t.0 < to);
+        std::iter::once((from, self.scale_at(from)))
+            .chain(later)
+            .collect()
+    }
+
     /// As it is played
     pub(crate) fn of(score: &InterpretedScore) -> Self {
         let all = crate::prefs::with(|p| p.expression);

@@ -1,4 +1,4 @@
-use super::export::MidiExporter;
+use super::export::{MidiEvent, MidiExporter};
 use super::glide::Glide;
 use super::performance::{
     perform, Control, FeedbackNote, Performance, PlayedControl, PlayedNote, Sound,
@@ -779,4 +779,62 @@ fn grace_notes_are_before_the_beat() {
     assert_eq!(all[5..], again);
     // C ends when E begins.
     assert!(notes[1].end <= 420.0);
+}
+
+/// A MIDI file of what is played has all of its notes at their times, by the tempi in the file,
+/// and each on a channel where nothing else bends it.
+#[test]
+fn files_can_have_what_is_played() {
+    let march = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/tests/fixtures/17_capital_regiment_march.ngl"
+    );
+    let tab = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/tests/tab_samples/spandex_sunrise.ngl"
+    );
+    for path in [march, tab] {
+        let e = Editor::open(&std::fs::read(path).unwrap()).unwrap();
+        let mut played = e.perform(PlayWhat::Entire).notes;
+        let file = MidiExporter::as_played(e.score(), None);
+        // Milliseconds of a time in the file
+        let tempi: Vec<(u32, f64)> = file
+            .track(0)
+            .iter()
+            .filter_map(|(at, event)| match event {
+                MidiEvent::SetTempo(us) => Some((*at, *us as f64 / 480_000.0)),
+                _ => None,
+            })
+            .collect();
+        let ms = |ticks: u32| -> f64 {
+            let ends = tempi.iter().skip(1).map(|t| t.0).chain([u32::MAX]);
+            let parts = tempi.iter().zip(ends);
+            let parts = parts.filter(|(t, _)| t.0 < ticks);
+            parts
+                .map(|(t, end)| (ticks.min(end) - t.0) as f64 * t.1)
+                .sum()
+        };
+        let mut all: Vec<(f64, u8)> = Vec::new();
+        for track in 1.. {
+            let events = file.track(track);
+            if events.is_empty() {
+                break;
+            }
+            all.extend(events.iter().filter_map(|(at, event)| match event {
+                MidiEvent::NoteOn { note, .. } => Some((ms(*at), *note)),
+                _ => None,
+            }));
+        }
+        assert_eq!(all.len(), played.len(), "{path}");
+        let order = |a: &(f64, u8), b: &(f64, u8)| a.1.cmp(&b.1).then(a.0.total_cmp(&b.0));
+        all.sort_by(order);
+        played.sort_by(|a, b| order(&(a.start, a.key), &(b.start, b.key)));
+        // The file starts with the first measure, and playing with the first note.
+        let lead = all[0].0 - played[0].start;
+        for (in_file, note) in all.iter().zip(&played) {
+            assert_eq!(in_file.1, note.key);
+            let off = in_file.0 - lead - note.start;
+            assert!(off.abs() < 4.0, "{path}: {in_file:?} {}", note.start);
+        }
+    }
 }

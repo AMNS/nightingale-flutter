@@ -1,10 +1,11 @@
 //! Plays a [`Performance`], or single notes, as samples for the speakers.
 
+use super::export::MidiEvent;
 use super::performance::{
     Control, FeedbackNote, Performance, PlayedNote, Sound, FEEDBACK_VELOCITY,
 };
 use super::swell::{can_swell, Swell};
-use super::synth::{Sounds, Synth};
+use super::synth::{Sounds, Synth, BEND_RANGE};
 use std::collections::HashMap;
 
 /// The synthesizer's channel for what is entered with the mouse or a keyboard, which no part
@@ -184,7 +185,13 @@ impl Sequence {
 
     /// A performance with its instruments, pedals and pans.
     pub fn of(performance: &Performance) -> Self {
-        let (mut notes, own) = own_channels(performance);
+        Self::with_channels(performance, usize::MAX)
+    }
+
+    /// The same, but with at most this many channels for notes that need one of their own. Those
+    /// that get none don't change while they sound.
+    pub(super) fn with_channels(performance: &Performance, most: usize) -> Self {
+        let (mut notes, own) = own_channels(performance, most);
         let mut all = Self::new(&notes);
         notes.retain(|n| own.contains(&n.part));
         all.events.extend(notes.iter().flat_map(glide_events));
@@ -199,6 +206,51 @@ impl Sequence {
             },
         }));
         all.sorted()
+    }
+
+    /// What is to be in a MIDI file: when, on which of our channels, and what for one of MIDI's
+    pub(super) fn for_file(&self) -> Vec<(f64, u8, MidiEvent)> {
+        let events = self.events.iter().map(|e| {
+            let (channel, event) = match e.what {
+                What::End { channel, key } => {
+                    let event = MidiEvent::NoteOff {
+                        channel: 0,
+                        note: key,
+                    };
+                    (channel, event)
+                }
+                What::Start {
+                    channel,
+                    key,
+                    velocity,
+                } => {
+                    let event = MidiEvent::NoteOn {
+                        channel: 0,
+                        note: key,
+                        velocity,
+                    };
+                    (channel, event)
+                }
+                What::Control { channel, control } => {
+                    let event = MidiEvent::Control {
+                        channel: 0,
+                        control,
+                    };
+                    (channel, event)
+                }
+                What::Bend { channel, to } => {
+                    let to = to as i32 * 8192 / (100 * BEND_RANGE as i32);
+                    let event = MidiEvent::Bend {
+                        channel: 0,
+                        to: to as i16,
+                    };
+                    (channel, event)
+                }
+                What::Loudness { channel, to } => (channel, MidiEvent::Loudness { channel: 0, to }),
+            };
+            (e.ms, channel, event)
+        });
+        events.collect()
     }
 
     /// Whether there is no note
@@ -219,7 +271,7 @@ impl Sequence {
 /// The notes of a performance, but those whose pitch or loudness changes have channels of their
 /// own, so that others don't change with them. These channels are the other result. Notes of a
 /// chord that swell together share one.
-fn own_channels(performance: &Performance) -> (Vec<PlayedNote>, Vec<u8>) {
+fn own_channels(performance: &Performance, most: usize) -> (Vec<PlayedNote>, Vec<u8>) {
     /// How long a note can be heard after it ends, in milliseconds
     const TAIL: f64 = 500.0;
     let mut notes = performance.notes.clone();
@@ -262,6 +314,13 @@ fn own_channels(performance: &Performance) -> (Vec<PlayedNote>, Vec<u8>) {
         }
         let at = free.iter().position(|until| *until <= n.start);
         let at = at.unwrap_or(free.len());
+        if at >= most {
+            if !n.swell.is_none() {
+                n.velocity = n.swell.at(0.0).round() as u8;
+            }
+            (n.glide, n.swell) = Default::default();
+            continue;
+        }
         let Ok(channel) = u8::try_from(first as usize + at) else {
             continue;
         };
