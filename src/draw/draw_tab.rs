@@ -8,7 +8,7 @@
 //! A lute has signs instead, as in a manuscript of Weiss: only where the rhythm changes and at the
 //! start of measures, without beams, and with a notehead for a whole note.
 
-use super::draw_nrgr::{draw_multibar_rest, draw_rest};
+use super::draw_nrgr::{draw_multibar_rest, draw_rest, get_modnr_info, MOD_TRILL};
 use super::draw_ornament::{draw_ornament, At};
 use super::draw_utils::{flag_glyph, notehead_glyph};
 use super::helpers::{d2r_sum, d2r_sum3, lnspace_for_staff};
@@ -18,7 +18,7 @@ use crate::defs::{HALF_L_DUR, WHOLEMR_L_DUR, WHOLE_L_DUR};
 use crate::ngl::interpret::{InterpretedObject, InterpretedScore, ObjData};
 use crate::obj_types::{AModNr, ANote, Context, HeadShape, XSTD_OFFSET};
 use crate::objects::VoiceRole;
-use crate::ornaments::MOD_CIRCLE;
+use crate::ornaments::{MOD_CIRCLE, MOD_WAVY};
 use crate::render::text_width::text_width;
 use crate::render::types::{ddist_to_render, Color, MusicGlyph, TextFont};
 use crate::render::MusicRenderer;
@@ -316,13 +316,19 @@ pub(super) fn draw_frets(
             let space = music_size(ctx) / 4.0;
             // As far to the side as on notation
             let x = middle + (m.xstd as f32 - XSTD_OFFSET as f32) * space / 8.0;
-            let at = At {
+            let mut at = At {
                 left: x - width / 2.0,
                 right: x + width / 2.0,
                 y,
                 top: top - space,
                 space,
             };
+            // As on notation, a wavy line goes on from a trill.
+            let trill = trill_of(score, note).filter(|_| m.mod_code == MOD_WAVY);
+            if let Some((y, _)) = trill.and_then(|i| mark_place(score, obj, ctx, note, i)) {
+                at.left += 2.0 * space;
+                at.top = y + space / 2.0;
+            }
             draw_ornament(m, &at, renderer);
         }
     }
@@ -342,6 +348,101 @@ pub(crate) fn top_of(
         Some(stems) => stems.far,
         None => ddist_to_render(staff.staff_top),
     }
+}
+
+/// OG's marks, such as accents and fermatas, which are at some distance from the staff here and not
+/// from the note
+pub(super) fn draw_marks(
+    score: &InterpretedScore,
+    obj: &InterpretedObject,
+    ctx: &ContextState,
+    notes: &[&ANote],
+    renderer: &mut dyn MusicRenderer,
+) {
+    let space = music_size(ctx) / 4.0;
+    for note in notes.iter().filter(|n| n.header.visible) {
+        let mods = score.modnrs.get(&note.first_mod);
+        for (i, m) in mods.into_iter().flatten().enumerate() {
+            let Some((y, above)) = mark_place(score, obj, ctx, note, i) else {
+                continue;
+            };
+            let Some((glyph, right, down, size)) = get_modnr_info(m.mod_code, above, note.small)
+            else {
+                continue;
+            };
+            let Some(staff) = ctx.get(note.header.staffn) else {
+                continue;
+            };
+            let x = d2r_sum3(staff.measure_left, obj.header.xd, note.xd);
+            let across = (m.xstd as f32 - XSTD_OFFSET as f32 + right as f32) * space / 8.0;
+            let fit = crate::music_font::fit(glyph);
+            let size = size * fit.size;
+            let y = y + down as f32 * space / 8.0 + fit.down * space * size / 100.0;
+            renderer.set_color(voice_color(score, &ctx.view, note.voice));
+            renderer.music_char(x + across, y, MusicGlyph::smufl(glyph), size);
+        }
+    }
+    renderer.set_color(Color::BLACK);
+}
+
+/// Which of a note's marks is a trill
+fn trill_of(score: &InterpretedScore, note: &ANote) -> Option<usize> {
+    let mods = score.modnrs.get(&note.first_mod)?;
+    mods.iter()
+        .position(|m| m.visible && m.mod_code == MOD_TRILL)
+}
+
+/// Where a note's mark is, by its number, and whether that is above the staff. `None` if it isn't
+/// drawn: staves without rhythm go with one of notation, which has the marks, frets show harmonics,
+/// and there is no place for the slashes of a tremolo.
+pub(crate) fn mark_place(
+    score: &InterpretedScore,
+    obj: &InterpretedObject,
+    ctx: &ContextState,
+    note: &ANote,
+    index: usize,
+) -> Option<(f32, bool)> {
+    let staffn = note.header.staffn;
+    let tuning = ctx.tuning(staffn)?;
+    let staff = ctx.get(staffn)?;
+    if tuning.follows || tuning.rhythm == Rhythm::Hidden {
+        return None;
+    }
+    let is_mark = |m: &AModNr| {
+        let is_known = get_modnr_info(m.mod_code, true, false).is_some();
+        m.visible && m.mod_code != MOD_CIRCLE && is_known
+    };
+    let stems = Stems::of(score, ctx, staffn, note.voice);
+    let above = !stems.is_some_and(|s| s.shared && !s.above);
+    // Those of a chord are one over another, after a wavy line.
+    let mut before = 0;
+    let notes = score.notes.get(&obj.header.first_sub_obj)?.iter();
+    let of_voice = notes.filter(|n| n.voice == note.voice && n.header.staffn == staffn);
+    let mods = |n: &ANote| score.modnrs.get(&n.first_mod).into_iter().flatten();
+    let all: Vec<_> = of_voice.collect();
+    let is_wavy = |n: &&ANote| {
+        let mut wavy = mods(n).filter(|m| m.visible && m.mod_code == MOD_WAVY);
+        wavy.next().is_some() && trill_of(score, n).is_none()
+    };
+    if above && all.iter().any(is_wavy) {
+        before += 1;
+    }
+    for n in all {
+        if n.first_mod == note.first_mod {
+            let mut mine = mods(n);
+            before += mine.by_ref().take(index).filter(|m| is_mark(m)).count();
+            let is_shown = mods(n).nth(index).is_some_and(is_mark);
+            let space = music_size(ctx) / 4.0;
+            let away = (1.3 + 1.2 * before as f32) * space;
+            let y = match (above, stems) {
+                (false, Some(stems)) => stems.far + away,
+                _ => top_of(score, obj, ctx, staff, note) - away,
+            };
+            return is_shown.then_some((y, above));
+        }
+        before += mods(n).filter(|m| is_mark(m)).count();
+    }
+    None
 }
 
 /// The string that a note is on, and what is written there. What can't be played goes on the

@@ -12,7 +12,7 @@ use crate::basic_types::{Ddist, Link, NILINK};
 use crate::context::ContextState;
 use crate::defs::{AC_DBLFLAT, AC_DBLSHARP, AC_FLAT, AC_NATURAL, AC_SHARP, NOONE};
 use crate::draw::draw_nrgr::{find_stem_down, graph_width_pt};
-use crate::draw::draw_tab::{fret_box, top_of};
+use crate::draw::draw_tab::{fret_box, mark_place, top_of};
 use crate::draw::view::GraphMode;
 use crate::midi::performance::transposition;
 use crate::ngl::interpret::{InterpretedObject, InterpretedScore, ObjData};
@@ -1328,8 +1328,9 @@ pub(super) fn mark_rects(
                 let above =
                     |m: &crate::obj_types::AModNr| m.ystdpit as f32 * space / 8.0 <= pt(n.yd);
                 for (index, m) in mods.iter().enumerate().filter(|(_, m)| m.visible) {
-                    // Tablature doesn't show those that OG has.
-                    if on_tab && m.mod_code < MOD_FALL {
+                    // Tablature has places of its own for those of OG, or doesn't show them.
+                    let on_tab_at = mark_place(score, obj, context, n, index);
+                    if on_tab && m.mod_code < MOD_FALL && on_tab_at.is_none() {
                         continue;
                     }
                     let note = NoteRef {
@@ -1360,7 +1361,9 @@ pub(super) fn mark_rects(
                         continue;
                     }
                     let tremolo = (24..=29).contains(&m.mod_code);
-                    let y = if on_tab {
+                    let y = if let Some((y, _)) = on_tab_at {
+                        y
+                    } else if on_tab {
                         top_of(score, obj, context, ctx, n) - space / 2.0
                     } else if tremolo {
                         let along = if n.ystem > n.yd { -1.0 } else { 1.0 };

@@ -941,6 +941,57 @@ fn marks_are_above_stems() {
     );
 }
 
+/// OG's marks are over one another above a staff that has rhythm, clicked on there, and only on
+/// the notation if there is one.
+#[test]
+fn usual_marks_are_above_the_staff() {
+    let mut e = four_notes().score().clone();
+    let note = NoteRef {
+        sync: syncs(&e)[0],
+        index: 0,
+    };
+    let (staccato, accent) = (14, 12);
+    for code in [staccato, accent] {
+        super::marks::add_modifier(&mut e, note, code, None).unwrap();
+    }
+    let places = |score: &InterpretedScore| -> Vec<f32> {
+        let is_mark = |g: &MusicGlyph| [0xE4A2, 0xE4A0].map(MusicGlyph::smufl).contains(g);
+        let all = drawn(score).into_iter().filter_map(|c| match c {
+            RenderCommand::MusicChar { y, glyph, .. } if is_mark(&glyph) => Some(y),
+            _ => None,
+        });
+        all.collect()
+    };
+    let marks = |score: &InterpretedScore| {
+        let all = super::select::items(score, None).into_iter();
+        let is_mark = |w: &super::select::Selected| {
+            matches!(
+                w,
+                super::select::Selected::Mark(super::MarkRef::Modifier(..))
+            )
+        };
+        all.filter(|i| is_mark(&i.what))
+            .map(|i| i.rect)
+            .collect::<Vec<_>>()
+    };
+    for side in ["above", "below"] {
+        let score = tab(&e, &format!("{GUITAR} rhythm {side}"));
+        let ys = places(&score);
+        assert_eq!(ys.len(), 2, "{side}");
+        assert!(ys[1] < ys[0]);
+        if side == "above" {
+            assert!(ys[0] < stems(&score)[0].0);
+        }
+        let rects = marks(&score);
+        assert_eq!(rects.len(), 2);
+        for (r, y) in rects.iter().zip(ys) {
+            assert!(r.top <= y && y <= r.bottom, "{side}: {r:?} {y}");
+        }
+    }
+    let hidden = tab(&e, GUITAR);
+    assert!(places(&hidden).is_empty() && marks(&hidden).is_empty());
+}
+
 /// Double-clicking a bend asks how far it goes, and so does choosing one there.
 #[test]
 fn double_clicking_a_bend_asks_how_far() {

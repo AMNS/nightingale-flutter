@@ -307,7 +307,9 @@ steps are the cheapest, and the most use while composing.
    - [x] A note that two voices have is on one string, and both move together
    - [x] Systems go on to the next page if they don't fit once there is tablature
    - [x] Slides in MusicXML: OG's lines are `slide` if they go from note to note, and `bracket` if not
-   - [ ] OG's own marks
+   - [x] OG's own marks, above staves that have rhythm of their own (below for a lower voice). They
+         are always as far from the staff as there is room for: dragging moves them only sideways.
+         Not yet: the slashes of a tremolo
    - [x] Lutes: letters for frets (`letters` in the tuning), the highest course on top as in French
          tablature: `a` is open, skipping j, v and w. Courses after the 6th have no lines: they are
          below the staff as `a`, `/a`, `//a`, `///a`, 4, 5… Renaissance lute, Baroque lute (13
