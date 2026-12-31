@@ -870,6 +870,26 @@ pub enum EnclosureType {
 pub enum ArpeggioType {
     Arp = 0,
     NonArp = 1,
+    /// OG has no others, and draws these as the first. They have an arrow for which way it goes: from
+    /// the lowest note up, or from the highest down.
+    Up = 2,
+    Down = 3,
+}
+
+impl ArpeggioType {
+    /// Of `info2`
+    pub fn of(info2: i16) -> Self {
+        match arpinfo(info2) {
+            1 => Self::NonArp,
+            2 => Self::Up,
+            3 => Self::Down,
+            _ => Self::Arp,
+        }
+    }
+
+    pub fn info(self) -> i16 {
+        ((self as u16) << 13) as i16
+    }
 }
 
 // Macro for extracting arpeggio info from info2

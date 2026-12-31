@@ -5,6 +5,10 @@
 //! right hand.
 
 /// Down from the note, and up from it. `data` is how far: 0 to 2.
+/// OG's: from one slash on a stem to six
+pub const MOD_TREMOLO1: u8 = 24;
+pub const MOD_TREMOLO6: u8 = 29;
+
 pub const MOD_FALL: u8 = 66;
 pub const MOD_DOIT: u8 = 67;
 /// To the note from below, and from above

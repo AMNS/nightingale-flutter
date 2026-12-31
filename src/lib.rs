@@ -32,6 +32,7 @@ pub mod copedent;
 pub mod defs;
 pub mod doc_types;
 pub mod draw;
+pub mod drums;
 pub mod duration;
 pub mod edit;
 pub mod files;

@@ -2,7 +2,8 @@
 //! and some small files about how it is shown.
 
 use super::song::*;
-use super::to_xml::{drum_place, key_of, spell};
+use super::to_xml::{key_of, spell};
+use crate::drums::drum_place;
 use crate::musicxml::xml::{el, text, El};
 use std::collections::HashMap;
 
@@ -12,6 +13,13 @@ const GUITAR: [u8; 6] = [64, 59, 55, 50, 45, 40];
 pub(super) fn write(song: &Song) -> Vec<u8> {
     let mut score = String::from("<?xml version=\"1.0\" encoding=\"utf-8\"?>\n");
     gpif(song).write(&mut score, 0);
+    // Other programs tell the name of a sound from numbers by this, as Guitar Pro writes it.
+    let score = score
+        .replace(
+            &format!("<Value>{SOUNDS};"),
+            &format!("<Value><![CDATA[{SOUNDS};"),
+        )
+        .replace(";User</Value>", ";User]]></Value>");
     // How many views there are, and in each which tracks, with notation (1) and tablature (2)
     let shown = |t: &Track| 1 + 2 * has_tab(t) as u8;
     let count = |n: usize| (n as u32).to_be_bytes();
@@ -206,6 +214,9 @@ fn gpif(song: &Song) -> El {
     root
 }
 
+/// Where our sounds are, by the names that Guitar Pro's have
+const SOUNDS: &str = "Orchestra/Sounds";
+
 /// Which drums a track has, by their MIDI numbers
 fn drums(track: &Track) -> Vec<u8> {
     if !track.is_drums {
@@ -296,8 +307,16 @@ fn track(index: usize, track: &Track, drums: &[u8]) -> El {
         (_, n) if n % 16 == 8 => 10,
         (_, n) => n % 16,
     };
-    let sound = ("Orchestra/Sounds", format!("Sound {}", track.program));
-    let begins = format!("{};{};User", sound.0, sound.1);
+    let name_of = |program: u8| format!("Sound {program}");
+    let changes = track.changes.iter().filter(|_| !track.is_drums);
+    let changes: Vec<(usize, f64, u8)> = changes.copied().collect();
+    let changes = [vec![(0, 0.0, track.program)], changes].concat();
+    let mut programs: Vec<u8> = Vec::new();
+    for (_, _, program) in &changes {
+        if !programs.contains(program) {
+            programs.push(*program);
+        }
+    }
     let mut new = el("Track").attr("id", index);
     new = new.with([
         text("Name", &track.name),
@@ -325,17 +344,19 @@ fn track(index: usize, track: &Track, drums: &[u8]) -> El {
         ]),
         el("Transpose").with([text("Chromatic", 0), text("Octave", octave)]),
         text("ForcedSound", -1),
-        el("Sounds").with([el("Sound").with([
-            text("Name", &sound.1),
-            text("Label", &sound.1),
-            text("Path", sound.0),
-            text("Role", "User"),
-            el("MIDI").with([
-                text("LSB", 0),
-                text("MSB", 0),
-                text("Program", if track.is_drums { 0 } else { track.program }),
-            ]),
-        ])]),
+        el("Sounds").with(programs.iter().map(|program| {
+            el("Sound").with([
+                text("Name", name_of(*program)),
+                text("Label", name_of(*program)),
+                text("Path", SOUNDS),
+                text("Role", "User"),
+                el("MIDI").with([
+                    text("LSB", 0),
+                    text("MSB", 0),
+                    text("Program", if track.is_drums { 0 } else { *program }),
+                ]),
+            ])
+        })),
         el("MidiConnection").with([
             text("Port", index / 8),
             text("PrimaryChannel", channel),
@@ -349,14 +370,16 @@ fn track(index: usize, track: &Track, drums: &[u8]) -> El {
         text("AudioEngineState", "MIDI"),
         el("Lyrics").attr("dispatched", true),
         el("Staves").with(track.staves.iter().map(|s| staff(track, s))),
-        el("Automations").with([el("Automation").with([
-            text("Type", "Sound"),
-            text("Linear", false),
-            text("Bar", 0),
-            text("Position", 0),
-            text("Visible", true),
-            text("Value", begins),
-        ])]),
+        el("Automations").with(changes.iter().map(|(bar, at, program)| {
+            el("Automation").with([
+                text("Type", "Sound"),
+                text("Linear", false),
+                text("Bar", bar),
+                text("Position", at),
+                text("Visible", true),
+                text("Value", format!("{SOUNDS};{};User", name_of(*program))),
+            ])
+        })),
     ]);
     new
 }

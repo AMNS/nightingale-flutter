@@ -523,7 +523,11 @@ fn apply_to(score: &mut InterpretedScore, op: EditOp) -> Result<Option<NoteRef>,
         EditOp::InsertEnding(ending) => texts::insert_ending(score, ending).map(|_| None),
         EditOp::InsertLine { from, to } => texts::insert_line(score, from, to).map(|_| None),
         EditOp::InsertArpeggio { note, bracket } => {
-            texts::insert_arpeggio(score, note, bracket).map(|_| Some(note))
+            let how = match bracket {
+                true => crate::obj_types::ArpeggioType::NonArp,
+                false => crate::obj_types::ArpeggioType::Arp,
+            };
+            texts::insert_arpeggio(score, note, how).map(|_| Some(note))
         }
         EditOp::RemoveSlur { link } => {
             attached::remove_whole_slur(score, link);

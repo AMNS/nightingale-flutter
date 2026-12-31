@@ -234,19 +234,23 @@ fn track(e: &El) -> Track {
     let text = |name| e.text_of(name).unwrap_or_default().trim().to_owned();
     // Of the sound that it begins with, or from version 6
     let changes = e.first("Automations").into_iter();
-    let mut changes = changes.flat_map(|a| a.all("Automation"));
-    let begins = changes.find(|a| a.text_of("Type").map(str::trim) == Some("Sound"));
-    let begins = begins.and_then(|a| a.text_of("Value")).unwrap_or_default();
+    let changes = changes.flat_map(|a| a.all("Automation"));
+    let mut changes = changes.filter(|a| a.text_of("Type").map(str::trim) == Some("Sound"));
+    let begins = changes.next().and_then(|a| a.text_of("Value"));
+    let begins = begins.unwrap_or_default();
     let sounds: Vec<&El> = e
         .first("Sounds")
         .into_iter()
         .flat_map(|s| s.all("Sound"))
         .collect();
-    let is_first = |s: &&&El| {
-        let part = |name| s.text_of(name).unwrap_or_default().trim();
-        begins.trim() == format!("{};{};{}", part("Path"), part("Name"), part("Role"))
+    let find = |value: &str| {
+        let is_it = |s: &&&El| {
+            let part = |name| s.text_of(name).unwrap_or_default().trim();
+            value.trim() == format!("{};{};{}", part("Path"), part("Name"), part("Role"))
+        };
+        sounds.iter().find(is_it).copied()
     };
-    let sound = sounds.iter().find(is_first).or(sounds.first());
+    let sound = find(begins).or(sounds.first().copied());
     let midi = sound.and_then(|s| s.first("MIDI"));
     let old = e.first("GeneralMidi");
     let program = midi.or(old).and_then(|m| number(m.text_of("Program")));
@@ -273,7 +277,19 @@ fn track(e: &El) -> Track {
         drums: drums(set.or_else(|| e.first("NotationPatch"))),
         staves: Vec::new(),
         hides_tab: false,
+        changes: Vec::new(),
     };
+    for a in changes.filter(|_| !is_drums) {
+        let midi = a
+            .text_of("Value")
+            .and_then(find)
+            .and_then(|s| s.first("MIDI"));
+        let program = midi.and_then(|m| number(m.text_of("Program")));
+        let bar = number(a.text_of("Bar"));
+        if let (Some(bar), Some(program)) = (bar, program) {
+            new.change(bar, number(a.text_of("Position")).unwrap_or(0.0), program);
+        }
+    }
     let staves = e.first("Staves").into_iter().flat_map(|s| s.all("Staff"));
     let mut staves: Vec<&El> = staves.collect();
     if staves.is_empty() {

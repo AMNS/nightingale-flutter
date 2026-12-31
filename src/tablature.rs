@@ -255,6 +255,12 @@ impl Tuning {
         self.capo = fret.min(HIGHEST_FRET as u8 - 1);
     }
 
+    /// What its pedals and levers do, as the text has it
+    pub fn changes_text(&self) -> Option<String> {
+        let all = self.changes.iter().map(Change::to_string);
+        (!self.changes.is_empty()).then(|| all.collect::<Vec<_>>().join(" "))
+    }
+
     /// The open strings, as the text has them
     pub fn open_text(&self) -> String {
         let all: Vec<_> = self.strings.iter().map(|s| note_name(*s)).collect();
@@ -480,6 +486,14 @@ fn assign(rows: usize, columns: usize, cost: impl Fn(usize, usize) -> i64) -> Ve
     (1..=rows).filter_map(column).collect()
 }
 
+impl fmt::Display for Change {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        let alters = self.alters.iter();
+        let alters = alters.map(|(string, by)| format!("{string}{by:+}"));
+        write!(f, "{}={}", self.name, alters.collect::<Vec<_>>().join(","))
+    }
+}
+
 impl fmt::Display for Tuning {
     fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
         write!(f, "{WORD}")?;
@@ -487,11 +501,7 @@ impl fmt::Display for Tuning {
             write!(f, " {}", note_name(*s))?;
         }
         for c in &self.changes {
-            let alters = c
-                .alters
-                .iter()
-                .map(|(string, by)| format!("{string}{by:+}"));
-            write!(f, " {}={}", c.name, alters.collect::<Vec<_>>().join(","))?;
+            write!(f, " {c}")?;
         }
         if self.capo > 0 {
             write!(f, " capo {}", self.capo)?;

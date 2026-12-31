@@ -196,7 +196,7 @@ fn tremolo_slashes_make_room_on_the_stem() {
                 continue;
             }
             let mut marked = score.clone();
-            marks::add_modifier(&mut marked, at, marks::MOD_TREMOLO1 + 3, None).unwrap();
+            marks::add_modifier(&mut marked, at, crate::ornaments::MOD_TREMOLO1 + 3, None).unwrap();
             let after = note_at(&marked, at).unwrap().ystem;
             let length = |end: i16| (end - note.yd).abs();
             assert!(length(after) >= length(note.ystem), "{name} {at:?}");

@@ -10,7 +10,6 @@ use crate::chord_frame::ChordFrame;
 use crate::edit::form::Form;
 use crate::edit::MarkRef;
 use crate::notelist::{Notelist, NotelistRecord};
-use crate::obj_types::GraphicType;
 use crate::ornaments;
 pub use drag::Pulled;
 mod files;
@@ -38,7 +37,7 @@ mod edge_tests;
 
 use super::clipboard::{self, Clip};
 use super::cross_system::Truncated;
-use super::marks::{MOD_FERMATA, MOD_TREMOLO1};
+use super::marks::MOD_FERMATA;
 use super::master::Master;
 use super::place::{self, NoteClick, PagePoint, PageRect};
 use super::reformat::{self, CantReformat, Reformat};
@@ -667,7 +666,7 @@ impl Editor {
             ToolKind::Muted => return self.mute_note(mouse),
             // The front end asks how many slashes, then calls `add_tremolo`. This is OG's
             // first suggestion.
-            ToolKind::Tremolo => return self.add_modifier(mouse, MOD_TREMOLO1 + 1),
+            ToolKind::Tremolo => return self.add_modifier(mouse, ornaments::MOD_TREMOLO1 + 1),
             ToolKind::Arpeggio(bracket) => return self.add_arpeggio(mouse, bracket),
             ToolKind::Line => return self.add_line(mouse),
             // The front end asks for the text first, then calls the functions below.
@@ -848,18 +847,8 @@ impl Editor {
 
     /// A MIDI patch change, or a pan setting
     fn patch_mark(&self, pan: bool, number: i32) -> Result<NewText, String> {
-        let kind = match pan {
-            true => GraphicType::GrMidiPan,
-            false => GraphicType::GrMidiPatch,
-        };
-        let look = super::texts::style_for(self.score(), kind);
-        Ok(NewText {
-            kind,
-            text: number.to_string(),
-            style: crate::defs::FONT_THISITEMONLY,
-            look: look.ok_or("This score has no text styles.")?,
-            expanded: false,
-        })
+        super::texts::patch(self.score(), pan, number)
+            .ok_or("This score has no text styles.".into())
     }
 
     /// `threadCursor`: select everything a path passes over, and with `extend`, keep what was
@@ -1179,7 +1168,7 @@ impl Editor {
             extend: false,
             add: false,
         };
-        self.add_modifier(mouse, MOD_TREMOLO1 - 1 + slashes.clamp(1, 6))
+        self.add_modifier(mouse, ornaments::MOD_TREMOLO1 - 1 + slashes.clamp(1, 6))
     }
 
     fn add_clef(&mut self, at: PagePoint, clef: i8) -> Result<Option<usize>, String> {

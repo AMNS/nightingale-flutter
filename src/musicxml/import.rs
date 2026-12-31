@@ -26,7 +26,7 @@ use crate::edit::{
 use crate::midi::performance::set_transposed;
 use crate::ngl::interpret::{InterpretedScore, ObjData, TextStyle};
 use crate::notelist::parser::{Notelist, NotelistRecord};
-use crate::obj_types::{ConnectType, GraphicType, HeadShape};
+use crate::obj_types::{ArpeggioType, ConnectType, GraphicType, HeadShape};
 use crate::objects::VoiceRole;
 use crate::ornaments::*;
 use crate::pitch_utils::{clef_middle_c_half_ln, pitch_to_midi, qd2half_ln};
@@ -54,6 +54,8 @@ struct Part {
     transpose: Option<(i8, char)>,
     channel: Option<u8>,
     program: Option<u8>,
+    /// The MIDI numbers of its drums, by the IDs of instruments
+    drums: HashMap<String, u8>,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -108,6 +110,10 @@ struct Note {
     alter: i8,
     /// On a staff with a percussion clef: `place` is what it would be with a treble clef.
     unpitched: bool,
+    /// What it sounds like, if that isn't what it is written as: a drum
+    sound: Option<u8>,
+    /// Pedals and levers that are down for it alone
+    changes: Vec<String>,
     /// On tablature, the string counted from the highest, or 0
     string: u8,
     /// If the file says that it has a stem. Only tablature needs this.
@@ -136,8 +142,8 @@ struct Note {
     /// Codes, with their data
     mods: Vec<(u8, i8)>,
     lyrics: Vec<(i16, String)>,
-    /// Whether it is a non-arpeggio
-    arpeggio: Option<bool>,
+    /// An arpeggio sign or a bracket
+    arpeggio: Option<ArpeggioType>,
 }
 
 #[derive(Debug, Clone)]
@@ -152,6 +158,10 @@ enum MarkKind {
     /// An octave sign of a type, or its end
     Shift(Option<u8>, String),
     Pedal(bool),
+    /// A MIDI program, from 1
+    Patch(u8),
+    /// Pedals and levers of a steel guitar: `A down, E up`
+    Levers(String),
     /// A dotted or double line in a measure
     Line(i8),
     /// A line above, below or through the staff, and whether OG has such a line, or its end
@@ -229,6 +239,8 @@ pub(crate) struct Music {
     /// How many lines staves have, and their tunings as `Tuning` has them, if the file says.
     /// Staves of notation can have them too.
     tunings: BTreeMap<i8, (usize, Option<String>)>,
+    /// What their pedals and levers do, as a tuning has it
+    levers: BTreeMap<i8, String>,
 }
 
 fn parsed<T: std::str::FromStr>(text: Option<&str>) -> Option<T> {
@@ -328,13 +340,31 @@ impl Music {
                 text.split_whitespace().collect::<Vec<_>>().join(" ")
             };
             let midi = info.and_then(|i| i.first("midi-instrument"));
+            let all = info.into_iter().flat_map(|i| i.all("midi-instrument"));
+            let drums = all.filter_map(|m| {
+                let key =
+                    parsed::<u8>(m.text_of("midi-unpitched")).filter(|k| (1..=128).contains(k))?;
+                Some((m.get("id")?.to_owned(), key - 1))
+            });
+            let drums: HashMap<String, u8> = drums.collect();
+            // The channel for drums, if the file says nothing else
+            let has = |name| {
+                let mut found = Vec::new();
+                part.find(name, &mut found);
+                !found.is_empty()
+            };
+            let is_kit = !drums.is_empty() || has("unpitched") && !has("pitch");
+            let usual = is_kit.then_some(10);
             self.parts.push(Part {
                 name: text("part-name"),
                 short_name: text("part-abbreviation"),
                 first: first as i8,
                 staves: staves as i8,
-                channel: midi.and_then(|m| parsed(m.text_of("midi-channel"))),
+                channel: midi
+                    .and_then(|m| parsed(m.text_of("midi-channel")))
+                    .or(usual),
                 program: midi.and_then(|m| parsed(m.text_of("midi-program"))),
+                drums,
                 ..Part::default()
             });
             first += staves;
@@ -471,9 +501,15 @@ impl Music {
                         }
                     }
                     "sound" => {
+                        let offset = parsed::<f64>(e.text_of("offset")).unwrap_or(0.0);
+                        let at = Reading {
+                            now: (at.now + offset * at.scale).max(0.0),
+                            ..at
+                        };
                         if let Some(tempo) = sound_tempo(e) {
                             self.add_mark(&at, 1, None, None, MarkKind::Tempo(tempo));
                         }
+                        self.read_program(&at, e);
                     }
                     _ => {}
                 }
@@ -640,6 +676,11 @@ impl Music {
                 },
             };
             note.unpitched = pitch.is("unpitched");
+            let instrument = xml.first("instrument").and_then(|i| i.get("id"));
+            let sound = instrument.and_then(|id| part.drums.get(id)).copied();
+            // One drum needs no ID.
+            let only = part.drums.values().next().filter(|_| part.drums.len() == 1);
+            note.sound = sound.or(only.copied()).filter(|_| note.unpitched);
             let letter = pitch.text_of(step).and_then(|s| s.trim().chars().next());
             let letter = letter.and_then(|c| "CDEFGAB".find(c)).unwrap_or(6) as i16;
             let octave = parsed::<i16>(pitch.text_of(octave))
@@ -785,6 +826,15 @@ impl Music {
         });
     }
 
+    /// Another instrument from here on
+    fn read_program(&mut self, at: &Reading, xml: &El) {
+        let midi = xml.first("midi-instrument");
+        let program = midi.and_then(|m| parsed::<u8>(m.text_of("midi-program")));
+        if let Some(program) = program.filter(|p| (1..=128).contains(p)) {
+            self.add_mark(at, 1, None, None, MarkKind::Patch(program));
+        }
+    }
+
     /// `relative-x` of what was just added
     fn move_marks(&mut self, first: usize, xml: &El) {
         let right = parsed::<f32>(xml.get("relative-x")).unwrap_or(0.0) / 40.0;
@@ -802,6 +852,9 @@ impl Music {
         let staff = parsed::<i8>(xml.text_of("staff")).unwrap_or(1);
         let above = xml.get("placement").map(|p| p == "above");
         let sound = xml.first("sound").and_then(sound_tempo);
+        if let Some(sound) = xml.first("sound") {
+            self.read_program(&at, sound);
+        }
         let types = xml.all("direction-type").flat_map(|t| t.inside());
         let types: Vec<&El> = types.collect();
         // The words of a tempo mark are one with it.
@@ -867,6 +920,17 @@ impl Music {
                     self.move_marks(first, t);
                     continue;
                 }
+                "other-direction" => match tab_words(t) {
+                    // What the pedals are is known from the start, and when they move from there.
+                    Some(names) if names.contains('=') => {
+                        let part = &self.parts[at.part];
+                        let staffn = part.first + staff.clamp(1, part.staves) - 1;
+                        self.levers.insert(staffn, names.to_owned());
+                        continue;
+                    }
+                    Some(moves) => MarkKind::Levers(moves.to_owned()),
+                    None => continue,
+                },
                 "wedge" => match t.get("type") {
                     Some("crescendo") => MarkKind::Wedge(Some(CRESC_DYNAM), number),
                     Some("diminuendo") => MarkKind::Wedge(Some(DIM_DYNAM), number),
@@ -1855,6 +1919,7 @@ impl Music {
             let notes = clipboard::notes_mut(score, made.sync);
             if let Some(note) = notes.and_then(|v| v.get_mut(made.index)) {
                 note.head_shape = n.head;
+                note.note_num = n.sound.unwrap_or(note.note_num);
             }
             if n.chord {
                 continue;
@@ -2128,6 +2193,7 @@ impl Music {
         let places = self.places(score);
         let mut lose = |what| *lost.entry(what).or_insert(0) += 1;
         let refs = self.find_notes(score, &places);
+        let mut rolled = BTreeSet::new();
         self.set_looks(score, &refs);
         self.set_time_signs(score);
         self.set_roles(score, &places, &refs);
@@ -2142,13 +2208,26 @@ impl Music {
             {
                 lose("strings");
             }
+            if !n.changes.is_empty() {
+                let tuning = crate::tablature::tuning_on(score, n.staffn);
+                let known = tuning.map_or(Vec::new(), |t| t.changes);
+                let number = |name: &String| known.iter().position(|c| c.name == *name);
+                let numbers = n.changes.iter().filter_map(number).map(|i| i as i8 + 1);
+                let numbers: Vec<i8> = numbers.collect();
+                if tab::set_changes(score, at, &numbers).is_err() {
+                    lose("pedals and levers");
+                }
+            }
             for &(code, data) in &n.mods {
                 if marks::add_with_data(score, at, code, data).is_err() {
                     lose("note modifiers");
                 }
             }
-            if let Some(bracket) = n.arpeggio {
-                if texts::insert_arpeggio(score, at, bracket).is_err() {
+            // All notes of a chord say so.
+            let voice = crate::edit::note_at(score, at).map_or(0, |n| n.voice);
+            let is_new = |how: &ArpeggioType| rolled.insert((at.sync, voice, *how as u8));
+            if let Some(how) = n.arpeggio.filter(is_new) {
+                if texts::insert_arpeggio(score, at, how).is_err() {
                     lose("arpeggio signs");
                 }
             }
@@ -2180,6 +2259,10 @@ impl Music {
             Some(text) => Tuning::parse(&text).ok()?,
             None => usual(if lines == 0 { 6 } else { lines })?,
         };
+        if let Some(levers) = self.levers.get(&staffn) {
+            // One that is damaged is as if it weren't there.
+            tuning = Tuning::parse(&format!("{tuning} {levers}")).unwrap_or(tuning);
+        }
         tuning.follows = self.follows.contains_key(&staffn);
         tuning.rhythm = match self.tab_stems.get(&staffn) {
             Some(true) => Rhythm::Above,
@@ -2231,6 +2314,12 @@ impl Music {
                     _ => n.head,
                 };
                 note.small = n.small;
+                // It has no drum that the file tells of. One line is for one drum, whichever it is.
+                let is_drum = n.unpitched
+                    && self.parts[n.part].channel == Some(10)
+                    && !self.page.has_one_line(n.staffn);
+                let usual = is_drum.then(|| crate::drums::usual(note.yqpit, n.head));
+                note.note_num = n.sound.or(usual).unwrap_or(note.note_num);
                 note.courtesy_acc = n.courtesy as u8;
             }
         }
@@ -2566,6 +2655,22 @@ impl Music {
                     new.and_then(|new| {
                         texts::insert_text(score, place, &new).map_err(|_| "pedal marks")
                     })
+                }
+                MarkKind::Patch(program) => {
+                    let new =
+                        texts::patch(score, false, *program as i32).ok_or("instrument changes");
+                    new.and_then(|new| {
+                        let place = TextPlace::Object {
+                            link: sync,
+                            staffn: m.staffn,
+                            voice: NOONE,
+                            half_ln: ABOVE,
+                        };
+                        texts::insert_text(score, place, &new).map_err(|_| "instrument changes")
+                    })
+                }
+                MarkKind::Levers(moves) => {
+                    tab::add_moves(score, sync, m.staffn, moves).map_err(|_| "pedals and levers")
                 }
                 // Slides that are shown on tablature are those of the staff that it follows.
                 MarkKind::Stroke(Some(true), _) if self.follows.contains_key(&m.staffn) => Ok(()),
@@ -2946,8 +3051,14 @@ fn read_notations(note: &mut Note, xml: &El) {
                 _ => {}
             },
             "fermata" => note.mods.push((10, 0)),
-            "arpeggiate" => note.arpeggio = Some(false),
-            "non-arpeggiate" => note.arpeggio = Some(true),
+            "arpeggiate" => {
+                note.arpeggio = Some(match e.get("direction") {
+                    Some("up") => ArpeggioType::Up,
+                    Some("down") => ArpeggioType::Down,
+                    _ => ArpeggioType::Arp,
+                })
+            }
+            "non-arpeggiate" => note.arpeggio = Some(ArpeggioType::NonArp),
             "articulations" | "ornaments" | "technical" => {
                 for mark in e.inside() {
                     let starts = mark.get("type") != Some("stop");
@@ -2955,6 +3066,10 @@ fn read_notations(note: &mut Note, xml: &El) {
                         "hammer-on" if starts => note.letter = Some(slurs::HAMMER),
                         "pull-off" if starts => note.letter = Some(slurs::PULL),
                         _ => {}
+                    }
+                    if let Some(names) = tab_words(mark).filter(|_| mark.is("other-technical")) {
+                        note.changes = names.split(',').map(|n| n.trim().to_owned()).collect();
+                        continue;
                     }
                     // A bend that is let go is another after it.
                     let is_release =
@@ -3020,6 +3135,12 @@ fn harmonic_kind(text: &str) -> Option<(u8, i8)> {
         .ok()
         .filter(|n| (1..=24).contains(n))?;
     Some((code, up))
+}
+
+/// What we say of pedals and levers, which MusicXML has nothing for: `TAB: ` and then what a tuning's
+/// text would have
+fn tab_words(xml: &El) -> Option<&str> {
+    xml.text().trim().strip_prefix("TAB:").map(str::trim)
 }
 
 /// The code of a modifier, and its data
@@ -3259,3 +3380,7 @@ mod variant_tests;
 #[cfg(test)]
 #[path = "technique_tests.rs"]
 mod technique_tests;
+
+#[cfg(test)]
+#[path = "instrument_tests.rs"]
+mod instrument_tests;
