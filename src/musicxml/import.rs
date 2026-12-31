@@ -3327,6 +3327,7 @@ fn mod_code(mark: &El) -> Option<(u8, i8)> {
         "staccatissimo" | "spiccato" => 15,
         "tenuto" => 16,
         "detached-legato" => 16,
+        "mordent" if mark.get("long") == Some("yes") => return Some((17, 3)),
         "mordent" => 17,
         "inverted-mordent" if mark.get("long") == Some("yes") => 31,
         "inverted-mordent" => 18,

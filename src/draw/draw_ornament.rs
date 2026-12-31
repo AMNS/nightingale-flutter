@@ -46,6 +46,44 @@ pub(crate) fn extent(glyph: MusicGlyph) -> Option<[f32; 4]> {
     })
 }
 
+/// Draw a mordent that isn't as long as the sign for it, which would be at `x`, or say that it is
+/// something else. It is put together from parts that SMuFL has for that.
+pub(crate) fn draw_mordent(
+    m: &AModNr,
+    (x, y): (f32, f32),
+    space: f32,
+    percent: f32,
+    renderer: &mut dyn MusicRenderer,
+) -> bool {
+    /// One wave, the last one, and a line through all, with how wide they are in Bravura
+    const PART: (u32, f32) = (0xE59D, 1.05);
+    const END: (u32, f32) = (0xE59E, 1.43);
+    const LINE: u32 = 0xE59F;
+    /// How far waves go on to the left of their place
+    const BEFORE: f32 = 0.21;
+    let waves = mordent_waves(m.mod_code, m.data);
+    let usual = mordent_waves(m.mod_code, 0);
+    let Some((waves, usual)) = waves.zip(usual).filter(|w| w.0 != w.1) else {
+        return false;
+    };
+    let space = space * percent / 100.0;
+    // The middle stays where it is.
+    let mut at = x + (BEFORE - (waves - usual) as f32 * PART.1 / 2.0) * space;
+    let middle = at + ((waves - 1) as f32 * PART.1 + END.1) / 2.0 * space;
+    let mut glyph = |x: f32, code: u32| {
+        renderer.music_char(x, y, MusicGlyph::smufl(code), percent);
+    };
+    for _ in 1..waves {
+        glyph(at, PART.0);
+        at += PART.1 * space;
+    }
+    glyph(at, END.0);
+    if m.mod_code == MOD_MORDENT {
+        glyph(middle, LINE);
+    }
+    true
+}
+
 /// Draw one, or say that it is something else.
 pub(crate) fn draw_ornament(m: &AModNr, at: &At, renderer: &mut dyn MusicRenderer) -> bool {
     let gap = 0.2 * at.space;

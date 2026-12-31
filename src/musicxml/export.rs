@@ -2277,8 +2277,17 @@ impl<'a> Exporter<'a> {
                 14 => (2, el("staccato")),
                 15 => (2, el("staccatissimo")),
                 16 => (2, el("tenuto")),
-                17 => (0, el("mordent")),
-                18 => (0, el("inverted-mordent")),
+                // It has no way to say how long it is, only that it is long.
+                code if mordent_waves(code, 0).is_some() => {
+                    let name = match code {
+                        MOD_MORDENT => "mordent",
+                        _ => "inverted-mordent",
+                    };
+                    match mordent_waves(code, m.data) {
+                        Some(2) => (0, el(name)),
+                        _ => (0, el(name).attr("long", "yes")),
+                    }
+                }
                 19 => (0, el("turn")),
                 20 => (1, el("stopped")),
                 21 => (1, el("harmonic")),
@@ -2289,7 +2298,6 @@ impl<'a> Exporter<'a> {
                     groups[2].push(el("strong-accent"));
                     (2, el("staccato"))
                 }
-                31 => (0, el("inverted-mordent").attr("long", "yes")),
                 code @ (MOD_FALL | MOD_DOIT) => {
                     let name = if code == MOD_FALL { "falloff" } else { "doit" };
                     let length = ["short", "medium", "long"][m.data.clamp(0, 2) as usize];

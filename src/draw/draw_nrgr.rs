@@ -11,8 +11,8 @@ use crate::music_font::{fit, numerals};
 use crate::ngl::interpret::{InterpretedObject, InterpretedScore};
 use crate::obj_types::{AModNr, ANote, Context, HeadShape, XSTD_OFFSET};
 use crate::ornaments::{
-    pluck, trill_accidental, MOD_BREATH, MOD_CAESURA, MOD_INV_TURN, MOD_SNAP, MOD_TREMOLO1,
-    MOD_TREMOLO6, MOD_WAVY,
+    pluck, trill_accidental, MOD_BREATH, MOD_CAESURA, MOD_INV_MORDENT, MOD_INV_TURN,
+    MOD_LONG_INVMORDENT, MOD_MORDENT, MOD_SNAP, MOD_TREMOLO1, MOD_TREMOLO6, MOD_WAVY,
 };
 use crate::pitch_utils::clef_middle_c_half_ln;
 use crate::render::types::{ddist_to_render, ddist_wide_to_render, MusicGlyph};
@@ -20,7 +20,7 @@ use crate::render::{Color, MusicRenderer};
 use crate::space_time::multibar_rest_length;
 use crate::utility::{acc_x_offset, std2d};
 
-use super::draw_ornament::{draw_ornament, At};
+use super::draw_ornament::{draw_mordent, draw_ornament, At};
 use super::draw_tab::{draw_frets, draw_marks, draw_rhythm};
 use super::draw_technique::draw_techniques;
 use super::draw_utils::{
@@ -1264,15 +1264,12 @@ const MOD_HEAVYACCENT: u8 = 13;
 const MOD_STACCATO: u8 = 14;
 const MOD_WEDGE: u8 = 15;
 const MOD_TENUTO: u8 = 16;
-const MOD_MORDENT: u8 = 17;
-const MOD_INV_MORDENT: u8 = 18;
 const MOD_TURN: u8 = 19;
 const MOD_PLUS: u8 = 20;
 const MOD_CIRCLE: u8 = 21;
 const MOD_UPBOW: u8 = 22;
 const MOD_DOWNBOW: u8 = 23;
 const MOD_HEAVYACC_STACC: u8 = 30;
-const MOD_LONG_INVMORDENT: u8 = 31;
 
 /// Size percentages from GetModNRInfo (DrawUtils.cp:1338-1448).
 const CIRCLE_SIZEPCT: f32 = 150.0;
@@ -1571,6 +1568,9 @@ pub fn draw_modnrs(
             let fit = crate::music_font::fit(glyph);
             let size = size_pct * fit.size;
             let down = fit.down * lnspace * size / 100.0;
+            if draw_mordent(modnr, (final_x, final_y + down), lnspace, size, renderer) {
+                continue;
+            }
             renderer.music_char(final_x, final_y + down, MusicGlyph::smufl(glyph), size);
             draw_trill_accidental(modnr, final_x, final_y, lnspace, size_pct, renderer);
         }

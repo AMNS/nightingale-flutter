@@ -11,7 +11,7 @@
 use super::draw_nrgr::{
     draw_multibar_rest, draw_rest, draw_trill_accidental, get_modnr_info, MOD_TRILL,
 };
-use super::draw_ornament::{draw_ornament, At};
+use super::draw_ornament::{draw_mordent, draw_ornament, At};
 use super::draw_utils::{flag_glyph, notehead_glyph};
 use super::helpers::{d2r_sum, d2r_sum3, lnspace_for_staff};
 use super::view::voice_color;
@@ -413,6 +413,9 @@ pub(super) fn draw_marks(
             let size = size * fit.size;
             let y = y + down as f32 * space / 8.0 + fit.down * space * size / 100.0;
             renderer.set_color(voice_color(score, &ctx.view, note.voice));
+            if draw_mordent(m, (x + across, y), space, size, renderer) {
+                continue;
+            }
             renderer.music_char(x + across, y, MusicGlyph::smufl(glyph), size);
             let y = y - fit.down * space * size / 100.0;
             draw_trill_accidental(m, x + across, y, space, 100.0, renderer);

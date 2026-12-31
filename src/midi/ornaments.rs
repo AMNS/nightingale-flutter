@@ -10,13 +10,26 @@ use crate::defs::QTR_L_DUR;
 use crate::edit::transpose_key::sharps_of;
 use crate::ngl::interpret::{InterpretedScore, ObjData};
 use crate::obj_types::{ANote, ArpeggioType, GraphicType};
-use crate::ornaments::{trill_accidental, MOD_INV_TURN, MOD_TREMOLO1, MOD_TREMOLO6, MOD_TRILL};
+use crate::ornaments::{
+    mordent_waves, trill_accidental, MOD_INV_MORDENT, MOD_INV_TURN, MOD_LONG_INVMORDENT,
+    MOD_MORDENT, MOD_TREMOLO1, MOD_TREMOLO6, MOD_TRILL,
+};
 use std::collections::HashMap;
 
-const MOD_MORDENT: u8 = 17;
-const MOD_INV_MORDENT: u8 = 18;
 const MOD_TURN: u8 = 19;
-const MOD_LONG_INVMORDENT: u8 = 31;
+/// The notes of the longest mordents, down and up. Each wave after the first has two.
+const DOWN: [i8; 38] = back_and_forth(-1);
+const UP: [i8; 38] = back_and_forth(1);
+
+const fn back_and_forth(step: i8) -> [i8; 38] {
+    let mut all = [0; 38];
+    let mut i = 1;
+    while i < all.len() {
+        all[i] = step;
+        i += 2;
+    }
+    all
+}
 
 /// How long the notes of an ornament are, in milliseconds, unless there is no time for that
 const NOTE: f64 = 80.0;
@@ -35,8 +48,10 @@ pub enum Ornament {
 }
 
 impl Ornament {
-    /// `chord` are the codes of modifiers in a note's chord, and `own` those of the note.
-    fn of(l_dur: i8, own: &[u8], chord: &[u8]) -> Option<Self> {
+    /// `chord` are the codes of modifiers in a note's chord, and `own` those of the note. `waves`
+    /// is how long a mordent is.
+    fn of(l_dur: i8, own: &[u8], chord: &[u8], waves: i8) -> Option<Self> {
+        let notes = (2 * (waves as usize).max(2) - 2).min(UP.len());
         let slashes = chord
             .iter()
             .find(|c| (MOD_TREMOLO1..=MOD_TREMOLO6).contains(c));
@@ -48,9 +63,8 @@ impl Ornament {
         }
         own.iter().find_map(|code| match *code {
             MOD_TRILL => Some(Self::Trill),
-            MOD_MORDENT => Some(Self::Figure(&[0, -1])),
-            MOD_INV_MORDENT => Some(Self::Figure(&[0, 1])),
-            MOD_LONG_INVMORDENT => Some(Self::Figure(&[0, 1, 0, 1])),
+            MOD_MORDENT => Some(Self::Figure(&DOWN[..notes])),
+            MOD_INV_MORDENT | MOD_LONG_INVMORDENT => Some(Self::Figure(&UP[..notes])),
             MOD_TURN => Some(Self::Figure(&[1, 0, -1])),
             MOD_INV_TURN => Some(Self::Figure(&[-1, 0, 1])),
             _ => None,
@@ -173,7 +187,10 @@ impl Ornaments {
                 played.start += below as f64 * apart;
             }
             let chord: Vec<u8> = chord.flat_map(|(_, c)| c).copied().collect();
-            let ornament = Ornament::of(note.header.sub_type, &codes[i], &chord);
+            let mods = score.modnrs.get(&note.first_mod).into_iter().flatten();
+            let waves = mods.clone().find_map(|m| mordent_waves(m.mod_code, m.data));
+            let kind = note.header.sub_type;
+            let ornament = Ornament::of(kind, &codes[i], &chord, waves.unwrap_or(2));
             // On drums, the next note is something else.
             let ornament = ornament.filter(|o| {
                 matches!(o, Ornament::Tremolo(_)) || has_pitches(score, note.header.staffn)
@@ -182,7 +199,6 @@ impl Ornaments {
                 Some(ornament) => {
                     let ctx = get_context_at(score, sync, note.header.staffn);
                     let mut next = neighbors(note.note_num, sharps_of(&ctx.ks_info));
-                    let mods = score.modnrs.get(&note.first_mod).into_iter().flatten();
                     let mut accidental = mods.filter_map(|m| trill_accidental(m.mod_code, m.data));
                     match accidental.next() {
                         Some(2) => next.0 = 1,
@@ -267,7 +283,7 @@ mod tests {
 
     #[test]
     fn slashes_count_with_flags() {
-        let of = |l_dur, code| Ornament::of(l_dur, &[], &[code]);
+        let of = |l_dur, code| Ornament::of(l_dur, &[], &[code], 2);
         // One on a quarter is eighths, and on an eighth 16ths.
         assert_eq!(of(QTR_L_DUR, 24), Some(Ornament::Tremolo(240)));
         assert_eq!(

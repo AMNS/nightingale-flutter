@@ -189,6 +189,28 @@ pub(crate) fn wavy_length(data: i8) -> f32 {
     length as f32 / 2.0
 }
 
+/// OG's mordents: with a line through it, without, and long. The first is played downward.
+pub(crate) const MOD_MORDENT: u8 = 17;
+pub(crate) const MOD_INV_MORDENT: u8 = 18;
+pub(crate) const MOD_LONG_INVMORDENT: u8 = 31;
+/// The longest that is offered
+pub(crate) const WAVES: i8 = 20;
+
+/// How many waves a mordent has: what its `data` says, which OG doesn't use, or as many as the
+/// sign for it has
+pub(crate) fn mordent_waves(code: u8, data: i8) -> Option<i8> {
+    let usual = match code {
+        MOD_MORDENT | MOD_INV_MORDENT => 2,
+        MOD_LONG_INVMORDENT => 3,
+        _ => return None,
+    };
+    Some(if (2..=WAVES).contains(&data) {
+        data
+    } else {
+        usual
+    })
+}
+
 /// The deepest dive that is offered, in quarter tones: an octave
 pub(crate) const DIVES: i8 = 24;
 
@@ -219,5 +241,83 @@ mod tests {
     fn labels_of_bends() {
         let labels = [1, 2, 3, 4, 5, 6, 8, 11].map(bend_label);
         assert_eq!(labels, ["¼", "½", "¾", "full", "1¼", "1½", "2", "2¾"]);
+    }
+}
+
+#[cfg(test)]
+mod mordent_tests {
+    use super::*;
+    use crate::edit::editor::Editor;
+    use crate::ngl::interpret::InterpretedScore;
+    use crate::render::types::MusicGlyph;
+    use crate::render::{CommandRenderer, RenderCommand};
+
+    fn score(sign: &str) -> Editor {
+        let xml = format!(
+            r#"<score-partwise version="4.0"><part-list><score-part id="P1"><part-name>A</part-name>
+</score-part></part-list><part id="P1"><measure number="1"><attributes><divisions>1</divisions>
+<time><beats>4</beats><beat-type>4</beat-type></time>
+<clef><sign>G</sign><line>2</line></clef></attributes>
+<note><pitch><step>G</step><octave>4</octave></pitch><duration>4</duration><voice>1</voice>
+<type>whole</type><notations><ornaments>{sign}</ornaments></notations></note>
+</measure></part></score-partwise>"#
+        );
+        Editor::open_musicxml(xml.as_bytes()).unwrap().0
+    }
+
+    fn glyphs(score: &InterpretedScore) -> Vec<u32> {
+        let mut r = CommandRenderer::new();
+        crate::draw::render_score(score, &mut r);
+        let all = r.commands().iter().filter_map(|c| match c {
+            RenderCommand::MusicChar {
+                glyph: MusicGlyph::Smufl(code),
+                ..
+            } => Some(*code),
+            _ => None,
+        });
+        all.filter(|g| (0xE56C..=0xE56E).contains(g) || (0xE59D..=0xE5A0).contains(g))
+            .collect()
+    }
+
+    /// As long as `data` says, with the usual signs for the usual lengths
+    #[test]
+    fn mordents_have_any_length() {
+        let (part, end, line) = (0xE59D, 0xE59E, 0xE59F);
+        for (sign, code, usual, glyph) in [
+            ("<mordent/>", MOD_MORDENT, 2, 0xE56D),
+            ("<inverted-mordent/>", MOD_INV_MORDENT, 2, 0xE56C),
+            (
+                "<inverted-mordent long=\"yes\"/>",
+                MOD_LONG_INVMORDENT,
+                3,
+                0xE56E,
+            ),
+        ] {
+            let e = score(sign);
+            assert_eq!(glyphs(e.score()), [glyph]);
+            for data in [0, 1, -3, 21, usual] {
+                assert_eq!(mordent_waves(code, data), Some(usual));
+            }
+            for waves in [2, 3, 5, WAVES] {
+                let mut score = e.score().clone();
+                let m = score.modnrs.values_mut().flatten().next().unwrap();
+                assert_eq!(m.mod_code, code);
+                m.data = waves;
+                let mut wanted = vec![part; waves as usize - 1];
+                wanted.push(end);
+                wanted.extend((code == MOD_MORDENT).then_some(line));
+                if waves == usual {
+                    wanted = vec![glyph];
+                }
+                assert_eq!(glyphs(&score), wanted, "{sign}: {waves}");
+                let first = score.walk().next().unwrap().index;
+                let played = crate::midi::performance::perform(&score, first, None, None);
+                let played = played.notes.len();
+                assert_eq!(played, 2 * waves as usize - 1, "{sign}: {waves}");
+            }
+        }
+        // A long one of the first kind comes back as that.
+        let xml = score("<mordent long=\"yes\"/>").to_musicxml("");
+        assert!(xml.contains("<mordent long=\"yes\"/>"), "{xml}");
     }
 }

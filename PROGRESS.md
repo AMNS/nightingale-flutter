@@ -380,8 +380,9 @@ steps are the cheapest, and the most use while composing.
          cells of the palette; the fingers of a right hand (p i m a), chosen by double-clicking any
          modifier; and an accidental for a trill's other note, asked for by double-clicking the trill
    - [ ] Room for those before notes and after them
-   - [ ] Mordents of any length, instead of wavy lines, which look worse and have no tool any more.
-         Those from MusicXML are still drawn
+   - [x] Mordents of any length: double-clicking one asks how many waves it has. That is in `data`, which
+         OG doesn't use for them, so there they have the usual length. MusicXML has only `long`. Wavy
+         lines from MusicXML are still drawn, and have no tool
    - [x] Bends that are let go, and that are there before the note: other kinds of a bend, chosen by
          double-clicking it
    - [x] Playing them (`midi/glide.rs`, `midi/ornaments.rs`)

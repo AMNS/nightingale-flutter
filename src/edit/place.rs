@@ -1404,6 +1404,11 @@ pub(super) fn mark_rects(
                     };
                     let (before, after) = match m.mod_code {
                         MOD_WAVY => (0.2, wavy_length(m.data) - 1.0),
+                        code if mordent_waves(code, 0).is_some() => {
+                            let waves = |data| mordent_waves(code, data).unwrap_or(2) as f32;
+                            let more = (waves(m.data) - waves(0)) / 2.0;
+                            (0.2 + more, 0.2 + more)
+                        }
                         _ => (0.2, 0.2),
                     };
                     let rect = PageRect {
