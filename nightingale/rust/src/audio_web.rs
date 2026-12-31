@@ -141,9 +141,18 @@ impl Output {
         PIECE as f64 / self.context.sample_rate() as f64
     }
 
+    /// Seconds from when the browser plays something until it is heard. Speakers are late, those
+    /// without a wire by a note or more. Not all browsers know how late.
+    fn latency(&self) -> f64 {
+        let ask = |what: &str| js_sys::Reflect::get(&self.context, &what.into()).ok()?.as_f64();
+        let mut known = ["outputLatency", "baseLatency"].into_iter().filter_map(ask);
+        known.find(|l| *l > 0.0).unwrap_or(0.0)
+    }
+
     fn fill(&mut self, worker: &Worker) -> Result<(), JsValue> {
         let now = self.context.current_time();
-        while self.pieces.front().is_some_and(|p| p.end < now) {
+        let heard = now - self.latency();
+        while self.pieces.front().is_some_and(|p| p.end < heard) {
             self.pieces.pop_front();
         }
         if !self.sounding {
@@ -189,10 +198,7 @@ impl Output {
         node.connect_with_audio_node(&self.context.destination())?;
         node.start_with_when(start)?;
         if let (None, Some(ms)) = (self.began, position) {
-            // Speakers are late, those without a wire a lot.
-            let late = js_sys::Reflect::get(&self.context, &"outputLatency".into());
-            let late = late.ok().and_then(|l| l.as_f64()).unwrap_or(0.0);
-            self.began = Some(page_time() + (start - now + late) * 1000.0 - ms);
+            self.began = Some(page_time() + (start - now + self.latency()) * 1000.0 - ms);
         }
         self.pieces.push_back(Piece {
             start,
@@ -226,14 +232,15 @@ impl Output {
         worker.post_message(&numbers)
     }
 
+    /// Where in the performance what is heard now is
     fn position(&self) -> Option<u64> {
-        let now = self.context.current_time();
-        let Some(piece) = self.pieces.iter().find(|p| now < p.end) else {
+        let heard = self.context.current_time() - self.latency();
+        let Some(piece) = self.pieces.iter().find(|p| heard < p.end) else {
             // It has yet to begin, or more has yet to come.
             let last = self.pieces.back().and_then(|p| p.position);
             return self.playing.then_some(last.unwrap_or(0.0) as u64);
         };
-        let since = (now - piece.start).max(0.0) * 1000.0;
+        let since = (heard - piece.start).max(0.0) * 1000.0;
         piece.position.map(|ms| (ms + since) as u64)
     }
 }
