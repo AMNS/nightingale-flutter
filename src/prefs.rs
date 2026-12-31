@@ -255,6 +255,8 @@ pub struct Preferences {
     pub modifiers: Modifiers,
     /// `config.useModNREffects`
     pub use_modifiers: bool,
+    /// Whether hairpins and the like are played, which OG doesn't do
+    pub expression: bool,
     /// Whether repeats and endings are played, which OG doesn't do
     pub play_repeats: bool,
     pub recording: Recording,
@@ -277,6 +279,7 @@ impl Default for Preferences {
             velocities: Velocities::default(),
             modifiers: Modifiers::default(),
             use_modifiers: true,
+            expression: true,
             play_repeats: true,
             recording: Recording::default(),
             palette: Palette::default(),

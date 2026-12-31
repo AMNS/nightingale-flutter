@@ -4,6 +4,7 @@
 //! `Utilities/MIDIUtils.cp` that decide it. As in OG, grace notes are not
 //! played, and `repeats` has what is repeated.
 
+use super::dynamics::Dynamics;
 use super::export::tied_dur;
 use super::glide::Glide;
 use super::techniques::{Techniques, MUTED};
@@ -245,13 +246,12 @@ pub(super) fn key(score: &InterpretedScore, note: &ANote) -> u8 {
     sounding(score, note.header.staffn, note.note_num as i16)
 }
 
-/// The velocity to play a note with, not counting its modifiers. `balance` is whether to count
-/// its part's.
-pub(super) fn velocity(score: &InterpretedScore, note: &ANote, balance: bool) -> u8 {
+/// The velocity to play a note with, not counting its modifiers. `own` is what the note has, and
+/// `balance` whether to count its part's.
+pub(super) fn velocity(score: &InterpretedScore, note: &ANote, own: u8, balance: bool) -> u8 {
     let settings = settings(score);
     let part = part_of(score, note.header.staffn).filter(|_| balance && settings.poly_timbral);
-    let velocity =
-        settings.velocity + note.on_velocity as i32 + part.map_or(0, |p| p.part_velocity as i32);
+    let velocity = settings.velocity + own as i32 + part.map_or(0, |p| p.part_velocity as i32);
     velocity.clamp(1, 127) as u8
 }
 
@@ -445,6 +445,7 @@ pub fn perform(
     let mut waiting: Vec<(u8, Control)> = sounds(score);
     let slides = slides(score);
     let techniques = Techniques::of(score);
+    let dynamics = Dynamics::of(score);
     let mut muted_notes = Vec::new();
 
     for obj in score.walk() {
@@ -520,7 +521,10 @@ pub fn perform(
                             note,
                             slides.get(&NoteRef { sync, index }).copied().unwrap_or(0),
                         ),
-                        velocity: (velocity(score, note, true) as i32 + louder - how.softer)
+                        velocity: (velocity(score, note, dynamics.velocity(note, start), true)
+                            as i32
+                            + louder
+                            - how.softer)
                             .clamp(1, 127) as u8,
                     });
                 }

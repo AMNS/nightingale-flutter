@@ -54,6 +54,9 @@
 - [x] Instruments from a SoundFont, FluidR3 Mono (`src/midi/synth.rs`): each part has its patch, or
       drums if it is on channel 10. OG has those of the system
 - [x] Mute Part, Relative Playback Speed, Transposed Score
+- [x] Dynamics as they are meant (`midi/dynamics.rs`): notes under a hairpin grow louder or softer to the
+      next mark, `sf` is for its own note and `fp` is `p` after it. In OG, hairpins do nothing and what
+      comes after `sf` is as loud. Velocities set by hand stay. Not yet: held notes that swell
 - [x] Repeats and endings are played, unless MIDI Preferences say not to (`midi/repeats.rs`). OG plays
       neither. So are D.C., D.S., segno, coda and Fine, which are texts, in words or as signs of the
       music font: once each, and without repeats of what was played already. MusicXML has them as

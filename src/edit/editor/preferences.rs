@@ -246,6 +246,10 @@ impl Editor {
                 "Use modifier effects while playing",
                 prefs::with(|p| p.use_modifiers),
             )
+            .check(
+                "Play hairpins and accents such as sf",
+                prefs::with(|p| p.expression),
+            )
             .check("Play repeats and endings", prefs::with(|p| p.play_repeats))
     }
 
@@ -265,6 +269,7 @@ impl Editor {
         let (ignore, feedback, use_modifiers) = (asked.is_on(), asked.is_on(), asked.is_on());
         let new = prefs::Preferences {
             use_modifiers,
+            expression: asked.is_on(),
             play_repeats: asked.is_on(),
             recording,
             ..prefs::get()
