@@ -83,6 +83,14 @@ function written(mail) {
       .replace(/<(style|script|head)\b[\s\S]*?<\/\1>/gi, '')
       .replace(/<br\b[^>]*>|<\/(p|div|li|h\d)>/gi, '\n')
       .replace(/<[^>]*>/g, '')
+      .replace(/&#x([0-9a-f]+);/gi, (_, hex) => {
+        const code = Number.parseInt(hex, 16);
+        return code <= 0x10ffff ? String.fromCodePoint(code) : '';
+      })
+      .replace(/&#(\d+);/g, (_, dec) => {
+        const code = Number.parseInt(dec, 10);
+        return code <= 0x10ffff ? String.fromCodePoint(code) : '';
+      })
       .replace(/&nbsp;/g, ' ')
       .replace(/&lt;/g, '<')
       .replace(/&gt;/g, '>')
@@ -124,10 +132,23 @@ function markdown(text) {
 /** How many issues there are of the last 24 hours that came like this */
 async function today(env, ask) {
   const since = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
-  const query = new URLSearchParams({ labels: LABEL, state: 'all', since, per_page: '100' });
-  // These have changed since then; not all are as new.
-  const all = await github(env, ask, `issues?${query}`);
-  return all.filter((i) => i.created_at >= since).length;
+  const most = Number(env.MOST_A_DAY);
+  const perPage = 100;
+  let count = 0;
+  // Paginate because `since` filters by updated_at: many edited old issues can hide new ones.
+  for (let page = 1; page <= 5; page++) {
+    const query = new URLSearchParams({
+      labels: LABEL,
+      state: 'all',
+      since,
+      per_page: String(perPage),
+      page: String(page),
+    });
+    const batch = await github(env, ask, `issues?${query}`);
+    count += batch.filter((i) => i.created_at >= since).length;
+    if (count >= most || batch.length < perPage) break;
+  }
+  return count;
 }
 
 async function github(env, ask, what, body) {

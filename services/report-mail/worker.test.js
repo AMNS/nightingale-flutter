@@ -115,3 +115,31 @@ test('it is forwarded even if GitHub fails, and only once', async (t) => {
   assert.deepEqual(m.forwarded, ['owner@example.com']);
   assert.match(error.mock.calls[0].arguments[0], /GitHub said 401/);
 });
+
+test('daily limit paginates past updated old issues', async () => {
+  const at = (hours) => new Date(Date.now() - hours * 3600000).toISOString();
+  let gets = 0;
+  const ask = async (url, { method }) => {
+    if (method === 'GET') {
+      gets++;
+      if (new URL(url).searchParams.get('page') === '1') {
+        return Response.json(Array.from({ length: 100 }, () => ({ created_at: at(48) })));
+      }
+      return Response.json([{ created_at: at(1) }, { created_at: at(2) }]);
+    }
+    assert.fail('Should have hit daily limit across pages');
+  };
+  const said = await report(message('Nightingale request: More', 'Details'), env, ask);
+  assert.match(said, /2 came today/);
+  assert.equal(gets, 2);
+});
+
+test('numeric HTML entities are decoded and escaped safely', async () => {
+  const { ask, made } = github();
+  const html = message('Nightingale problem: Entity', '<p>&#x3C;img&#62; hi</p>', {
+    type: 'text/html',
+  });
+  await report(html, env, ask);
+  assert.match(made[0].body, /&lt;img\\> hi/);
+  assert.ok(!made[0].body.includes('<img'));
+});
