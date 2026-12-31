@@ -251,6 +251,24 @@ impl Master {
 
     // ── Parts ───────────────────────────────────────────────────
 
+    /// Whether a system with more staves would fit on a page: `MPAddPart` has it so.
+    fn has_room(&self, staves: i32) -> bool {
+        let each = 5 * self.staff_height() / 2;
+        let page = (self.margins.bottom - self.margins.top) as i32;
+        let last = self.tops.last().copied().unwrap_or(0) + each;
+        d2pt(last + staves * each) < page
+    }
+
+    /// The largest staff size below that of now with which there is room for more staves, if
+    /// their distances shrink with them
+    pub fn size_with_room(&self, staves: i32) -> Option<i16> {
+        let sizes = self.staff_size() + 1..STAFF_SIZES.len() as i16;
+        { sizes }.find(|&size| {
+            let mut smaller = self.clone();
+            smaller.set_staff_size(size, true) && smaller.has_room(staves)
+        })
+    }
+
     /// `MPAddPart`: before the selected part, or after all. Returns why not.
     pub fn add_parts(&mut self, parts: i32, staves: i32) -> Result<(), String> {
         if !(1..=MAX_STAVES_IN_PART).contains(&staves) {
@@ -263,12 +281,18 @@ impl Master {
             return Err(format!("A score can't have more than {MAX_STAVES} staves."));
         }
         let each = 5 * self.staff_height() / 2;
-        let page = (self.margins.bottom - self.margins.top) as i32;
-        let last = self.tops.last().copied().unwrap_or(0) + each;
-        if d2pt(last + total * each) >= page {
+        if !self.has_room(total) {
+            let staves = match total {
+                1 => "a staff".into(),
+                _ => format!("{total} staves"),
+            };
+            let size = match self.size_with_room(total) {
+                Some(size) => format!(" There is room with staff size {size}."),
+                None => String::new(),
+            };
             return Err(format!(
-                "There isn't enough space on the page to add {total} staves. Make the staves \
-                 smaller or move them closer together."
+                "There isn't enough space on the page to add {staves}. Make the staves smaller \
+                 or move them closer together.{size}"
             ));
         }
 
