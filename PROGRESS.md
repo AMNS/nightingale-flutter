@@ -54,9 +54,9 @@
 - [x] Instruments from a SoundFont, FluidR3 Mono (`src/midi/synth.rs`): each part has its patch, or
       drums if it is on channel 10. OG has those of the system
 - [x] Mute Part, Relative Playback Speed, Transposed Score
-- [x] Dynamics as they are meant (`midi/dynamics.rs`): notes under a hairpin grow louder or softer to the
-      next mark, `sf` is for its own note and `fp` is `p` after it. In OG, hairpins do nothing and what
-      comes after `sf` is as loud. Velocities set by hand stay. Not yet: held notes that swell
+- [x] Dynamics as they are meant (`midi/dynamics.rs`): all signs, hairpins, words such as `cresc.` and
+      `morendo`, and marks that are texts, such as `sffz` or `sub. p`. In OG, only signs count, and what
+      comes after `sf` is as loud. A staff without any goes with its part. Velocities set by hand stay
 - [x] Changes of tempo and fermatas (`midi/tempi.rs`): after `rit.`, `rall.`, `accel.` and the like, the
       tempo changes little by little as far as the next tempo mark, `a tempo`, fermata or double bar. OG
       follows only metronome marks. Not yet: `più mosso` and other words for another tempo
