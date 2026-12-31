@@ -4,6 +4,7 @@
 //! it is. What scores have no place for is read and forgotten.
 
 use super::song::*;
+use super::{JUMPS, TARGETS};
 
 /// The most measures and tracks that one is believed to have
 const MOST_BARS: usize = 20_000;
@@ -302,9 +303,11 @@ impl<'a> Reader<'a> {
         let capo = self.i32()?.clamp(0, 24) as u8;
         let _color = self.i32()?;
         let mut clef = None;
+        let mut hides_tab = false;
         if self.version >= 5 {
             // What is shown, accents, bank and "humanize"
-            self.bytes(2 + 3)?;
+            hides_tab = self.i16()? & 3 == 2;
+            self.bytes(3)?;
             clef = Some(self.i32()?);
             self.bytes(4 + 4 + 12)?;
             self.instrument()?;
@@ -336,6 +339,7 @@ impl<'a> Reader<'a> {
             channel: channel as u8,
             is_drums,
             drums: Vec::new(),
+            hides_tab,
             staves: vec![Staff {
                 strings,
                 capo,
@@ -561,7 +565,6 @@ impl<'a> Reader<'a> {
                 5 => (speeds.1, speeds.0),
                 _ => (speeds.0, speeds.1),
             };
-            // Up is from the lowest string, which is how the notes go and not the hand.
             beat.stroke = (down > 0 || up > 0).then_some(Stroke {
                 goes_up: down <= 0,
                 is_brush: true,
@@ -772,21 +775,3 @@ impl<'a> Reader<'a> {
         Ok(new)
     }
 }
-
-const TARGETS: [&str; 5] = ["Coda", "Double Coda", "Segno", "Segno Segno", "Fine"];
-const JUMPS: [&str; 14] = [
-    "D.C.",
-    "D.C. al Coda",
-    "D.C. al Double Coda",
-    "D.C. al Fine",
-    "D.S.",
-    "D.S. al Coda",
-    "D.S. al Double Coda",
-    "D.S. al Fine",
-    "D.S.S.",
-    "D.S.S. al Coda",
-    "D.S.S. al Double Coda",
-    "D.S.S. al Fine",
-    "To Coda",
-    "To Double Coda",
-];

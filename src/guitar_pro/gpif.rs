@@ -66,6 +66,9 @@ pub(super) fn read(bytes: &[u8]) -> Result<Song, String> {
         .collect();
     song.bars = bars.iter().map(|b| bar(b)).collect();
     add_tempos(&root, &mut song);
+    song.has_pickup = root
+        .first("MasterTrack")
+        .is_some_and(|m| m.has("Anacrusis"));
 
     let tracks = list(&root, "Tracks", "Track");
     let order = root.first("MasterTrack").map(|m| words(m, "Tracks"));
@@ -269,6 +272,7 @@ fn track(e: &El) -> Track {
         is_drums,
         drums: drums(set.or_else(|| e.first("NotationPatch"))),
         staves: Vec::new(),
+        hides_tab: false,
     };
     let staves = e.first("Staves").into_iter().flat_map(|s| s.all("Staff"));
     let mut staves: Vec<&El> = staves.collect();
@@ -550,7 +554,8 @@ fn note(e: &El, staff: &Staff, drums: Option<&[u8]>) -> Note {
             ))
         });
     }
-    let fret = number_of("Fret", "Fret").unwrap_or(0).clamp(0, 99) as u8;
+    let any_fret = number_of("Fret", "Fret").unwrap_or(0);
+    let fret = any_fret.clamp(0, 99) as u8;
     let string = number_of("String", "String").and_then(|s| usize::try_from(s).ok());
     let string = string.and_then(|s| staff.strings.len().checked_sub(s.saturating_add(1)));
     match (drums, string) {
@@ -561,6 +566,11 @@ fn note(e: &El, staff: &Staff, drums: Option<&[u8]>) -> Note {
             let old = old.and_then(|(e, v)| old_drum(e, v));
             // Some have strings, with the number as the fret.
             new.key = known.or(old).or(Some(fret)).filter(|k| *k > 0);
+        }
+        // Notes of pianos can be below the strings that they are said to be on.
+        (None, Some(string)) if any_fret < 0 => {
+            let open = staff.strings[string] as i32 + staff.capo as i32;
+            new.key = Some((open + any_fret).clamp(0, 127) as u8);
         }
         (None, Some(string)) => (new.string, new.fret) = (string as u8 + 1, fret),
         (None, None) => {

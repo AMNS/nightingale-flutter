@@ -2057,7 +2057,12 @@ impl<'a> Exporter<'a> {
                 text("display-octave", (4 + place.div_euclid(7)).clamp(0, 9)),
             ]);
         }
-        let place = place + ottava_offset(self.score, sync, note.header.staffn);
+        // Octave signs are on the staff that linked tablature follows, and not on that.
+        let staffn = match self.tabs.get(&note.header.staffn) {
+            Some(t) if t.follows => crate::follow::source_of(self.score, note.header.staffn),
+            _ => note.header.staffn,
+        };
+        let place = place + ottava_offset(self.score, sync, staffn);
         let mut alter = note.note_num as i16 - pitch_to_midi(place, 0);
         if alter.abs() > 2 {
             // It plays something else than what is written.

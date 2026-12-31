@@ -59,6 +59,9 @@ const INSTEAD: [((i16, usize), &str); 2] = [
     ((2, 14), "Open MusicXML or Guitar Pro File…"),
 ];
 
+/// Items that OG doesn't have, by the code of the one that each comes after
+const ADDED: [(i32, i32, &str); 1] = [(213, 230, "Export Guitar Pro File…")];
+
 /// One line of a menu.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Item {
@@ -137,7 +140,7 @@ fn menus(ids: &[i16]) -> Vec<BarMenu> {
 
 fn items<'a>(menu: &Menu, find: &dyn Fn(i16) -> Option<&'a Menu>) -> Vec<Item> {
     let all = menu.items.iter().enumerate();
-    all.map(|(i, item)| {
+    let own = all.map(|(i, item)| {
         let place = (menu.id, i + 1);
         let opens = item.cmd_key == Some(SUBMENU);
         let submenu = if opens { find(item.mark as i16) } else { None };
@@ -155,6 +158,21 @@ fn items<'a>(menu: &Menu, find: &dyn Fn(i16) -> Option<&'a Menu>) -> Vec<Item> {
             option: is_size && item.cmd_key.is_some() || OPTION.contains(&place),
             submenu: submenu.map_or(Vec::new(), |m| items(m, find)),
         }
+    });
+    let added = |after: &Item| {
+        let new = ADDED.iter().find(|a| a.0 == after.code)?;
+        Some(Item {
+            code: new.1,
+            text: new.2.to_owned(),
+            key: None,
+            shift: false,
+            option: false,
+            submenu: Vec::new(),
+        })
+    };
+    own.flat_map(|item| {
+        let next = added(&item);
+        [Some(item), next].into_iter().flatten()
     })
     .collect()
 }
@@ -186,6 +204,7 @@ mod tests {
         assert_eq!(item(207).text, "Save");
         assert_eq!(item(212).text, "Export MIDI File…");
         assert_eq!(item(213).text, "Export MusicXML File…");
+        assert_eq!(item(230).text, "Export Guitar Pro File…");
         assert_eq!(item(214).text, "Open MusicXML or Guitar Pro File…");
         assert_eq!(item(305).text, "Paste Insert");
         assert_eq!(item(1102).text, "Beam Notes");

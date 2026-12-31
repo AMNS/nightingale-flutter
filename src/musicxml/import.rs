@@ -20,8 +20,8 @@ use crate::edit::marks::HairpinEnd;
 use crate::edit::master::{Master, STAFF_SIZES};
 use crate::edit::texts::{NewEnding, NewTempo, NewText, TextPlace};
 use crate::edit::{
-    barlines, beaming, grace, marks, master, notes, ottavas, settings, slurs, spans, tab, texts,
-    NewNote, NoteRef,
+    barlines, beaming, clipboard, grace, marks, master, notes, ottavas, settings, slurs, spans,
+    tab, texts, NewNote, NoteRef,
 };
 use crate::midi::performance::set_transposed;
 use crate::ngl::interpret::{InterpretedScore, ObjData, TextStyle};
@@ -1848,6 +1848,14 @@ impl Music {
                 None => grace::insert(score, before, &new),
             };
             let Ok(made) = made else { continue };
+            if n.string > 0 {
+                // Tablature that is added later shows it.
+                let _ = tab::set_string(score, made, n.string);
+            }
+            let notes = clipboard::notes_mut(score, made.sync);
+            if let Some(note) = notes.and_then(|v| v.get_mut(made.index)) {
+                note.head_shape = n.head;
+            }
             if n.chord {
                 continue;
             }

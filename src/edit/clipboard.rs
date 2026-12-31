@@ -86,7 +86,7 @@ fn is_mark(kind: i8) -> bool {
 }
 
 /// Notes or grace notes at an object.
-pub(super) fn notes_mut(score: &mut InterpretedScore, link: Link) -> Option<&mut Vec<ANote>> {
+pub(crate) fn notes_mut(score: &mut InterpretedScore, link: Link) -> Option<&mut Vec<ANote>> {
     let key = key_of(score, link);
     match score.get(link)?.data {
         ObjData::Sync(_) => score.notes.get_mut(&key),

@@ -29,7 +29,8 @@ fn described(song: &Song) -> Vec<String> {
     };
     beats
         .map(|b| {
-            let notes: Vec<String> = b.notes.iter().map(note).collect();
+            let mut notes: Vec<String> = b.notes.iter().map(note).collect();
+            notes.sort();
             let dots = ".".repeat(b.dots as usize);
             let hit = b.hit.map_or(String::new(), |h| format!(" {h:?}"));
             format!("{}{dots} {:?} {}{hit}", b.value, b.tuplet, notes.join(", "))
@@ -225,4 +226,69 @@ fn version_6() {
     for end in (0..packed.len()).step_by(1009) {
         let _ = read(&packed[..end]);
     }
+}
+
+/// What is written is read again as it was, whatever it was read from.
+#[test]
+fn written_and_read() {
+    let mut songs: Vec<Song> = RIFFS.iter().map(|r| read(r).unwrap()).collect();
+    songs.push(read(&zip("Content/score.gpif", gpif(BEATS, NOTES).as_bytes())).unwrap());
+    for song in songs {
+        let written = super::write(&song);
+        let again = read(&written).unwrap();
+        assert_eq!(described(&again), described(&song));
+        assert_eq!(again.title, song.title);
+        let of = |s: &Song| {
+            let bars = s.bars.iter();
+            let bars = bars.map(|b| {
+                (
+                    b.time,
+                    b.key,
+                    b.repeat_starts,
+                    b.repeat_ends,
+                    b.section.clone(),
+                )
+            });
+            let track = &s.tracks[0];
+            let staff = &track.staves[0];
+            (
+                bars.collect::<Vec<_>>(),
+                track.program,
+                staff.strings.clone(),
+                staff.capo,
+            )
+        };
+        assert_eq!(of(&again), of(&song));
+    }
+}
+
+/// From a score to a file and back
+#[test]
+fn a_score_is_exported() {
+    let (e, _) = Editor::open_guitar_pro(RIFFS[2]).unwrap();
+    let file = e.to_guitar_pro("").unwrap();
+    let song = read(&file).unwrap();
+    // One track, since the tablature shows what the notation has
+    assert_eq!(song.tracks.len(), 1);
+    assert_eq!(described(&song), described(&read(RIFFS[2]).unwrap()));
+
+    // Anything can be: a piano's staves are one track, and notes get strings that fit.
+    let piano = include_bytes!("../../tests/fixtures/01_me_and_lucy.ngl");
+    let e = Editor::open(piano).unwrap();
+    let song = read(&e.to_guitar_pro("Lucy").unwrap()).unwrap();
+    let score = e.score();
+    let syncs = score
+        .walk()
+        .filter(|o| matches!(o.data, crate::ngl::interpret::ObjData::Sync(_)));
+    let notes = syncs.flat_map(|o| crate::edit::place::notes_of(score, o.index));
+    let mut keys: Vec<u8> = notes.filter(|n| !n.rest).map(|n| n.note_num).collect();
+    let mut found = Vec::new();
+    for staff in song.tracks.iter().flat_map(|t| &t.staves) {
+        let beats = staff.bars.iter().flat_map(|b| b.voices.iter().flatten());
+        let notes = beats.filter(|b| !b.is_grace).flat_map(|b| &b.notes);
+        found.extend(notes.map(|n| super::to_xml::key_of(staff, n)));
+    }
+    keys.sort_unstable();
+    found.sort_unstable();
+    assert_eq!(found, keys);
 }

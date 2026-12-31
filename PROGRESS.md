@@ -249,7 +249,10 @@ New:
    - [ ] Slides over the end of a system, and endings such as "1. 3.", which OG has no label for
    - [ ] Drums sound as what they are written as, not as the drum that the file says
    - [ ] Changes of the instrument within a track, fades, wah, golpes, rasgueados and slashes
-   - [ ] Write them
+   - [x] Export Guitar Pro File: version 7, by way of our MusicXML (`from_xml.rs`, `write.rs`). Linked
+         tablature is one track with its notation, and notes without strings get those of a guitar.
+         alphaTab reads in what we write what it reads in the originals. Not tried in Guitar Pro itself
+   - [ ] Repeats that are played more than twice: a score has no place for that
 - [x] Ties and slurs of Notelists are objects, as in OG (`CreateAllTies`, `IICreateAllSlurs`)
 - [x] From an import of an old Finale file: tuplets go where the file has them, close to the beams;
       one distance for all staves; `relative-x`; no second page number
