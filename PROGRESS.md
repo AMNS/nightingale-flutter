@@ -359,6 +359,11 @@ steps are the cheapest, and the most use while composing.
    - [x] Bends that are let go, and that are there before the note: other kinds of a bend, chosen by
          double-clicking it
    - [x] Playing them (`midi/glide.rs`, `midi/ornaments.rs`)
+  - [x] How a string is played (`src/draw/draw_technique.rs`): palm mute and let ring, each written once
+        for all notes in a row that have it, a tie to nothing, tapping, slap and pop, ghost notes,
+        artificial harmonics (stopped and touched fret, `2<14>`) and the vibrato bar. They are above the
+        staff, on linked tablature and not on its notation. MusicXML has no names for slap, pop, let ring
+        and the kind of harmonic: these are `other-technical` and `other-play`
 - [ ] Nested tuplets, a tuplet inside another
 - [ ] Time signatures above the staff, once per bracket, and large time signatures, per layout
 - [ ] Unpitched percussion notation
