@@ -1,3 +1,5 @@
+import 'dart:async' show Timer;
+
 import 'package:material_ui/material_ui.dart';
 
 import 'score_editor.dart';
@@ -22,6 +24,9 @@ class OpenScore {
   int sample;
 
   bool unsaved = false;
+
+  /// Until it is kept in the browser with its changes
+  Timer? draft;
 
   /// Screen pixels per point
   double zoom;

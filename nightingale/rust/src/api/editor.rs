@@ -4,6 +4,7 @@
 // this converts types. Positions are in points from a page's top left corner.
 
 use nightingale_core::draw::draw_object::ENDING_LABELS;
+use nightingale_core::edit::clip_text;
 use nightingale_core::edit::durations::{NewDuration, SetDuration};
 use nightingale_core::edit::editor::attachments::AttachLine;
 use nightingale_core::edit::editor::{
@@ -568,6 +569,24 @@ pub fn editor_cut() -> EditorStateDto {
     act(|e| e.cut())
 }
 
+/// What was just copied as text for the system's clipboard, so that other windows can paste it. Empty if
+/// nothing was copied since this was last called.
+pub fn editor_new_clip() -> String {
+    let text = editor().as_mut().and_then(|e| e.new_clip_text());
+    text.unwrap_or_default()
+}
+
+/// Have what another window copied in the clipboard. Returns whether the text is that.
+pub fn editor_take_clip(text: String) -> bool {
+    editor().as_mut().is_some_and(|e| e.take_clip_text(&text))
+}
+
+/// Whether a text is what some window of Nightingale copied
+#[flutter_rust_bridge::frb(sync)]
+pub fn is_clip(text: String) -> bool {
+    clip_text::is_clip(&text)
+}
+
 /// What came of something that may have to ask first.
 #[derive(Debug, Clone)]
 pub struct AskedDto {
@@ -937,6 +956,24 @@ pub fn editor_save(path: String) -> EditorStateDto {
         e.save_midi_map()?;
         Ok(None)
     })
+}
+
+/// A score as its file would be, without saving it. `None` if it isn't open, or can't be one.
+pub fn editor_bytes(id: i32) -> Option<Vec<u8>> {
+    let front = editor();
+    if FRONT.load(Ordering::SeqCst) == id {
+        return front.as_ref()?.to_bytes().ok();
+    }
+    let others = OTHERS.lock().unwrap_or_else(|e| e.into_inner());
+    let score = others.iter().find(|o| o.0 == id)?;
+    score.1.to_bytes().ok()
+}
+
+/// The score in front has changes that aren't in any file, whatever it was opened from.
+pub fn editor_mark_unsaved() {
+    if let Some(e) = editor().as_mut() {
+        e.mark_unsaved();
+    }
 }
 
 /// Whether any open score has changes that haven't been saved

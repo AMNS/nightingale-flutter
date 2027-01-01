@@ -35,6 +35,7 @@ mod windows;
 #[cfg(test)]
 mod edge_tests;
 
+use super::clip_text::{self, Copied};
 use super::clipboard::{self, Clip};
 use super::cross_system::Truncated;
 use super::marks::MOD_FERMATA;
@@ -151,6 +152,10 @@ pub struct Editor {
     caret: Option<Caret>,
     /// What was last cut or copied.
     clip: Option<Clipboard>,
+    /// The score that music in it is from, as it was, and what was selected there
+    clip_from: Option<Box<(InterpretedScore, Vec<Selected>)>>,
+    /// Whether `new_clip_text` hasn't given it yet
+    clip_is_new: bool,
     /// Page of each change that can be undone or redone, to redraw it.
     undo_pages: Vec<usize>,
     redo_pages: Vec<usize>,
@@ -236,6 +241,7 @@ fn first_place(score: &InterpretedScore) -> Option<Caret> {
 #[derive(Default)]
 pub struct Shared {
     clip: Option<Clipboard>,
+    clip_from: Option<Box<(InterpretedScore, Vec<Selected>)>>,
     pattern_score: Option<Box<Editor>>,
     pattern: Option<search::Pattern>,
     last_search: search::Asked,
@@ -279,6 +285,8 @@ impl Editor {
             session: EditSession::new(score),
             selected: Vec::new(),
             clip: None,
+            clip_from: None,
+            clip_is_new: false,
             undo_pages: Vec::new(),
             redo_pages: Vec::new(),
             undo_names: Vec::new(),
@@ -1786,6 +1794,7 @@ impl Editor {
         self.show_score();
         Shared {
             clip: self.clip.take(),
+            clip_from: self.clip_from.take(),
             pattern_score: self.pattern_score.take(),
             pattern: self.pattern.take(),
             last_search: std::mem::take(&mut self.last_search),
@@ -1795,6 +1804,7 @@ impl Editor {
 
     pub fn give_shared(&mut self, shared: Shared) {
         self.clip = shared.clip;
+        self.clip_from = shared.clip_from;
         self.pattern_score = shared.pattern_score;
         self.pattern = shared.pattern;
         self.last_search = shared.last_search;
@@ -1815,8 +1825,42 @@ impl Editor {
                 )
             })?;
             self.clip = Some(Clipboard::Music(Box::new(clip)));
+            self.clip_from = Some(Box::new((self.score().clone(), self.selected.clone())));
+            self.clip_is_new = true;
         }
         Ok(())
+    }
+
+    /// The same once after something was copied, and otherwise `None`
+    pub fn new_clip_text(&mut self) -> Option<String> {
+        std::mem::take(&mut self.clip_is_new).then(|| self.clip_text())?
+    }
+
+    /// The clipboard as text, for other windows. `None` if it is empty.
+    pub fn clip_text(&self) -> Option<String> {
+        match self.clip.as_ref()? {
+            Clipboard::Music(_) => {
+                let (score, selected) = self.clip_from.as_deref()?;
+                clip_text::of_music(score, selected)
+            }
+            Clipboard::Systems(block) => clip_text::of_systems(block),
+        }
+    }
+
+    /// Have what another window copied in the clipboard. Returns whether the text is that.
+    pub fn take_clip_text(&mut self, text: &str) -> bool {
+        match clip_text::read(text) {
+            Some(Copied::Music(score, selected)) => {
+                let Ok(clip) = clipboard::copy(&score, &selected) else {
+                    return false;
+                };
+                self.clip = Some(Clipboard::Music(Box::new(clip)));
+                self.clip_from = Some(Box::new((*score, selected)));
+            }
+            Some(Copied::Systems(block)) => self.clip = Some(Clipboard::Systems(block)),
+            None => return false,
+        }
+        true
     }
 
     /// `DoCut`.
@@ -1954,6 +1998,11 @@ impl Editor {
         NglWriter::new()
             .write_to_bytes(&self.main().with_view())
             .map_err(|e| e.to_string())
+    }
+
+    /// Note that it isn't in any file as it is, such as one that was brought back.
+    pub fn mark_unsaved(&mut self) {
+        self.saved_at = None;
     }
 
     /// Note that what `to_bytes` gave is safely stored.

@@ -17,9 +17,16 @@ List<(String, String)> browserNotes({
   return [
     (
       'Your scores',
-      'Scores stay on this device: nothing is uploaded. Saving, exporting, extracting parts '
-          'and printing download a new file each time. The one that you opened stays as it '
-          'was. Changes that you don’t save are lost when the page is closed.',
+      'Scores stay on this device: nothing is uploaded. You can keep them in this browser, and '
+          'File > Open… has them then, or save them as files. Chrome and Edge can save to the '
+          'file that you opened. In other browsers a file is downloaded each time, as are '
+          'exports and extracted parts.',
+    ),
+    (
+      'If something goes wrong',
+      'Changes that you haven’t saved are kept in this browser, and it offers them when you '
+          'come back. What a browser keeps is gone if you clear its data, and Safari deletes it '
+          'if you use Safari for a week without coming here. So save a file of what matters.',
     ),
     if (tab)
       (

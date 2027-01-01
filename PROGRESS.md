@@ -90,6 +90,12 @@
    - [x] They can be tapped, moved and clicked at (`src/midi/live.rs`, `recording_bar.dart`)
    - [x] Players of SoundCloud, YouTube, Vimeo, and for sound files (`web/recording.js`)
    - [ ] On the Mac, Windows and Linux, which needs a web view there
+- [x] Copy and paste between windows, also between browsers and the desktop app (`src/edit/clip_text.rs`): the
+      system's clipboard gets the pages that the music is on, as a small score in text, and what of them was
+      copied. OG had one clipboard for all its scores, and nothing for other programs
+- [x] Storage in browsers (#141, `web/files.js`, `browser_dialogs.dart`): scores and recordings can be kept in any
+      browser, changes that weren't saved are offered when the page comes back, and Chrome and Edge save to the
+      file that was opened. Later: Dropbox, Google Drive and others
 - [x] Pedal lines (`draw_pedal.rs`): double-click the sign for down or up to have a line after `Ped.`, or a
       bracket, with a notch where the pedal changes. OG shows the signs. MusicXML has all three. They go on
       over as many systems as they have to
@@ -470,8 +476,7 @@ designing a feature from scratch.
       All calls are on one thread (`nightingale/rust/src/handler.rs`), and sound is Web Audio's.
 - [x] In browsers: sound made in a worker (`web/sound_worker.js`), MIDI keyboards where there is Web
       MIDI, messages for what can't be done there, and the app's own test in Chrome (`scripts/test-web.sh`)
-- [ ] In browsers: saving to the file that was opened (only Chrome and Edge can), Search in Files, and
-      a UI for touch
+- [ ] In browsers: Search in Files, and a UI for touch
 - [ ] PostScript and EPS files, as OG saves (`PS_Stdio.cp`), and SVG
 - [ ] Translations of the app (internationalization). The words are in three places: OG's menus and
       dialogs (`assets/og-ui/og-ui.toml`), forms and alerts in Rust, and Dart. Rust would have to

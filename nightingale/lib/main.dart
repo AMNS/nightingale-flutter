@@ -1,15 +1,17 @@
-import 'dart:async' show unawaited;
+import 'dart:async' show Timer, unawaited;
 import 'dart:io' show Directory, File, Platform;
 import 'dart:typed_data' show Uint8List;
 import 'dart:ui' show AppExitResponse, AppExitType;
 
-import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:flutter/foundation.dart' show debugPrint, kIsWeb;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart'
     show HardwareKeyboard, KeyEvent, KeyUpEvent, ServicesBinding;
 import 'src/rust/api/editor.dart';
 import 'src/rust/frb_generated.dart';
 import 'about.dart';
+import 'browser_dialogs.dart';
+import 'browser_files.dart';
 import 'browser_notes.dart';
 import 'developer_panel.dart';
 import 'dialog_keys.dart';
@@ -152,6 +154,8 @@ class _ScoreBrowserState extends State<ScoreBrowser> {
     await _openAll([...widget.files, ...await MacWindow.files()]);
     if (_scores.isNotEmpty) return;
     if (kIsWeb) {
+      await _bringBackDrafts();
+      if (_scores.isNotEmpty || !mounted) return;
       // Browsers only let the user ask for a file. `?score=` in the address is a sample's.
       final asked = Uri.base.queryParameters['score'];
       final sample = samples.indexWhere((s) => s.file == asked);
@@ -168,6 +172,50 @@ class _ScoreBrowserState extends State<ScoreBrowser> {
       if (mounted) await _openFile();
     }
   }
+
+  /// Do something with drafts. If the browser may not keep anything, there are none.
+  Future<void> _withDrafts(Future<void> Function() action) async {
+    if (!kIsWeb || typedPaths) return;
+    try {
+      await action();
+    } catch (e) {
+      debugPrint('[Nightingale] No drafts: $e');
+    }
+  }
+
+  /// In a browser, keep a score with changes that aren't saved, a moment after the last one.
+  void _draftSoon(OpenScore score) {
+    if (!kIsWeb || typedPaths) return;
+    score.draft?.cancel();
+    score.draft = Timer(const Duration(seconds: 2), () {
+      unawaited(
+        _withDrafts(() async {
+          final data = score.unsaved ? await editorBytes(id: score.id) : null;
+          if (data == null) return dropDraft(score.id);
+          await keepDraft(score.id, score.title, data);
+        }),
+      );
+    });
+  }
+
+  /// Ask about scores with changes that weren't saved when their page went away.
+  Future<void> _bringBackDrafts() => _withDrafts(() async {
+    final drafts = await lostDrafts();
+    await WidgetsBinding.instance.endOfFrame;
+    if (drafts.isEmpty || !mounted) return;
+    final yes = await askDrafts(context, drafts);
+    if (yes == null) return;
+    for (final draft in yes ? drafts : const <KeptFile>[]) {
+      await _load(title: draft.title, read: () async => draft.data);
+      final score = _front;
+      if (score == null) continue;
+      await editorMarkUnsaved();
+      setState(() => score.unsaved = true);
+      // Before the old ones go
+      await keepDraft(score.id, draft.title, draft.data);
+    }
+    await dropLostDrafts();
+  });
 
   /// All that the menus can do now.
   Map<int, MenuCommand> _allCommands(Map<int, MenuCommand> editor) {
@@ -365,7 +413,7 @@ class _ScoreBrowserState extends State<ScoreBrowser> {
 
   /// Ask for a file, and open it.
   Future<void> _openFile({bool readOnly = false}) async {
-    final path = await askOpenPath(context);
+    final path = await askOpenPath(context, kept: 'ngl');
     if (path == null || !mounted) return;
     if (RegExp(r'\.midi?$', caseSensitive: false).hasMatch(path)) {
       return _importMidi(path);
@@ -423,6 +471,8 @@ class _ScoreBrowserState extends State<ScoreBrowser> {
     });
     if (wasInFront) _commands.value = const {};
     await editorClose(id: score.id);
+    score.draft?.cancel();
+    await _withDrafts(() => dropDraft(score.id));
     final next = _scores.lastOrNull;
     if (wasInFront && next != null) await _bringToFront(next);
   }
@@ -669,6 +719,7 @@ class _ScoreBrowserState extends State<ScoreBrowser> {
           if (unsaved != score.unsaved) {
             setState(() => score.unsaved = unsaved);
           }
+          _draftSoon(score);
         },
         onCommandsChanged: (commands) {
           if (score == _front) _commands.value = commands;

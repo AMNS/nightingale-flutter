@@ -4,7 +4,6 @@ import 'dart:io' show Directory;
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 
-import 'package:file_selector/file_selector.dart' show XFile;
 import 'package:flutter/foundation.dart'
     show Float64List, Int32List, kDebugMode, kIsWeb;
 import 'package:flutter/scheduler.dart' show Ticker;
@@ -475,7 +474,8 @@ class ScoreEditorState extends State<ScoreEditor>
       Command.cut: MenuCommand(when(selected, editorCut)),
       Command.copy: MenuCommand(when(selected, editorCopy)),
       Command.paste: MenuCommand(
-        _state.canPaste ? _paste : null,
+        // There may be something from another window, which only pasting can tell.
+        _state.mode == 0 ? _paste : null,
         text: names[Command.paste],
       ),
       Command.clear: MenuCommand(when(selected, editorDelete)),
@@ -635,7 +635,7 @@ class ScoreEditorState extends State<ScoreEditor>
     final from = await askRecording(
       context,
       open: () async {
-        final path = await askOpenPath(context);
+        final path = await askOpenPath(context, kept: 'recording');
         if (path == null) return null;
         return utf8.decode(await readFile(path), allowMalformed: true);
       },
@@ -791,9 +791,11 @@ class ScoreEditorState extends State<ScoreEditor>
   }
 
   Future<void> _saveRecording() async {
-    final name = '${widget.title.replaceAll(RegExp(r'\.[a-zA-Z0-9]+$'), '')}.recording';
-    final text = utf8.encode(recordingText());
-    await XFile.fromData(text, name: name).saveTo(name);
+    final path = await askSavePath(context, name: '${widget.title}.recording');
+    if (path == null) return;
+    final problem = await deliver(path, utf8.encode(recordingText()));
+    if (problem.isNotEmpty && mounted) await _alert(problem);
+    _focus.requestFocus();
   }
 
   Widget _recordingPlayerBar(RecordingDto recording) {
@@ -1264,7 +1266,8 @@ class ScoreEditorState extends State<ScoreEditor>
     final time = Stopwatch()..start();
     try {
       final state = await action();
-      await downloadWritten();
+      final problem = await deliverWritten();
+      await _tellClipboard();
       if (state.changedPage >= 0) {
         await _drawPage(state.changedPage);
         if (kDebugMode) {
@@ -1287,7 +1290,8 @@ class ScoreEditorState extends State<ScoreEditor>
       }
       widget.onUnsavedChanged(state.unsaved);
       _tellCommands();
-      if (state.alert.isNotEmpty) _alerted = _alert(state.alert);
+      final alerts = [state.alert, problem].where((a) => a.isNotEmpty);
+      if (alerts.isNotEmpty) _alerted = _alert(alerts.join('\n\n'));
     } catch (e) {
       // Later actions must still run.
       debugPrint('[Nightingale] Edit failed: $e');
@@ -1311,8 +1315,44 @@ class ScoreEditorState extends State<ScoreEditor>
     );
   }
 
+  /// What a window put into the system's clipboard last. All scores of a window have one clipboard.
+  static String _ownClip = '';
+
+  /// Have other windows know what was just copied, if anything was.
+  Future<void> _tellClipboard() async {
+    final text = await editorNewClip();
+    if (text.isEmpty) return;
+    _ownClip = text;
+    try {
+      await Clipboard.setData(ClipboardData(text: text));
+    } catch (e) {
+      // A browser may not allow it. Then it can only be pasted here.
+      debugPrint('[Nightingale] Not in the system’s clipboard: $e');
+    }
+  }
+
+  /// If another window copied something last, have that here.
+  Future<void> _askClipboard() async {
+    // A browser asks the user, which tests can't answer.
+    if (kIsWeb && typedPaths) return;
+    try {
+      final text = (await Clipboard.getData(Clipboard.kTextPlain))?.text ?? '';
+      // The ends of lines can have become others.
+      final same = text.replaceAll('\r\n', '\n').trim() == _ownClip.trim();
+      if (same || !isClip(text: text)) return;
+      if (await editorTakeClip(text: text)) _ownClip = text;
+    } catch (e) {
+      debugPrint('[Nightingale] The system’s clipboard can’t be read: $e');
+    }
+  }
+
   /// Paste, after asking if there are too few staves below the insertion point.
-  Future<void> _paste() => _askThen((yes) => editorPaste(pin: yes));
+  Future<void> _paste() async {
+    await _last;
+    await _askClipboard();
+    if (!mounted) return;
+    await _askThen((yes) => editorPaste(pin: yes));
+  }
 
   /// Do something that may have to ask first: then it is asked again, with the answer yes.
   Future<void> _askThen(Future<AskedDto> Function(bool yes) action) async {
