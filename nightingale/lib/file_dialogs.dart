@@ -85,7 +85,7 @@ Future<String?> askSavePath(
       canWrite: canWriteToDisk(),
     );
     if (place == null || place.startsWith(browserFolder)) return place;
-    return canWriteToDisk() ? placeOnDisk(place) : '/$place';
+    return canWriteToDisk() ? await placeOnDisk(place) : '/$place';
   }
   if (kIsWeb) {
     final chosen = await showDialog<String>(
