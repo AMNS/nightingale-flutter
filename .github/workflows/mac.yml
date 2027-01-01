@@ -13,7 +13,12 @@ on:
       - nightingale/pubspec.yaml
       - nightingale/macos/**
       - nightingale/rust_builder/**
+  # The workflow "Release" asks for it with a tag, when it makes a draft by hand.
   workflow_dispatch:
+    inputs:
+      tag:
+        description: Add the app to the release, or draft, with this tag
+        type: string
 
 # A new push makes the wait for what was there before useless.
 concurrency:
@@ -69,7 +74,7 @@ jobs:
 
   add:
     name: Add it to the release
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: startsWith(github.ref, 'refs/tags/v') || inputs.tag
     needs: build
     runs-on: ubuntu-latest
     permissions:
@@ -77,6 +82,7 @@ jobs:
     env:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
+      TAG: ${{ inputs.tag || github.ref_name }}
     steps:
       - uses: actions/download-artifact@v4
         with:
@@ -86,11 +92,11 @@ jobs:
         run: |
           # The draft comes from the workflow "Release", which may still be at it.
           for _ in $(seq 60); do
-            files=$(gh release view "$GITHUB_REF_NAME" --json assets --jq '.assets[].name') && break
+            files=$(gh release view "$TAG" --json assets --jq '.assets[].name') && break
             sleep 30
           done
           if grep -qx Nightingale-macos.zip <<< "$files"; then
             echo "There is one already."
           else
-            gh release upload "$GITHUB_REF_NAME" Nightingale-macos.zip
+            gh release upload "$TAG" Nightingale-macos.zip
           fi
