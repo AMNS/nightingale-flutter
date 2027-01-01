@@ -14,18 +14,18 @@ use crate::draw::draw_object::ENDING_LABELS;
 use crate::draw::draw_pedal::{self, PedalLook};
 use crate::edit::drag::{self, Axis, Grip, Thing};
 use crate::edit::form::{Answers, Form};
-use crate::edit::marks;
 use crate::edit::place::{self, PagePoint};
 use crate::edit::select::{self, Selected};
 use crate::edit::signs::{self, SignPlace};
 use crate::edit::texts::equated_beat;
+use crate::edit::{harmonics, marks};
 use crate::edit::{note_at, remove_all, texts, EditError, MarkRef, SignRef};
 use crate::meter;
 use crate::ngl::interpret::{InterpretedScore, ObjData, TextStyle};
 use crate::obj_types::{ArpeggioType, GraphicType};
 use crate::ornaments::{
-    is_artificial, is_bar, is_bend, usual_data, GUITAR_SIGNS, MOD_BEND, MOD_DOIT, MOD_FALL,
-    MOD_GHOST, MOD_PLUCK, MOD_TRILL, OTHER_BENDS, OTHER_TECHNIQUES, PLUCKS,
+    is_artificial, is_bar, is_bend, usual_data, GUITAR_SIGNS, MOD_ARTIFICIAL, MOD_BEND, MOD_DOIT,
+    MOD_FALL, MOD_GHOST, MOD_PLUCK, MOD_TRILL, OTHER_BENDS, OTHER_TECHNIQUES, PLUCKS,
 };
 use crate::ui::tools::{palette, ToolKind};
 
@@ -545,19 +545,29 @@ impl Editor {
         let changed: Result<(), EditError> = match (&obj.data, thing) {
             (_, Thing::Item(Selected::Mark(MarkRef::Modifier(at, which)))) => {
                 let code = modifiers().get(asked.choice()).map(|m| m.0);
-                let first = note_at(new, at).map(|n| n.first_mod).unwrap_or(NILINK);
-                let m = new.modnrs.get_mut(&first).and_then(|m| m.get_mut(which));
-                if let (Some(m), Some(code)) = (m, code) {
-                    if m.mod_code != code {
-                        m.data = usual_data(code);
+                let staffn = note_at(new, at).map_or(0, |n| n.header.staffn);
+                // With a diamond, as the tool writes it
+                let needs_diamond = code == Some(MOD_ARTIFICIAL)
+                    && harmonics::has_diamonds(new, staffn)
+                    && harmonics::touched_note(new, at).is_none();
+                if needs_diamond {
+                    marks::remove_modifier(new, at, which)
+                        .and_then(|()| harmonics::toggle(new, &[at]))
+                } else {
+                    let first = note_at(new, at).map(|n| n.first_mod).unwrap_or(NILINK);
+                    let m = new.modnrs.get_mut(&first).and_then(|m| m.get_mut(which));
+                    if let (Some(m), Some(code)) = (m, code) {
+                        if m.mod_code != code {
+                            m.data = usual_data(code);
+                        }
+                        m.mod_code = code;
+                        let has_reach = [is_bend, is_bar, is_artificial].iter().any(|is| is(code));
+                        if matches!(code, MOD_FALL | MOD_DOIT | MOD_TRILL) || has_reach {
+                            m.data = reach_of(code, asked.number());
+                        }
                     }
-                    m.mod_code = code;
-                    let has_reach = [is_bend, is_bar, is_artificial].iter().any(|is| is(code));
-                    if matches!(code, MOD_FALL | MOD_DOIT | MOD_TRILL) || has_reach {
-                        m.data = reach_of(code, asked.number());
-                    }
+                    Ok(())
                 }
-                Ok(())
             }
             (ObjData::Dynamic(_), _) => {
                 let kind = asked.choice().min(DYNAMICS.len() - 1) as i8 + 1;

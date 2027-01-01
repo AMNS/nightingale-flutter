@@ -5,6 +5,7 @@
 //!
 //! Reference: Nightingale/src/CFilesBoth/DrawHighLevel.cp
 
+use crate::basic_types::Link;
 use crate::context::ContextState;
 use crate::edit::cross_system::crosses_system;
 use crate::ngl::interpret::{InterpretedScore, ObjData};
@@ -19,6 +20,7 @@ use super::draw_object::{
     draw_measure, draw_ottava, draw_page_number, draw_part_names, draw_psmeas, draw_rptend,
     draw_slur, draw_slurs_from_endpoints, draw_staff, draw_tempo, draw_ties, draw_timesig,
 };
+use super::draw_pedal::{draw_passing_line, end_in_other_system};
 use super::draw_tab::is_left_out;
 use super::draw_tuplet::draw_tuplet;
 use super::helpers::{count_staves, first_staff_lnspace, TieEndpoint};
@@ -106,6 +108,8 @@ fn render(score: &InterpretedScore, view: &View, renderer: &mut dyn MusicRendere
 
     // Lines that go on in another system, until the note there that they go to
     let mut lines: Vec<&InterpretedObject> = Vec::new();
+    // And lines of the pedal, by both of their signs
+    let mut pedals: Vec<(Link, Link)> = Vec::new();
 
     for obj in score.walk() {
         // Update context BEFORE drawing (matches C++ pipeline)
@@ -115,6 +119,11 @@ fn render(score: &InterpretedScore, view: &View, renderer: &mut dyn MusicRendere
             if is_line && crosses_system(score, g.first_obj, g.last_obj) {
                 lines.push(obj);
             }
+            if obj.header.visible {
+                let end = end_in_other_system(score, obj.index);
+                pedals.extend(end.map(|e| (obj.index, e)));
+            }
+            pedals.retain(|p| p.1 != obj.index);
         }
 
         if let ObjData::Page(page) = &obj.data {
@@ -174,6 +183,9 @@ fn render(score: &InterpretedScore, view: &View, renderer: &mut dyn MusicRendere
                 // Reference: DrawObject.cp, DrawSTAFF(), lines 636-651
                 let system_num = ctx.get(1).map_or(0, |c| c.system_num);
                 draw_part_names(score, &ctx, renderer, system_num);
+                for &pedal in &pedals {
+                    draw_passing_line(score, pedal, obj.index, &ctx, renderer);
+                }
                 // The next Measure after a Staff is the first in the system.
                 first_meas_in_system = true;
             }

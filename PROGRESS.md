@@ -83,8 +83,8 @@
       `4 x total`, at its start or end. OG opens that as the text it is. MusicXML and Guitar Pro have the
       number. Endings can have more labels, such as `1.3.`: codes from 18 on, which OG has no names for
 - [x] Pedal lines (`draw_pedal.rs`): double-click the sign for down or up to have a line after `Ped.`, or a
-      bracket, with a notch where the pedal changes. OG shows the signs. MusicXML has all three. Not yet:
-      the line in a system that it goes through from end to end
+      bracket, with a notch where the pedal changes. OG shows the signs. MusicXML has all three. They go on
+      over as many systems as they have to
 - [x] Each staff has its own dots at a repeat sign, also where the lines go through (`DrawRptBar`)
 - [x] New; Notelists open as scores to edit (`src/notelist/editable.rs`)
 - [x] MIDI keyboards: Step Record Insert and Merge, MIDI Thru (`src/edit/record.rs`,
@@ -150,7 +150,7 @@ doc/DetailedVersionHistory_2012ToPresent.txt and a comparison of its resources w
       score of its own
 - We go by the source of 6.0, but don't run it: the build in OG's repository doesn't open N105
   files, and lacks its palettes
-- [ ] "2027" in the copyright, from January on (`about.dart`, `Runner.rc`, `AppInfo.xcconfig`)
+- [x] The year in the copyright: 2027 now, and to change each January (`about.dart`, `Runner.rc`, `AppInfo.xcconfig`)
 - [x] A window icon on Linux
 - Left out: NoteScan and Finale ETF files, the Test menu; Paste as Cue and artificial harmonics,
   which OG never finished
@@ -226,6 +226,8 @@ Also asked for over the years:
 - [ ] Triangles in chord symbols, which OG didn't always print
 - [ ] A cue command that makes heads, stems, beams and dynamics small at once
 - [ ] Spacing by dragging on a timeline over the music
+- [ ] Fewer dialogs for changing things: Get Info, QuickChange, Change Note/Rest Appearance and the ones
+      that double-clicking opens overlap. Consider one for all
 - [ ] Notes that don't fill the measure stay as they are, on purpose: no rests put in unasked
 
 New:
@@ -259,9 +261,9 @@ New:
       become a `Song`, that MusicXML, and that a score, so what tablature can do in one it can in the other.
       A track with strings is notation with tablature that follows it. Read against alphaTab with the 419
       files of its tests: notes, rhythms and marks are the same but for a few that are odd in the files
-   - [ ] Slides over the end of a system
+   - [x] Slides over the end of a system
    - [x] Drums sound as the file says, and instruments change within a track where it does
-   - [ ] Fades, wah, golpes, rasgueados and slashes
+   - [x] Fades, as hairpins; wah, golpes, and rasgueados as a text. Slashes become ordinary chords
    - [x] Export Guitar Pro File: version 7, by way of our MusicXML (`from_xml.rs`, `write.rs`). Linked
          tablature is one track with its notation, and notes without strings get those of a guitar.
          alphaTab reads in what we write what it reads in the originals. Guitar Pro 8 and Soundslice open it. Pedals

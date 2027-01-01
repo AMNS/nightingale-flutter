@@ -103,6 +103,39 @@ fn changes(score: &InterpretedScore, g: &Graphic, down: bool) -> bool {
     })
 }
 
+/// Where the line of a sign ends, if it goes on in another system
+pub(super) fn end_in_other_system(score: &InterpretedScore, link: Link) -> Option<Link> {
+    let (_, g, down) = pedal_at(score, link)?;
+    let (_, last) = pair(score, link).filter(|_| down && PedalLook::of(g) != PedalLook::Signs)?;
+    last.filter(|&l| system_of(score, l) != system_of(score, link))
+}
+
+/// Draw the line in a system that it goes through from one end to the other: neither where it begins nor
+/// where it ends. `ctx` is that of the system's staves, and `staves` one of its objects.
+pub(super) fn draw_passing_line(
+    score: &InterpretedScore,
+    (first, last): (Link, Link),
+    staves: Link,
+    ctx: &ContextState,
+    renderer: &mut dyn MusicRenderer,
+) {
+    let here = system_of(score, staves);
+    if here == system_of(score, last) {
+        return;
+    }
+    let Some((obj, g, _)) = pedal_at(score, first) else {
+        return;
+    };
+    let Some(staff) = ctx.get(g.ext_header.staffn.max(1)).filter(|s| s.visible) else {
+        return;
+    };
+    let space = ddist_to_render(space_of(staff));
+    let y = ddist_wide_to_render(staff.staff_top as i32 + obj.header.yd as i32);
+    let from = ddist_to_render(staff.staff_left) + 2.0 * space;
+    let to = ddist_to_render(staff.staff_right);
+    renderer.line(from, y, to, y, 0.13 * space);
+}
+
 /// Draw the line of a sign for the pedal, if it has one. Returns whether that is all there is, without
 /// the sign.
 pub(super) fn draw_pedal_line(
@@ -283,9 +316,9 @@ mod tests {
     fn a_line_goes_on_in_the_next_system() {
         let marks = [
             (1, pedal("start", "yes", "no")),
-            (70, pedal("stop", "yes", "no")),
+            (157, pedal("stop", "yes", "no")),
         ];
-        let e = score(&marks, 20);
+        let e = score(&marks, 40);
         let first = e
             .score()
             .walk()
@@ -298,7 +331,12 @@ mod tests {
             system_of(e.score(), first),
             system_of(e.score(), last.unwrap())
         );
-        assert_eq!(drawn(&e), [2, 0, 2, 0]);
+        // One in each system, also in those between
+        let systems = e.score().walk();
+        let systems = systems.filter(|o| matches!(o.data, ObjData::System(_)));
+        let systems = systems.count();
+        assert!(systems > 2);
+        assert_eq!(drawn(&e), [systems, 0, 2, 0]);
     }
 
     /// The line goes with where the pedal goes down, whichever sign it is asked of.

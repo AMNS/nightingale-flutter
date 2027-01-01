@@ -215,3 +215,48 @@ fn a_silent_note_says_what_sounds() {
     }
     assert_eq!(both(&s), [d6]);
 }
+
+/// A click with the tool is all it takes, and another one takes the diamond away. Another sign can be
+/// changed to one, too.
+#[test]
+fn one_click_adds_the_diamond() {
+    use crate::edit::select::{items, Selected};
+    use crate::edit::MarkRef;
+    let tool = |name: &str| {
+        let mut all = crate::ui::tools::TOOLS.iter();
+        all.find(|t| t.name == name).unwrap()
+    };
+    let mut e = score(&[("D", 0, 4)], 0);
+    let at = firsts(e.score())[0];
+    let on = |e: &Editor, what: &dyn Fn(Selected) -> bool| {
+        let all = items(e.score(), None);
+        all.iter().find(|i| what(i.what)).unwrap().rect.middle()
+    };
+    let mouse = |down: crate::edit::place::PagePoint| crate::edit::editor::MouseDrag {
+        down,
+        pitch_y: down.y,
+        accident: 0,
+        up: down,
+        extend: false,
+        add: false,
+    };
+    let note = on(&e, &|w| w == Selected::Note(at));
+    e.click(tool("Artificial harmonic"), mouse(note)).unwrap();
+    let written = [vec![(62, 0, false), (67, 0, true)]];
+    assert_eq!(chords(e.score()), written);
+    e.click(tool("Artificial harmonic"), mouse(note)).unwrap();
+    assert_eq!(chords(e.score()), [vec![(62, 0, false)]]);
+
+    e.click(tool("Tap"), mouse(note)).unwrap();
+    let sign = on(&e, &|w| matches!(w, Selected::Mark(MarkRef::Modifier(..))));
+    e.open_symbol(sign).unwrap();
+    let code = e.take_next().unwrap();
+    let mut form = e.form(code).unwrap().answers();
+    let crate::edit::form::Kind::Menu(names) = &e.form(code).unwrap().fields[0].kind else {
+        panic!("no menu");
+    };
+    let wanted = names.iter().position(|n| n == "Artificial harmonic");
+    form[0] = wanted.unwrap().to_string();
+    e.submit(code, &form).unwrap();
+    assert_eq!(chords(e.score()), written);
+}

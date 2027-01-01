@@ -13,7 +13,7 @@ import 'file_dialogs.dart' show openInViewer;
 const appVersion = '0.6.0-alpha';
 
 const _copyright =
-    'Copyright © 1993–2026 Avian Music Notation Foundation.\n'
+    'Copyright © 1993–2027 Avian Music Notation Foundation.\n'
     'Under the Mozilla Public License, version 2.0';
 
 const appSource = 'https://github.com/AMNS/nightingale-flutter';
