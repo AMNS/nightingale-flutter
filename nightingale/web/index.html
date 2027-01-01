@@ -43,8 +43,9 @@
   <div id="loading"><div id="loading-says">Loading Nightingale…</div><progress></progress>
     <p><button hidden>Try Again</button></p></div>
   <script>
-    // scripts/build-web.sh fills this in: which build this is, and the files that change with it.
-    const build = { id: '', files: [] };
+    // scripts/build-web.sh fills this in: which build this is, its small files, and how large the others are.
+    // The large ones that change have the build in their addresses.
+    const build = { id: '', files: [], large: {} };
     const loading = document.getElementById('loading');
     const bar = loading.querySelector('progress');
     const again = loading.querySelector('button');
@@ -74,12 +75,29 @@
       removeEventListener('error', onError);
       removeEventListener('unhandledrejection', onError);
     });
-    setTimeout(() => {
-      if (loading.isConnected && bar.isConnected) {
-        say('Loading Nightingale…\nThe first time takes a while on a slow connection.');
+    // How much of the large files is there. Browsers based on Chromium have a drawing engine of their own.
+    const other = `canvaskit/${navigator.vendor === 'Google Inc.' ? '' : 'chromium/'}canvaskit.wasm`;
+    const large = Object.entries(build.large).filter(([file]) => file !== other);
+    const size = large.reduce((sum, [, bytes]) => sum + bytes, 0);
+    const there = new Set();
+    let isSlow = false;
+    function tell() {
+      if (!loading.isConnected || !bar.isConnected) return;
+      const had = large.reduce((sum, [file, bytes]) => sum + (there.has(file) ? bytes : 0), 0);
+      const mb = (bytes) => (bytes / 1e6).toFixed(1);
+      if (had > 0) bar.value = had / size;
+      say('Loading Nightingale…' + (isSlow && size ? `\n${mb(had)} of ${mb(size)} MB` : '') +
+        (isSlow ? '\nThe first time takes a while on a slow connection.' : ''));
+    }
+    const root = new URL('.', document.baseURI).href;
+    new PerformanceObserver((list) => {
+      for (const e of list.getEntries()) {
+        if (e.name.startsWith(root)) there.add(e.name.slice(root.length).split('?')[0]);
       }
-    }, 10000);
-    setTimeout(() => { again.hidden = false; }, 45000);
+      tell();
+    }).observe({ type: 'resource', buffered: true });
+    setTimeout(() => { isSlow = true; tell(); }, 4000);
+    setTimeout(() => { again.hidden = false; }, 120000);
 
     /** Whether the browser can draw. After a crash, iPhones can't on any page until Safari is closed. */
     function canDraw() {
@@ -100,16 +118,8 @@
       const key = `nightingale-build ${new URL('.', document.baseURI).pathname}`;
       try {
         if (build.id && localStorage.getItem(key) !== build.id) {
-          let had = 0;
-          const fresh = async (file) => {
-            const parts = (await fetch(file, { cache: 'no-cache' })).body.getReader();
-            for (let part; !(part = await parts.read()).done;) {
-              had += part.value.length;
-              bar.value = Math.min(had / build.size, 1);
-            }
-          };
+          const fresh = async (file) => (await fetch(file, { cache: 'no-cache' })).blob();
           await Promise.all(build.files.map(fresh));
-          bar.removeAttribute('value');
           localStorage.setItem(key, build.id);
         }
       } catch (e) {
