@@ -1,8 +1,8 @@
 name: Release
 
 # A tag like v0.0.1-alpha builds the app for Linux and Windows and puts it in a draft of a
-# release, to be looked at and published by hand. The Mac app is made on a Mac with
-# `make package` and added to the draft, since GitHub hardly ever has a Mac free.
+# release, to be looked at and published by hand. The Mac app comes from mac.yml, or from
+# `make package` on a Mac, since GitHub doesn't always have a Mac free.
 # Pull requests that change how it is built are built too, and leave the same files as artifacts.
 on:
   push:
