@@ -4,7 +4,7 @@ globalThis.nightingaleCloud = (() => {
   // These say which app it is. They aren't secret: every page that uses such a service has them in it. A
   // service without them isn't offered.
   const keys = globalThis.nightingaleCloudKeys ?? {
-    dropbox: '',
+    dropbox: 'kbeb8jue34ri890',
     google: { client: '', key: '', project: '' },
   };
 
