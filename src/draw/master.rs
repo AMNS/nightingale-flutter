@@ -5,6 +5,7 @@ use super::draw_object::{draw_connect, draw_staff};
 use super::helpers::d2r_sum;
 use crate::basic_types::Rect;
 use crate::context::ContextState;
+use crate::edit::master::STAFF_SIZES;
 use crate::ngl::interpret::{InterpretedScore, ObjData};
 use crate::obj_types::PartInfo;
 use crate::render::{Color, MusicRenderer, TextFont};
@@ -34,7 +35,10 @@ pub fn render_master(
     renderer.begin_page(1);
     let header = score.score_header_raw.as_deref();
     let header = header.and_then(|h| crate::doc_types::ScoreHeader::from_n105_bytes(h).ok());
-    let between = header.map_or(0, |h| h.y_between_sys as i32);
+    let between = header.as_ref().map_or(0, |h| h.y_between_sys as i32);
+    // Braces and brackets go by the score's staff size, as in `ConnectDWidth`: tablature is higher.
+    let size = header.and_then(|h| STAFF_SIZES.get(h.srastral.max(0) as usize).copied());
+    let size = size.map_or(4.0 * space, f32::from);
     for number in 0..systems {
         renderer.set_color(match number {
             0 => Color::BLACK,
@@ -53,8 +57,9 @@ pub fn render_master(
             match &o.data {
                 ObjData::Staff(_) => {
                     draw_staff(score, &o, &ctx, renderer);
+                    renderer.set_music_size(size);
                     if number == 0 {
-                        draw_parts(score, &ctx, renderer);
+                        draw_parts(score, size / 4.0, &ctx, renderer);
                     }
                 }
                 ObjData::Connect(_) => draw_connect(score, &o, &ctx, renderer),
@@ -78,7 +83,12 @@ pub fn render_master(
 }
 
 /// `DrawInstrInfo`
-fn draw_parts(score: &InterpretedScore, ctx: &ContextState, renderer: &mut dyn MusicRenderer) {
+fn draw_parts(
+    score: &InterpretedScore,
+    space: f32,
+    ctx: &ContextState,
+    renderer: &mut dyn MusicRenderer,
+) {
     for part in score.part_infos.iter().skip(1) {
         let Some(c) = ctx.get(part.first_staff) else {
             continue;
@@ -95,7 +105,6 @@ fn draw_parts(score: &InterpretedScore, ctx: &ContextState, renderer: &mut dyn M
         if part.transpose != 0 {
             text += &format!(", transpose {}", part.transpose);
         }
-        let space = c.staff_height as f32 / 16.0 / (c.staff_lines as f32 - 1.0).max(1.0);
         let x = c.staff_left as f32 / 16.0 + 10.0;
         let y = d2r_sum(c.staff_top, c.staff_height) - space * 2.0 / 3.0;
         let font = TextFont {
@@ -110,5 +119,42 @@ fn draw_parts(score: &InterpretedScore, ctx: &ContextState, renderer: &mut dyn M
         renderer.line_horizontal_thick(middle, top, middle, bottom, width + 2.0 * space);
         renderer.set_color(Color::BLACK);
         renderer.text_string(x, y, &text, &font);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::edit::editor::Editor;
+    use crate::render::{CommandRenderer, RenderCommand};
+
+    /// Braces and brackets are as large as in the score, also beside tablature, which is higher.
+    #[test]
+    fn braces_are_as_in_the_score() {
+        let sizes = |draw: &dyn Fn(&mut CommandRenderer)| {
+            let mut renderer = CommandRenderer::new();
+            draw(&mut renderer);
+            let (mut size, mut found) = (0.0, Vec::new());
+            for command in renderer.take_commands() {
+                match command {
+                    RenderCommand::SetMusicSize(new) => size = new,
+                    RenderCommand::Brace { .. } | RenderCommand::Bracket { .. } => found.push(size),
+                    _ => {}
+                }
+            }
+            found
+        };
+        for name in ["pedal_steel", "follows"] {
+            let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/tab_examples/");
+            let file = std::fs::read(format!("{dir}{name}.ngl")).unwrap();
+            let e = Editor::open(&file).unwrap();
+            let usual = sizes(&|r| crate::draw::render_score(e.score(), r))[0];
+            let master = sizes(&|r| render_master(e.score(), 2, Rect::default(), r));
+            assert!(master.len() >= 2, "{name}");
+            assert!(
+                master.iter().all(|s| *s == usual),
+                "{name} {usual} {master:?}"
+            );
+        }
     }
 }
