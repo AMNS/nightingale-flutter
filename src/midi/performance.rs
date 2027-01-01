@@ -66,6 +66,8 @@ pub struct PlayedNote {
     pub glide: Glide,
     /// How its loudness does, if its instrument can do that
     pub swell: Swell,
+    /// Whether another note slides to it. Then it isn't struck: the sound of that one goes on.
+    pub slid: bool,
 }
 
 /// What a part sounds like
@@ -399,6 +401,7 @@ struct Slide {
     there: i64,
     /// The note that the line begins at: the last one, if it is tied
     from: NoteRef,
+    to: NoteRef,
 }
 
 /// The notes that slide to others. For one at the end of ties it is the first of these, which is the one
@@ -426,6 +429,7 @@ fn slides(score: &InterpretedScore) -> HashMap<NoteRef, Slide> {
             semitones,
             there,
             from,
+            to,
         };
         Some((first, slide))
     };
@@ -509,6 +513,7 @@ pub fn perform(
             part: part_number(score, staffn),
             glide: Glide::default(),
             swell: Swell::default(),
+            slid: false,
         })
     };
     let has_graces = crate::prefs::with(|p| p.expression);
@@ -608,6 +613,7 @@ pub fn perform(
                         glide: glide(score, note, slide.map_or(0, |s| s.semitones)),
                         velocity: loudness(dynamics.velocity(note, start)),
                         swell: swell.map_or(Swell::default(), |s| Swell::of(s.map(loudness))),
+                        slid: slides.values().any(|s| s.to == at && played(s.from)),
                     };
                     if how.is_muted {
                         new.end = new.end.min(new.start + MUTED);

@@ -240,6 +240,7 @@ mod tests {
             velocity: 80,
             glide: Default::default(),
             swell: Default::default(),
+            slid: false,
             early: 0.0,
             part: 1,
         };

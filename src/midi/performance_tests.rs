@@ -285,6 +285,7 @@ fn the_player_says_where_it_is_and_stops() {
         velocity: 80,
         glide: Default::default(),
         swell: Default::default(),
+        slid: false,
         early: 0.0,
         part: 1,
     };
@@ -432,6 +433,7 @@ fn a_performance_with_controls() {
             velocity: 100,
             glide: Default::default(),
             swell: Default::default(),
+            slid: false,
             early: 0.0,
             part: 1,
         }],
@@ -493,6 +495,7 @@ fn a_bend_is_heard_and_moves_no_other_note() {
         glide,
         part: 1,
         swell: Default::default(),
+        slid: false,
         early: 0.0,
     };
     for (code, data, by, from) in [(MOD_BEND, 4, 2, 0.5), (MOD_FALL, 1, -5, 0.99)] {
@@ -826,6 +829,8 @@ fn files_can_have_what_is_played() {
                 _ => None,
             }));
         }
+        // What is slid to isn't struck.
+        played.retain(|n| !n.slid);
         assert_eq!(all.len(), played.len(), "{path}");
         let order = |a: &(f64, u8), b: &(f64, u8)| a.1.cmp(&b.1).then(a.0.total_cmp(&b.0));
         all.sort_by(order);
@@ -894,5 +899,53 @@ fn slides_arrive_on_time() {
         assert!((from.end - to.start).abs() < 1.0, "{from:?} {to:?}");
         let length = from.end - from.start;
         assert!((from.glide.at(length, length) - 4.0).abs() < 1e-9);
+    }
+}
+
+/// Notes that are slid to aren't struck: the sound of the first goes on, also over several of them.
+#[test]
+fn what_is_slid_to_is_not_struck() {
+    let notes = [("C", ""), ("D", "stop"), ("F", "stop"), ("F", "")];
+    let note = |(i, (step, slide)): (usize, &(&str, &str))| {
+        let line = |kind: &str| format!(r#"<slide type="{kind}" number="1"/>"#);
+        let (stop, start) = (line("stop"), line("start"));
+        let lines = match *slide {
+            "stop" if i == 2 => stop,
+            "stop" => stop + &start,
+            _ if i == 0 => start,
+            _ => String::new(),
+        };
+        format!(
+            "<note><pitch><step>{step}</step><octave>4</octave></pitch><duration>1</duration>\
+<voice>1</voice><type>quarter</type><notations>{lines}</notations></note>"
+        )
+    };
+    let notes: String = notes.iter().enumerate().map(note).collect();
+    let xml = format!(
+        r#"<score-partwise version="4.0"><part-list><score-part id="P1"><part-name>A</part-name>
+<midi-instrument id="I"><midi-channel>1</midi-channel><midi-program>41</midi-program></midi-instrument>
+</score-part></part-list><part id="P1"><measure number="1"><attributes><divisions>1</divisions>
+<time><beats>4</beats><beat-type>4</beat-type></time><clef><sign>G</sign><line>2</line></clef>
+</attributes>{notes}</measure></part></score-partwise>"#
+    );
+    let e = Editor::open_musicxml(xml.as_bytes()).unwrap().0;
+    let all = e.perform(PlayWhat::Entire);
+    let slid: Vec<bool> = all.notes.iter().map(|n| n.slid).collect();
+    assert_eq!(slid, [false, true, true, false]);
+    let file = crate::midi::export::MidiExporter::as_played(e.score(), None).keys();
+    assert_eq!(file, [60, 65]);
+    // What is heard in the middle of each
+    let mut player = Player::new(sounds(), RATE).unwrap();
+    player.handle(Request::Play(Sequence::of(&all)));
+    let mut heard = vec![[0.0; 2]; (all.notes[3].end / 1000.0 * RATE as f64) as usize];
+    for part in heard.chunks_mut(441) {
+        player.render(part);
+    }
+    let heard: Vec<f32> = heard.iter().map(|s| s[0]).collect();
+    for n in &all.notes {
+        let at = |ms: f64| (ms / 1000.0 * RATE as f64) as usize;
+        let part = &heard[at(n.start + 60.0)..at(n.start + 300.0)];
+        let [yes, no] = [n.key, n.key + 1].map(|k| strength(part, frequency(k)));
+        assert!(yes > 2.0 * no, "{} {yes} {no}", n.key);
     }
 }
