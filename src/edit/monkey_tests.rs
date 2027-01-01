@@ -238,6 +238,12 @@ fn wrong(score: &InterpretedScore) -> [Vec<String>; 3] {
     [faults(score), bad_structure(score), contradictions(score)]
 }
 
+/// What is wrong, as in `faults`, whichever voice it is in
+fn without_voice(fault: &str) -> String {
+    let words = fault.split(' ');
+    words.filter(|w| !w.ends_with(':')).collect()
+}
+
 fn contents(score: &InterpretedScore) -> Vec<String> {
     score.walk().map(|o| format!("{o:?}")).collect()
 }
@@ -273,8 +279,12 @@ fn let_loose(name: &str, e: Editor, seed: u64, steps: usize) -> Result<(), Strin
         // Where a sample says two things at once, what is added there can only copy that.
         let checks = if before.0[2].is_empty() { 3 } else { 2 };
         for (old, new) in before.0.iter().zip(&now).take(checks) {
-            if new.len() > old.len() {
-                let fresh: Vec<_> = new.iter().filter(|n| !old.contains(n)).collect();
+            // Tablature below a staff has copies of its notes in another voice, with what is wrong
+            // with them in the sample.
+            let is_old = |n: &&String| old.iter().any(|o| without_voice(o) == without_voice(n));
+            let copies = new.iter().filter(|n| is_old(n) && !old.contains(n)).count();
+            if new.len() > old.len() + copies {
+                let fresh: Vec<_> = new.iter().filter(|n| !is_old(n)).collect();
                 return told(&monkey, format!("wrong: {fresh:?}, before: {old:?}"));
             }
         }
