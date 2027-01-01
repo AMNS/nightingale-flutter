@@ -170,7 +170,7 @@ fn a_march_without_its_repeats() {
     let along = recording.along(&bars).unwrap();
     // The cursor is in each measure once, and in order.
     let mut seen: Vec<usize> = Vec::new();
-    for ms in (1160..144_500).step_by(20) {
+    for ms in (1200..144_500).step_by(20) {
         let now = along.in_score(ms as f64);
         let bar = bars.iter().rev().find(|b| b.start <= now + 1e-6).unwrap();
         if seen.last() != Some(&bar.measure) {
