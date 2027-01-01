@@ -1,0 +1,237 @@
+//! Playing along with a recording (#190): where the barlines of a score are in it. What is between two of
+//! them is spaced as in the score.
+//!
+//! What is kept is the recording's address and these points, as text: see `Recording::parse`. There is no
+//! sound in it.
+
+use super::performance::Performance;
+use crate::basic_types::Link;
+use crate::ngl::interpret::{InterpretedScore, ObjData};
+use std::collections::HashMap;
+use std::fmt;
+
+/// The beginning of a measure as it is played, in a performance with its repeats
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Bar {
+    /// Which measure of the score it is, from 1, whatever number it shows
+    pub measure: usize,
+    /// The first time that it is played, or the second, ...
+    pub time: usize,
+    /// When it begins in the performance, in milliseconds
+    pub start: f64,
+}
+
+/// Where the barlines are when a score is played.
+pub fn bars(score: &InterpretedScore, performance: &Performance) -> Vec<Bar> {
+    let mut places: HashMap<Link, (usize, usize)> = HashMap::new();
+    let (mut measure, mut n) = (0, 0);
+    for o in score.walk() {
+        match &o.data {
+            ObjData::Measure(_) => measure += 1,
+            ObjData::Sync(_) => {
+                n += 1;
+                places.insert(o.index, (measure, n));
+            }
+            _ => {}
+        }
+    }
+    // The barline at the end of a system or of the piece has no notes after it, and has a number too.
+    let mut all: Vec<Bar> = Vec::new();
+    let mut times: HashMap<usize, usize> = HashMap::new();
+    let mut last = (0, 0);
+    for s in &performance.syncs {
+        let Some(&here) = places.get(&s.sync) else {
+            continue;
+        };
+        if here.0 != last.0 || here.1 <= last.1 {
+            let time = times.entry(here.0).or_default();
+            *time += 1;
+            all.push(Bar {
+                measure: here.0,
+                time: *time,
+                start: s.start,
+            });
+        }
+        last = here;
+    }
+    all
+}
+
+/// Where a barline is in a recording
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Point {
+    pub measure: usize,
+    pub time: usize,
+    /// In milliseconds
+    pub at: f64,
+}
+
+/// A recording of a score, which is somewhere else
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Recording {
+    pub address: String,
+    /// In the order they are heard
+    pub points: Vec<Point>,
+}
+
+const TITLE: &str = "Nightingale recording 1";
+
+impl Recording {
+    /// A first line with what it is, then `address https://...`, and for each barline its measure and when
+    /// that is: `5 0:12.345`, or `5 x2 1:10.000` for the second time that it is played.
+    pub fn parse(text: &str) -> Result<Self, String> {
+        let mut lines = (1..).zip(text.lines().map(str::trim));
+        if lines.next().is_none_or(|(_, first)| first != TITLE) {
+            return Err(format!(
+                "This isn't a recording: it has to begin with \"{TITLE}\"."
+            ));
+        }
+        let mut new = Self::default();
+        for (n, line) in lines.filter(|(_, l)| !l.is_empty()) {
+            if let Some(address) = line.strip_prefix("address ") {
+                new.address = check_address(address)?;
+                continue;
+            }
+            let point = read_point(line).ok_or(format!(
+                "Line {n} isn't a barline, such as \"5 0:12.345\" or \"5 x2 1:10.000\": {line}"
+            ))?;
+            if new.points.last().is_some_and(|p| p.at >= point.at) {
+                return Err(format!(
+                    "Line {n} isn't later than the one before it: {line}"
+                ));
+            }
+            new.points.push(point);
+        }
+        if new.address.is_empty() {
+            return Err("The address of the recording is missing.".into());
+        }
+        Ok(new)
+    }
+
+    /// Mark where a barline is. Points that can't be right any more go: those before it that are later
+    /// in the recording, and those after it that are earlier. `bars` has all barlines.
+    pub fn mark(&mut self, bars: &[Bar], bar: usize, at: f64) {
+        let Some(new) = bars.get(bar) else {
+            return;
+        };
+        let place = |p: &Point| {
+            let is_it = |b: &Bar| (b.measure, b.time) == (p.measure, p.time);
+            bars.iter().position(is_it)
+        };
+        self.points.retain(|p| match place(p) {
+            Some(i) => i < bar && p.at < at || i > bar && p.at > at,
+            None => false,
+        });
+        self.points.push(Point {
+            measure: new.measure,
+            time: new.time,
+            at: at.max(0.0),
+        });
+        self.points.sort_by(|a, b| a.at.total_cmp(&b.at));
+    }
+
+    /// How the score's own time goes with that of the recording, if any barline of `bars` is marked.
+    pub fn along(&self, bars: &[Bar]) -> Option<Along> {
+        let mut all: Vec<(f64, f64)> = Vec::new();
+        let mut from = 0;
+        for p in &self.points {
+            let is_it = |b: &Bar| (b.measure, b.time) == (p.measure, p.time);
+            // Those of measures that are gone, or are played earlier now, don't count.
+            let Some(i) = bars[from..].iter().position(is_it) else {
+                continue;
+            };
+            let start = bars[from + i].start;
+            if all.last().is_none_or(|l| start > l.0 && p.at > l.1) {
+                all.push((start, p.at));
+                from += i + 1;
+            }
+        }
+        (!all.is_empty()).then_some(Along(all))
+    }
+}
+
+impl fmt::Display for Recording {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        writeln!(f, "{TITLE}\naddress {}", self.address)?;
+        for p in &self.points {
+            let ms = p.at.round() as u64;
+            let again = match p.time {
+                1 => String::new(),
+                n => format!(" x{n}"),
+            };
+            let (minutes, seconds) = (ms / 60_000, ms % 60_000);
+            let (seconds, ms) = (seconds / 1000, seconds % 1000);
+            writeln!(f, "{}{again} {minutes}:{seconds:02}.{ms:03}", p.measure)?;
+        }
+        Ok(())
+    }
+}
+
+/// An address on the web, and nothing else
+pub fn check_address(text: &str) -> Result<String, String> {
+    let text = text.trim();
+    let host = text.strip_prefix("https://").unwrap_or_default();
+    let host = host.split(['/', '?', '#']).next().unwrap_or_default();
+    let is_host = host.contains('.') && !host.contains('@');
+    if !is_host
+        || text
+            .chars()
+            .any(|c| c.is_whitespace() || c.is_control() || "\"<>".contains(c))
+    {
+        return Err(format!(
+            "An address begins with https://, and this isn't one: {text}"
+        ));
+    }
+    Ok(text.to_string())
+}
+
+fn read_point(line: &str) -> Option<Point> {
+    let mut words = line.split_whitespace();
+    let measure = words.next()?.parse().ok().filter(|m| *m > 0)?;
+    let mut when = words.next()?;
+    let mut time = 1;
+    if let Some(n) = when.strip_prefix('x') {
+        time = n.parse().ok().filter(|t| *t > 0)?;
+        when = words.next()?;
+    }
+    let (minutes, seconds) = when.split_once(':')?;
+    let (minutes, seconds): (u32, f64) = (minutes.parse().ok()?, seconds.parse().ok()?);
+    let is_right = (0.0..60.0).contains(&seconds) && words.next().is_none();
+    is_right.then_some(Point {
+        measure,
+        time,
+        at: minutes as f64 * 60_000.0 + seconds * 1000.0,
+    })
+}
+
+/// The marked barlines: when each is in the score and in the recording, in milliseconds
+#[derive(Debug, Clone, PartialEq)]
+pub struct Along(Vec<(f64, f64)>);
+
+impl Along {
+    /// When in the score's own time the recording is at `ms`. Before the first barline that is marked, and
+    /// after the last one, it goes on as fast as next to it.
+    pub fn in_score(&self, ms: f64) -> f64 {
+        between(&self.0, ms, |p| (p.1, p.0))
+    }
+
+    /// The other way round
+    pub fn in_recording(&self, ms: f64) -> f64 {
+        between(&self.0, ms, |p| *p)
+    }
+}
+
+fn between(all: &[(f64, f64)], x: f64, of: impl Fn(&(f64, f64)) -> (f64, f64)) -> f64 {
+    let first = of(&all[0]);
+    if all.len() == 1 {
+        return first.1 + x - first.0;
+    }
+    let after = all.partition_point(|p| of(p).0 <= x);
+    let i = after.clamp(1, all.len() - 1);
+    let ((x0, y0), (x1, y1)) = (of(&all[i - 1]), of(&all[i]));
+    y0 + (x - x0) * (y1 - y0) / (x1 - x0)
+}
+
+#[cfg(test)]
+#[path = "recording_tests.rs"]
+mod tests;

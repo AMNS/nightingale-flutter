@@ -13,6 +13,7 @@ pub mod map;
 pub mod ornaments;
 pub mod performance;
 pub mod player;
+pub mod recording;
 pub mod repeats;
 pub mod swell;
 pub mod synth;
