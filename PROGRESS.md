@@ -82,6 +82,14 @@
 - [x] Repeats of more than twice (#213): a text over the repeat says so, such as `3x`, `play 4 times` or
       `4 x total`, at its start or end. OG opens that as the text it is. MusicXML and Guitar Pro have the
       number. Endings can have more labels, such as `1.3.`: codes from 18 on, which OG has no names for
+- [ ] Playing along with a recording (#190), in browsers only so far: Play/Rec > Play with Recording…
+   - [x] What is kept is an address and when each barline is, as text (`src/midi/recording.rs`). Between them it
+         goes as in the score. Repeats that the players leave out are left out
+   - [x] Barlines are found by comparing the sound with the score (`src/midi/align.rs`): pitch classes, dynamic
+         time warping, then the beginnings of notes. For that the user chooses the sound file, which isn't kept
+   - [x] They can be tapped, moved and clicked at (`src/midi/live.rs`, `recording_bar.dart`)
+   - [x] Players of SoundCloud, YouTube, Vimeo, and for sound files (`web/recording.js`)
+   - [ ] On the Mac, Windows and Linux, which needs a web view there
 - [x] Pedal lines (`draw_pedal.rs`): double-click the sign for down or up to have a line after `Ped.`, or a
       bracket, with a notch where the pedal changes. OG shows the signs. MusicXML has all three. They go on
       over as many systems as they have to

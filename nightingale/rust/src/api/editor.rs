@@ -16,6 +16,7 @@ use nightingale_core::edit::reformat::Reformat;
 use nightingale_core::edit::texts::{self, NewTempo, NewText, TextPlace};
 use nightingale_core::guitar_pro::is_guitar_pro;
 use nightingale_core::midi::import::{is_midi, MidiFile};
+use nightingale_core::midi::live::Live;
 use nightingale_core::midi::player::{Request, Sequence};
 use nightingale_core::music_font;
 use nightingale_core::musicxml::is_musicxml;
@@ -1504,6 +1505,147 @@ pub fn editor_play(what: i32) -> PlayingDto {
         false => audio::play(sequence).err().unwrap_or_default(),
     };
     PlayingDto { played, alert }
+}
+
+/// The recording that is played along with the score in front
+static LIVE: Mutex<Option<Live>> = Mutex::new(None);
+
+fn live() -> MutexGuard<'static, Option<Live>> {
+    LIVE.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// A barline of a recording that is played along with the score
+#[derive(Debug, Clone)]
+pub struct BarlineDto {
+    /// Which it is, for `recording_mark`
+    pub bar: i32,
+    /// Which measure begins there, from 1. The last is the end.
+    pub measure: i32,
+    /// The how manyeth time that is played, from 1
+    pub time: i32,
+    /// When it is in the recording, in milliseconds, or -1
+    pub at: f64,
+    /// Found, but worth a look
+    pub unsure: bool,
+}
+
+/// How a recording goes with the score
+#[derive(Debug, Clone)]
+pub struct RecordingDto {
+    pub address: String,
+    pub barlines: Vec<BarlineDto>,
+    /// What is played when by the score, to show where the recording is
+    pub played: Vec<PlayedDto>,
+    /// Whether the score has repeats, and whether the recording is without them
+    pub has_repeats: bool,
+    pub without_repeats: bool,
+    /// Text of an alert, or empty
+    pub alert: String,
+}
+
+fn recording_dto(live: Option<&Live>, alert: String) -> RecordingDto {
+    let repeats = live.map_or((false, false), |l| l.repeats());
+    let rows = live.map_or(Vec::new(), |l| l.rows());
+    RecordingDto {
+        address: live.map_or(String::new(), |l| l.address().to_string()),
+        barlines: rows
+            .into_iter()
+            .map(|r| BarlineDto {
+                bar: r.bar as i32,
+                measure: r.measure as i32,
+                time: r.time as i32,
+                at: r.at.unwrap_or(-1.0),
+                unsure: r.unsure,
+            })
+            .collect(),
+        played: Vec::new(),
+        has_repeats: repeats.0,
+        without_repeats: repeats.1,
+        alert,
+    }
+}
+
+/// Play along with a recording: `from` is its address, or what `recording_text` gave.
+pub fn recording_open(from: String) -> RecordingDto {
+    let guard = editor();
+    let Some(e) = guard.as_ref() else {
+        return recording_dto(None, "No score is open.".to_string());
+    };
+    let new = match Live::new(e.score(), e.perform(PlayWhat::Entire), &from) {
+        Ok(new) => new,
+        Err(why) => return recording_dto(None, why),
+    };
+    let rects = place::sync_rects(e.score());
+    let mut dto = recording_dto(Some(&new), String::new());
+    let syncs = new.performance().syncs.iter();
+    dto.played = syncs
+        .map(|s| PlayedDto {
+            start: s.start,
+            link: s.sync as i32,
+            rect: rects.get(&s.sync).copied().map(rect_dto),
+        })
+        .collect();
+    *live() = Some(new);
+    dto
+}
+
+/// Change something about the recording, and say how it is then, but not what is `played`.
+fn change_recording(change: impl FnOnce(&mut Live) -> Result<(), String>) -> RecordingDto {
+    let mut guard = live();
+    let alert = match guard.as_mut() {
+        Some(live) => change(live).err().unwrap_or_default(),
+        None => String::new(),
+    };
+    recording_dto(guard.as_ref(), alert)
+}
+
+/// The next barline is here, in milliseconds.
+#[flutter_rust_bridge::frb(sync)]
+pub fn recording_tap(at: f64) -> RecordingDto {
+    change_recording(|live| {
+        live.tap(at);
+        Ok(())
+    })
+}
+
+/// Move a barline by some milliseconds.
+#[flutter_rust_bridge::frb(sync)]
+pub fn recording_nudge(bar: i32, by: f64) -> RecordingDto {
+    change_recording(|live| {
+        live.nudge(bar.max(0) as usize, by);
+        Ok(())
+    })
+}
+
+#[flutter_rust_bridge::frb(sync)]
+pub fn recording_leave_out_repeats(leave_out: bool) -> RecordingDto {
+    change_recording(|live| {
+        live.leave_out_repeats(leave_out);
+        Ok(())
+    })
+}
+
+/// Find the barlines in the sound of the recording, which isn't kept: so many samples a second.
+pub fn recording_find(sound: Vec<f32>, rate: u32) -> RecordingDto {
+    change_recording(|live| live.find(&sound, rate))
+}
+
+/// When in the score's own time the recording is at `ms`. Before all notes if nothing is known.
+#[flutter_rust_bridge::frb(sync)]
+pub fn recording_in_score(ms: f64) -> f64 {
+    let at = live().as_ref().and_then(|l| l.in_score(ms));
+    at.unwrap_or(-1.0e9)
+}
+
+/// What is to be kept: the address and the barlines
+#[flutter_rust_bridge::frb(sync)]
+pub fn recording_text() -> String {
+    live().as_ref().map_or(String::new(), |l| l.text())
+}
+
+#[flutter_rust_bridge::frb(sync)]
+pub fn recording_close() {
+    *live() = None;
 }
 
 /// `playTempoPercent`. As in OG, it is the same for all scores, and not saved.

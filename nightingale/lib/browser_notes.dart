@@ -36,6 +36,12 @@ List<(String, String)> browserNotes({
           : 'This browser can’t use them. Chrome, Edge and Firefox can, on a computer.',
     ),
     (
+      'Recordings',
+      'Play/Rec > Play with Recording… plays one from SoundCloud, YouTube, Vimeo or another '
+          'address along with a score. That site then knows that you listen, as if you were '
+          'there. Nothing of the score is sent to it.',
+    ),
+    (
       'Search in Files',
       'A page can’t look through your folders, so this is only in the application.',
     ),

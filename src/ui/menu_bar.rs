@@ -60,8 +60,9 @@ const INSTEAD: [((i16, usize), &str); 2] = [
 ];
 
 /// Items that OG doesn't have, by the code of the one that each comes after
-const ADDED: [(i32, i32, &str); 2] = [
+const ADDED: [(i32, i32, &str); 3] = [
     (213, 230, "Export Guitar Pro File…"),
+    (805, 830, "Play with Recording…"),
     (1104, 1130, "Feather Beam"),
 ];
 
