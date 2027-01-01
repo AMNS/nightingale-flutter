@@ -87,6 +87,10 @@
          goes as in the score. Repeats that the players leave out are left out
    - [x] Barlines are found by comparing the sound with the score (`src/midi/align.rs`): pitch classes, dynamic
          time warping, then the beginnings of notes. For that the user chooses the sound file, which isn't kept
+   - [x] The score's file has this text at its very end, after all that OG reads, so OG opens it as ever. What OG
+         saves is without it. While editing, barlines stay with their measures (`src/midi/kept.rs`)
+   - [x] Play Entire, From Selection and Selection play the recording or the instruments, whichever is chosen in
+         its bar. That can be changed while it plays, and it goes on from there
    - [x] They can be tapped, moved and clicked at (`src/midi/live.rs`, `recording_bar.dart`)
    - [x] Players of SoundCloud, YouTube, Vimeo, and for sound files (`web/recording.js`)
    - [x] On the Mac, Windows and Linux the player is on a page in the user's browser, which the app gives it and

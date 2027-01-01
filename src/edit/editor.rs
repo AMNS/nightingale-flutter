@@ -35,6 +35,9 @@ mod windows;
 #[cfg(test)]
 mod edge_tests;
 
+use crate::midi::kept::KeptRecording;
+use crate::midi::recording::Recording;
+
 use super::clip_text::{self, Copied};
 use super::clipboard::{self, Clip};
 use super::cross_system::Truncated;
@@ -129,6 +132,8 @@ pub enum PlayWhat {
     Entire,
     FromSelection,
     Selection,
+    /// From these notes on
+    From(Link),
 }
 
 /// The insertion point: before an object, on a staff.
@@ -178,6 +183,8 @@ pub struct Editor {
     pub muted: Option<usize>,
     /// `doc->midiMap`. The score has it too, but undoing could lose it there.
     note_map: Option<Arc<NoteMap>>,
+    /// That is played along. Undo leaves it alone.
+    recording: Option<KeptRecording>,
     /// What the View menu has on, but for the voice looked at
     view: View,
     look: Option<LookAt>,
@@ -277,7 +284,9 @@ impl Editor {
         Ok(Self::of(score))
     }
 
-    pub(crate) fn of(score: InterpretedScore) -> Self {
+    pub(crate) fn of(mut score: InterpretedScore) -> Self {
+        let recording = score.recording.take();
+        let recording = recording.map(|r| KeptRecording::new(&r, &score));
         let view = view::saved(&score);
         let auto_respace = respace::is_automatic(&score);
         Self {
@@ -300,6 +309,7 @@ impl Editor {
             by_position: false,
             muted: None,
             note_map: None,
+            recording,
             view,
             look: None,
             auto_respace,
@@ -1410,8 +1420,10 @@ impl Editor {
     pub fn perform(&self, what: PlayWhat) -> Performance {
         let score = self.score();
         let start = score.walk().next().map_or(NILINK, |o| o.index);
-        if what == PlayWhat::Entire {
-            return self.perform_from(start);
+        match what {
+            PlayWhat::Entire => return self.perform_from(start),
+            PlayWhat::From(sync) => return self.perform_from(sync),
+            PlayWhat::FromSelection | PlayWhat::Selection => {}
         }
         let selected: HashSet<Selected> = self.selected.iter().copied().collect();
         let all = select::items(score, None);
@@ -1995,9 +2007,34 @@ impl Editor {
 
     /// The score as the contents of a Nightingale file.
     pub fn to_bytes(&self) -> Result<Vec<u8>, String> {
+        let mut score = self.main().with_view();
+        if let Some(recording) = self.recording() {
+            score.to_mut().recording = Some(recording);
+        }
         NglWriter::new()
-            .write_to_bytes(&self.main().with_view())
+            .write_to_bytes(&score)
             .map_err(|e| e.to_string())
+    }
+
+    /// The recording that goes with the score, whether it is being played or not
+    pub fn recording(&self) -> Option<Recording> {
+        let main = self.main();
+        let own = main.recording.as_ref();
+        own.map(|r| r.recording(main.session.score()))
+    }
+
+    /// It is kept in the file, but undo leaves it alone.
+    pub fn set_recording(&mut self, new: Option<&Recording>) {
+        let text = |r: &Recording| r.to_string();
+        if self.recording().as_ref().map(text) == new.map(text) {
+            return;
+        }
+        let main = match &mut self.aside {
+            Some((score, _)) => score,
+            None => self,
+        };
+        main.recording = new.map(|r| KeptRecording::new(r, main.session.score()));
+        main.saved_at = None;
     }
 
     /// Note that it isn't in any file as it is, such as one that was brought back.

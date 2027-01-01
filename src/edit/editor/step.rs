@@ -367,7 +367,7 @@ impl Editor {
 #[cfg(test)]
 impl Editor {
     /// Set the insertion point, as clicking with the arrow does.
-    pub(in crate::edit) fn put_caret(&mut self, before: Link, staffn: i8) {
+    pub(crate) fn put_caret(&mut self, before: Link, staffn: i8) {
         self.selected.clear();
         self.caret = Some(Caret { before, staffn });
     }

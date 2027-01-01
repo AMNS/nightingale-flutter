@@ -502,7 +502,10 @@ pub fn editor_grab(page: i32, x: f64, y: f64, option: bool) -> bool {
 /// A digit for the fret of what is selected, if `takes_frets`. `soon` after another it is the
 /// second digit.
 pub fn editor_type_fret(digit: u8, soon: bool) -> AskedDto {
-    act_or_ask(|e| e.type_fret(digit, soon).unwrap_or_else(|| Ok(Done::default())))
+    act_or_ask(|e| {
+        e.type_fret(digit, soon)
+            .unwrap_or_else(|| Ok(Done::default()))
+    })
 }
 
 /// The arrow keys with the Command key: move what is selected by a pixel, at this zoom.
@@ -1515,11 +1518,23 @@ pub struct PlayingDto {
 /// Play the score: 1 for all of it, 2 from what is selected or the insertion point on,
 /// and 3 for just what is selected.
 pub fn editor_play(what: i32) -> PlayingDto {
-    let what = match what {
+    play(play_what(what))
+}
+
+/// Play it from these notes on: the `link` of a `PlayedDto`.
+pub fn editor_play_from(link: i32) -> PlayingDto {
+    play(PlayWhat::From(link as _))
+}
+
+fn play_what(what: i32) -> PlayWhat {
+    match what {
         2 => PlayWhat::FromSelection,
         3 => PlayWhat::Selection,
         _ => PlayWhat::Entire,
-    };
+    }
+}
+
+fn play(what: PlayWhat) -> PlayingDto {
     let (sequence, played) = {
         let guard = editor();
         let Some(e) = guard.as_ref() else {
@@ -1576,6 +1591,8 @@ pub struct RecordingDto {
     /// Whether the score has repeats, and whether the recording is without them
     pub has_repeats: bool,
     pub without_repeats: bool,
+    /// Whether the score has changes that aren't saved, now that the recording is as it is
+    pub unsaved: bool,
     /// Text of an alert, or empty
     pub alert: String,
 }
@@ -1598,22 +1615,29 @@ fn recording_dto(live: Option<&Live>, alert: String) -> RecordingDto {
         played: Vec::new(),
         has_repeats: repeats.0,
         without_repeats: repeats.1,
+        unsaved: false,
         alert,
     }
 }
 
 /// Play along with a recording: `from` is its address, or what `recording_text` gave.
 pub fn recording_open(from: String) -> RecordingDto {
-    let guard = editor();
-    let Some(e) = guard.as_ref() else {
+    let mut guard = editor();
+    let Some(e) = guard.as_mut() else {
         return recording_dto(None, "No score is open.".to_string());
+    };
+    let from = match from.is_empty() {
+        true => e.recording().map_or(String::new(), |r| r.to_string()),
+        false => from,
     };
     let new = match Live::new(e.score(), e.perform(PlayWhat::Entire), &from) {
         Ok(new) => new,
         Err(why) => return recording_dto(None, why),
     };
+    e.set_recording(Some(new.recording()));
     let rects = place::sync_rects(e.score());
     let mut dto = recording_dto(Some(&new), String::new());
+    dto.unsaved = e.is_changed();
     let syncs = new.performance().syncs.iter();
     dto.played = syncs
         .map(|s| PlayedDto {
@@ -1633,7 +1657,15 @@ fn change_recording(change: impl FnOnce(&mut Live) -> Result<(), String>) -> Rec
         Some(live) => change(live).err().unwrap_or_default(),
         None => String::new(),
     };
-    recording_dto(guard.as_ref(), alert)
+    let mut dto = recording_dto(guard.as_ref(), alert);
+    let now = guard.as_ref().map(|l| l.recording().clone());
+    // `recording_open` has the score first, and then this.
+    drop(guard);
+    if let (Some(e), Some(now)) = (editor().as_mut(), now) {
+        e.set_recording(Some(&now));
+        dto.unsaved = e.is_changed();
+    }
+    dto
 }
 
 /// The next barline is here, in milliseconds.
@@ -1688,10 +1720,52 @@ pub fn recording_in_score(ms: f64) -> f64 {
     at.unwrap_or(-1.0e9)
 }
 
-/// What is to be kept: the address and the barlines
+/// Whether the score in front has a recording that goes with it
 #[flutter_rust_bridge::frb(sync)]
-pub fn recording_text() -> String {
-    live().as_ref().map_or(String::new(), |l| l.text())
+pub fn recording_kept() -> bool {
+    editor().as_ref().is_some_and(|e| e.recording().is_some())
+}
+
+/// Have none go with the score any more. Returns whether the score has changes that aren't saved.
+#[flutter_rust_bridge::frb(sync)]
+pub fn recording_remove() -> bool {
+    *live() = None;
+    editor().as_mut().is_some_and(|e| {
+        e.set_recording(None);
+        e.is_changed()
+    })
+}
+
+/// Where to play the recording for 1, 2 or 3 of `editor_play`
+#[derive(Debug, Clone)]
+pub struct RangeDto {
+    /// In milliseconds, or -1 if that isn't known
+    pub from: f64,
+    /// Where to stop, or -1 if it is the end
+    pub until: f64,
+}
+
+#[flutter_rust_bridge::frb(sync)]
+pub fn recording_range(what: i32) -> RangeDto {
+    let what = play_what(what);
+    let performance = editor().as_ref().map(|e| e.perform(what));
+    let guard = live();
+    let range = guard
+        .as_ref()
+        .zip(performance)
+        .and_then(|(l, p)| l.range(&p));
+    let until = range.filter(|_| what == PlayWhat::Selection);
+    RangeDto {
+        from: range.map_or(-1.0, |r| r.0),
+        until: until.map_or(-1.0, |r| r.1),
+    }
+}
+
+/// When these notes, the `link` of a `PlayedDto`, are first heard in the recording, or -1
+#[flutter_rust_bridge::frb(sync)]
+pub fn recording_at(link: i32) -> f64 {
+    let at = live().as_ref().and_then(|l| l.at_sync(link as _));
+    at.unwrap_or(-1.0)
 }
 
 #[flutter_rust_bridge::frb(sync)]

@@ -93,6 +93,10 @@ pub struct InterpretedScore {
     /// `doc->midiMap`. It isn't in the file.
     pub note_map: Option<std::sync::Arc<crate::midi::map::NoteMap>>,
 
+    /// A recording that is played along, in a file that was opened or is to be written. In between,
+    /// `Editor` has it.
+    pub recording: Option<crate::midi::recording::Recording>,
+
     /// Link to the score HEADER object (start of score linked list).
     /// For NGL files, this comes from ScoreHeader.head_l (same as OG doc->headL).
     /// For Notelist-generated scores, this is the first HEADER link.
@@ -395,6 +399,7 @@ impl InterpretedScore {
             string_pool_raw: None,
             heaps_raw: None,
             note_map: None,
+            recording: None,
         }
     }
 
@@ -966,6 +971,8 @@ pub fn interpret_heap(ngl: &NglFile) -> Result<InterpretedScore, String> {
 
     // Populate version from the original NGL file to preserve format
     score.version = ngl.version;
+    let recording = ngl.recording.as_deref();
+    score.recording = recording.and_then(|r| crate::midi::recording::Recording::parse(r).ok());
 
     // Preserve raw headers and string pool for pixel-perfect roundtrip write
     score.doc_header_raw = Some(ngl.doc_header_raw.clone());

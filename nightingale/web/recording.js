@@ -75,8 +75,17 @@ globalThis.nightingaleRecording = (() => {
     const sound = SC.Widget(widget);
     const is = SC.Widget.Events;
     const ready = new Promise((done) => sound.bind(is.READY, done));
+    // Until it has begun once, it doesn't go anywhere else.
+    let begun = false;
+    let target = null;
     const heard = {
-      [is.PLAY]: (e) => tell(e?.currentPosition ?? at, true),
+      [is.PLAY]: (e) => {
+        begun = true;
+        if (target === null) return tell(e?.currentPosition ?? at, true);
+        tell(target, true);
+        sound.seekTo(target);
+        target = null;
+      },
       [is.PLAY_PROGRESS]: (e) => tell(e.currentPosition, true),
       [is.PAUSE]: (e) => tell(e?.currentPosition ?? at, false),
       [is.SEEK]: (e) => tell(e.currentPosition, plays),
@@ -114,7 +123,10 @@ globalThis.nightingaleRecording = (() => {
     return {
       play: () => ready.then(() => { if (wanted) sound.play(); }),
       pause: () => sound.pause(),
-      seek: (ms) => ready.then(() => sound.seekTo(ms)),
+      seek: (ms) => ready.then(() => {
+        if (begun) sound.seekTo(ms);
+        else target = ms;
+      }),
     };
   }
 

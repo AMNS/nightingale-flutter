@@ -4,6 +4,7 @@
 use super::align;
 use super::performance::Performance;
 use super::recording::{bars, check_address, Along, Bar, Recording};
+use crate::basic_types::Link;
 use crate::ngl::interpret::InterpretedScore;
 
 /// Barlines that are tapped are at least this far apart, in milliseconds.
@@ -88,8 +89,8 @@ impl Live {
     }
 
     /// To be kept, and to begin with another time
-    pub fn text(&self) -> String {
-        self.recording.to_string()
+    pub fn recording(&self) -> &Recording {
+        &self.recording
     }
 
     /// The barlines that are played
@@ -188,6 +189,26 @@ impl Live {
     /// The other way round
     pub fn in_recording(&self, ms: f64) -> Option<f64> {
         Some(self.along.as_ref()?.in_recording(ms))
+    }
+
+    /// When these notes are first heard in the recording
+    pub fn at_sync(&self, sync: Link) -> Option<f64> {
+        let mut syncs = self.performance.syncs.iter();
+        let start = syncs.find(|s| s.sync == sync)?.start;
+        Some(self.in_recording(start)?.max(0.0))
+    }
+
+    /// From when to when the recording is to be played to hear this, which is played from notes of the score
+    pub fn range(&self, what: &Performance) -> Option<(f64, f64)> {
+        let first = what.syncs.first()?;
+        let start = self
+            .performance
+            .syncs
+            .iter()
+            .find(|s| s.sync == first.sync)?;
+        let end = what.notes.iter().map(|n| n.end).reduce(f64::max)?;
+        let end = start.start + (end - first.start);
+        Some((self.at_sync(first.sync)?, self.in_recording(end)?))
     }
 }
 

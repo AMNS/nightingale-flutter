@@ -35,7 +35,7 @@ use crate::basic_types::{Point, Rect, VoiceInfo};
 use crate::doc_types::{DocumentHeader, FontItem, ScoreHeader};
 use crate::limits::{MAXVOICES, MAX_COMMENT_LEN, MAX_SCOREFONTS};
 use crate::ngl::interpret::InterpretedScore;
-use crate::ngl::reader::NglVersion;
+use crate::ngl::reader::{NglVersion, RECORDING};
 
 use super::error::Result;
 use super::n106;
@@ -464,12 +464,18 @@ impl NglWriter {
     /// A score with coloured notehead graphs is written as N106, the only format that has room
     /// for them.
     pub fn write_to_bytes(&self, score: &InterpretedScore) -> Result<Vec<u8>> {
-        let bytes = self.write_n105(score)?;
-        if !n106::has_segments(score) {
-            return Ok(bytes);
+        let mut bytes = self.write_n105(score)?;
+        if n106::has_segments(score) {
+            let segments = n106::segments_of(score, &bytes)?;
+            bytes = n106::from_n105(&bytes, &segments)?;
         }
-        let segments = n106::segments_of(score, &bytes)?;
-        n106::from_n105(&bytes, &segments)
+        if let Some(recording) = &score.recording {
+            let text = recording.to_string();
+            bytes.extend_from_slice(text.as_bytes());
+            bytes.extend_from_slice(&(text.len() as u32).to_be_bytes());
+            bytes.extend_from_slice(RECORDING);
+        }
+        Ok(bytes)
     }
 
     fn write_n105(&self, score: &InterpretedScore) -> Result<Vec<u8>> {

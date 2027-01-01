@@ -9,7 +9,7 @@ globalThis.nightingaleFiles = (() => {
   const kinds = [{
     description: 'Scores',
     accept: { 'application/octet-stream': ['.ngl', '.nl', '.musicxml', '.mxl', '.xml', '.mid', '.midi',
-      '.gp', '.gpx', '.gp3', '.gp4', '.gp5', '.recording'] },
+      '.gp', '.gpx', '.gp3', '.gp4', '.gp5'] },
   }];
 
   /** What a picker gives, or null if it was cancelled */

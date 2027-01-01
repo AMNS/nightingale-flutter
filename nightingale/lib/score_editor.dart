@@ -1,5 +1,4 @@
 import 'dart:async' show Timer, unawaited;
-import 'dart:convert' show utf8;
 import 'dart:io' show Directory;
 import 'dart:math' as math;
 import 'dart:ui' as ui;
@@ -373,6 +372,12 @@ class ScoreEditorState extends State<ScoreEditor>
   bool _barlineClicks = false;
   bool _finding = false;
   bool _recordingPlays = false;
+
+  /// Whether Play plays the recording, or else the instruments
+  bool _hearsRecording = true;
+
+  /// Where the recording is to stop, or -1 for the end
+  double _recordingUntil = -1;
   String _recordingProblem = '';
 
   /// There is one player, so only one score has a recording.
@@ -537,7 +542,7 @@ class ScoreEditorState extends State<ScoreEditor>
       ),
       Command.allNotesOff: MenuCommand(_allNotesOff),
       Command.playWithRecording: MenuCommand(
-        _askRecording,
+        _showRecording,
         checked: _recording != null,
       ),
       Command.stepRecordInsert: MenuCommand(() => _stepRecord(merge: false)),
@@ -561,13 +566,17 @@ class ScoreEditorState extends State<ScoreEditor>
   // ── Playing ───────────────────────────────────────────────
 
   /// Play all of the score (1), from the selection or insertion point on (2), or just
-  /// what is selected (3).
-  Future<void> _play(int what) async {
+  /// what is selected (3). Or play from the notes `from` on. It is the recording that is played, if there
+  /// is one and the user hasn't chosen the instruments.
+  Future<void> _play(int what, {int? from}) async {
     _stop();
     // Not until what was done before is there.
     await _last;
     if (!mounted) return;
-    final result = await editorPlay(what: what);
+    if (_recording != null && _hearsRecording) return _playRecording(what);
+    final result = from == null
+        ? await editorPlay(what: what)
+        : await editorPlayFrom(link: from);
     if (!mounted) return stopPlaying();
     if (result.alert.isNotEmpty) {
       await _alert(result.alert);
@@ -612,11 +621,20 @@ class ScoreEditorState extends State<ScoreEditor>
   /// Stop playing, if it is being played. With `select`, select the notes that were
   /// being heard.
   void _stop({bool select = false}) {
-    final playing = _playing;
+    final along = _along;
+    final (playing, isRecording) = switch (_playing) {
+      null when along != null && isRecordingPlaying() => (along, true),
+      final playing => (playing, false),
+    };
     if (playing == null) return;
-    stopPlaying();
-    if (_along == null) _clock.stop();
-    setState(() => _playing = null);
+    if (isRecording) {
+      pauseRecording();
+      setState(() => _recordingPlays = false);
+    } else {
+      stopPlaying();
+      if (along == null) _clock.stop();
+      setState(() => _playing = null);
+    }
     if (!select || playing.now < 0) return;
     _act(
       () => editorSelectPlayed(
@@ -631,19 +649,52 @@ class ScoreEditorState extends State<ScoreEditor>
   Future<void> _askRecording() async {
     await _last;
     if (!mounted) return;
-    final from = await askRecording(
-      context,
-      open: () async {
-        final path = await askOpenPath(context, kept: 'recording');
-        if (path == null) return null;
-        return utf8.decode(await readFile(path), allowMalformed: true);
-      },
-    );
+    final from = await askRecording(context);
     if (from != null) await _openRecording(from);
     _focus.requestFocus();
   }
 
+  /// Show the one that goes with the score, or ask for one. If it is shown, put it away.
+  Future<void> _showRecording() async {
+    await _last;
+    if (!mounted) return;
+    if (_recording != null) return _closeRecording();
+    if (!recordingKept()) return _askRecording();
+    await _openRecording('');
+    _focus.requestFocus();
+  }
+
+  Future<void> _removeRecording() async {
+    final yes = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        content: const SizedBox(
+          width: 360,
+          child: Text(
+            'Remove the recording’s address and its barlines from this score? This can’t be undone.',
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(false),
+            child: const Text('Cancel'),
+          ),
+          TextButton(
+            autofocus: true,
+            onPressed: () => Navigator.of(context).pop(true),
+            child: const Text('Remove'),
+          ),
+        ],
+      ),
+    );
+    if (!(yes ?? false) || !mounted) return;
+    _closeRecording();
+    widget.onUnsavedChanged(recordingRemove());
+  }
+
+  /// From an address, or if that is empty, the one that the score has
   Future<void> _openRecording(String from) async {
+    _stop();
     final opened = await recordingOpen(from: from);
     if (!mounted) return;
     if (opened.alert.isNotEmpty) return _alert(opened.alert);
@@ -652,9 +703,13 @@ class ScoreEditorState extends State<ScoreEditor>
     setState(() {
       _recording = opened;
       _along = _Playing(opened.played, selectedOnly: false);
+      _hearsRecording = true;
+      _recordingUntil = -1;
       _atBarline = -1;
       _recordingProblem = '';
     });
+    widget.onUnsavedChanged(opened.unsaved);
+    _tellCommands();
     if (!_clock.isActive) unawaited(_clock.start());
   }
 
@@ -677,12 +732,13 @@ class ScoreEditorState extends State<ScoreEditor>
       _along = null;
       _recordingPlays = false;
     });
+    _tellCommands();
   }
 
   /// After a change of the score, its barlines can be others.
   Future<void> _renewRecording() async {
     if (_recording == null) return;
-    final renewed = await recordingOpen(from: recordingText());
+    final renewed = await recordingOpen(from: '');
     if (!mounted || _recording == null) return;
     if (renewed.alert.isNotEmpty) return _closeRecording();
     setState(() {
@@ -694,6 +750,7 @@ class ScoreEditorState extends State<ScoreEditor>
   /// What came of a change of its barlines
   void _barlinesChanged(RecordingDto now) {
     setState(() => _recording = now);
+    widget.onUnsavedChanged(now.unsaved);
     if (now.alert.isNotEmpty) unawaited(_alert(now.alert));
   }
 
@@ -709,6 +766,9 @@ class ScoreEditorState extends State<ScoreEditor>
     if (plays != _recordingPlays) setState(() => _recordingPlays = plays);
     if (!plays) return;
     final ms = recordingPosition();
+    // Only just past it: what it says just after going somewhere else can still be from before.
+    final until = _recordingUntil;
+    if (until >= 0 && ms >= until && ms < until + 1000) return _stop();
     final barline = barlineAt(recording.barlines, ms);
     if (barline != _atBarline) {
       if (_barlineClicks && barline > _atBarline) clickForBarline();
@@ -717,9 +777,50 @@ class ScoreEditorState extends State<ScoreEditor>
     _showPlayed(along, recordingInScore(ms: ms));
   }
 
-  void _playOrPauseRecording() {
-    if (isRecordingPlaying()) return pauseRecording();
+  /// As `_play` does
+  void _playRecording(int what) {
+    final range = recordingRange(what: what);
+    if (range.from < 0 && what != 1) {
+      unawaited(
+        _alert('Mark the barlines of the recording first, or find them. Then it can be played from anywhere.'),
+      );
+      return;
+    }
+    _recordingUntil = range.until;
+    seekRecording(math.max(0.0, range.from));
+    playRecording();
+    _focus.requestFocus();
+  }
+
+  /// The button in its bar: on from where it is, or for the instruments from the selection or insertion point
+  void _playOrPause() {
+    if (!_hearsRecording) {
+      if (_playing != null) return _stop(select: true);
+      unawaited(_play(2));
+    } else if (isRecordingPlaying()) {
+      _stop();
+    } else {
+      _recordingUntil = -1;
+      playRecording();
+    }
+  }
+
+  /// Change between the recording and the instruments. If one is being heard, the other goes on from there.
+  void _hearRecording(bool recording) {
+    if (recording == _hearsRecording) return;
+    final playing = _hearsRecording ? (_recordingPlays ? _along : null) : _playing;
+    final link = playing == null || playing.now < 0 ? null : playing.notes[playing.now].link;
     _stop();
+    setState(() => _hearsRecording = recording);
+    if (link == null) return;
+    if (!recording) {
+      unawaited(_play(1, from: link));
+      return;
+    }
+    final at = recordingAt(link: link);
+    if (at < 0) return;
+    _recordingUntil = -1;
+    seekRecording(at);
     playRecording();
   }
 
@@ -786,24 +887,21 @@ class ScoreEditorState extends State<ScoreEditor>
     _focus.requestFocus();
   }
 
-  Future<void> _saveRecording() async {
-    final path = await askSavePath(context, name: '${widget.title}.recording');
-    if (path == null) return;
-    final problem = await deliver(path, utf8.encode(recordingText()));
-    if (problem.isNotEmpty && mounted) await _alert(problem);
-    _focus.requestFocus();
-  }
-
   Widget _recordingPlayerBar(RecordingDto recording) {
     return RecordingBar(
       recording: recording,
       player: recordingPlayer(recording.address),
       chosen: _atBarline,
-      playing: _recordingPlays,
+      playing: _hearsRecording ? _recordingPlays : _playing != null,
+      hearsRecording: _hearsRecording,
       clicks: _barlineClicks,
       busy: _finding,
       onPlay: () {
-        _playOrPauseRecording();
+        _playOrPause();
+        _focus.requestFocus();
+      },
+      onHears: (recording) {
+        _hearRecording(recording);
         _focus.requestFocus();
       },
       onTap: _tapBarline,
@@ -813,7 +911,8 @@ class ScoreEditorState extends State<ScoreEditor>
       onWithoutRepeats: (on) =>
           _barlinesChanged(recordingLeaveOutRepeats(leaveOut: on)),
       onFind: _findBarlines,
-      onSave: _saveRecording,
+      onChange: _askRecording,
+      onRemove: _removeRecording,
       onClose: _closeRecording,
     );
   }
@@ -1648,7 +1747,7 @@ class ScoreEditorState extends State<ScoreEditor>
     if (_recordingPlays && !keyboard.isMetaPressed && !keyboard.isControlPressed) {
       if (key == LogicalKeyboardKey.keyT || key == LogicalKeyboardKey.escape) {
         if (event is KeyDownEvent) {
-          key == LogicalKeyboardKey.keyT ? _tapBarline() : pauseRecording();
+          key == LogicalKeyboardKey.keyT ? _tapBarline() : _stop();
         }
         return KeyEventResult.handled;
       }
@@ -1657,7 +1756,7 @@ class ScoreEditorState extends State<ScoreEditor>
       _flowKey(event);
       return KeyEventResult.handled;
     }
-    if (_playing != null) {
+    if (_playing != null || _recordingPlays) {
       // Command-period stops, and Command-slash also selects what was being played.
       final command = keyboard.isMetaPressed || keyboard.isControlPressed;
       final select = command && key == LogicalKeyboardKey.slash;
@@ -1838,7 +1937,7 @@ class ScoreEditorState extends State<ScoreEditor>
       _stopRecording();
       return;
     }
-    if (_playing != null) {
+    if (_playing != null || _recordingPlays) {
       _stop(select: true);
       return;
     }

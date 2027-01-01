@@ -34,11 +34,15 @@ class RecordingBar extends StatelessWidget {
   /// Which barline is chosen, or -1
   final int chosen;
   final bool playing;
+
+  /// Whether the recording is heard, or else the instruments
+  final bool hearsRecording;
   final bool clicks;
 
   /// While the barlines are being found
   final bool busy;
   final VoidCallback onPlay;
+  final ValueChanged<bool> onHears;
 
   /// The next barline is now.
   final VoidCallback onTap;
@@ -49,7 +53,8 @@ class RecordingBar extends StatelessWidget {
   final ValueChanged<bool> onClicks;
   final ValueChanged<bool> onWithoutRepeats;
   final VoidCallback onFind;
-  final VoidCallback onSave;
+  final VoidCallback onChange;
+  final VoidCallback onRemove;
   final VoidCallback onClose;
 
   const RecordingBar({
@@ -58,16 +63,19 @@ class RecordingBar extends StatelessWidget {
     required this.player,
     required this.chosen,
     required this.playing,
+    required this.hearsRecording,
     required this.clicks,
     required this.busy,
     required this.onPlay,
+    required this.onHears,
     required this.onTap,
     required this.onChosen,
     required this.onNudge,
     required this.onClicks,
     required this.onWithoutRepeats,
     required this.onFind,
-    required this.onSave,
+    required this.onChange,
+    required this.onRemove,
     required this.onClose,
   });
 
@@ -108,8 +116,18 @@ class RecordingBar extends StatelessWidget {
           children: [
             _icon(
               playing ? Icons.pause : Icons.play_arrow,
-              playing ? 'Pause' : 'Play the recording',
+              playing ? 'Pause' : 'Play',
               onPlay,
+            ),
+            SegmentedButton<bool>(
+              showSelectedIcon: false,
+              style: const ButtonStyle(visualDensity: VisualDensity.compact),
+              segments: const [
+                ButtonSegment(value: true, label: Text('Recording')),
+                ButtonSegment(value: false, label: Text('Instruments')),
+              ],
+              selected: {hearsRecording},
+              onSelectionChanged: (now) => onHears(now.first),
             ),
             _icon(
               Icons.chevron_left,
@@ -147,7 +165,7 @@ class RecordingBar extends StatelessWidget {
             Tooltip(
               message: 'While it plays: mark the next barline. The T key does, too.',
               child: FilledButton.tonal(
-                onPressed: playing ? onTap : null,
+                onPressed: playing && hearsRecording ? onTap : null,
                 child: const Text('Barline (T)'),
               ),
             ),
@@ -162,17 +180,15 @@ class RecordingBar extends StatelessWidget {
                 recording.withoutRepeats,
                 onWithoutRepeats,
               ),
-            TextButton(
-              onPressed: marked > 0 ? onSave : null,
-              child: const Text('Save…'),
-            ),
+            TextButton(onPressed: onChange, child: const Text('Change…')),
+            TextButton(onPressed: onRemove, child: const Text('Remove…')),
             TextButton(onPressed: onClose, child: const Text('Close')),
           ],
         ),
         Text(
           marked < all.length
               ? '$marked of ${all.length} barlines are marked.'
-              : 'All ${all.length} barlines are marked.',
+              : 'All ${all.length} barlines are marked. They are saved with the score.',
           style: Theme.of(context).textTheme.bodySmall,
         ),
         if (unsure.isNotEmpty)
@@ -234,21 +250,12 @@ class RecordingBar extends StatelessWidget {
   }
 }
 
-/// The address of a recording, or the text of one that was saved, which [open] asks for. Null if cancelled.
-Future<String?> askRecording(
-  BuildContext context, {
-  required Future<String?> Function() open,
-}) {
-  return showDialog<String>(
-    context: context,
-    builder: (_) => _RecordingDialog(open: open),
-  );
-}
+/// The address of a recording, or null if cancelled
+Future<String?> askRecording(BuildContext context) =>
+    showDialog<String>(context: context, builder: (_) => const _RecordingDialog());
 
 class _RecordingDialog extends StatefulWidget {
-  final Future<String?> Function() open;
-
-  const _RecordingDialog({required this.open});
+  const _RecordingDialog();
 
   @override
   State<_RecordingDialog> createState() => _RecordingDialogState();
@@ -266,11 +273,6 @@ class _RecordingDialogState extends State<_RecordingDialog> {
   bool get _isAddress => _address.text.trim().startsWith('https://');
 
   void _ok() => Navigator.of(context).pop(_address.text.trim());
-
-  Future<void> _open() async {
-    final text = await widget.open();
-    if (text != null && mounted) Navigator.of(context).pop(text);
-  }
 
   @override
   Widget build(BuildContext context) {
@@ -300,13 +302,12 @@ class _RecordingDialogState extends State<_RecordingDialog> {
               const Text(
                 'Of a recording on SoundCloud, YouTube or Vimeo, or of a sound file. It is played '
                 'from there, by that site’s own player. Then Find Barlines can take a file, such as an MP3, '
-                'to match it with the score. Or open barlines that you saved here before.',
+                'to match it with the score. The address and the barlines are saved with the score.',
               ),
             ],
           ),
         ),
         actions: [
-          TextButton(onPressed: _open, child: const Text('Open Saved Barlines…')),
           TextButton(
             onPressed: () => Navigator.of(context).pop(),
             child: const Text('Cancel'),

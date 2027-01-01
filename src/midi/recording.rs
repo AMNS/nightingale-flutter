@@ -1,8 +1,8 @@
 //! Playing along with a recording (#190): where the barlines of a score are in it. What is between two of
 //! them is spaced as in the score.
 //!
-//! What is kept is the recording's address and these points, as text: see `Recording::parse`. There is no
-//! sound in it.
+//! What is kept is the recording's address and these points, as text at the end of the score's file: see
+//! `Recording::parse` and `ngl::reader::RECORDING`. There is no sound in it.
 
 use super::performance::Performance;
 use crate::basic_types::Link;
@@ -21,23 +21,32 @@ pub struct Bar {
     pub start: f64,
 }
 
-/// Where the barlines are when a score is played, and last of all the one at its end.
-pub fn bars(score: &InterpretedScore, performance: &Performance) -> Vec<Bar> {
-    let mut places: HashMap<Link, (usize, usize)> = HashMap::new();
-    let (mut measure, mut n, mut is_new) = (0, 0, false);
+/// The notes and rests of each measure. The barline at the end of a system has none after it, and is no measure.
+pub(super) fn measures(score: &InterpretedScore) -> Vec<Vec<Link>> {
+    let mut all: Vec<Vec<Link>> = Vec::new();
+    let mut is_new = true;
     for o in score.walk() {
         match &o.data {
             ObjData::Measure(_) => is_new = true,
-            ObjData::Sync(_) => {
-                // The barline at the end of a system has no notes after it, and is no measure.
-                measure += is_new as usize;
+            ObjData::Sync(_) if is_new => {
+                all.push(vec![o.index]);
                 is_new = false;
-                n += 1;
-                places.insert(o.index, (measure, n));
             }
+            ObjData::Sync(_) => all.last_mut().unwrap().push(o.index),
             _ => {}
         }
     }
+    all
+}
+
+/// Where the barlines are when a score is played, and last of all the one at its end.
+pub fn bars(score: &InterpretedScore, performance: &Performance) -> Vec<Bar> {
+    let measures = measures(score);
+    let measure = measures.len();
+    let syncs = (1..).zip(&measures);
+    let syncs = syncs.flat_map(|(m, syncs)| syncs.iter().map(move |s| (*s, m)));
+    let places = syncs.enumerate().map(|(n, (s, m))| (s, (m, n + 1)));
+    let places: HashMap<Link, (usize, usize)> = places.collect();
     let mut all: Vec<Bar> = Vec::new();
     let mut times: HashMap<usize, usize> = HashMap::new();
     let mut last = (0, 0);
@@ -91,13 +100,6 @@ impl Recording {
     /// A first line with what it is, then `address https://...`, and for each barline its measure and when
     /// that is: `5 0:12.345`, or `5 x2 1:10.000` for the second time that it is played.
     pub fn parse(text: &str) -> Result<Self, String> {
-        if text.contains(['\0', char::REPLACEMENT_CHARACTER]) {
-            return Err(
-                "This can't be opened as saved barlines. If it is a sound file, type the address of the recording \
-                 first, and then choose Find Barlines."
-                    .to_string(),
-            );
-        }
         let mut lines = (1..).zip(text.lines().map(str::trim));
         if lines.next().is_none_or(|(_, first)| first != TITLE) {
             return Err(format!(

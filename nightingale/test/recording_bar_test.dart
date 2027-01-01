@@ -35,7 +35,7 @@ void main() {
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.reset);
       final done = <String>[];
-      Widget bar({required int chosen, required bool playing}) => MaterialApp(
+      Widget bar({required int chosen, required bool playing, bool hears = true}) => MaterialApp(
         home: Scaffold(
           body: RecordingBar(
             recording: RecordingDto(
@@ -44,21 +44,25 @@ void main() {
               played: const [],
               hasRepeats: true,
               withoutRepeats: false,
+              unsaved: false,
               alert: '',
             ),
             player: const Placeholder(),
             chosen: chosen,
             playing: playing,
+            hearsRecording: hears,
             clicks: false,
             busy: false,
             onPlay: () => done.add('play'),
+            onHears: (recording) => done.add('hears $recording'),
             onTap: () => done.add('tap'),
             onChosen: (i) => done.add('chosen $i'),
             onNudge: (by) => done.add('nudge $by'),
             onClicks: (on) => done.add('clicks $on'),
             onWithoutRepeats: (on) => done.add('without $on'),
             onFind: () => done.add('find'),
-            onSave: () => done.add('save'),
+            onChange: () => done.add('change'),
+            onRemove: () => done.add('remove'),
             onClose: () => done.add('close'),
           ),
         ),
@@ -69,30 +73,35 @@ void main() {
       expect(find.text('3 of 4 barlines are marked.'), findsOneWidget);
       for (final what in [
         find.byTooltip('Pause'),
+        find.text('Instruments'),
         find.text('Barline (T)'),
         find.byTooltip('The next barline'),
         find.text('−0.1 s'),
         find.text('Click at barlines'),
         find.text('Without repeats'),
         find.text('Find Barlines…'),
-        find.text('Save…'),
+        find.text('Change…'),
+        find.text('Remove…'),
         find.text('Close'),
       ]) {
         await tester.tap(what);
       }
       expect(done, [
-        'play', 'tap', 'chosen 2', 'nudge -100.0', 'clicks true', 'without true', 'find', 'save', 'close', //
+        'play', 'hears false', 'tap', 'chosen 2', 'nudge -100.0', 'clicks true', 'without true', 'find', 'change', 'remove', 'close', //
       ]);
       // Nothing can be tapped while it is silent, and what isn't marked can't be moved.
       done.clear();
       await tester.pumpWidget(bar(chosen: 3, playing: false));
       await tester.tap(find.text('Barline (T)'));
       await tester.tap(find.text('+0.02'));
+      // Nor while it is the instruments that are heard
+      await tester.pumpWidget(bar(chosen: 3, playing: true, hears: false));
+      await tester.tap(find.text('Barline (T)'));
       expect(done, isEmpty);
     });
   }
 
-  testWidgets('an address is asked for, or one that was saved', (tester) async {
+  testWidgets('an address is asked for', (tester) async {
     late BuildContext context;
     await tester.pumpWidget(
       MaterialApp(
@@ -104,7 +113,7 @@ void main() {
         ),
       ),
     );
-    var result = askRecording(context, open: () async => 'saved');
+    final result = askRecording(context);
     await tester.pumpAndSettle();
     await tester.enterText(find.byType(TextField), 'http://a.b/c');
     await tester.pump();
@@ -117,10 +126,5 @@ void main() {
     await tester.tap(find.text('OK'));
     await tester.pumpAndSettle();
     expect(await result, 'https://youtu.be/x');
-    result = askRecording(context, open: () async => 'saved');
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Open Saved Barlines…'));
-    await tester.pumpAndSettle();
-    expect(await result, 'saved');
   });
 }

@@ -75,7 +75,7 @@ Future<String?> askSavePath(
   String? directory,
 }) async {
   final extension = name.substring(name.lastIndexOf('.') + 1);
-  if (kIsWeb && !typedPaths && ['ngl', 'recording'].contains(extension)) {
+  if (kIsWeb && !typedPaths && extension == 'ngl') {
     final kept = await _keptFiles(extension);
     if (!context.mounted) return null;
     final place = await askBrowserPlace(

@@ -24,7 +24,7 @@ fn a_kept_recording_is_without_its_repeats() {
     assert_eq!(live.repeats(), (true, true));
     assert_eq!(measures(&live), (1..=35).collect::<Vec<_>>());
     assert!(live.rows().iter().all(|r| r.at.is_some()));
-    assert_eq!(live.text(), text);
+    assert_eq!(live.recording().to_string(), text);
     // The second measure
     let at = live.rows()[1].at.unwrap();
     assert!((live.in_score(at).unwrap() - 4000.0).abs() < 1.0);
