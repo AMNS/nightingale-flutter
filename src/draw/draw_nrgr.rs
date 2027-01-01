@@ -143,15 +143,6 @@ pub fn draw_sync(
                     // Compute note Y: staff_top + note yd (yd is relative to staff top)
                     let note_y = d2r_sum(note_ctx.staff_top, anote.yd);
 
-                    // Of a chord that is a slash there is one, without accidentals.
-                    let mut plain = anote.clone();
-                    let is_slash = noteheads::is_slash(anote);
-                    if is_slash {
-                        plain.accident = 0;
-                        if !is_main_note(anote, anote_list) {
-                            continue;
-                        }
-                    }
                     let character = noteheads::character(score, anote);
 
                     // l_dur is stored in header.sub_type
@@ -167,7 +158,7 @@ pub fn draw_sync(
                     } else if !anote.rest {
                         // === NOTES ===
                         draw_note(
-                            (&plain, character),
+                            (anote, character),
                             anote_list,
                             note_ctx,
                             note_x,
@@ -246,17 +237,6 @@ pub(crate) fn find_stem_down(
     }
     // Fallback: use this note's own stem direction
     anote.ystem > anote.yd
-}
-
-/// Whether a note is the one of its chord that has the stem, or else the first
-fn is_main_note(note: &ANote, all: &[ANote]) -> bool {
-    let ours =
-        |n: &&ANote| n.voice == note.voice && n.header.staffn == note.header.staffn && !n.rest;
-    let same = |n: &ANote| (n.yqpit, n.note_num) == (note.yqpit, note.note_num);
-    let has_stem = |n: &ANote| n.ystem != n.yd;
-    let mut chord = all.iter().filter(ours);
-    let is_first = chord.clone().next().is_some_and(same);
-    has_stem(note) || is_first && !chord.any(has_stem)
 }
 
 /// `DrawNCLedgers`, `GetNCLedgerInfo` and `DrawNoteLedgers`: the ledger lines of a note or
@@ -504,8 +484,13 @@ fn draw_note(
 
     // A chord's ledger lines are drawn once, with the note that has the stem.
     // In some files, chords of whole notes have none with a stem. Then it is the first.
-    let is_main = !anote.in_chord || is_main_note(anote, anote_list);
-    if is_main && !noteheads::is_slash(anote) {
+    let staffn = anote.header.staffn;
+    let ours = |n: &&ANote| n.voice == anote.voice && n.header.staffn == staffn && !n.rest;
+    let has_stem = |n: &ANote| n.ystem != n.yd;
+    let mut chord = anote_list.iter().filter(ours);
+    let is_first = chord.clone().next().is_some_and(|n| std::ptr::eq(n, anote));
+    let is_main = !anote.in_chord || has_stem(anote) || is_first && !chord.any(has_stem);
+    if is_main {
         draw_ledgers(anote, anote_list, note_ctx, note_x, lnspace, renderer);
     }
 
@@ -669,7 +654,7 @@ fn draw_aug_dots_note(
 }
 
 /// How large to draw a note or rest, in percent: `SMALLSIZE`
-fn size_of(note: &ANote) -> f32 {
+pub(super) fn size_of(note: &ANote) -> f32 {
     if note.small {
         75.0
     } else {

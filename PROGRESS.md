@@ -402,9 +402,19 @@ steps are the cheapest, and the most use while composing.
 - [x] Seven more noteheads (`src/noteheads.rs`): circled x, plus, triangles, slashed both ways and circled,
       in Quick Change and Get Info and in MusicXML. OG draws them as ordinary heads. Its own hollow
       diamonds and squares had the wrong codes of SMuFL, which showed only without Briard
-- [x] Signs of guitar music, chosen by double-clicking another modifier: fades, volume swell, wah open and
+- [x] Signs of guitar music, chosen by double-clicking another modifier: wah open and
       closed, golpe. They come from Guitar Pro and MusicXML and go there. "rasg." for rasgueados is a text,
-      and which fingers play it is lost. Guitar Pro's slashes for rhythm are ordinary notes here
+      and which fingers play it is lost. Fades and volume swells of Guitar Pro are hairpins.
+      Its slashes for rhythm are ordinary chords here: OG's chord slash tool draws such slashes
+- [x] Any character of SMuFL as a notehead, by name or number, in Quick Change. It is in a
+      modifier that OG ignores (codes 102 to 126). It changes only the look: a muted note is still one with
+      an x, and a harmonic one with its sign
+- [x] Artificial harmonics for bowed strings (`src/edit/harmonics.rs`): the tool adds a diamond a fourth
+      above, a note of the chord with its own accidental, and what sounds is the harmonic. Where the
+      diamond is moved decides which, so an open string with a diamond is the same thing. What sounds can
+      be written too, as a small ghost note with a velocity of 0. Where there is tablature they have letters instead
+- [x] Lines from note to note can be dashed, dotted or wavy (`src/draw/line_look.rs`, Quick Change), and go to
+      another voice or staff of the part. OG shows them solid
 - [x] Feathered beams: Feather Beam in the Groups menu goes from accelerando to ritardando to none. It is in
       `feather` of OG's beams, which OG reads and doesn't draw. MusicXML has them as `fan`. Not in
       center beams, and playback is as if they weren't there

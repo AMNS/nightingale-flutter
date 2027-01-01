@@ -22,6 +22,7 @@ pub mod form;
 pub mod format;
 mod from_notelist;
 pub mod grace;
+pub mod harmonics;
 #[cfg(test)]
 mod issue_tests;
 pub mod marks;
@@ -391,8 +392,8 @@ impl EditSession {
         if crate::follow::has_strays(&score) {
             return Err(EditError::Follows);
         }
+        harmonics::settle(&self.score, &mut score);
         tab::keep_slides(&self.score, &mut score);
-        crate::noteheads::place_slashes(&mut score, &[]);
         // The raw heap bytes from the file no longer match the objects. Without
         // them the writer rebuilds the heaps.
         score.heaps_raw = None;

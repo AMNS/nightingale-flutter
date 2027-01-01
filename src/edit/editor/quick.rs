@@ -14,6 +14,7 @@ use crate::edit::place::SignRef;
 use crate::edit::select::Selected;
 use crate::edit::{marks, note_at, slurs, spans, texts, MarkRef, NoteRef};
 use crate::ngl::interpret::{InterpretedScore, ObjData};
+use crate::noteheads::{set_character, HEADS};
 use crate::obj_types::GraphicType;
 
 /// Kinds of text
@@ -60,11 +61,6 @@ enum Quick {
 
 const VISIBLE: [&str; 2] = ["visible", "invisible"];
 const SIZES: [&str; 2] = ["normal", "small"];
-/// Those of OG and ours
-fn shapes() -> impl Iterator<Item = (&'static str, u8)> {
-    let ours = crate::noteheads::HEADS.iter().map(|h| (h.name, h.code));
-    SHAPES.into_iter().chain(ours)
-}
 
 /// Note shapes in OG's order, and their codes
 const SHAPES: [(&str, u8); 11] = [
@@ -346,7 +342,9 @@ impl Editor {
             }
             Quick::Velocity => number(form, first.map_or(75, |n| n.on_velocity) as i32, 0, 127),
             Quick::Appearance => {
-                let names = shapes().map(|s| s.0.to_string()).collect();
+                let names = SHAPES.iter().map(|s| s.0);
+                let names = names.chain(HEADS.iter().map(|h| h.name));
+                let names = names.map(str::to_string).collect();
                 form.menu("to", names, 0)
                     .text("or to any character of SMuFL", "")
                     .note(
@@ -418,16 +416,23 @@ impl Editor {
                 ));
             }
         }
-        let mut character = None;
+        let (mut ours, mut character) = (None, None);
         if what == Quick::Appearance {
             let mut asked = asked.clone();
-            asked.choice();
+            let choice = asked.choice();
+            ours = choice.checked_sub(SHAPES.len()).and_then(|i| HEADS.get(i));
             character = crate::noteheads::asked(asked.text()).map_err(PasteProblem::Alert)?;
         }
         self.change_selected(|score| {
             apply(score, what, &c, &mut asked)?;
             if what == Quick::Appearance {
-                crate::noteheads::set_all(score, &c.notes, character);
+                for at in &c.notes {
+                    let Ok(n) = note_at(score, *at) else { continue };
+                    // One with a name has another character for other durations.
+                    let named = ours.map(|h| h.glyph(n.header.sub_type));
+                    let new = character.or(named).filter(|_| !n.rest);
+                    set_character(score, *at, new);
+                }
             }
             Ok(String::new())
         })
@@ -542,7 +547,17 @@ fn apply(
         Quick::Velocity | Quick::Appearance | Quick::Size | Quick::Accidental => {
             let value = match what {
                 Quick::Velocity => asked.number().clamp(0, 127) as u8,
-                Quick::Appearance => shapes().nth(asked.choice()).map_or(1, |s| s.1),
+                Quick::Appearance => {
+                    let choice = asked.choice();
+                    let ours = || HEADS.get(choice - SHAPES.len()).map(|h| h.like as u8);
+                    let own = SHAPES.get(choice).map(|s| s.1).or_else(ours).unwrap_or(1);
+                    // A character that is given is instead of these.
+                    if asked.text().trim().is_empty() {
+                        own
+                    } else {
+                        1
+                    }
+                }
                 _ => asked.choice() as u8,
             };
             for at in &c.notes {

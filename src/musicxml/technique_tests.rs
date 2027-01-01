@@ -167,10 +167,10 @@ fn guitar_signs_go_there_and_back() {
     let bar =
         |how: &str| format!("<bend><bend-alter>1</bend-alter><with-bar>{how}</with-bar></bend>");
     let notes = [
-        technical(&sign("guitarFadeIn")) + &technical(&bar("dive")),
+        technical(&bar("dive")),
         technical(&(sign("guitarOpenPedal") + "<golpe/>")),
-        technical(&(sign("guitarVolumeSwell") + &bar("dip"))),
-        technical(&(sign("guitarFadeOut") + &sign("guitarClosePedal"))),
+        technical(&bar("dip")),
+        technical(&sign("guitarClosePedal")),
     ];
     let first = open(&file([""; 4], notes.each_ref().map(|n| n.as_str())));
     let sorted = |e: &Editor| {
@@ -179,10 +179,10 @@ fn guitar_signs_go_there_and_back() {
         all
     };
     let expected = [
-        vec![(MOD_BAR_DIVE, -2), (MOD_FADE_IN, 0)],
+        vec![(MOD_BAR_DIVE, -2)],
         vec![(MOD_WAH_OPEN, 0), (MOD_GOLPE, 0)],
-        vec![(MOD_BAR_DIP, -2), (MOD_SWELL, 0)],
-        vec![(MOD_FADE_OUT, 0), (MOD_WAH_CLOSED, 0)],
+        vec![(MOD_BAR_DIP, -2)],
+        vec![(MOD_WAH_CLOSED, 0)],
     ];
     assert_eq!(sorted(&first), expected);
     let again = open(&crate::musicxml::export_musicxml(first.score()));

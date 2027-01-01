@@ -30,7 +30,6 @@ use crate::edit::{
 use crate::midi::performance::set_transposed;
 use crate::midi::repeats;
 use crate::ngl::interpret::{InterpretedScore, ObjData, TextStyle};
-use crate::noteheads::{RHYTHM, RHYTHM_SMUFL};
 use crate::notelist::parser::{Notelist, NotelistRecord};
 use crate::obj_types::{ArpeggioType, ConnectType, GraphicType, HeadShape};
 use crate::objects::VoiceRole;
@@ -786,15 +785,11 @@ impl Music {
                 "normal" if head.get("filled") == Some("no") => HeadShape::HalfnoteShape,
                 _ => HeadShape::NormalVis,
             } as u8;
-            let smufl = head.get("smufl").unwrap_or_default();
-            let ours = |h: &&crate::noteheads::Head| {
-                let is_named = h.musicxml == head.text().trim();
-                is_named && (h.code != RHYTHM || smufl == RHYTHM_SMUFL)
-            };
-            if let Some(ours) = crate::noteheads::HEADS.iter().find(ours) {
-                note.head = ours.code;
-            }
-            if head.text().trim() == "other" {
+            let name = head.text().trim();
+            if let Some(ours) = crate::noteheads::by_name(name) {
+                note.head = ours.like as u8;
+                note.character = Some(ours.glyph(note.l_dur));
+            } else if let Some(smufl) = head.get("smufl").filter(|_| name == "other") {
                 note.character = crate::smufl::find(smufl);
             }
         }
@@ -2283,7 +2278,6 @@ impl Music {
         self.set_looks(score, &refs);
         self.set_time_signs(score, &places);
         self.set_roles(score, &places, &refs);
-        crate::noteheads::place_slashes(score, &[]);
         self.add_beams(score, &places, &refs);
         self.place_tuplets(score, &refs);
         self.add_slurs(score, &refs, &mut lose);

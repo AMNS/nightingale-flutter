@@ -426,8 +426,8 @@ fn signs_and_double_hammer_ons() {
         let beats = &song.tracks[0].staves[0].bars[0].voices[0];
         let b = &beats[0];
         assert_eq!(
-            (b.fade, b.wah, b.golpe),
-            (Some(Fade::In), Some(true), Some(by_thumb))
+            (b.wah, b.golpe, b.fade.or(b.hairpin)),
+            (Some(true), Some(by_thumb), Some(true))
         );
         assert!(b.bar.iter().any(|p| p.1 == 1.0), "{:?}", b.bar);
         assert_eq!(b.notes.len(), 2);

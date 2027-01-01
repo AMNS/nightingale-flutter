@@ -277,6 +277,20 @@ pub fn toggle(
     code: u8,
     q_level: Option<i16>,
 ) -> Result<(), EditError> {
+    if code == crate::ornaments::MOD_ARTIFICIAL {
+        // Where there is no tablature, they are notes with diamonds above.
+        let (own, others): (Vec<NoteRef>, Vec<_>) = notes.iter().partition(|at| {
+            let staffn = note_at(score, **at).map_or(0, |n| n.header.staffn);
+            super::harmonics::has_diamonds(score, staffn)
+        });
+        if !own.is_empty() {
+            super::harmonics::toggle(score, &own)?;
+            return match others.is_empty() {
+                true => Ok(()),
+                false => toggle(score, &others, code, q_level),
+            };
+        }
+    }
     let like = |score: &InterpretedScore, at: NoteRef, is_like: &dyn Fn(u8) -> bool| {
         let first = note_at(score, at).map_or(NILINK, |n| n.first_mod);
         let mods = score.modnrs.get(&first).into_iter().flatten().enumerate();

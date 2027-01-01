@@ -2,6 +2,7 @@
 //! hammer-ons and pull-offs, and strings that go on ringing. Notes of a staff that tablature is shown below have these too.
 
 use crate::basic_types::Link;
+use crate::edit::harmonics;
 use crate::edit::slurs::{letter_of, next_in_voice};
 use crate::edit::{tab, NoteRef};
 use crate::ngl::interpret::{InterpretedScore, ObjData};
@@ -25,6 +26,8 @@ pub struct Technique {
     pub up: i16,
     pub softer: i32,
     pub is_muted: bool,
+    /// It says where a string is touched, and isn't heard.
+    pub is_silent: bool,
 }
 
 /// The notes of a score that hammer-ons and pull-offs lead to
@@ -91,7 +94,18 @@ impl Techniques {
         let mods = mods_of(score, note);
         // It sounds above the note that is stopped, on any instrument.
         let artificial = mods.iter().find(|m| is_artificial(m.mod_code));
-        let above = artificial.map_or(0, |m| harmonic(touched(m.data)));
+        let above = artificial.map_or(0, |m| {
+            let diamond = harmonics::touched_note(score, at);
+            let diamond = diamond.and_then(|d| crate::edit::note_at(score, d).ok());
+            let apart = diamond.map(|d| d.note_num.saturating_sub(note.note_num));
+            harmonic(apart.unwrap_or(touched(m.data)))
+        });
+        if harmonics::is_touch(score, at) {
+            return Technique {
+                is_silent: true,
+                ..Technique::default()
+            };
+        }
         if !self.has_tab {
             return Technique {
                 up: above,
@@ -113,6 +127,7 @@ impl Techniques {
                 false => 0,
             },
             is_muted: is_x && place.is_some(),
+            is_silent: false,
         }
     }
 }

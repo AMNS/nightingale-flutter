@@ -4,14 +4,13 @@ use super::settings::alert;
 use super::{Done, Editor, PasteProblem};
 use crate::basic_types::{Ddist, NILINK};
 use crate::context::get_context_at;
-use crate::draw::line_look::LineLook;
 use crate::edit::form::{Answers, Form};
 use crate::edit::notes::part_and_voice;
 use crate::edit::place::notes_of;
 use crate::edit::select::Selected;
 use crate::edit::{note_at, MarkRef, NoteRef};
 use crate::ngl::interpret::{InterpretedScore, ObjData};
-use crate::noteheads::{self, LAST};
+use crate::noteheads;
 use crate::obj_types::{AModNr, ANote, GraphicType};
 use crate::ornaments::*;
 
@@ -222,14 +221,8 @@ fn details(score: &mut InterpretedScore, what: &Selected, with: &mut dyn Details
             g.gu_thickness = with.number("Thickness", g.gu_thickness as i32, 1, 127) as _;
             with.distance("Right end H", &mut g.info);
             with.distance("Right end V", &mut g.info2);
-            // Solid, dashed, dotted, wavy
-            let look = with.number("Look", LineLook::of(g) as i32, 0, 3);
-            LineLook::ALL[look.clamp(0, 3) as usize].0.set(g);
         }
-        ObjData::BeamSet(b) => {
-            b.thin = with.number("Thin", b.thin as i32, 0, 1) as _;
-            b.feather = with.number("Feathered", b.feather as i32, 0, 2) as _;
-        }
+        ObjData::BeamSet(b) => b.thin = with.number("Thin", b.thin as i32, 0, 1) as _,
         ObjData::Slur(_) => {
             let Selected::Mark(MarkRef::Slur(_, i)) = what else {
                 return;
@@ -487,10 +480,7 @@ impl Editor {
             form = form.check("Small?", n.small);
             if !n.rest {
                 form = number(form, "Accidental H-", n.xmove_acc as i32, 0, 31);
-                form = number(form, "Shape", n.head_shape as i32, 0, LAST as i32);
-                let own = noteheads::character(self.score(), n);
-                let own = own.and_then(crate::smufl::name_of).unwrap_or_default();
-                form = form.text("or SMuFL", own);
+                form = number(form, "Shape", n.head_shape as i32, 0, 10);
                 form = number(form, "MIDI note no.", n.note_num as i32, 1, 127);
                 form = number(form, "Velocity: On", n.on_velocity as i32, 0, 127);
                 form = number(form, "Velocity: Off", n.off_velocity as i32, 0, 127);
@@ -520,16 +510,10 @@ impl Editor {
             }
             _ => false,
         };
-        let mut character = None;
         if is_note {
-            // They come after the distances, whether it is small, and six more. The third of those is
-            // a character for the head.
+            // They come after the distances, whether it is small, and five more numbers.
             let mut rest = asked.clone();
-            (0..which.len() + 3).for_each(|_| {
-                rest.text();
-            });
-            character = noteheads::asked(rest.text()).map_err(|e| alert(&e))?;
-            (0..3).for_each(|_| {
+            (0..which.len() + 6).for_each(|_| {
                 rest.text();
             });
             if segments(&mut rest)[0] == NHGRAPH_COLORS as u8 {
@@ -549,8 +533,7 @@ impl Editor {
                     n.small = asked.is_on();
                     if !n.rest {
                         n.xmove_acc = asked.number().clamp(0, 31) as u8;
-                        n.head_shape = asked.number().clamp(0, LAST as i32) as u8;
-                        asked.text();
+                        n.head_shape = asked.number().clamp(0, 10) as u8;
                         n.note_num = asked.number().clamp(1, 127) as u8;
                         n.on_velocity = asked.number().clamp(0, 127) as u8;
                         n.off_velocity = asked.number().clamp(0, 127) as u8;
@@ -561,9 +544,6 @@ impl Editor {
                     n.play_time_delta = asked.number().clamp(-32767, 32767) as i16;
                     n.play_dur = asked.number().clamp(1, 32767) as i16;
                 }
-            }
-            if let (Selected::Note(at), true) = (&what, is_note) {
-                noteheads::set_all(score, &[*at], character);
             }
             let asked = &mut asked;
             details(score, &what, &mut Set { asked, unit });

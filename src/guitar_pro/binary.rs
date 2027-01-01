@@ -541,7 +541,7 @@ impl<'a> Reader<'a> {
         let first = self.u8()?;
         let second = if self.version >= 4 { self.u8()? } else { 0 };
         beat.vibrato = first & 0x02 != 0;
-        beat.fade = (first & 0x10 != 0).then_some(Fade::In);
+        beat.fade = (first & 0x10 != 0).then_some(true);
         beat.is_rasgueado = second & 0x01 != 0;
         if first & 0x20 != 0 {
             beat.hit = match self.u8()? {

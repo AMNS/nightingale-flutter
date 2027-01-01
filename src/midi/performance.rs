@@ -519,6 +519,9 @@ pub fn perform(
                     }
                     let (louder, percent) = effects(score, chord, note);
                     let how = techniques.at(score, NoteRef { sync, index }, note);
+                    if how.is_silent {
+                        continue;
+                    }
                     let ticks = tied_dur(score, sync, note, measure as u32, played) as i64;
                     let at = NoteRef { sync, index };
                     let end = techniques.end(at, start, ticks * percent / 100);

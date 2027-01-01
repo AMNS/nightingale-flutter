@@ -158,14 +158,13 @@ pub struct Beat {
     /// Whether the pick goes up
     pub pick_up: Option<bool>,
     pub hit: Option<Hit>,
-    pub fade: Option<Fade>,
+    /// A fade in, or out if not: a hairpin of its own here
+    pub fade: Option<bool>,
     /// Whether a wah pedal is opened or closed
     pub wah: Option<bool>,
     /// A tap on the body of the guitar, and whether the thumb does it
     pub golpe: Option<bool>,
     pub is_rasgueado: bool,
-    /// Written as a slash, whatever its notes are
-    pub is_slashed: bool,
     /// Of the vibrato bar: where in percent of the beat, and quarter tones
     pub bar: Vec<(f32, f32)>,
     /// Strokes through the stem
@@ -197,7 +196,6 @@ impl Default for Beat {
             wah: None,
             golpe: None,
             is_rasgueado: false,
-            is_slashed: false,
             bar: Vec::new(),
             tremolo: 0,
             vibrato: false,
@@ -221,14 +219,6 @@ impl Beat {
             false => self.written() * self.tuplet.1 as f64 / self.tuplet.0.max(1) as f64,
         }
     }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Fade {
-    In,
-    Out,
-    /// In and out again
-    Swell,
 }
 
 /// How a chord is broken

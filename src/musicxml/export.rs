@@ -26,7 +26,7 @@ use crate::edit::barlines::is_fake;
 use crate::edit::notes::ottava_offset;
 use crate::edit::notes::voice_role;
 use crate::edit::texts::equated_beat;
-use crate::edit::{tab, NoteRef};
+use crate::edit::{harmonics, tab, NoteRef};
 use crate::midi::performance::is_transposed;
 use crate::midi::repeats::{self, Sign};
 use crate::ngl::interpret::{InterpretedScore, ObjData};
@@ -2136,8 +2136,13 @@ impl<'a> Exporter<'a> {
             }
             if !note.rest {
                 let character = crate::noteheads::character(self.score, note);
-                let head = match character.and_then(crate::smufl::name_of) {
-                    Some(name) => Some(text("notehead", "other").attr("smufl", name)),
+                let head = match character {
+                    Some(c) => crate::noteheads::of(c)
+                        .map(|h| text("notehead", h.musicxml))
+                        .or_else(|| {
+                            let name = crate::smufl::name_of(c)?;
+                            Some(text("notehead", "other").attr("smufl", name))
+                        }),
                     None => notehead(head),
                 };
                 let is_ghost = self.has_mod(note, MOD_GHOST);
@@ -2280,10 +2285,20 @@ impl<'a> Exporter<'a> {
         let mods = self.score.modnrs.get(&note.first_mod);
         let mods = mods.filter(|_| note.first_mod != NILINK);
         let mut groups = [el("ornaments"), el("technical"), el("articulations")];
+        let index = crate::edit::place::notes_of(self.score, chord.sync).iter();
+        let index = { index }.position(|n| std::ptr::eq(n, note));
+        let at = index.map(|index| NoteRef {
+            sync: chord.sync,
+            index,
+        });
+        let diamond = at.and_then(|at| harmonics::touched_note(self.score, at));
         if i == 0 {
             for letter in self.letters.get(&key).into_iter().flatten() {
                 groups[1].push(letter.clone());
             }
+        }
+        if at.is_some_and(|at| harmonics::is_touch(self.score, at)) {
+            groups[1].push(el("harmonic").with([el("artificial"), el("touching-pitch")]));
         }
         if !self.more_letters.is_empty() {
             let mut all = crate::edit::place::notes_of(self.score, chord.sync).iter();
@@ -2392,6 +2407,9 @@ impl<'a> Exporter<'a> {
                 code @ (MOD_SLAP | MOD_POP) => {
                     let name = if code == MOD_SLAP { "slap" } else { "pop" };
                     (1, text("other-technical", name))
+                }
+                code if is_artificial(code) && diamond.is_some() => {
+                    (1, el("harmonic").with([el("artificial"), el("base-pitch")]))
                 }
                 code if is_artificial(code) => {
                     groups[1].push(el("harmonic").with([el("artificial"), el("base-pitch")]));
@@ -2546,13 +2564,6 @@ fn sonata_dynamic(s: &str) -> Option<u8> {
 }
 
 fn notehead(shape: u8) -> Option<El> {
-    if let Some(ours) = crate::noteheads::of(shape) {
-        let new = text("notehead", ours.musicxml);
-        return Some(match shape {
-            crate::noteheads::RHYTHM => new.attr("smufl", crate::noteheads::RHYTHM_SMUFL),
-            _ => new,
-        });
-    }
     let shapes = [
         (HeadShape::NoVis, "none", None),
         (HeadShape::XShape, "x", None),

@@ -96,10 +96,7 @@ pub fn notehead_glyph(head_shape: u8, l_dur: i8) -> u32 {
             0 // `draw_note` draws it.
         }
         // NORMAL_VIS (1), NO_VIS (0), or NOTHING_VIS (10): use normal duration-based glyph
-        shape => match crate::noteheads::of(shape) {
-            Some(head) => head.glyph(l_dur),
-            None => notehead_glyph_for_duration(l_dur),
-        },
+        _ => notehead_glyph_for_duration(l_dur),
     }
 }
 

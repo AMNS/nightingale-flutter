@@ -60,11 +60,7 @@ pub const MOD_HARP: u8 = 93;
 /// than 0 if it goes the other way.
 pub const MOD_BAR_DIVE: u8 = 94;
 pub const MOD_BAR_DIP: u8 = 95;
-/// Signs of guitar music, above notes: how loud a note begins or ends, a wah pedal, and a tap on the
-/// body of the guitar
-pub const MOD_FADE_IN: u8 = 96;
-pub const MOD_FADE_OUT: u8 = 97;
-pub const MOD_SWELL: u8 = 98;
+/// Signs of guitar music, above notes: a wah pedal, and a tap on the body of the guitar
 pub const MOD_WAH_OPEN: u8 = 99;
 pub const MOD_WAH_CLOSED: u8 = 100;
 pub const MOD_GOLPE: u8 = 101;
@@ -97,10 +93,7 @@ const fn sign(
 }
 
 /// They have no tool, but are choices for a modifier that is there.
-pub(crate) const GUITAR_SIGNS: [GuitarSign; 6] = [
-    sign(MOD_FADE_IN, "Fade in", "guitarFadeIn", 0xE843, 12),
-    sign(MOD_FADE_OUT, "Fade out", "guitarFadeOut", 0xE844, 12),
-    sign(MOD_SWELL, "Volume swell", "guitarVolumeSwell", 0xE845, 23),
+pub(crate) const GUITAR_SIGNS: [GuitarSign; 3] = [
     sign(MOD_WAH_OPEN, "Wah open", "guitarOpenPedal", 0xE83D, 9),
     sign(MOD_WAH_CLOSED, "Wah closed", "guitarClosePedal", 0xE83F, 9),
     sign(MOD_GOLPE, "Golpe", "guitarGolpe", 0xE842, 9),
@@ -109,9 +102,6 @@ pub(crate) const GUITAR_SIGNS: [GuitarSign; 6] = [
 pub(crate) fn guitar_sign(code: u8) -> Option<&'static GuitarSign> {
     GUITAR_SIGNS.iter().find(|s| s.code == code)
 }
-
-/// `data` of an artificial harmonic on a bowed string: touched a fourth above
-pub(crate) const BOWED: i8 = 5;
 
 /// Those that have no tool, but are choices for one that is there
 pub(crate) const OTHER_TECHNIQUES: [(u8, &str); 5] = [
@@ -209,8 +199,7 @@ pub(crate) fn excludes(code: u8, other: u8) -> bool {
         [MOD_BREATH, MOD_CAESURA],
     ];
     let both = |pair: &[u8; 2]| pair.contains(&code) && pair.contains(&other);
-    let is_fade = |code| (MOD_FADE_IN..=MOD_SWELL).contains(&code);
-    let kinds: [fn(u8) -> bool; 4] = [is_bend, is_artificial, is_bar, is_fade];
+    let kinds: [fn(u8) -> bool; 3] = [is_bend, is_artificial, is_bar];
     let same_kind = kinds.iter().any(|is| is(code) && is(other));
     code == other || same_kind || PAIRS.iter().any(both)
 }

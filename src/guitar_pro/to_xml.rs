@@ -5,7 +5,6 @@ use super::song::*;
 use crate::drums::drum;
 use crate::musicxml::export::drum_id;
 use crate::musicxml::xml::{el, text, El};
-use crate::noteheads::RHYTHM_SMUFL;
 use std::collections::BTreeSet;
 
 /// Of a quarter note. It has all tuplets up to 9 with a whole number, down to 128th notes with dots.
@@ -455,6 +454,10 @@ impl<'a> Part<'a> {
                 new.push(mark(self.is_sung, el("wedge").attr("type", kind)));
             }
         }
+        if let Some(opens) = beat.fade.filter(|_| beat.hairpin.is_none()) {
+            let kind = if opens { "crescendo" } else { "diminuendo" };
+            new.push(mark(self.is_sung, el("wedge").attr("type", kind)));
+        }
         if beat.ottava != last.map_or(0, |b| b.ottava) && beat.ottava != 0 {
             let size = if beat.ottava.abs() > 1 { 15 } else { 8 };
             // What sounds higher is written lower.
@@ -473,6 +476,9 @@ impl<'a> Part<'a> {
             el("direction").with([kind]).with(self.staff(place.line))
         };
         if beat.hairpin.is_some() && next.and_then(|b| b.hairpin) != beat.hairpin {
+            new.push(mark(el("wedge").attr("type", "stop")));
+        }
+        if beat.fade.is_some() && beat.hairpin.is_none() {
             new.push(mark(el("wedge").attr("type", "stop")));
         }
         if beat.ottava != 0 && next.map_or(0, |b| b.ottava) != beat.ottava {
@@ -559,12 +565,8 @@ impl<'a> Part<'a> {
             time.insert(at, el("instrument").attr("id", id));
         }
         new = new.with(time);
-        let is_slash = beat.is_slashed && !note.is_dead;
-        if head.is_some() || note.is_ghost || is_slash {
-            let mut head = match is_slash {
-                true => text("notehead", "slash").attr("smufl", RHYTHM_SMUFL),
-                false => text("notehead", head.unwrap_or("normal")),
-            };
+        if head.is_some() || note.is_ghost {
+            let mut head = text("notehead", head.unwrap_or("normal"));
             if note.is_ghost {
                 head = head.attr("parentheses", "yes");
             }
@@ -989,19 +991,14 @@ fn bend(points: &[(f32, f32)]) -> Vec<El> {
     [new].into_iter().chain(release).collect()
 }
 
-/// Fades, wah pedals and golpes, by the names that they have in our MusicXML
+/// Wah pedals and golpes, by the names that they have in our MusicXML
 fn guitar_signs(beat: &Beat) -> Vec<El> {
     use crate::ornaments::*;
-    let fade = beat.fade.map(|f| match f {
-        Fade::In => MOD_FADE_IN,
-        Fade::Out => MOD_FADE_OUT,
-        Fade::Swell => MOD_SWELL,
-    });
     let wah = beat.wah.map(|open| match open {
         true => MOD_WAH_OPEN,
         false => MOD_WAH_CLOSED,
     });
-    let signs = [fade, wah].into_iter().flatten().filter_map(guitar_sign);
+    let signs = wah.and_then(guitar_sign).into_iter();
     let signs =
         signs.map(|s| text("other-technical", s.name.to_lowercase()).attr("smufl", s.smufl));
     signs.chain(beat.golpe.map(|_| el("golpe"))).collect()
