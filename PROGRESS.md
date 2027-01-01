@@ -322,6 +322,8 @@ steps are the cheapest, and the most use while composing.
          have a square bracket and barlines through both (OG's Group Parts), unless they are in a
          group already. Unlink Tablature gives it notes of its own, which are silent, and takes the
          bracket away
+   - [x] The same bracket where both staves are one part, as in files of other programs, and in scores that
+         were saved with a brace there (`tab::bracket_tabs`). A piano keeps its brace
    - [x] MusicXML: the clef, tuning, capo, strings, frets and stems. MuseScore 3 shows the example
          `rhythm` as we do; not tried in others
    - [x] Pedals and levers held down (Pedals and Levers in the Tab menu): another tuning for a while,

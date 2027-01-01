@@ -29,9 +29,9 @@ const BASS_CLEF: i8 = 10;
 /// `VCROLE_SINGLE`
 const SINGLE: u8 = 6;
 const GROUP: u8 = ConnLevel::GroupLevel as u8;
-const PART: u8 = ConnLevel::PartLevel as u8;
+pub(super) const PART: u8 = ConnLevel::PartLevel as u8;
 pub(super) const BRACKET: u8 = ConnectType::ConnectBracket as u8;
-const CURLY: u8 = ConnectType::ConnectCurly as u8;
+pub(super) const CURLY: u8 = ConnectType::ConnectCurly as u8;
 
 fn d2pt(d: i32) -> i32 {
     d / 16
@@ -145,7 +145,7 @@ impl Master {
     }
 
     /// `ConnectDWidth`
-    fn width(&self, connect: u8) -> Ddist {
+    pub(super) fn width(&self, connect: u8) -> Ddist {
         let space = self.staff_height() / 4;
         let width = match connect {
             CURLY => 7 * space / 4,

@@ -265,7 +265,9 @@ impl Editor {
     /// Open the contents of a Nightingale file.
     pub fn open(bytes: &[u8]) -> Result<Self, String> {
         let file = NglFile::read_from_bytes(bytes).map_err(|e| e.to_string())?;
-        let score = interpret_heap(&file).map_err(|e| e.to_string())?;
+        let mut score = interpret_heap(&file).map_err(|e| e.to_string())?;
+        // Scores that came from other programs had a brace there before 0.7.
+        super::tab::bracket_tabs(&mut score);
         Ok(Self::of(score))
     }
 

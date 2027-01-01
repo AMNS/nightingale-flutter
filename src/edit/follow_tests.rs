@@ -953,3 +953,67 @@ fn the_line_tool_goes_over_line_breaks() {
     }
     assert!(e.click(line, mouse(last, far)).is_err());
 }
+
+/// One part with a staff and its tablature, as other programs have it, gets a bracket, and a piano keeps its
+/// brace.
+#[test]
+fn tablature_has_a_bracket_in_any_file() {
+    use crate::edit::editor::Editor;
+    let kinds = |e: &Editor| -> Vec<u8> {
+        let all = e.score().connects.values().flatten();
+        let mut all: Vec<u8> = all
+            .filter(|c| c.conn_level != 0)
+            .map(|c| c.connect_type)
+            .collect();
+        all.sort_unstable();
+        all.dedup();
+        all
+    };
+    let read = |name: &str| {
+        let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/tab_examples/");
+        std::fs::read(format!("{dir}{name}")).unwrap()
+    };
+    let (bracket, brace) = (2, 3);
+    // One that was saved with a brace
+    let old = Editor::open(&read("pedal_steel.ngl")).unwrap();
+    assert_eq!(kinds(&old), [bracket]);
+    let xml = old.to_musicxml("");
+    assert!(xml.contains("<staves>2</staves>"));
+    let from_xml = Editor::open_musicxml(xml.as_bytes()).unwrap().0;
+    assert_eq!(kinds(&from_xml), [bracket]);
+    let gp = old.to_guitar_pro("").unwrap();
+    assert_eq!(kinds(&Editor::open_guitar_pro(&gp).unwrap().0), [bracket]);
+    let again = Editor::open(&old.to_bytes().unwrap()).unwrap();
+    assert_eq!(kinds(&again), [bracket]);
+    let all = |e: &Editor| {
+        e.score()
+            .connects
+            .values()
+            .flatten()
+            .map(|c| c.xd)
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(all(&again), all(&old));
+    let piano = r#"<score-partwise version="4.0"><part-list><score-part id="P1"><part-name>A</part-name>
+</score-part></part-list><part id="P1"><measure number="1"><attributes><divisions>1</divisions><time>
+<beats>4</beats><beat-type>4</beat-type></time><staves>2</staves><clef number="1"><sign>G</sign><line>2</line>
+</clef><clef number="2"><sign>F</sign><line>4</line></clef></attributes><note><rest/><duration>4</duration>
+<voice>1</voice><type>whole</type><staff>1</staff></note></measure></part></score-partwise>"#;
+    let piano = Editor::open_musicxml(piano.as_bytes()).unwrap().0;
+    assert_eq!(kinds(&piano), [brace]);
+    // Its lower staff as tablature, and as notation again
+    let tuning = crate::tablature::Tuning::parse("TAB E2 A2 D3 G3 B3 E4").unwrap();
+    let mut session = super::EditSession::new(piano.score().clone());
+    let to_tab = |s: &mut InterpretedScore| {
+        *s = super::tab::make_tab(s, 2, &tuning)?;
+        Ok(())
+    };
+    session.change(to_tab).unwrap();
+    assert_eq!(kinds(&Editor::of(session.score().clone())), [bracket]);
+    let back = |s: &mut InterpretedScore| {
+        *s = super::tab::make_notation(s, 2)?;
+        Ok(())
+    };
+    session.change(back).unwrap();
+    assert_eq!(kinds(&Editor::of(session.score().clone())), [brace]);
+}
