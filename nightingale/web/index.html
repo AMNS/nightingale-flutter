@@ -33,9 +33,30 @@
   <link rel="manifest" href="manifest.json">
 </head>
 <body>
-  <script src="files.js"></script>
-  <script src="recording.js"></script>
-  <script src="cloud.js"></script>
-  <script src="flutter_bootstrap.js" async></script>
+  <script>
+    // scripts/build-web.sh fills this in: which build this is, and the files that change with it.
+    const build = { id: '', files: [] };
+    (async () => {
+      // Files have the same names in every build, so a browser can go on with old ones from its cache. The
+      // first time that it has this build, have it ask whether each is still the same.
+      const key = `nightingale-build ${new URL('.', document.baseURI).pathname}`;
+      try {
+        if (build.id && localStorage.getItem(key) !== build.id) {
+          const fresh = async (file) => (await fetch(file, { cache: 'no-cache' })).arrayBuffer();
+          await Promise.all(build.files.map(fresh));
+          localStorage.setItem(key, build.id);
+        }
+      } catch (e) {
+        console.warn('[Nightingale] These may be old files:', e);
+      }
+      for (const file of ['files.js', 'recording.js', 'cloud.js', 'flutter_bootstrap.js']) {
+        const script = document.createElement('script');
+        script.src = file;
+        // In this order
+        script.async = false;
+        document.body.append(script);
+      }
+    })();
+  </script>
 </body>
 </html>

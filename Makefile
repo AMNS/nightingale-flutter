@@ -32,7 +32,7 @@ package: build  ## Build it on a Mac and zip it for a release, as Nightingale-ma
 
 web: $(BINDINGS)  ## Build it for browsers and serve it at http://localhost:8000
 	scripts/build-web.sh
-	cd $(APP)/build/web && python3 -m http.server 8000
+	python3 scripts/serve-web.py
 
 # See nightingale/rust/about.toml, which also says which licenses are all right.
 licenses:  ## List the licenses of the Rust libraries for the About box, after they change

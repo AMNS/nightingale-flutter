@@ -22,6 +22,23 @@ flutter build web --release --no-web-resources-cdn "$@"
 sed -i.bak 's|<base href="[^"]*">|<base href="./">|' build/web/index.html
 rm build/web/index.html.bak
 
+# So that browsers notice that it is another build: see web/index.html
+python3 - build/web <<'END'
+import hashlib, json, pathlib, sys
+root = pathlib.Path(sys.argv[1])
+files = [*root.glob('*.js'), *root.glob('pkg/*.js'), *root.glob('pkg/*.wasm')]
+files += [*root.glob('assets/*anifest*'), *root.glob('assets/web/*')]
+every = hashlib.sha256()
+for file in sorted(files):
+    every.update(file.read_bytes())
+names = [str(f.relative_to(root)) for f in sorted(files)]
+empty = "const build = { id: '', files: [] };"
+page = (root / 'index.html').read_text()
+assert empty in page
+build = {'id': every.hexdigest()[:12], 'files': names}
+(root / 'index.html').write_text(page.replace(empty, f'const build = {json.dumps(build)};'))
+END
+
 # The samples, for `?score=01_me_and_lucy.ngl` in the address. In the project they are links.
 cp -RL assets/scores build/web/assets/assets/
 
