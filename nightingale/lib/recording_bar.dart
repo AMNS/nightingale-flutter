@@ -116,7 +116,7 @@ class RecordingBar extends StatelessWidget {
           children: [
             _icon(
               playing ? Icons.pause : Icons.play_arrow,
-              playing ? 'Pause' : 'Play',
+              playing ? 'Pause (space bar)' : 'Play (space bar)',
               onPlay,
             ),
             SegmentedButton<bool>(

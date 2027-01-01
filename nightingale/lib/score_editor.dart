@@ -5,7 +5,6 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart'
     show Float64List, Int32List, kDebugMode, kIsWeb;
-import 'package:flutter/scheduler.dart' show Ticker;
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -231,8 +230,7 @@ class _WhileShownState extends State<_WhileShown>
   }
 }
 
-class ScoreEditorState extends State<ScoreEditor>
-    with SingleTickerProviderStateMixin {
+class ScoreEditorState extends State<ScoreEditor> {
   double _pixelRatio = 1;
   Timer? _redraw;
   late final ScrollController _scroll;
@@ -389,13 +387,15 @@ class ScoreEditorState extends State<ScoreEditor>
   /// Whether that is in real time, not Step Record
   bool _inRealTime = false;
   bool get _isRecording => _listening != null;
-  late final Ticker _clock;
+
+  /// Looks where what is played is now. Not with every frame, or the whole window would be drawn again for
+  /// each, even while nothing moves.
+  Timer? _clock;
   ui.Image? _cursors;
 
   @override
   void initState() {
     super.initState();
-    _clock = createTicker((_) => _followPlaying());
     final place = widget.place;
     _scroll = ScrollController(initialScrollOffset: place.down);
     _across = ScrollController(initialScrollOffset: place.across);
@@ -584,8 +584,18 @@ class ScoreEditorState extends State<ScoreEditor>
     }
     if (result.played.isEmpty) return;
     setState(() => _playing = _Playing(result.played, selectedOnly: what == 3));
-    if (!_clock.isActive) unawaited(_clock.start());
+    _startClock();
     _focus.requestFocus();
+  }
+
+  void _startClock() => _clock ??= Timer.periodic(
+    const Duration(milliseconds: 25),
+    (_) => _followPlaying(),
+  );
+
+  void _stopClock() {
+    _clock?.cancel();
+    _clock = null;
   }
 
   /// Show which notes are being heard now.
@@ -632,7 +642,7 @@ class ScoreEditorState extends State<ScoreEditor>
       setState(() => _recordingPlays = false);
     } else {
       stopPlaying();
-      if (along == null) _clock.stop();
+      if (along == null) _stopClock();
       setState(() => _playing = null);
     }
     if (!select || playing.now < 0) return;
@@ -710,7 +720,7 @@ class ScoreEditorState extends State<ScoreEditor>
     });
     widget.onUnsavedChanged(opened.unsaved);
     _tellCommands();
-    if (!_clock.isActive) unawaited(_clock.start());
+    _startClock();
   }
 
   /// Be done with the player.
@@ -725,7 +735,7 @@ class ScoreEditorState extends State<ScoreEditor>
   void _closeRecording() {
     if (_recording == null) return;
     _endRecording();
-    if (_playing == null) _clock.stop();
+    if (_playing == null) _stopClock();
     if (!mounted) return;
     setState(() {
       _recording = null;
@@ -1279,7 +1289,7 @@ class ScoreEditorState extends State<ScoreEditor>
       _endListening();
       stopPlaying();
     }
-    _clock.dispose();
+    _stopClock();
     _scroll.dispose();
     _across.dispose();
     for (final page in _images.values) {
@@ -1754,6 +1764,13 @@ class ScoreEditorState extends State<ScoreEditor>
     }
     if (_state.flowing) {
       _flowKey(event);
+      return KeyEventResult.handled;
+    }
+    // The original needs a command or a click to stop. As after a click, what was heard is selected, so that it
+    // can go on from there. A recording stays where it is anyway.
+    final plays = _playing != null || _recordingPlays;
+    if (key == LogicalKeyboardKey.space && (plays || _recording != null)) {
+      if (event is KeyDownEvent) plays ? _stop(select: _playing != null) : _playOrPause();
       return KeyEventResult.handled;
     }
     if (_playing != null || _recordingPlays) {

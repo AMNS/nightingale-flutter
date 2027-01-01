@@ -72,7 +72,7 @@ void main() {
       expect(find.textContaining('0:06.31'), findsOneWidget);
       expect(find.text('3 of 4 barlines are marked.'), findsOneWidget);
       for (final what in [
-        find.byTooltip('Pause'),
+        find.byTooltip('Pause (space bar)'),
         find.text('Instruments'),
         find.text('Barline (T)'),
         find.byTooltip('The next barline'),
