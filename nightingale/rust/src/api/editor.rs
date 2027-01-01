@@ -4,6 +4,7 @@
 // this converts types. Positions are in points from a page's top left corner.
 
 use nightingale_core::draw::draw_object::ENDING_LABELS;
+use nightingale_core::edit::clip_text;
 use nightingale_core::edit::durations::{NewDuration, SetDuration};
 use nightingale_core::edit::editor::attachments::AttachLine;
 use nightingale_core::edit::editor::{
@@ -16,6 +17,7 @@ use nightingale_core::edit::reformat::Reformat;
 use nightingale_core::edit::texts::{self, NewTempo, NewText, TextPlace};
 use nightingale_core::guitar_pro::is_guitar_pro;
 use nightingale_core::midi::import::{is_midi, MidiFile};
+use nightingale_core::midi::live::Live;
 use nightingale_core::midi::player::{Request, Sequence};
 use nightingale_core::music_font;
 use nightingale_core::musicxml::is_musicxml;
@@ -500,7 +502,10 @@ pub fn editor_grab(page: i32, x: f64, y: f64, option: bool) -> bool {
 /// A digit for the fret of what is selected, if `takes_frets`. `soon` after another it is the
 /// second digit.
 pub fn editor_type_fret(digit: u8, soon: bool) -> AskedDto {
-    act_or_ask(|e| e.type_fret(digit, soon).unwrap_or_else(|| Ok(Done::default())))
+    act_or_ask(|e| {
+        e.type_fret(digit, soon)
+            .unwrap_or_else(|| Ok(Done::default()))
+    })
 }
 
 /// The arrow keys with the Command key: move what is selected by a pixel, at this zoom.
@@ -565,6 +570,24 @@ pub fn editor_copy() -> EditorStateDto {
 
 pub fn editor_cut() -> EditorStateDto {
     act(|e| e.cut())
+}
+
+/// What was just copied as text for the system's clipboard, so that other windows can paste it. Empty if
+/// nothing was copied since this was last called.
+pub fn editor_new_clip() -> String {
+    let text = editor().as_mut().and_then(|e| e.new_clip_text());
+    text.unwrap_or_default()
+}
+
+/// Have what another window copied in the clipboard. Returns whether the text is that.
+pub fn editor_take_clip(text: String) -> bool {
+    editor().as_mut().is_some_and(|e| e.take_clip_text(&text))
+}
+
+/// Whether a text is what some window of Nightingale copied
+#[flutter_rust_bridge::frb(sync)]
+pub fn is_clip(text: String) -> bool {
+    clip_text::is_clip(&text)
 }
 
 /// What came of something that may have to ask first.
@@ -936,6 +959,24 @@ pub fn editor_save(path: String) -> EditorStateDto {
         e.save_midi_map()?;
         Ok(None)
     })
+}
+
+/// A score as its file would be, without saving it. `None` if it isn't open, or can't be one.
+pub fn editor_bytes(id: i32) -> Option<Vec<u8>> {
+    let front = editor();
+    if FRONT.load(Ordering::SeqCst) == id {
+        return front.as_ref()?.to_bytes().ok();
+    }
+    let others = OTHERS.lock().unwrap_or_else(|e| e.into_inner());
+    let score = others.iter().find(|o| o.0 == id)?;
+    score.1.to_bytes().ok()
+}
+
+/// The score in front has changes that aren't in any file, whatever it was opened from.
+pub fn editor_mark_unsaved() {
+    if let Some(e) = editor().as_mut() {
+        e.mark_unsaved();
+    }
 }
 
 /// Whether any open score has changes that haven't been saved
@@ -1477,11 +1518,23 @@ pub struct PlayingDto {
 /// Play the score: 1 for all of it, 2 from what is selected or the insertion point on,
 /// and 3 for just what is selected.
 pub fn editor_play(what: i32) -> PlayingDto {
-    let what = match what {
+    play(play_what(what))
+}
+
+/// Play it from these notes on: the `link` of a `PlayedDto`.
+pub fn editor_play_from(link: i32) -> PlayingDto {
+    play(PlayWhat::From(link as _))
+}
+
+fn play_what(what: i32) -> PlayWhat {
+    match what {
         2 => PlayWhat::FromSelection,
         3 => PlayWhat::Selection,
         _ => PlayWhat::Entire,
-    };
+    }
+}
+
+fn play(what: PlayWhat) -> PlayingDto {
     let (sequence, played) = {
         let guard = editor();
         let Some(e) = guard.as_ref() else {
@@ -1504,6 +1557,220 @@ pub fn editor_play(what: i32) -> PlayingDto {
         false => audio::play(sequence).err().unwrap_or_default(),
     };
     PlayingDto { played, alert }
+}
+
+/// The recording that is played along with the score in front
+static LIVE: Mutex<Option<Live>> = Mutex::new(None);
+
+fn live() -> MutexGuard<'static, Option<Live>> {
+    LIVE.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// A barline of a recording that is played along with the score
+#[derive(Debug, Clone)]
+pub struct BarlineDto {
+    /// Which it is, for `recording_mark`
+    pub bar: i32,
+    /// Which measure begins there, from 1. The last is the end.
+    pub measure: i32,
+    /// The how manyeth time that is played, from 1
+    pub time: i32,
+    /// When it is in the recording, in milliseconds, or -1
+    pub at: f64,
+    /// Found, but worth a look
+    pub unsure: bool,
+}
+
+/// How a recording goes with the score
+#[derive(Debug, Clone)]
+pub struct RecordingDto {
+    pub address: String,
+    pub barlines: Vec<BarlineDto>,
+    /// What is played when by the score, to show where the recording is
+    pub played: Vec<PlayedDto>,
+    /// Whether the score has repeats, and whether the recording is without them
+    pub has_repeats: bool,
+    pub without_repeats: bool,
+    /// Whether the score has changes that aren't saved, now that the recording is as it is
+    pub unsaved: bool,
+    /// Text of an alert, or empty
+    pub alert: String,
+}
+
+fn recording_dto(live: Option<&Live>, alert: String) -> RecordingDto {
+    let repeats = live.map_or((false, false), |l| l.repeats());
+    let rows = live.map_or(Vec::new(), |l| l.rows());
+    RecordingDto {
+        address: live.map_or(String::new(), |l| l.address().to_string()),
+        barlines: rows
+            .into_iter()
+            .map(|r| BarlineDto {
+                bar: r.bar as i32,
+                measure: r.measure as i32,
+                time: r.time as i32,
+                at: r.at.unwrap_or(-1.0),
+                unsure: r.unsure,
+            })
+            .collect(),
+        played: Vec::new(),
+        has_repeats: repeats.0,
+        without_repeats: repeats.1,
+        unsaved: false,
+        alert,
+    }
+}
+
+/// Play along with a recording: `from` is its address, or what `recording_text` gave.
+pub fn recording_open(from: String) -> RecordingDto {
+    let mut guard = editor();
+    let Some(e) = guard.as_mut() else {
+        return recording_dto(None, "No score is open.".to_string());
+    };
+    let from = match from.is_empty() {
+        true => e.recording().map_or(String::new(), |r| r.to_string()),
+        false => from,
+    };
+    let new = match Live::new(e.score(), e.perform(PlayWhat::Entire), &from) {
+        Ok(new) => new,
+        Err(why) => return recording_dto(None, why),
+    };
+    e.set_recording(Some(new.recording()));
+    let rects = place::sync_rects(e.score());
+    let mut dto = recording_dto(Some(&new), String::new());
+    dto.unsaved = e.is_changed();
+    let syncs = new.performance().syncs.iter();
+    dto.played = syncs
+        .map(|s| PlayedDto {
+            start: s.start,
+            link: s.sync as i32,
+            rect: rects.get(&s.sync).copied().map(rect_dto),
+        })
+        .collect();
+    *live() = Some(new);
+    dto
+}
+
+/// Change something about the recording, and say how it is then, but not what is `played`.
+fn change_recording(change: impl FnOnce(&mut Live) -> Result<(), String>) -> RecordingDto {
+    let mut guard = live();
+    let alert = match guard.as_mut() {
+        Some(live) => change(live).err().unwrap_or_default(),
+        None => String::new(),
+    };
+    let mut dto = recording_dto(guard.as_ref(), alert);
+    let now = guard.as_ref().map(|l| l.recording().clone());
+    // `recording_open` has the score first, and then this.
+    drop(guard);
+    if let (Some(e), Some(now)) = (editor().as_mut(), now) {
+        e.set_recording(Some(&now));
+        dto.unsaved = e.is_changed();
+    }
+    dto
+}
+
+/// The next barline is here, in milliseconds.
+#[flutter_rust_bridge::frb(sync)]
+pub fn recording_tap(at: f64) -> RecordingDto {
+    change_recording(|live| {
+        live.tap(at);
+        Ok(())
+    })
+}
+
+/// Move a barline by some milliseconds.
+#[flutter_rust_bridge::frb(sync)]
+pub fn recording_nudge(bar: i32, by: f64) -> RecordingDto {
+    change_recording(|live| {
+        live.nudge(bar.max(0) as usize, by);
+        Ok(())
+    })
+}
+
+#[flutter_rust_bridge::frb(sync)]
+pub fn recording_leave_out_repeats(leave_out: bool) -> RecordingDto {
+    change_recording(|live| {
+        live.leave_out_repeats(leave_out);
+        Ok(())
+    })
+}
+
+/// Find the barlines in the sound of the recording, which isn't kept: so many samples a second.
+pub fn recording_find(sound: Vec<f32>, rate: u32) -> RecordingDto {
+    change_recording(|live| live.find(&sound, rate))
+}
+
+/// The same from a file, such as an MP3. Browsers read those themselves.
+pub fn recording_find_in_file(file: Vec<u8>) -> RecordingDto {
+    #[cfg(not(target_family = "wasm"))]
+    return change_recording(|live| {
+        let (sound, rate) = nightingale_core::midi::sound_file::read(file)?;
+        live.find(&sound, rate)
+    });
+    #[cfg(target_family = "wasm")]
+    {
+        let _ = file;
+        recording_dto(None, "The browser reads sound files.".to_string())
+    }
+}
+
+/// When in the score's own time the recording is at `ms`. Before all notes if nothing is known.
+#[flutter_rust_bridge::frb(sync)]
+pub fn recording_in_score(ms: f64) -> f64 {
+    let at = live().as_ref().and_then(|l| l.in_score(ms));
+    at.unwrap_or(-1.0e9)
+}
+
+/// Whether the score in front has a recording that goes with it
+#[flutter_rust_bridge::frb(sync)]
+pub fn recording_kept() -> bool {
+    editor().as_ref().is_some_and(|e| e.recording().is_some())
+}
+
+/// Have none go with the score any more. Returns whether the score has changes that aren't saved.
+#[flutter_rust_bridge::frb(sync)]
+pub fn recording_remove() -> bool {
+    *live() = None;
+    editor().as_mut().is_some_and(|e| {
+        e.set_recording(None);
+        e.is_changed()
+    })
+}
+
+/// Where to play the recording for 1, 2 or 3 of `editor_play`
+#[derive(Debug, Clone)]
+pub struct RangeDto {
+    /// In milliseconds, or -1 if that isn't known
+    pub from: f64,
+    /// Where to stop, or -1 if it is the end
+    pub until: f64,
+}
+
+#[flutter_rust_bridge::frb(sync)]
+pub fn recording_range(what: i32) -> RangeDto {
+    let what = play_what(what);
+    let performance = editor().as_ref().map(|e| e.perform(what));
+    let guard = live();
+    let range = guard
+        .as_ref()
+        .zip(performance)
+        .and_then(|(l, p)| l.range(&p));
+    let until = range.filter(|_| what == PlayWhat::Selection);
+    RangeDto {
+        from: range.map_or(-1.0, |r| r.0),
+        until: until.map_or(-1.0, |r| r.1),
+    }
+}
+
+/// When these notes, the `link` of a `PlayedDto`, are first heard in the recording, or -1
+#[flutter_rust_bridge::frb(sync)]
+pub fn recording_at(link: i32) -> f64 {
+    let at = live().as_ref().and_then(|l| l.at_sync(link as _));
+    at.unwrap_or(-1.0)
+}
+
+#[flutter_rust_bridge::frb(sync)]
+pub fn recording_close() {
+    *live() = None;
 }
 
 /// `playTempoPercent`. As in OG, it is the same for all scores, and not saved.

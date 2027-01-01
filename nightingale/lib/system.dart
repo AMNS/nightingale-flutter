@@ -30,18 +30,17 @@ Future<void> bringFonts() async {
   final fonts = all.listAssets().where(
     (f) => f.startsWith('assets/fonts/') && !f.endsWith('.txt'),
   );
-  await Future.wait(fonts.map(_bring));
+  // Each only once: a browser may not keep them.
+  final data = {for (final f in fonts) f: rootBundle.load(f)};
+  for (final MapEntry(key: asset, value: font) in data.entries) {
+    putFile(path: asset, data: Uint8List.sublistView(await font));
+  }
   final loader = FontLoader(webFont);
   for (final face in ['Regular', 'Bold', 'Italic', 'BoldItalic']) {
-    loader.addFont(rootBundle.load('assets/fonts/LiberationSans-$face.ttf'));
+    loader.addFont(data['assets/fonts/LiberationSans-$face.ttf']!);
   }
   await loader.load();
 }
 
 /// What the app's own text is in, in a browser
 const String webFont = 'Liberation Sans';
-
-Future<void> _bring(String asset) async {
-  final data = await rootBundle.load(asset);
-  putFile(path: asset, data: Uint8List.sublistView(data));
-}

@@ -20,9 +20,14 @@ pub struct Glide {
 
 /// In milliseconds: how long a finger takes to get there, and when vibrato begins
 const MOVE: f64 = 150.0;
-/// The same for a slide to another note: a little for any, and more for each semitone
-const SLIDE: f64 = 100.0;
-const SLIDE_EACH: f64 = 25.0;
+/// The same for a slide to another note: some for any, and more for a larger leap, by the square root of its
+/// semitones
+const SLIDE: f64 = 140.0;
+const SLIDE_LEAP: f64 = 40.0;
+/// Notes longer than a second have slides that are a little slower, by this power of their length.
+const SLIDE_LONGER: f64 = 0.1;
+/// It never takes more than this part of the note.
+const SLIDE_MOST: f64 = 0.5;
 const SCOOP: f64 = 90.0;
 const VIBRATO_AFTER: f64 = 120.0;
 /// Of vibrato: times a second, and semitones to each side
@@ -47,6 +52,11 @@ impl Glide {
             }
         }
         new
+    }
+
+    /// How many semitones it is to the note that it slides to, or 0
+    pub(super) fn slides(&self) -> i8 {
+        self.slide
     }
 
     pub fn is_none(&self) -> bool {
@@ -86,13 +96,12 @@ impl Glide {
             off += way * 2.0 * (1.0 - after(0.0, SCOOP.min(length / 3.0)));
         }
         if self.slide != 0 {
-            // A large leap needs more of the note that it leaves, but never most of it. It is nearly as
-            // straight as the line that is drawn, and only its ends are a little rounder.
+            // In a straight line, and there just when the note ends
             let far = self.slide.unsigned_abs() as f64;
-            let most = length * (0.25 + 0.02 * far).min(0.5);
-            let takes = (SLIDE + SLIDE_EACH * far).min(most);
-            let t = ((ms - (length - takes)) / takes.max(0.001)).clamp(0.0, 1.0);
-            let part = 0.8 * t + 0.2 * after(length - takes, takes);
+            let takes =
+                (SLIDE + SLIDE_LEAP * far.sqrt()) * (length / 1000.0).max(1.0).powf(SLIDE_LONGER);
+            let takes = takes.min(SLIDE_MOST * length);
+            let part = ((ms - (length - takes)) / takes.max(0.001)).clamp(0.0, 1.0);
             off += self.slide as f64 * part;
         }
         if let Some((code, quarters)) = self.bar {
@@ -142,25 +151,38 @@ mod tests {
         assert_eq!(heard(glide(MOD_PLOP, 0)), [2.0, 0.0, 0.0]);
         assert_eq!(heard(Glide::of([], -5)), [0.0, 0.0, -5.0]);
         assert!(glide(11, 0).is_none());
-        // A slide of an octave takes twice as long as one of a whole step, and is nearly straight.
-        let begins = |slide| {
-            let glide = Glide::of([], slide);
-            (0..1000)
-                .find(|ms| glide.at(*ms as f64, 1000.0) != 0.0)
-                .unwrap()
-        };
-        assert!((840..860).contains(&begins(2)), "{}", begins(2));
-        assert!((590..610).contains(&begins(-12)), "{}", begins(-12));
-        let octave = Glide::of([], -12);
-        assert_eq!(
-            (octave.at(800.0, 1000.0), octave.at(1000.0, 1000.0)),
-            (-6.0, -12.0)
-        );
-        let quarter = octave.at(700.0, 1000.0);
-        assert!((-3.0..-2.5).contains(&quarter), "{quarter}");
         let shaken = glide(MOD_WAVY, 0);
         let most = (0..1000).map(|ms| shaken.at(ms as f64, 1000.0).abs());
         assert!((most.fold(0.0, f64::max) - VIBRATO_DEPTH).abs() < 0.01);
+    }
+
+    /// A slide goes in a straight line, and is there when the note ends, never past it.
+    #[test]
+    fn slides_are_straight_and_on_time() {
+        // How long the slide is, by the length of the note and how far it goes
+        for (length, slide, takes) in [
+            (1000.0, 1, 180.0),
+            (1000.0, 4, 220.0),
+            (1000.0, -9, 260.0),
+            (1000.0, 16, 300.0),
+            (1_024_000.0, 4, 440.0),
+            (500.0, 4, 220.0),
+            (200.0, 2, 100.0),
+        ] {
+            let what = format!("{length} {slide}");
+            let far = (slide as f64).abs();
+            let off = |ms: f64| (slide as f64).signum() * Glide::of([], slide).at(ms, length);
+            assert!(
+                off(length - takes).abs() < 1e-9 && off(length - takes + 1.0) > 0.0,
+                "{what}"
+            );
+            for i in 0..=20 {
+                let part = i as f64 / 20.0;
+                let now = off(length - takes + part * takes);
+                assert!((now - part * far).abs() < 1e-9, "{what} {part}");
+            }
+            assert_eq!(off(length + 50.0), far, "{what}");
+        }
     }
 
     /// Also in notes that are over at once

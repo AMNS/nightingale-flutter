@@ -82,6 +82,32 @@
 - [x] Repeats of more than twice (#213): a text over the repeat says so, such as `3x`, `play 4 times` or
       `4 x total`, at its start or end. OG opens that as the text it is. MusicXML and Guitar Pro have the
       number. Endings can have more labels, such as `1.3.`: codes from 18 on, which OG has no names for
+- [ ] Playing along with a recording (#190): Play/Rec > Play with Recording…
+   - [x] What is kept is an address and when each barline is, as text (`src/midi/recording.rs`). Between them it
+         goes as in the score. Repeats that the players leave out are left out
+   - [x] Barlines are found by comparing the sound with the score (`src/midi/align.rs`): pitch classes, dynamic
+         time warping, then the beginnings of notes. For that the user chooses the sound file, which isn't kept
+   - [x] The score's file has this text at its very end, after all that OG reads, so OG opens it as ever. What OG
+         saves is without it. While editing, barlines stay with their measures (`src/midi/kept.rs`)
+   - [x] Play Entire, From Selection and Selection play the recording or the instruments, whichever is chosen in
+         its bar. That can be changed while it plays, and it goes on from there
+   - [x] They can be tapped, moved and clicked at (`src/midi/live.rs`, `recording_bar.dart`)
+   - [x] Players of SoundCloud, YouTube, Vimeo, and for sound files (`web/recording.js`)
+   - [x] On the Mac, Windows and Linux the player is on a page in the user's browser, which the app gives it and
+         talks to over a WebSocket (`player_page.dart`). Only this computer can reach it. A sound file to find
+         barlines in is read by Symphonia (`src/midi/sound_file.rs`)
+   - [ ] Later, maybe: that page in a window of the app, with a web view
+- [x] Copy and paste between windows, also between browsers and the desktop app (`src/edit/clip_text.rs`): the
+      system's clipboard gets the pages that the music is on, as a small score in text, and what of them was
+      copied. OG had one clipboard for all its scores, and nothing for other programs
+- [x] Storage in browsers (#141, `web/files.js`, `browser_dialogs.dart`): scores and recordings can be kept in any
+      browser, changes that weren't saved are offered when the page comes back, and Chrome and Edge save to the
+      file that was opened. The desktop app keeps unsaved changes too, in its own folder (`drafts.dart`), and
+      offers them after a crash
+- [ ] Cloud storage of one's own in browsers (#141): Dropbox and Google Drive (`web/cloud.js`, `cloud_dialogs.dart`).
+      The page talks to them itself, without a server of ours. If a file has changed since it was opened, ours is
+      saved beside it. `web/cloud.js` has the app's public keys. On the desktop, their folders
+      are like any other
 - [x] Pedal lines (`draw_pedal.rs`): double-click the sign for down or up to have a line after `Ped.`, or a
       bracket, with a notch where the pedal changes. OG shows the signs. MusicXML has all three. They go on
       over as many systems as they have to
@@ -322,6 +348,8 @@ steps are the cheapest, and the most use while composing.
          have a square bracket and barlines through both (OG's Group Parts), unless they are in a
          group already. Unlink Tablature gives it notes of its own, which are silent, and takes the
          bracket away
+   - [x] The same bracket where both staves are one part, as in files of other programs, and in scores that
+         were saved with a brace there (`tab::bracket_tabs`). A piano keeps its brace
    - [x] MusicXML: the clef, tuning, capo, strings, frets and stems. MuseScore 3 shows the example
          `rhythm` as we do; not tried in others
    - [x] Pedals and levers held down (Pedals and Levers in the Tab menu): another tuning for a while,
@@ -349,6 +377,10 @@ steps are the cheapest, and the most use while composing.
          slur tool with a letter
    - [x] Harmonics (`<12>`) are OG's circle on notation, and muted notes have its x-shaped
          head on both, so that each staff shows what is usual there, and both come back from MusicXML
+   - [x] A slide goes in a straight line and is at the other note just when that begins. It takes
+         140 ms, and 40 more times the root of its semitones, a little more for notes over a second, and at most half
+         of the note that it leaves. What it goes to isn't
+         struck: the same sound goes on (#222)
    - [x] Slides: OG's line from note to note, which is attached to both. Linked tablature shows
          them from fret to fret, and so do those entered on tablature. Those into a note and out of
          one are scoops, plops, falls and doits
@@ -456,8 +488,7 @@ designing a feature from scratch.
       All calls are on one thread (`nightingale/rust/src/handler.rs`), and sound is Web Audio's.
 - [x] In browsers: sound made in a worker (`web/sound_worker.js`), MIDI keyboards where there is Web
       MIDI, messages for what can't be done there, and the app's own test in Chrome (`scripts/test-web.sh`)
-- [ ] In browsers: saving to the file that was opened (only Chrome and Edge can), Search in Files, and
-      a UI for touch
+- [ ] In browsers: Search in Files, and a UI for touch
 - [ ] PostScript and EPS files, as OG saves (`PS_Stdio.cp`), and SVG
 - [ ] Translations of the app (internationalization). The words are in three places: OG's menus and
       dialogs (`assets/og-ui/og-ui.toml`), forms and alerts in Rust, and Dart. Rust would have to

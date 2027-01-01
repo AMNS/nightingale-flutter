@@ -433,6 +433,7 @@ impl Editor {
                 velocity: click.velocity.clamp(1, 127) as u8,
                 glide: Default::default(),
                 swell: Default::default(),
+                slid: false,
                 early: 0.0,
                 part,
             })

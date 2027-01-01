@@ -29,6 +29,14 @@ pub fn read_kept(path: String) -> Option<Vec<u8>> {
     }
 }
 
+/// Where the app keeps what is its own, such as the preferences
+#[flutter_rust_bridge::frb(sync)]
+pub fn own_folder() -> String {
+    let place = nightingale_core::prefs::usual_place();
+    let folder = place.as_deref().and_then(|p| p.parent());
+    folder.map_or(String::new(), |f| f.to_string_lossy().into_owned())
+}
+
 /// The files that the engine has written since this was last called, to be downloaded.
 #[flutter_rust_bridge::frb(sync)]
 pub fn written_files() -> Vec<WrittenDto> {

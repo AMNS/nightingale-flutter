@@ -446,6 +446,15 @@ impl Block {
     pub(super) fn score(&self) -> &InterpretedScore {
         &self.clip.score
     }
+
+    /// One that was written as a score
+    pub(super) fn again(score: InterpretedScore, pages: bool, count: usize) -> Self {
+        Self {
+            clip: Clip::whole(score),
+            pages,
+            count,
+        }
+    }
 }
 
 /// `CopySystem`

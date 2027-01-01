@@ -2,7 +2,9 @@ name: Web
 
 # Builds the app for browsers, and tries it in Chrome. The branch `web-preview`, which GitHub Pages
 # serves, gets it then: a release that is published as https://ngale.app, and what `main` has as
-# https://ngale.app/next/. To put an older release there again, run this by hand for its tag.
+# https://ngale.app/next/. To put an older release there again, run this by hand for its tag. To try a
+# branch at https://ngale.app/next/ before it is merged, run it by hand for the branch: what is merged next
+# takes its place.
 on:
   push:
     branches: [main, 'feat/web-*']
@@ -67,6 +69,10 @@ jobs:
         run: flutter_rust_bridge_codegen generate
         working-directory: nightingale
 
+      - name: Try what talks to Dropbox and Google Drive with stand-ins for them
+        run: node web_test/cloud.mjs web/cloud.js
+        working-directory: nightingale
+
       - name: Build it
         run: scripts/build-web.sh
 
@@ -75,11 +81,15 @@ jobs:
           name: Nightingale-web
           path: nightingale/build/web
 
+      # By hand it is for trying it oneself, and every push has done this already.
       - name: Try it in Chrome
+        if: github.event_name != 'workflow_dispatch'
         run: PATH="$CHROMEWEBDRIVER:$PATH" timeout 900 scripts/test-web.sh
 
       - name: Publish it
-        if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')
+        if: >-
+          github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v') ||
+          github.event_name == 'workflow_dispatch'
         run: |
           case $GITHUB_REF in
             refs/tags/*) what=release ;;

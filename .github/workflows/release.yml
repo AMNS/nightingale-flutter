@@ -14,7 +14,14 @@ on:
       - nightingale/linux/**
       - nightingale/windows/**
       - nightingale/rust_builder/**
+  # By hand for `main`, it makes the draft too, for the version that about.dart says. Publishing that draft then
+  # makes the tag.
   workflow_dispatch:
+    inputs:
+      draft:
+        description: Draft a release of what main has
+        type: boolean
+        default: false
 
 env:
   CARGO_TERM_COLOR: always
@@ -113,23 +120,39 @@ jobs:
           path: ${{ runner.temp }}/packed/*
           if-no-files-found: error
 
+  # Publishing a release in the browser makes its tag. Then this only adds files that aren't there yet. The notes
+  # are those in doc/release-notes, if there are any.
   draft:
-    name: Draft the release
-    if: startsWith(github.ref, 'refs/tags/v')
+    name: Draft the release, or add to it
+    if: startsWith(github.ref, 'refs/tags/v') || (inputs.draft && github.ref == 'refs/heads/main')
     needs: build
     runs-on: ubuntu-latest
     permissions:
       contents: write
+      actions: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
     steps:
+      - uses: actions/checkout@v4
+
       - uses: actions/download-artifact@v4
         with:
           pattern: Nightingale-*
           path: packed
           merge-multiple: true
 
-      - name: Create it
-        env:
-          GH_TOKEN: ${{ github.token }}
+      - name: Create it, or add to it
         run: |
-          gh release create "$GITHUB_REF_NAME" packed/* --repo "$GITHUB_REPOSITORY" \
-            --draft --prerelease --generate-notes --title "Nightingale ${GITHUB_REF_NAME#v}"
+          case $GITHUB_REF in
+            refs/tags/*) tag=$GITHUB_REF_NAME ;;
+            *) tag=v$(sed -n "s/^const appVersion = '\(.*\)';$/\1/p" nightingale/lib/about.dart) ;;
+          esac
+          scripts/release.sh "$tag" packed/*
+          echo "tag=$tag" >> "$GITHUB_ENV"
+
+      # A tag starts that one by itself. Nothing waits for it, since there may be no Mac free.
+      - name: Ask for the Mac app
+        if: github.event_name == 'workflow_dispatch'
+        continue-on-error: true
+        run: gh workflow run mac.yml --ref main -f "tag=$tag"

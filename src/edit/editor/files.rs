@@ -102,7 +102,11 @@ impl Editor {
         // If it can't be done, it stays as it was.
         let _ = new.reformat(&how, true);
         new.space_out();
-        let mut lost = new.session.change_quietly(|s| music.add_marks(s));
+        let mut lost = new.session.change_quietly(|s| {
+            let lost = music.add_marks(s);
+            crate::edit::tab::bracket_tabs(s);
+            lost
+        });
         if lyrics > 0 {
             lost.insert("lyrics", lyrics);
         }

@@ -22,6 +22,34 @@ flutter build web --release --no-web-resources-cdn "$@"
 sed -i.bak 's|<base href="[^"]*">|<base href="./">|' build/web/index.html
 rm build/web/index.html.bak
 
+# So that browsers notice that it is another build: see web/index.html
+python3 - build/web <<'END'
+import gzip, hashlib, json, pathlib, sys
+root = pathlib.Path(sys.argv[1])
+small = [*root.glob('*.js'), *root.glob('pkg/*.js'), *root.glob('assets/*anifest*'), *root.glob('assets/web/*')]
+code = [root / 'main.dart.js', root / 'pkg/rust_lib_nightingale_bg.wasm']
+every = hashlib.sha256()
+for file in sorted({*small, *code}):
+    every.update(file.read_bytes())
+build = every.hexdigest()[:12]
+name = lambda file: str(file.relative_to(root))
+
+def put(file, old, new):
+    text = (root / file).read_text()
+    assert text.count(old) == 1, (file, old, text.count(old))
+    (root / file).write_text(text.replace(old, new))
+
+# These two are large, so they aren't fetched only to see whether they are new.
+put('flutter_bootstrap.js', '"mainJsPath":"main.dart.js"', f'"mainJsPath":"main.dart.js?v={build}"')
+put('pkg/rust_lib_nightingale.js', 'fetch(module_or_path)', f"fetch(module_or_path + '?v={build}')")
+drawing = [*root.glob('canvaskit/canvaskit.wasm'), *root.glob('canvaskit/chromium/canvaskit.wasm')]
+# GitHub compresses code, but not fonts.
+large = {name(f): len(gzip.compress(f.read_bytes())) for f in [*code, *drawing]}
+large |= {name(f): f.stat().st_size for f in root.glob('assets/assets/fonts/*.[ot]tf')}
+about = {'id': build, 'files': [name(f) for f in sorted(small) if f not in code], 'large': large}
+put('index.html', "const build = { id: '', files: [], large: {} };", f'const build = {json.dumps(about)};')
+END
+
 # The samples, for `?score=01_me_and_lucy.ngl` in the address. In the project they are links.
 cp -RL assets/scores build/web/assets/assets/
 

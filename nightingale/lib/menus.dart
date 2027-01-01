@@ -77,6 +77,7 @@ abstract final class Command {
   static const mutePart = 804;
   static const playbackSpeed = 805;
   static const allNotesOff = 807;
+  static const playWithRecording = 830;
   static const recordInsert = 809;
   static const recordMerge = 811;
   static const stepRecordInsert = 812;

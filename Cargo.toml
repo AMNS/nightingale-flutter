@@ -25,6 +25,14 @@ toml = "1"
 # To read .mxl files
 miniz_oxide = "0.8"
 rustysynth-ext = { version = "1.5", features = ["sf3"] }
+# Which pitches sound in a recording, to find the barlines of a score in it
+rustfft = { version = "6.4.1", default-features = false }
+
+# To find barlines in a recording that the user has as a file. Browsers can read such files themselves.
+[target.'cfg(not(target_family = "wasm"))'.dependencies]
+symphonia = { version = "0.5.5", default-features = false, features = [
+    "mp3", "aac", "isomp4", "flac", "wav", "pcm", "ogg", "vorbis",
+] }
 
 # macOS-only: native CoreGraphics PDF rendering for OG reference comparison
 [target.'cfg(target_os = "macos")'.dependencies]
@@ -43,10 +51,16 @@ opt-level = 1
 # Enough for backtraces. Building takes half as long as with everything.
 debug = "line-tables-only"
 
+[profile.dev.package.rustfft]
+opt-level = 3
+
 [profile.dev.package.rustysynth-ext]
 opt-level = 3
 
 [profile.dev.package.symphonia-codec-vorbis]
+opt-level = 3
+
+[profile.dev.package.symphonia-bundle-mp3]
 opt-level = 3
 
 [profile.dev.package.symphonia-core]

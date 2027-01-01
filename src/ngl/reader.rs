@@ -116,6 +116,20 @@ pub struct NglFile {
     pub heaps: Vec<HeapData>,
     /// Segments of notehead graphs, if it was an N106 file
     pub segments: Segments,
+    /// What the original doesn't know: a recording that is played along, as text. See `RECORDING`.
+    pub recording: Option<String>,
+}
+
+/// The last bytes of a file with a recording. Before them are its text and how long that is, in 4 bytes, and
+/// before these is all that the original has. It reads no further than its own end, so to it they aren't there.
+pub(super) const RECORDING: &[u8] = b"NgRc";
+
+fn recording_in(data: &[u8]) -> Option<String> {
+    let (rest, length) = data.strip_suffix(RECORDING)?.split_last_chunk::<4>()?;
+    let from = rest
+        .len()
+        .checked_sub(u32::from_be_bytes(*length) as usize)?;
+    String::from_utf8(rest[from..].to_vec()).ok()
 }
 
 impl NglFile {
@@ -135,7 +149,12 @@ impl NglFile {
         if data.starts_with(b"N106") {
             let (old, segments) = n106::to_n105(data)?;
             let file = Self::read_from_bytes(&old)?;
-            return Ok(Self { segments, ..file });
+            let recording = recording_in(data);
+            return Ok(Self {
+                segments,
+                recording,
+                ..file
+            });
         }
         let mut cursor = Cursor::new(data);
 
@@ -209,6 +228,7 @@ impl NglFile {
             string_pool,
             heaps,
             segments: Segments::new(),
+            recording: recording_in(data),
         })
     }
 }

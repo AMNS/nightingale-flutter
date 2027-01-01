@@ -111,7 +111,8 @@ make run          # the desktop application
 make web          # in a browser, at http://localhost:8000
 ```
 
-What is in `main` can be tried at https://ngale.app/next/ some 15 minutes after a merge. The site
+What is in `main` can be tried at https://ngale.app/next/ some 15 minutes after a merge. A branch can be
+put there too, by running the Web workflow for it by hand. The site
 itself, https://ngale.app, changes when a release is published.
 
 This installs `flutter_rust_bridge_codegen` if it is missing, gets the Dart packages,

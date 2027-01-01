@@ -201,6 +201,7 @@ impl Editor {
         if let Some(system) = system {
             let block = systems::copy_system(self.score(), system);
             self.clip = Some(Clipboard::Systems(Box::new(block)));
+            self.clip_is_new = true;
         }
     }
 
@@ -208,6 +209,7 @@ impl Editor {
         if let Some((first, last)) = self.selected_pages() {
             let block = systems::copy_pages(self.score(), first, last);
             self.clip = Some(Clipboard::Systems(Box::new(block)));
+            self.clip_is_new = true;
         }
     }
 

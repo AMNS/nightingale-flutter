@@ -35,6 +35,10 @@ mod windows;
 #[cfg(test)]
 mod edge_tests;
 
+use crate::midi::kept::KeptRecording;
+use crate::midi::recording::Recording;
+
+use super::clip_text::{self, Copied};
 use super::clipboard::{self, Clip};
 use super::cross_system::Truncated;
 use super::marks::MOD_FERMATA;
@@ -128,6 +132,8 @@ pub enum PlayWhat {
     Entire,
     FromSelection,
     Selection,
+    /// From these notes on
+    From(Link),
 }
 
 /// The insertion point: before an object, on a staff.
@@ -151,6 +157,10 @@ pub struct Editor {
     caret: Option<Caret>,
     /// What was last cut or copied.
     clip: Option<Clipboard>,
+    /// The score that music in it is from, as it was, and what was selected there
+    clip_from: Option<Box<(InterpretedScore, Vec<Selected>)>>,
+    /// Whether `new_clip_text` hasn't given it yet
+    clip_is_new: bool,
     /// Page of each change that can be undone or redone, to redraw it.
     undo_pages: Vec<usize>,
     redo_pages: Vec<usize>,
@@ -173,6 +183,8 @@ pub struct Editor {
     pub muted: Option<usize>,
     /// `doc->midiMap`. The score has it too, but undoing could lose it there.
     note_map: Option<Arc<NoteMap>>,
+    /// That is played along. Undo leaves it alone.
+    recording: Option<KeptRecording>,
     /// What the View menu has on, but for the voice looked at
     view: View,
     look: Option<LookAt>,
@@ -236,6 +248,7 @@ fn first_place(score: &InterpretedScore) -> Option<Caret> {
 #[derive(Default)]
 pub struct Shared {
     clip: Option<Clipboard>,
+    clip_from: Option<Box<(InterpretedScore, Vec<Selected>)>>,
     pattern_score: Option<Box<Editor>>,
     pattern: Option<search::Pattern>,
     last_search: search::Asked,
@@ -265,11 +278,15 @@ impl Editor {
     /// Open the contents of a Nightingale file.
     pub fn open(bytes: &[u8]) -> Result<Self, String> {
         let file = NglFile::read_from_bytes(bytes).map_err(|e| e.to_string())?;
-        let score = interpret_heap(&file).map_err(|e| e.to_string())?;
+        let mut score = interpret_heap(&file).map_err(|e| e.to_string())?;
+        // Scores that came from other programs had a brace there before 0.7.
+        super::tab::bracket_tabs(&mut score);
         Ok(Self::of(score))
     }
 
-    pub(crate) fn of(score: InterpretedScore) -> Self {
+    pub(crate) fn of(mut score: InterpretedScore) -> Self {
+        let recording = score.recording.take();
+        let recording = recording.map(|r| KeptRecording::new(&r, &score));
         let view = view::saved(&score);
         let auto_respace = respace::is_automatic(&score);
         Self {
@@ -277,6 +294,8 @@ impl Editor {
             session: EditSession::new(score),
             selected: Vec::new(),
             clip: None,
+            clip_from: None,
+            clip_is_new: false,
             undo_pages: Vec::new(),
             redo_pages: Vec::new(),
             undo_names: Vec::new(),
@@ -290,6 +309,7 @@ impl Editor {
             by_position: false,
             muted: None,
             note_map: None,
+            recording,
             view,
             look: None,
             auto_respace,
@@ -1400,8 +1420,10 @@ impl Editor {
     pub fn perform(&self, what: PlayWhat) -> Performance {
         let score = self.score();
         let start = score.walk().next().map_or(NILINK, |o| o.index);
-        if what == PlayWhat::Entire {
-            return self.perform_from(start);
+        match what {
+            PlayWhat::Entire => return self.perform_from(start),
+            PlayWhat::From(sync) => return self.perform_from(sync),
+            PlayWhat::FromSelection | PlayWhat::Selection => {}
         }
         let selected: HashSet<Selected> = self.selected.iter().copied().collect();
         let all = select::items(score, None);
@@ -1784,6 +1806,7 @@ impl Editor {
         self.show_score();
         Shared {
             clip: self.clip.take(),
+            clip_from: self.clip_from.take(),
             pattern_score: self.pattern_score.take(),
             pattern: self.pattern.take(),
             last_search: std::mem::take(&mut self.last_search),
@@ -1793,6 +1816,7 @@ impl Editor {
 
     pub fn give_shared(&mut self, shared: Shared) {
         self.clip = shared.clip;
+        self.clip_from = shared.clip_from;
         self.pattern_score = shared.pattern_score;
         self.pattern = shared.pattern;
         self.last_search = shared.last_search;
@@ -1813,8 +1837,42 @@ impl Editor {
                 )
             })?;
             self.clip = Some(Clipboard::Music(Box::new(clip)));
+            self.clip_from = Some(Box::new((self.score().clone(), self.selected.clone())));
+            self.clip_is_new = true;
         }
         Ok(())
+    }
+
+    /// The same once after something was copied, and otherwise `None`
+    pub fn new_clip_text(&mut self) -> Option<String> {
+        std::mem::take(&mut self.clip_is_new).then(|| self.clip_text())?
+    }
+
+    /// The clipboard as text, for other windows. `None` if it is empty.
+    pub fn clip_text(&self) -> Option<String> {
+        match self.clip.as_ref()? {
+            Clipboard::Music(_) => {
+                let (score, selected) = self.clip_from.as_deref()?;
+                clip_text::of_music(score, selected)
+            }
+            Clipboard::Systems(block) => clip_text::of_systems(block),
+        }
+    }
+
+    /// Have what another window copied in the clipboard. Returns whether the text is that.
+    pub fn take_clip_text(&mut self, text: &str) -> bool {
+        match clip_text::read(text) {
+            Some(Copied::Music(score, selected)) => {
+                let Ok(clip) = clipboard::copy(&score, &selected) else {
+                    return false;
+                };
+                self.clip = Some(Clipboard::Music(Box::new(clip)));
+                self.clip_from = Some(Box::new((*score, selected)));
+            }
+            Some(Copied::Systems(block)) => self.clip = Some(Clipboard::Systems(block)),
+            None => return false,
+        }
+        true
     }
 
     /// `DoCut`.
@@ -1949,9 +2007,39 @@ impl Editor {
 
     /// The score as the contents of a Nightingale file.
     pub fn to_bytes(&self) -> Result<Vec<u8>, String> {
+        let mut score = self.main().with_view();
+        if let Some(recording) = self.recording() {
+            score.to_mut().recording = Some(recording);
+        }
         NglWriter::new()
-            .write_to_bytes(&self.main().with_view())
+            .write_to_bytes(&score)
             .map_err(|e| e.to_string())
+    }
+
+    /// The recording that goes with the score, whether it is being played or not
+    pub fn recording(&self) -> Option<Recording> {
+        let main = self.main();
+        let own = main.recording.as_ref();
+        own.map(|r| r.recording(main.session.score()))
+    }
+
+    /// It is kept in the file, but undo leaves it alone.
+    pub fn set_recording(&mut self, new: Option<&Recording>) {
+        let text = |r: &Recording| r.to_string();
+        if self.recording().as_ref().map(text) == new.map(text) {
+            return;
+        }
+        let main = match &mut self.aside {
+            Some((score, _)) => score,
+            None => self,
+        };
+        main.recording = new.map(|r| KeptRecording::new(r, main.session.score()));
+        main.saved_at = None;
+    }
+
+    /// Note that it isn't in any file as it is, such as one that was brought back.
+    pub fn mark_unsaved(&mut self) {
+        self.saved_at = None;
     }
 
     /// Note that what `to_bytes` gave is safely stored.

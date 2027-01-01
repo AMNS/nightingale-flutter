@@ -12,6 +12,7 @@ pub mod attached;
 pub mod barlines;
 pub mod beaming;
 pub mod clarify;
+pub mod clip_text;
 pub mod clipboard;
 pub mod cross_system;
 pub mod drag;
@@ -393,6 +394,7 @@ impl EditSession {
             return Err(EditError::Follows);
         }
         harmonics::settle(&self.score, &mut score);
+        tab::keep_brackets(&self.score, &mut score);
         tab::keep_slides(&self.score, &mut score);
         // The raw heap bytes from the file no longer match the objects. Without
         // them the writer rebuilds the heaps.

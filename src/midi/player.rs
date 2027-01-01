@@ -191,10 +191,16 @@ impl Sequence {
     /// The same, but with at most this many channels for notes that need one of their own. Those
     /// that get none don't change while they sound.
     pub(super) fn with_channels(performance: &Performance, most: usize) -> Self {
-        let (mut notes, own) = own_channels(performance, most);
-        let mut all = Self::new(&notes);
-        notes.retain(|n| own.contains(&n.part));
-        all.events.extend(notes.iter().flat_map(glide_events));
+        let (placed, own) = own_channels(performance, most);
+        let struck = placed.iter().filter(|p| !p.goes_on);
+        let struck = struck.map(|p| PlayedNote {
+            end: p.until,
+            ..p.note
+        });
+        let mut all = Self::new(&struck.collect::<Vec<_>>());
+        let of_own = placed.iter().filter(|p| own.contains(&p.note.part));
+        all.events.extend(of_own.clone().flat_map(glide_events));
+        let notes: Vec<PlayedNote> = of_own.map(|p| p.note).collect();
         all.events.extend(notes.iter().flat_map(swell_events));
         all.events.extend(own_controls(performance, &notes));
         let controls = performance.controls.iter();
@@ -268,10 +274,21 @@ impl Sequence {
     }
 }
 
+/// A note of a performance on its channel
+#[derive(Debug, Clone, Copy)]
+struct Placed {
+    note: PlayedNote,
+    /// Another has slid to it, and it is that one which is heard, this many semitones from its own pitch.
+    goes_on: bool,
+    from_pitch: i16,
+    /// When what is struck ends: after the last of the notes that it slides to
+    until: f64,
+}
+
 /// The notes of a performance, but those whose pitch or loudness changes have channels of their
 /// own, so that others don't change with them. These channels are the other result. Notes of a
 /// chord that swell together share one.
-fn own_channels(performance: &Performance, most: usize) -> (Vec<PlayedNote>, Vec<u8>) {
+fn own_channels(performance: &Performance, most: usize) -> (Vec<Placed>, Vec<u8>) {
     /// How long a note can be heard after it ends, in milliseconds
     const TAIL: f64 = 500.0;
     let mut notes = performance.notes.clone();
@@ -290,7 +307,7 @@ fn own_channels(performance: &Performance, most: usize) -> (Vec<PlayedNote>, Vec
     }
     let parts = notes.iter().map(|n| n.part);
     let parts = parts.chain(performance.controls.iter().map(|c| c.part));
-    let first = parts.max().unwrap_or(0).saturating_add(1);
+    let first_own = parts.max().unwrap_or(0).saturating_add(1);
     // Drums have no pitch that could move.
     let drums = |part: u8| {
         let of_part = performance.controls.iter().filter(|c| c.part == part);
@@ -300,8 +317,45 @@ fn own_channels(performance: &Performance, most: usize) -> (Vec<PlayedNote>, Vec
     let mut free: Vec<f64> = Vec::new();
     // The last note that swells in each part, and its channel
     let mut swelling: HashMap<u8, (PlayedNote, u8)> = HashMap::new();
-    for n in notes.iter_mut() {
+    // Those that slide: when they end, their part and where they go, and the one that is struck
+    let mut sliding: Vec<(f64, u8, i16, usize)> = Vec::new();
+    let mut placed: Vec<Placed> = Vec::with_capacity(notes.len());
+    for n in &mut notes {
+        let new = |note: PlayedNote| Placed {
+            note,
+            goes_on: false,
+            from_pitch: 0,
+            until: note.end,
+        };
+        let goes_to = |n: &PlayedNote| n.key as i16 + n.glide.slides() as i16;
+        let is_it = |s: &&(f64, u8, i16, usize)| {
+            (s.0 - n.start).abs() < 1.0 && (s.1, s.2) == (n.part, n.key as i16)
+        };
+        if let Some(&(.., first)) = sliding.iter().find(is_it).filter(|_| n.slid) {
+            let struck: Placed = placed[first];
+            let from_pitch = n.key as i16 - struck.note.key as i16;
+            // A channel can't bend farther.
+            let farthest = from_pitch
+                .abs()
+                .max((goes_to(n) - struck.note.key as i16).abs());
+            if farthest < BEND_RANGE as i16 {
+                let part = n.part;
+                n.part = struck.note.part;
+                placed[first].until = n.end;
+                free[(n.part - first_own) as usize] = n.end + TAIL;
+                if n.glide.slides() != 0 {
+                    sliding.push((n.end, part, goes_to(n), first));
+                }
+                placed.push(Placed {
+                    goes_on: true,
+                    from_pitch,
+                    ..new(*n)
+                });
+                continue;
+            }
+        }
         if n.glide.is_none() && n.swell.is_none() || drums(n.part) {
+            placed.push(new(*n));
             continue;
         }
         let part = n.part;
@@ -309,6 +363,7 @@ fn own_channels(performance: &Performance, most: usize) -> (Vec<PlayedNote>, Vec
             let is_same = (other.start, other.end, other.swell) == (n.start, n.end, n.swell);
             if is_same && n.glide.is_none() {
                 n.part = *channel;
+                placed.push(new(*n));
                 continue;
             }
         }
@@ -319,9 +374,11 @@ fn own_channels(performance: &Performance, most: usize) -> (Vec<PlayedNote>, Vec
                 n.velocity = n.swell.at(0.0).round() as u8;
             }
             (n.glide, n.swell) = Default::default();
+            placed.push(new(*n));
             continue;
         }
-        let Ok(channel) = u8::try_from(first as usize + at) else {
+        let Ok(channel) = u8::try_from(first_own as usize + at) else {
+            placed.push(new(*n));
             continue;
         };
         let until = n.end + TAIL;
@@ -333,22 +390,28 @@ fn own_channels(performance: &Performance, most: usize) -> (Vec<PlayedNote>, Vec
             swelling.insert(part, (*n, channel));
         }
         n.part = channel;
+        if n.glide.slides() != 0 {
+            sliding.push((n.end, part, goes_to(n), placed.len()));
+        }
+        placed.push(new(*n));
     }
-    let own = (0..free.len()).map(|i| first + i as u8).collect();
-    (notes, own)
+    let own = (0..free.len()).map(|i| first_own + i as u8).collect();
+    (placed, own)
 }
 
 /// How the pitch of a note moves on its channel
-fn glide_events(n: &PlayedNote) -> Vec<Event> {
+fn glide_events(placed: &Placed) -> Vec<Event> {
     /// Milliseconds between changes
     const STEP: f64 = 8.0;
+    let n = &placed.note;
     let length = (n.end - n.start).max(1.0);
     let steps = (length / STEP).ceil() as usize;
     let mut events: Vec<Event> = Vec::new();
     let mut last = None;
     for i in 0..=steps {
         let ms = (i as f64 * STEP).min(length);
-        let to = (100.0 * n.glide.at(ms, length)).round() as i16;
+        let to = placed.from_pitch as f64 + n.glide.at(ms, length);
+        let to = (100.0 * to).round() as i16;
         if last != Some(to) {
             last = Some(to);
             let what = What::Bend {
@@ -557,6 +620,7 @@ mod tests {
             velocity: 80,
             glide: Default::default(),
             swell: Default::default(),
+            slid: false,
             early: 0.0,
         };
         let mut sequence = Sequence::new(&[note(0.0, 60), note(2.5, 64)]);

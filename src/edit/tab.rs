@@ -1,7 +1,7 @@
 //! Making a staff one of tablature. See `tablature`.
 
 use super::clipboard::part_of;
-use super::master::{Master, BRACKET};
+use super::master::{Master, BRACKET, CURLY, PART};
 use super::notes::voice_role;
 use super::texts::{self, NewText, TextPlace};
 use super::{marks, place, record, signs, EditError, EditOp, NewNote, NoteRef};
@@ -712,6 +712,50 @@ pub fn resize_staves(score: &InterpretedScore, size: i16) -> Result<InterpretedS
         }
     }
     Ok(new)
+}
+
+/// A staff and the tablature below it have a square bracket, also if they are one part, as in files of other
+/// programs: a curly brace is for the two staves of a piano.
+pub(crate) fn bracket_tabs(score: &mut InterpretedScore) {
+    let tabs: Vec<i8> = tab_numbers(score);
+    if !tabs.is_empty() {
+        change_connects(score, |has_tab| has_tab.then_some(BRACKET), &tabs);
+    }
+}
+
+/// The same after a change from `old`. Where there is no tablature any more, the brace comes back.
+pub(super) fn keep_brackets(old: &InterpretedScore, new: &mut InterpretedScore) {
+    let tabs = tab_numbers(new);
+    if tab_numbers(old).is_empty() {
+        return bracket_tabs(new);
+    }
+    let kind = |has_tab| Some(if has_tab { BRACKET } else { CURLY });
+    change_connects(new, kind, &tabs);
+}
+
+fn tab_numbers(score: &InterpretedScore) -> Vec<i8> {
+    let tabs = crate::tablature::tab_staves(score);
+    tabs.iter().map(|t| t.0).collect()
+}
+
+/// Give parts of several staves another sign, by whether all but the first staff are tablature.
+fn change_connects(score: &mut InterpretedScore, kind: impl Fn(bool) -> Option<u8>, tabs: &[i8]) {
+    let Ok(master) = Master::of(score) else {
+        return;
+    };
+    let wider = master.width(CURLY) - master.width(BRACKET);
+    for c in score.connects.values_mut().flatten() {
+        if c.conn_level != PART || c.staff_above >= c.staff_below {
+            continue;
+        }
+        let mut others = c.staff_above + 1..=c.staff_below;
+        let has_tab = others.all(|s| tabs.contains(&s));
+        match (c.connect_type, kind(has_tab)) {
+            (CURLY, Some(BRACKET)) => (c.connect_type, c.xd) = (BRACKET, c.xd + wider),
+            (BRACKET, Some(CURLY)) => (c.connect_type, c.xd) = (CURLY, c.xd - wider),
+            _ => {}
+        }
+    }
 }
 
 /// Put a staff of tablature below the part of a staff, which shows the notes of that. Returns why
