@@ -370,7 +370,7 @@ class ScoreEditorState extends State<ScoreEditor>
   /// The recording that is played along, and what of the score is heard in it
   RecordingDto? _recording;
   _Playing? _along;
-  int _barline = -1;
+  int _atBarline = -1;
   bool _barlineClicks = false;
   bool _finding = false;
   bool _recordingPlays = false;
@@ -653,7 +653,7 @@ class ScoreEditorState extends State<ScoreEditor>
     setState(() {
       _recording = opened;
       _along = _Playing(opened.played, selectedOnly: false);
-      _barline = -1;
+      _atBarline = -1;
       _recordingProblem = '';
     });
     if (!_clock.isActive) unawaited(_clock.start());
@@ -711,9 +711,9 @@ class ScoreEditorState extends State<ScoreEditor>
     if (!plays) return;
     final ms = recordingPosition();
     final barline = barlineAt(recording.barlines, ms);
-    if (barline != _barline) {
-      if (_barlineClicks && barline > _barline) clickForBarline();
-      setState(() => _barline = barline);
+    if (barline != _atBarline) {
+      if (_barlineClicks && barline > _atBarline) clickForBarline();
+      setState(() => _atBarline = barline);
     }
     _showPlayed(along, recordingInScore(ms: ms));
   }
@@ -730,7 +730,7 @@ class ScoreEditorState extends State<ScoreEditor>
   void _chooseBarline(int index) {
     final recording = _recording;
     if (recording == null) return;
-    setState(() => _barline = index);
+    setState(() => _atBarline = index);
     final at = recording.barlines[index].at;
     if (at < 0) return;
     seekRecording(at);
@@ -740,9 +740,9 @@ class ScoreEditorState extends State<ScoreEditor>
 
   void _nudgeBarline(double by) {
     final recording = _recording;
-    if (recording == null || _barline < 0) return;
+    if (recording == null || _atBarline < 0) return;
     _barlinesChanged(
-      recordingNudge(bar: recording.barlines[_barline].bar, by: by),
+      recordingNudge(bar: recording.barlines[_atBarline].bar, by: by),
     );
   }
 
@@ -800,7 +800,7 @@ class ScoreEditorState extends State<ScoreEditor>
     return RecordingBar(
       recording: recording,
       player: recordingPlayer(recording.address),
-      chosen: _barline,
+      chosen: _atBarline,
       playing: _recordingPlays,
       clicks: _barlineClicks,
       busy: _finding,
