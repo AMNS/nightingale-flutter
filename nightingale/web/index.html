@@ -38,17 +38,32 @@
     #loading { font: 17px/1.5 system-ui, sans-serif; color: #333; max-width: 22em; margin: 30vh auto 0;
       padding: 0 1em; text-align: center; white-space: pre-line; }
     #loading progress { width: 100%; }
+    #loading button { font: inherit; padding: 0.5em 1.2em; }
   </style>
-  <div id="loading"><div id="loading-says">Loading Nightingale…</div><progress></progress></div>
+  <div id="loading"><div id="loading-says">Loading Nightingale…</div><progress></progress>
+    <p><button hidden>Try Again</button></p></div>
   <script>
     // scripts/build-web.sh fills this in: which build this is, and the files that change with it.
     const build = { id: '', files: [] };
     const loading = document.getElementById('loading');
     const bar = loading.querySelector('progress');
+    const again = loading.querySelector('button');
+    // What the browser has stored can be damaged, which a reload alone doesn't help.
+    again.onclick = async () => {
+      again.disabled = true;
+      say('Downloading everything again…');
+      const had = performance.getEntriesByType('resource').map((e) => e.name);
+      const ours = had.filter((name) => new URL(name).origin === location.origin);
+      const files = new Set([...build.files.map((f) => new URL(f, document.baseURI).href), ...ours]);
+      const fresh = async (file) => (await fetch(file, { cache: 'reload' })).blob();
+      await Promise.allSettled([...files].map(fresh));
+      location.reload();
+    };
     const say = (text) => { document.getElementById('loading-says').textContent = text; };
     const failed = (why) => {
       if (!loading.isConnected) return;
       bar.remove();
+      again.hidden = false;
       say(`Nightingale couldn’t start.\n\n${why}`);
     };
     const onError = (e) => failed(`${e.message ?? e.reason?.message ?? e.reason ?? 'Something couldn’t be loaded.'}`);
@@ -64,6 +79,7 @@
         say('Loading Nightingale…\nThe first time takes a while on a slow connection.');
       }
     }, 10000);
+    setTimeout(() => { again.hidden = false; }, 45000);
 
     /** Whether the browser can draw. After a crash, iPhones can't on any page until Safari is closed. */
     function canDraw() {
