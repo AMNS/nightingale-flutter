@@ -9,11 +9,20 @@ globalThis.nightingaleRecording = (() => {
   let since = 0;
   let plays = false;
   let clicks = null;
+  // Whether it is to play, if it does or not
+  let wanted = false;
+  let waiting = 0;
 
   function tell(ms, playing) {
     at = ms;
     since = performance.now();
     plays = playing;
+    if (playing) problem = '';
+  }
+
+  /** Flutter makes an element before it puts it on the page. */
+  async function isOnPage(element) {
+    while (!element.isConnected) await new Promise((done) => setTimeout(done, 20));
   }
 
   const loaded = {};
@@ -58,16 +67,31 @@ globalThis.nightingaleRecording = (() => {
   async function soundCloud(element, url) {
     const address = soundCloudAddress(url);
     const options = 'show_comments=false&hide_related=true';
+    // Its script has to be there before its player is, which says only once that it is ready. And it tells
+    // players apart by their windows, which they only have on the page.
+    await load('https://w.soundcloud.com/player/api.js');
     const widget = frame(element,
       `https://w.soundcloud.com/player/?${options}&url=${encodeURIComponent(address)}`);
-    await load('https://w.soundcloud.com/player/api.js');
     const sound = SC.Widget(widget);
     const is = SC.Widget.Events;
-    sound.bind(is.PLAY, (e) => tell(e?.currentPosition ?? at, true));
-    sound.bind(is.PLAY_PROGRESS, (e) => tell(e.currentPosition, true));
-    sound.bind(is.PAUSE, (e) => tell(e?.currentPosition ?? at, false));
-    sound.bind(is.SEEK, (e) => tell(e.currentPosition, plays));
-    sound.bind(is.FINISH, () => tell(at, false));
+    const ready = new Promise((done) => sound.bind(is.READY, done));
+    const heard = {
+      [is.PLAY]: (e) => tell(e?.currentPosition ?? at, true),
+      [is.PLAY_PROGRESS]: (e) => tell(e.currentPosition, true),
+      [is.PAUSE]: (e) => tell(e?.currentPosition ?? at, false),
+      [is.SEEK]: (e) => tell(e.currentPosition, plays),
+      [is.FINISH]: () => tell(at, false),
+    };
+    const listen = () => {
+      for (const [what, then] of Object.entries(heard)) {
+        sound.unbind(what);
+        sound.bind(what, then);
+      }
+    };
+    listen();
+    // If the page moves it, it begins anew and has forgotten who listens.
+    let times = 0;
+    widget.addEventListener('load', () => { if (++times > 1) listen(); });
     let again = false;
     sound.bind(is.ERROR, async () => {
       const mine = player;
@@ -88,9 +112,9 @@ globalThis.nightingaleRecording = (() => {
       }
     });
     return {
-      play: () => sound.play(),
+      play: () => ready.then(() => { if (wanted) sound.play(); }),
       pause: () => sound.pause(),
-      seek: (ms) => sound.seekTo(ms),
+      seek: (ms) => ready.then(() => sound.seekTo(ms)),
     };
   }
 
@@ -172,24 +196,46 @@ globalThis.nightingaleRecording = (() => {
         const url = new URL(address);
         let made;
         if (url.protocol !== 'https:') throw new Error('An address begins with https://.');
+        await isOnPage(element);
         if (isOf(url, 'soundcloud.com')) made = await soundCloud(element, url);
         else if (isOf(url, 'youtube.com') || isOf(url, 'youtu.be')) made = await youTube(element, url);
         else if (isOf(url, 'vimeo.com')) made = await vimeo(element, address);
         else made = soundFile(element, address);
         // Another can have been asked for since.
-        if (player === mine) player = made;
+        if (player === mine) {
+          player = made;
+          if (wanted) this.play();
+        } else {
+          made.pause();
+        }
       } catch (e) {
         if (player === mine) problem = e.message;
       }
     },
     close() {
-      player?.pause?.();
+      this.pause();
       player = null;
       problem = '';
       tell(0, false);
     },
-    play() { player?.play?.(); },
-    pause() { player?.pause?.(); },
+    play() {
+      wanted = true;
+      const mine = player;
+      mine?.play?.();
+      // Some browsers, such as Safari, want a click in the player itself.
+      clearTimeout(waiting);
+      waiting = setTimeout(() => {
+        if (wanted && !plays && player === mine && !problem) {
+          problem = 'The player hasn’t begun. Press play in the player itself once: some browsers want that ' +
+            'before they let a page do it.';
+        }
+      }, 5000);
+    },
+    pause() {
+      wanted = false;
+      clearTimeout(waiting);
+      player?.pause?.();
+    },
     seek(ms) {
       player?.seek?.(Math.max(0, ms));
       tell(Math.max(0, ms), plays);
