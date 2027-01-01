@@ -54,6 +54,8 @@ void main() {
     await tester.tap(find.text('Selecting'));
     await tester.pumpAndSettle();
     expect(find.textContaining('Select a single musical symbol'), findsOneWidget);
+    // No text field for accessibility, whose text changes with the topic: that ended the app on Macs.
+    expect(find.byType(EditableText), findsNothing);
 
     await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp);
     await tester.pumpAndSettle();
