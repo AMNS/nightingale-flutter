@@ -467,6 +467,7 @@ impl Lists<'_> {
             _ => None,
         };
         new.golpe = e.text_of("Golpe").map(|g| g.trim() == "Thumb");
+        new.is_slashed = e.has("Slashed");
         new.is_rasgueado = property(e, "Rasgueado").is_some();
         new.tremolo = match e.text_of("Tremolo").map(str::trim) {
             Some("1/2") => 1,

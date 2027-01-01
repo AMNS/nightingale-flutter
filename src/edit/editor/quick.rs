@@ -348,6 +348,11 @@ impl Editor {
             Quick::Appearance => {
                 let names = shapes().map(|s| s.0.to_string()).collect();
                 form.menu("to", names, 0)
+                    .text("or to any character of SMuFL", "")
+                    .note(
+                        "By name or number, such as noteheadHeavyX or U+E0F8. This goes before the \
+                         choice above, and the notes sound as they did.",
+                    )
             }
             Quick::Size | Quick::DynamicSize => form.radio("to", &SIZES, 0),
             Quick::StemLength => number(form, 14, 0, 127).after("qtr-spaces"),
@@ -413,8 +418,17 @@ impl Editor {
                 ));
             }
         }
+        let mut character = None;
+        if what == Quick::Appearance {
+            let mut asked = asked.clone();
+            asked.choice();
+            character = crate::noteheads::asked(asked.text()).map_err(PasteProblem::Alert)?;
+        }
         self.change_selected(|score| {
             apply(score, what, &c, &mut asked)?;
+            if what == Quick::Appearance {
+                crate::noteheads::set_all(score, &c.notes, character);
+            }
             Ok(String::new())
         })
     }

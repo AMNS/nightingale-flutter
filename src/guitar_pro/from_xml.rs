@@ -4,6 +4,7 @@
 use super::song::*;
 use super::to_xml::spell_key;
 use crate::musicxml::xml::El;
+use crate::noteheads::RHYTHM_SMUFL;
 use crate::ornaments::*;
 use std::collections::{BTreeMap, HashMap};
 
@@ -485,6 +486,7 @@ impl Reader<'_> {
         }
         let mut note = Note::default();
         let head = xml.first("notehead");
+        beat.is_slashed |= head.is_some_and(|h| h.get("smufl") == Some(RHYTHM_SMUFL));
         if let Some(pitch) = xml.first("pitch").or(xml.first("unpitched")) {
             let of = |name: &str| {
                 let shown = format!("display-{name}");

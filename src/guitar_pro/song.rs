@@ -164,6 +164,8 @@ pub struct Beat {
     /// A tap on the body of the guitar, and whether the thumb does it
     pub golpe: Option<bool>,
     pub is_rasgueado: bool,
+    /// Written as a slash, whatever its notes are
+    pub is_slashed: bool,
     /// Of the vibrato bar: where in percent of the beat, and quarter tones
     pub bar: Vec<(f32, f32)>,
     /// Strokes through the stem
@@ -195,6 +197,7 @@ impl Default for Beat {
             wah: None,
             golpe: None,
             is_rasgueado: false,
+            is_slashed: false,
             bar: Vec::new(),
             tremolo: 0,
             vibrato: false,

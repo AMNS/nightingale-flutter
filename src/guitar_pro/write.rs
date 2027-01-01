@@ -705,6 +705,7 @@ impl Lists {
             let speeds = ["1/2", "1/4", "1/8"];
             new.push(text("Tremolo", speeds[beat.tremolo.min(3) as usize - 1]));
         }
+        new = new.with(beat.is_slashed.then(|| el("Slashed")));
         if let (Some(first), Some(last)) = (beat.bar.first(), beat.bar.last()) {
             let (from, to) = middle(&beat.bar);
             let value = |v: f32| format!("{:.6}", v * 25.0);

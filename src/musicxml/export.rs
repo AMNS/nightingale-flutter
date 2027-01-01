@@ -2135,7 +2135,11 @@ impl<'a> Exporter<'a> {
                 new.push(text("stem", stem));
             }
             if !note.rest {
-                let head = notehead(head);
+                let character = crate::noteheads::character(self.score, note);
+                let head = match character.and_then(crate::smufl::name_of) {
+                    Some(name) => Some(text("notehead", "other").attr("smufl", name)),
+                    None => notehead(head),
+                };
                 let is_ghost = self.has_mod(note, MOD_GHOST);
                 let head = head.or_else(|| is_ghost.then(|| text("notehead", "normal")));
                 new = new.with(head.map(|h| match is_ghost {
@@ -2543,7 +2547,11 @@ fn sonata_dynamic(s: &str) -> Option<u8> {
 
 fn notehead(shape: u8) -> Option<El> {
     if let Some(ours) = crate::noteheads::of(shape) {
-        return Some(text("notehead", ours.musicxml));
+        let new = text("notehead", ours.musicxml);
+        return Some(match shape {
+            crate::noteheads::RHYTHM => new.attr("smufl", crate::noteheads::RHYTHM_SMUFL),
+            _ => new,
+        });
     }
     let shapes = [
         (HeadShape::NoVis, "none", None),

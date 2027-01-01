@@ -30,6 +30,7 @@ use crate::edit::{
 use crate::midi::performance::set_transposed;
 use crate::midi::repeats;
 use crate::ngl::interpret::{InterpretedScore, ObjData, TextStyle};
+use crate::noteheads::{RHYTHM, RHYTHM_SMUFL};
 use crate::notelist::parser::{Notelist, NotelistRecord};
 use crate::obj_types::{ArpeggioType, ConnectType, GraphicType, HeadShape};
 use crate::objects::VoiceRole;
@@ -131,6 +132,8 @@ struct Note {
     dots: u8,
     small: bool,
     head: u8,
+    /// A character of SMuFL for it
+    character: Option<u32>,
     tied_l: bool,
     tied_r: bool,
     /// Actual and normal notes
@@ -783,9 +786,16 @@ impl Music {
                 "normal" if head.get("filled") == Some("no") => HeadShape::HalfnoteShape,
                 _ => HeadShape::NormalVis,
             } as u8;
-            let ours = |h: &&crate::noteheads::Head| h.musicxml == head.text().trim();
+            let smufl = head.get("smufl").unwrap_or_default();
+            let ours = |h: &&crate::noteheads::Head| {
+                let is_named = h.musicxml == head.text().trim();
+                is_named && (h.code != RHYTHM || smufl == RHYTHM_SMUFL)
+            };
             if let Some(ours) = crate::noteheads::HEADS.iter().find(ours) {
                 note.head = ours.code;
+            }
+            if head.text().trim() == "other" {
+                note.character = crate::smufl::find(smufl);
             }
         }
         for notations in xml.all("notations") {
@@ -2273,6 +2283,7 @@ impl Music {
         self.set_looks(score, &refs);
         self.set_time_signs(score, &places);
         self.set_roles(score, &places, &refs);
+        crate::noteheads::place_slashes(score, &[]);
         self.add_beams(score, &places, &refs);
         self.place_tuplets(score, &refs);
         self.add_slurs(score, &refs, &mut lose);
@@ -2294,6 +2305,9 @@ impl Music {
                 if tab::set_changes(score, at, &numbers).is_err() {
                     lose("pedals and levers");
                 }
+            }
+            if n.character.is_some() && !n.rest {
+                crate::noteheads::set_character(score, at, n.character);
             }
             for &(code, data) in &n.mods {
                 if marks::add_with_data(score, at, code, data).is_err() {

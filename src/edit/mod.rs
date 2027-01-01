@@ -392,6 +392,7 @@ impl EditSession {
             return Err(EditError::Follows);
         }
         tab::keep_slides(&self.score, &mut score);
+        crate::noteheads::place_slashes(&mut score, &[]);
         // The raw heap bytes from the file no longer match the objects. Without
         // them the writer rebuilds the heaps.
         score.heaps_raw = None;

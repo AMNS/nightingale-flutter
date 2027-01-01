@@ -11,7 +11,7 @@ use crate::edit::place::notes_of;
 use crate::edit::select::Selected;
 use crate::edit::{note_at, MarkRef, NoteRef};
 use crate::ngl::interpret::{InterpretedScore, ObjData};
-use crate::noteheads::LAST;
+use crate::noteheads::{self, LAST};
 use crate::obj_types::{AModNr, ANote, GraphicType};
 use crate::ornaments::*;
 
@@ -488,6 +488,9 @@ impl Editor {
             if !n.rest {
                 form = number(form, "Accidental H-", n.xmove_acc as i32, 0, 31);
                 form = number(form, "Shape", n.head_shape as i32, 0, LAST as i32);
+                let own = noteheads::character(self.score(), n);
+                let own = own.and_then(crate::smufl::name_of).unwrap_or_default();
+                form = form.text("or SMuFL", own);
                 form = number(form, "MIDI note no.", n.note_num as i32, 1, 127);
                 form = number(form, "Velocity: On", n.on_velocity as i32, 0, 127);
                 form = number(form, "Velocity: Off", n.off_velocity as i32, 0, 127);
@@ -517,10 +520,16 @@ impl Editor {
             }
             _ => false,
         };
+        let mut character = None;
         if is_note {
-            // They come after the distances, whether it is small, and five more numbers.
+            // They come after the distances, whether it is small, and six more. The third of those is
+            // a character for the head.
             let mut rest = asked.clone();
-            (0..which.len() + 6).for_each(|_| {
+            (0..which.len() + 3).for_each(|_| {
+                rest.text();
+            });
+            character = noteheads::asked(rest.text()).map_err(|e| alert(&e))?;
+            (0..3).for_each(|_| {
                 rest.text();
             });
             if segments(&mut rest)[0] == NHGRAPH_COLORS as u8 {
@@ -541,6 +550,7 @@ impl Editor {
                     if !n.rest {
                         n.xmove_acc = asked.number().clamp(0, 31) as u8;
                         n.head_shape = asked.number().clamp(0, LAST as i32) as u8;
+                        asked.text();
                         n.note_num = asked.number().clamp(1, 127) as u8;
                         n.on_velocity = asked.number().clamp(0, 127) as u8;
                         n.off_velocity = asked.number().clamp(0, 127) as u8;
@@ -551,6 +561,9 @@ impl Editor {
                     n.play_time_delta = asked.number().clamp(-32767, 32767) as i16;
                     n.play_dur = asked.number().clamp(1, 32767) as i16;
                 }
+            }
+            if let (Selected::Note(at), true) = (&what, is_note) {
+                noteheads::set_all(score, &[*at], character);
             }
             let asked = &mut asked;
             details(score, &what, &mut Set { asked, unit });
@@ -567,9 +580,13 @@ impl Editor {
         chosen.or_else(|| {
             let notes = self.selected_notes().into_iter();
             let mut notes = notes;
-            notes
-                .find(|&n| self.modifier_at(n, 0).is_some())
-                .map(|n| (n, 0))
+            notes.find_map(|n| {
+                let first = note_at(self.score(), n).ok()?.first_mod;
+                let mods = self.score().modnrs.get(&first)?;
+                // Not a head
+                let index = mods.iter().position(|m| !noteheads::is_head(m.mod_code))?;
+                Some((n, index))
+            })
         })
     }
 

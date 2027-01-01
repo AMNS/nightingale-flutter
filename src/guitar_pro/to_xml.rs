@@ -5,6 +5,7 @@ use super::song::*;
 use crate::drums::drum;
 use crate::musicxml::export::drum_id;
 use crate::musicxml::xml::{el, text, El};
+use crate::noteheads::RHYTHM_SMUFL;
 use std::collections::BTreeSet;
 
 /// Of a quarter note. It has all tuplets up to 9 with a whole number, down to 128th notes with dots.
@@ -558,8 +559,12 @@ impl<'a> Part<'a> {
             time.insert(at, el("instrument").attr("id", id));
         }
         new = new.with(time);
-        if head.is_some() || note.is_ghost {
-            let mut head = text("notehead", head.unwrap_or("normal"));
+        let is_slash = beat.is_slashed && !note.is_dead;
+        if head.is_some() || note.is_ghost || is_slash {
+            let mut head = match is_slash {
+                true => text("notehead", "slash").attr("smufl", RHYTHM_SMUFL),
+                false => text("notehead", head.unwrap_or("normal")),
+            };
             if note.is_ghost {
                 head = head.attr("parentheses", "yes");
             }

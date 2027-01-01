@@ -323,11 +323,18 @@ fn note(score: &InterpretedScore, at: NoteRef, n: &ANote, grace: bool, out: &mut
         .get(&n.first_mod)
         .filter(|_| !grace && n.first_mod != NILINK);
     if let Some(mods) = mods {
-        let mods = mods.iter().map(|m| match m.data {
+        let mods = mods
+            .iter()
+            .filter(|m| !crate::noteheads::is_head(m.mod_code));
+        let mods = mods.map(|m| match m.data {
             0 => m.mod_code.to_string(),
             data => format!("{}:{data}", m.mod_code),
         });
-        let _ = write!(text, " mods={}", mods.collect::<Vec<_>>().join(","));
+        let mods: Vec<String> = mods.collect();
+        if mods.is_empty() {
+            return line(out, text);
+        }
+        let _ = write!(text, " mods={}", mods.join(","));
     }
     line(out, text);
 }
