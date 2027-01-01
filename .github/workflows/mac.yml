@@ -1,0 +1,102 @@
+name: Mac
+
+# The Mac app, as `make package` makes it. It is a workflow of its own, and nothing waits for it, since
+# GitHub doesn't always have a Mac free. For a tag, it adds the app to the release, unless somebody was
+# faster with one of their own. Then, and if no Mac comes, `make package` on a Mac does the same.
+on:
+  push:
+    tags: ['v*']
+  pull_request:
+    paths:
+      - .github/workflows/mac.yml
+      - Makefile
+      - nightingale/pubspec.yaml
+      - nightingale/macos/**
+      - nightingale/rust_builder/**
+  # The workflow "Release" asks for it with a tag, when it makes a draft by hand.
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Add the app to the release, or draft, with this tag
+        type: string
+
+# A new push makes the wait for what was there before useless.
+concurrency:
+  group: mac-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  build:
+    name: Build (macos)
+    runs-on: macos-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust stable, for both kinds of Mac
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin, x86_64-apple-darwin
+
+      - name: Install Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: flutter pub get
+        run: flutter pub get
+        working-directory: nightingale
+
+      - name: make package
+        run: make package
+
+      - name: See that it is for both kinds of Mac, and starts with a score
+        run: |
+          ditto -x -k Nightingale-macos.zip "$RUNNER_TEMP/tried"
+          app="$RUNNER_TEMP/tried/Nightingale.app"
+          codesign --verify --deep "$app"
+          find "$app/Contents" -type f \( -path '*/MacOS/*' -o -name '*rust*' \) -exec file {} +
+          lipo "$app/Contents/MacOS/Nightingale" -verify_arch arm64 x86_64
+          "$app/Contents/MacOS/Nightingale" "$PWD/tests/fixtures/15_selfsame_twin.ngl" > app.txt 2>&1 &
+          sleep 20
+          cat app.txt
+          kill %1
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Nightingale-macos
+          path: Nightingale-macos.zip
+          if-no-files-found: error
+
+  add:
+    name: Add it to the release
+    if: startsWith(github.ref, 'refs/tags/v') || inputs.tag
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      TAG: ${{ inputs.tag || github.ref_name }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: Nightingale-macos
+
+      - name: Add it, unless there is one
+        run: |
+          # The draft comes from the workflow "Release", which may still be at it.
+          for _ in $(seq 60); do
+            files=$(gh release view "$TAG" --json assets --jq '.assets[].name') && break
+            sleep 30
+          done
+          if grep -qx Nightingale-macos.zip <<< "$files"; then
+            echo "There is one already."
+          else
+            gh release upload "$TAG" Nightingale-macos.zip
+          fi
