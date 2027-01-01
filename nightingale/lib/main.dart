@@ -199,7 +199,8 @@ class _ScoreBrowserState extends State<ScoreBrowser> {
 
   /// Ask about scores with changes that weren't saved when their page or the app went away.
   Future<void> _bringBackDrafts() => _withDrafts(() async {
-    final drafts = await lostDrafts();
+    // Safari's storage sometimes never answers. The app has to start anyway.
+    final drafts = await lostDrafts().timeout(const Duration(seconds: 3));
     if (drafts.isEmpty) return;
     await WidgetsBinding.instance.endOfFrame;
     if (!mounted) return;

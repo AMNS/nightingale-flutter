@@ -33,17 +33,67 @@
   <link rel="manifest" href="manifest.json">
 </head>
 <body>
+  <!-- Until the app draws something itself -->
+  <style>
+    #loading { font: 17px/1.5 system-ui, sans-serif; color: #333; max-width: 22em; margin: 30vh auto 0;
+      padding: 0 1em; text-align: center; white-space: pre-line; }
+    #loading progress { width: 100%; }
+  </style>
+  <div id="loading"><div id="loading-says">Loading Nightingale…</div><progress></progress></div>
   <script>
     // scripts/build-web.sh fills this in: which build this is, and the files that change with it.
     const build = { id: '', files: [] };
+    const loading = document.getElementById('loading');
+    const bar = loading.querySelector('progress');
+    const say = (text) => { document.getElementById('loading-says').textContent = text; };
+    const failed = (why) => {
+      if (!loading.isConnected) return;
+      bar.remove();
+      say(`Nightingale couldn’t start.\n\n${why}`);
+    };
+    const onError = (e) => failed(`${e.message ?? e.reason?.message ?? e.reason ?? 'Something couldn’t be loaded.'}`);
+    addEventListener('error', onError);
+    addEventListener('unhandledrejection', onError);
+    addEventListener('flutter-first-frame', () => {
+      loading.remove();
+      removeEventListener('error', onError);
+      removeEventListener('unhandledrejection', onError);
+    });
+    setTimeout(() => {
+      if (loading.isConnected && bar.isConnected) {
+        say('Loading Nightingale…\nThe first time takes a while on a slow connection.');
+      }
+    }, 10000);
+
+    /** Whether the browser can draw. After a crash, iPhones can't on any page until Safari is closed. */
+    function canDraw() {
+      const canvas = document.createElement('canvas');
+      const gl = canvas.getContext('webgl2') ?? canvas.getContext('webgl');
+      const can = gl !== null && !gl.isContextLost();
+      gl?.getExtension('WEBGL_lose_context')?.loseContext();
+      return can;
+    }
+
     (async () => {
+      if (!canDraw()) {
+        return failed('This browser’s graphics (WebGL) aren’t working now. Close the browser completely and open it ' +
+          'again. If that doesn’t help, restart the device.');
+      }
       // Files have the same names in every build, so a browser can go on with old ones from its cache. The
       // first time that it has this build, have it ask whether each is still the same.
       const key = `nightingale-build ${new URL('.', document.baseURI).pathname}`;
       try {
         if (build.id && localStorage.getItem(key) !== build.id) {
-          const fresh = async (file) => (await fetch(file, { cache: 'no-cache' })).arrayBuffer();
+          let had = 0;
+          const fresh = async (file) => {
+            const parts = (await fetch(file, { cache: 'no-cache' })).body.getReader();
+            for (let part; !(part = await parts.read()).done;) {
+              had += part.value.length;
+              bar.value = Math.min(had / build.size, 1);
+            }
+          };
           await Promise.all(build.files.map(fresh));
+          bar.removeAttribute('value');
           localStorage.setItem(key, build.id);
         }
       } catch (e) {

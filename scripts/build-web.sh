@@ -35,7 +35,8 @@ names = [str(f.relative_to(root)) for f in sorted(files)]
 empty = "const build = { id: '', files: [] };"
 page = (root / 'index.html').read_text()
 assert empty in page
-build = {'id': every.hexdigest()[:12], 'files': names}
+size = sum(f.stat().st_size for f in files)
+build = {'id': every.hexdigest()[:12], 'size': size, 'files': names}
 (root / 'index.html').write_text(page.replace(empty, f'const build = {json.dumps(build)};'))
 END
 
