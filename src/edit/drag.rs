@@ -313,14 +313,16 @@ pub fn handles(score: &InterpretedScore, thing: Thing) -> Vec<(Grip, PagePoint)>
             let context = ContextState::at(score, link);
             let mut drawing = CommandRenderer::new();
             crate::draw::draw_object::draw_graphic(score, obj, &context, &mut drawing);
-            let ends = drawing.commands().iter().find_map(|c| match c {
-                RenderCommand::Line { x0, y0, x1, y1, .. } => Some(vec![
-                    (Grip::First, at(*x0, *y0)),
-                    (Grip::Last, at(*x1, *y1)),
-                ]),
+            // It can be drawn in parts: dashes, or a wave.
+            let parts = drawing.commands().iter().filter_map(|c| match c {
+                RenderCommand::Line { x0, y0, x1, y1, .. } => Some([(*x0, *y0), (*x1, *y1)]),
                 _ => None,
             });
-            ends.unwrap_or_default()
+            let parts: Vec<_> = parts.collect();
+            let ends = parts.first().zip(parts.last());
+            ends.map_or(Vec::new(), |([a, _], [_, b])| {
+                vec![(Grip::First, at(a.0, a.1)), (Grip::Last, at(b.0, b.1))]
+            })
         }
         _ => Vec::new(),
     }

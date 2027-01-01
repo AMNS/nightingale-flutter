@@ -4,6 +4,7 @@ use super::settings::alert;
 use super::{Done, Editor, PasteProblem};
 use crate::basic_types::{Ddist, NILINK};
 use crate::context::get_context_at;
+use crate::draw::line_look::LineLook;
 use crate::edit::form::{Answers, Form};
 use crate::edit::notes::part_and_voice;
 use crate::edit::place::notes_of;
@@ -221,6 +222,9 @@ fn details(score: &mut InterpretedScore, what: &Selected, with: &mut dyn Details
             g.gu_thickness = with.number("Thickness", g.gu_thickness as i32, 1, 127) as _;
             with.distance("Right end H", &mut g.info);
             with.distance("Right end V", &mut g.info2);
+            // Solid, dashed, dotted, wavy
+            let look = with.number("Look", LineLook::of(g) as i32, 0, 3);
+            LineLook::ALL[look.clamp(0, 3) as usize].0.set(g);
         }
         ObjData::BeamSet(b) => {
             b.thin = with.number("Thin", b.thin as i32, 0, 1) as _;

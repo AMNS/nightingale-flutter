@@ -257,7 +257,13 @@ fn copy(score: &mut InterpretedScore, from: i8, to: i8) {
             ObjData::Graphic(g) if g.ext_header.staffn == from => {
                 let (g, xd, yd) = (g.clone(), obj.header.xd, obj.header.yd);
                 let Some((&voice, [y1, y2])) = voices.get(&g.voice).zip(
-                    tab::slide_notes(score, &g, yd).and_then(|n| tab::slide_ends(score, to, n)),
+                    tab::slide_notes(score, &g, yd)
+                        // One to another staff isn't there.
+                        .filter(|(_, b)| {
+                            let end = place::notes_of(score, b.sync).get(b.index);
+                            end.is_some_and(|n| n.header.staffn == from)
+                        })
+                        .and_then(|n| tab::slide_ends(score, to, n)),
                 ) else {
                     continue;
                 };

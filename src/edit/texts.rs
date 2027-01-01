@@ -14,6 +14,7 @@ use crate::defs::{
     THIRTY2ND_L_DUR, WHOLE_L_DUR,
 };
 use crate::draw::draw_utils::utf8_char_to_mac_roman;
+use crate::draw::line_look::LineLook;
 use crate::limits::MAX_SCOREFONTS;
 use crate::ngl::interpret::{InterpretedScore, ObjData, TextStyle};
 use crate::obj_types::{
@@ -456,6 +457,7 @@ pub fn insert_line(
     score: &mut InterpretedScore,
     from: NoteRef,
     to: NoteRef,
+    look: LineLook,
 ) -> Result<(), EditError> {
     /// `L_HDIST_TO_NOTE` and `L_VOFFSET`, in STDIST.
     const TO_NOTE: f32 = 4.0;
@@ -490,8 +492,8 @@ pub fn insert_line(
     };
     let (x1, x2, y1, y2) = if from.sync != to.sync {
         let x1 = size(from, d(TO_NOTE)) + size(from, head);
-        let on_tab = super::tab::slide_ends(score, staffn, (from, to));
-        let [y1, y2] = on_tab.unwrap_or([first.yd, last.yd]);
+        let of_notes = super::tab::line_ends(score, staffn, (from, to));
+        let [y1, y2] = of_notes.unwrap_or([first.yd, last.yd]);
         (x1, -size(to, d(TO_NOTE)), y1, y2)
     } else {
         let x = size(from, head / 2);
@@ -510,6 +512,7 @@ pub fn insert_line(
         (g.info, g.info2) = (x2, y2);
         g.gu_thickness = LINE_WIDTH;
         g.last_obj = to.sync;
+        look.set(g);
     }
     Ok(())
 }

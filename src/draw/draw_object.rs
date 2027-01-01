@@ -5,6 +5,7 @@
 //!
 //! Reference: Nightingale/src/CFilesBoth/DrawObject.cp
 
+use super::line_look::LineLook;
 use crate::basic_types::Ddist;
 use crate::chord_frame::ChordFrame;
 use crate::context::{get_context_at, ContextState};
@@ -2159,15 +2160,17 @@ fn draw_gr_draw(
     let x1 = ddist_wide_to_render(xd2);
     let y1 = ddist_wide_to_render(yd2);
 
+    let space = music_size(ctx) / 4.0;
     if crosses_system(score, gfx.first_obj, gfx.last_obj) {
         // As far as the barline, and half as far up or down. `draw_line_end` draws the rest.
         let x1 = ddist_to_render(staff_ctx.staff_right) - 0.3 * ddist_to_render(line_space);
         if x1 > x0 {
-            renderer.line(x0, y0, x1, (y0 + y1) / 2.0, thickness);
+            let ends = [x0, y0, x1, (y0 + y1) / 2.0];
+            LineLook::of(gfx).draw(ends, thickness, space, renderer);
         }
         return;
     }
-    renderer.line(x0, y0, x1, y1, thickness);
+    LineLook::of(gfx).draw([x0, y0, x1, y1], thickness, space, renderer);
 }
 
 /// The end of a line that begins in the system before, or in one before that: a slide to a note after
@@ -2193,7 +2196,7 @@ pub(super) fn draw_line_end(
     // From a little before the note, after the clef
     let [x0, x1] = [xd - 5 * space / 4, xd].map(ddist_wide_to_render);
     let [y0, y1] = [from, base + gfx.info2 as i32].map(ddist_wide_to_render);
-    renderer.line(x0, y0, x1, y1, thick);
+    LineLook::of(gfx).draw([x0, y0, x1, y1], thick, music_size(ctx) / 4.0, renderer);
 }
 
 /// Draw a GRAPHIC object (text strings, lyrics, rehearsal marks, etc.).

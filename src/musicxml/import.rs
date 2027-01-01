@@ -17,6 +17,7 @@ use crate::draw::draw_beam::{FEATHER_LEFT, FEATHER_RIGHT};
 use crate::draw::draw_object::ENDING_LABELS;
 use crate::draw::draw_pedal::PedalLook;
 use crate::draw::draw_tab::LINES_APART;
+use crate::draw::line_look::LineLook;
 use crate::duration::simple_l_dur;
 use crate::edit::marks::HairpinEnd;
 use crate::edit::master::{Master, STAFF_SIZES};
@@ -146,7 +147,7 @@ struct Note {
     /// A hammer-on or pull-off to the next note
     letter: Option<u8>,
     /// Lines to other notes: whether they start here, and their numbers
-    glissandi: Vec<(bool, String)>,
+    glissandi: Vec<(bool, String, LineLook)>,
     /// Codes, with their data
     mods: Vec<(u8, i8)>,
     lyrics: Vec<(i16, String)>,
@@ -2860,26 +2861,35 @@ impl Music {
         refs: &[Option<NoteRef>],
         lose: &mut dyn FnMut(&'static str),
     ) {
-        let mut open: HashMap<(usize, &str, &str), usize> = HashMap::new();
-        for (i, n) in self.notes.iter().enumerate() {
+        let mut open: HashMap<(usize, &str, &str), (usize, LineLook)> = HashMap::new();
+        // A file has one voice after the other, and one can end in another voice.
+        let mut all: Vec<_> = self.notes.iter().enumerate().collect();
+        all.sort_by_key(|(_, n)| (n.bar, n.time));
+        for (i, n) in all {
             // Tablature that follows a staff shows the slides of that.
             if self.follows.contains_key(&n.staffn) {
                 continue;
             }
             // One can end where the next begins.
-            for (is_start, number) in n.glissandi.iter().filter(|g| !g.0) {
-                debug_assert!(!is_start);
-                let Some(from) = open.remove(&(n.part, &*n.xml_voice, &**number)) else {
+            for (_, number, _) in n.glissandi.iter().filter(|g| !g.0) {
+                let own = open.remove(&(n.part, &*n.xml_voice, &**number));
+                // Or one from another voice, if there is no doubt which
+                let own = own.or_else(|| {
+                    let mut others = open.keys().filter(|k| k.0 == n.part && k.2 == &**number);
+                    let other = *others.next().filter(|_| others.next().is_none())?;
+                    open.remove(&other)
+                });
+                let Some((from, look)) = own else {
                     continue;
                 };
                 let ends = refs[from].zip(refs[i]);
-                let made = ends.is_some_and(|(a, b)| texts::insert_line(score, a, b).is_ok());
+                let made = ends.is_some_and(|(a, b)| texts::insert_line(score, a, b, look).is_ok());
                 if !made {
                     lose("glissandi");
                 }
             }
-            for (_, number) in n.glissandi.iter().filter(|g| g.0) {
-                open.insert((n.part, &*n.xml_voice, &**number), i);
+            for (_, number, look) in n.glissandi.iter().filter(|g| g.0) {
+                open.insert((n.part, &*n.xml_voice, &**number), (i, *look));
             }
         }
     }
@@ -3178,15 +3188,23 @@ fn read_notations(note: &mut Note, xml: &El) {
             },
             "slur" | "glissando" | "slide" => {
                 let number = e.get("number").unwrap_or("1").to_owned();
-                let all = match e.is("slur") {
-                    true => &mut note.slurs,
-                    false => &mut note.glissandi,
+                let is_start = match e.get("type") {
+                    Some("start") => true,
+                    Some("stop") => false,
+                    _ => continue,
                 };
-                match e.get("type") {
-                    Some("start") => all.push((true, number)),
-                    Some("stop") => all.push((false, number)),
-                    _ => {}
+                if e.is("slur") {
+                    note.slurs.push((is_start, number));
+                    continue;
                 }
+                // MusicXML has glissandos as wavy lines if it doesn't say otherwise.
+                let usual = match e.is("glissando") {
+                    true => LineLook::Wavy,
+                    false => LineLook::Solid,
+                };
+                let look = e.get("line-type").and_then(LineLook::by_name);
+                note.glissandi
+                    .push((is_start, number, look.unwrap_or(usual)));
             }
             // One in another is part of it here.
             "tuplet" if e.get("number").unwrap_or("1") == "1" => match e.get("type") {

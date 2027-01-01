@@ -54,14 +54,13 @@ pub(crate) fn crosses_system(score: &InterpretedScore, a: Link, b: Link) -> bool
     systems.is_some_and(|(a, b)| a != b)
 }
 
-/// Whether a line can go from one note to another in the next system: both are of one voice, on
-/// one staff.
+/// Whether a line can go from one note to another in the next system: both are in one part.
 pub(crate) fn can_cross(score: &InterpretedScore, a: NoteRef, b: NoteRef) -> bool {
     let note = |at: NoteRef| {
         let is_sync = matches!(score.get(at.sync).map(|o| &o.data), Some(ObjData::Sync(_)));
         let note = place::notes_of(score, at.sync).get(at.index);
         note.filter(|n| is_sync && !n.rest)
-            .map(|n| (n.header.staffn, n.voice))
+            .map(|n| super::clipboard::part_of(score, n.header.staffn))
     };
     let systems = system_of(score, a.sync).zip(system_of(score, b.sync));
     let is_next = systems

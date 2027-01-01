@@ -20,6 +20,7 @@ use crate::draw::draw_object::{
     ending_label, is_sonata_font, normalize_chord_symbol, resolve_graphic_font, resolve_tempo_font,
 };
 use crate::draw::draw_pedal::{self, PedalLook};
+use crate::draw::line_look::LineLook;
 use crate::duration::simple_l_dur;
 use crate::edit::barlines::is_fake;
 use crate::edit::notes::ottava_offset;
@@ -744,7 +745,13 @@ impl<'a> Exporter<'a> {
                     if let Some((a, b)) = slide {
                         let number = number(&mut slides, staffn, from, to);
                         for (at, what) in [(a, "start"), (b, "stop")] {
-                            let new = el("slide").attr("line-type", "solid");
+                            // A glissando is wavy there, and a slide isn't.
+                            let look = LineLook::of(g);
+                            let name = match look {
+                                LineLook::Wavy => "glissando",
+                                _ => "slide",
+                            };
+                            let new = el(name).attr("line-type", look.name());
                             let new = new.attr("number", number).attr("type", what);
                             let all = self.slides.entry((at.sync, at.index)).or_default();
                             all.push(new);

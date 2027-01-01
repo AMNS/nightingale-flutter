@@ -522,7 +522,9 @@ fn apply_to(score: &mut InterpretedScore, op: EditOp) -> Result<Option<NoteRef>,
             tempo,
         } => texts::insert_tempo(score, at, staffn, half_ln, &tempo).map(|_| None),
         EditOp::InsertEnding(ending) => texts::insert_ending(score, ending).map(|_| None),
-        EditOp::InsertLine { from, to } => texts::insert_line(score, from, to).map(|_| None),
+        EditOp::InsertLine { from, to } => {
+            texts::insert_line(score, from, to, Default::default()).map(|_| None)
+        }
         EditOp::InsertArpeggio { note, bracket } => {
             let how = match bracket {
                 true => crate::obj_types::ArpeggioType::NonArp,

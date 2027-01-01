@@ -1041,8 +1041,8 @@ impl Editor {
             if super::cross_system::can_cross(self.score(), a, b));
         if !can_cross && !place::same_system(self.score(), mouse.down, mouse.up) {
             return Err(
-                "A line to another system has to go from a note to one of the same voice, \
-                        on the same staff, in the system after it."
+                "A line to another system has to go from a note to one of the same part, in \
+                        the system after it."
                     .into(),
             );
         }

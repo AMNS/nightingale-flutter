@@ -861,7 +861,7 @@ fn slides_move_with_their_notes() {
         index: 0,
     };
     let mut score = e.score().clone();
-    super::texts::insert_line(&mut score, note(0), note(1)).unwrap();
+    super::texts::insert_line(&mut score, note(0), note(1), Default::default()).unwrap();
     let mut e = super::EditSession::new(score);
     let slide = |score: &InterpretedScore| {
         let mut all = score.walk().filter_map(|o| match &o.data {

@@ -34,6 +34,7 @@ pub(crate) mod draw_technique;
 pub mod draw_tuplet;
 pub mod draw_utils;
 pub mod helpers;
+pub mod line_look;
 pub mod master;
 
 // Keep score_renderer as a backward-compatible re-export shim.

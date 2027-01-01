@@ -6,6 +6,7 @@ use super::commands::code;
 use super::{Done, Editor, PasteProblem};
 use crate::basic_types::{Ddist, Link, NILINK};
 use crate::context::get_context_at;
+use crate::draw::line_look::LineLook;
 use crate::edit::clipboard::{part_of, voice_in_part};
 use crate::edit::form::{Answers, Form};
 use crate::edit::notes::{fix_dots, fix_sync_voice, part_and_voice};
@@ -52,6 +53,7 @@ enum Quick {
     Numerals,
     BeamThickness,
     LineThickness,
+    LineAppearance,
     PatchVisible,
     PanVisible,
 }
@@ -282,7 +284,10 @@ impl Editor {
         offer(
             !c.lines.is_empty(),
             "Line",
-            &[("thickness", Quick::LineThickness)],
+            &[
+                ("thickness", Quick::LineThickness),
+                ("appearance", Quick::LineAppearance),
+            ],
         );
         offer(
             !c.patches.is_empty(),
@@ -372,6 +377,14 @@ impl Editor {
             ),
             Quick::BeamThickness => form.radio("to", &["Normal", "Thin"], 0),
             Quick::LineThickness => number(form, 20, 1, 127).after("% of a space"),
+            Quick::LineAppearance => {
+                let line = c.lines.first().and_then(|l| score.get(*l)).map(|o| &o.data);
+                let now = match line {
+                    Some(ObjData::Graphic(g)) => LineLook::of(g) as usize,
+                    _ => 0,
+                };
+                form.radio("to", &LineLook::ALL.map(|l| l.1), now)
+            }
         })
     }
 
@@ -691,6 +704,14 @@ fn apply(
                             t.denom_vis = (value == 0) as u8;
                         }
                     }
+                }
+            }
+        }
+        Quick::LineAppearance => {
+            let look = LineLook::ALL[asked.choice().min(3)].0;
+            for &link in &c.lines {
+                if let Some(ObjData::Graphic(g)) = score.get_mut(link).map(|o| &mut o.data) {
+                    look.set(g);
                 }
             }
         }
