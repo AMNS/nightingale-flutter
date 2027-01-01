@@ -1,5 +1,6 @@
 //! The names of SMuFL's characters, for those that Bravura has: `smufl_names.txt` is from the
-//! `glyphnames.json` of <https://github.com/w3c/smufl>.
+//! `glyphnames.json` of <https://github.com/w3c/smufl>, under the W3C Community Final Specification
+//! Agreement.
 
 const NAMES: &str = include_str!("smufl_names.txt");
 
