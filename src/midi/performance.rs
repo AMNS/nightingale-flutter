@@ -14,8 +14,9 @@ use super::techniques::{Techniques, MUTED};
 use super::tempi::Tempi;
 use crate::basic_types::Link;
 use crate::duration::code_to_l_dur;
+use crate::edit::slurs::next_in_voice;
 use crate::edit::NoteRef;
-use crate::ngl::interpret::{InterpretedObject, InterpretedScore, ObjData};
+use crate::ngl::interpret::{InterpretedScore, ObjData};
 use crate::obj_types::{ANote, Graphic, GraphicType, PartInfo};
 use crate::ornaments::{MOD_GHOST, MOD_PALM_MUTE};
 use std::collections::{HashMap, HashSet};
@@ -364,21 +365,84 @@ fn glide(score: &InterpretedScore, note: &ANote, slide: i8) -> Glide {
     Glide::of(mods.map(|m| (m.mod_code, m.data)), slide)
 }
 
-/// The notes that slide to others, and how many semitones that is
-fn slides(score: &InterpretedScore) -> HashMap<NoteRef, i8> {
-    let key_of = |at: NoteRef| {
-        let note = crate::edit::note_at(score, at).ok()?;
-        Some(key(score, note) as i32)
-    };
-    let of = |o: &InterpretedObject| {
-        let ObjData::Graphic(g) = &o.data else {
-            return None;
+/// The first note of the ties that each tied note is in
+fn tied_from(score: &InterpretedScore) -> HashMap<NoteRef, NoteRef> {
+    let mut first = HashMap::new();
+    let mut open: HashMap<(i8, u8), NoteRef> = HashMap::new();
+    for o in score.walk() {
+        for (index, n) in crate::edit::place::notes_of(score, o.index)
+            .iter()
+            .enumerate()
+        {
+            let (at, which) = (
+                NoteRef {
+                    sync: o.index,
+                    index,
+                },
+                (n.voice, n.note_num),
+            );
+            let from = open.remove(&which).filter(|_| n.tied_l && !n.rest);
+            first.extend(from.map(|f| (at, f)));
+            if n.tied_r && !n.rest {
+                open.insert(which, from.unwrap_or(at));
+            }
+        }
+    }
+    first
+}
+
+/// How a note slides to another
+#[derive(Clone, Copy)]
+struct Slide {
+    semitones: i8,
+    /// When it is there, in ticks: as the other note begins, or what comes before that in its voice
+    there: i64,
+    /// The note that the line begins at: the last one, if it is tied
+    from: NoteRef,
+}
+
+/// The notes that slide to others. For one at the end of ties it is the first of these, which is the one
+/// that is played.
+fn slides(score: &InterpretedScore) -> HashMap<NoteRef, Slide> {
+    let note_of = |at: NoteRef| crate::edit::note_at(score, at).ok();
+    let key_of = |at: NoteRef| Some(key(score, note_of(at)?) as i32);
+    let lines = score.walk().filter_map(|o| match &o.data {
+        ObjData::Graphic(g) => crate::edit::tab::slide_notes(score, g, o.header.yd),
+        _ => None,
+    });
+    let mut lines = lines.peekable();
+    if lines.peek().is_none() {
+        return HashMap::new();
+    }
+    let tied = tied_from(score);
+    let times: HashMap<Link, i64> = sync_times(score).collect();
+    let of = |(from, to): (NoteRef, NoteRef)| {
+        let semitones = i8::try_from(key_of(to)? - key_of(from)?).ok()?;
+        let next = next_in_voice(score, from.sync, note_of(from)?.voice);
+        let there = [next, Some(to.sync)].into_iter().flatten();
+        let there = there.filter_map(|s| times.get(&s).copied()).min()?;
+        let first = tied.get(&from).copied().unwrap_or(from);
+        let slide = Slide {
+            semitones,
+            there,
+            from,
         };
-        let (from, to) = crate::edit::tab::slide_notes(score, g, o.header.yd)?;
-        let far = key_of(to)? - key_of(from)?;
-        Some((from, i8::try_from(far).ok()?))
+        Some((first, slide))
     };
-    score.walk().filter_map(of).collect()
+    lines.filter_map(of).collect()
+}
+
+/// When each sync is, in ticks
+fn sync_times(score: &InterpretedScore) -> impl Iterator<Item = (Link, i64)> + '_ {
+    let mut measure = 0;
+    score.walk().filter_map(move |o| match &o.data {
+        ObjData::Measure(m) => {
+            measure = m.l_time_stamp.max(0) as i64;
+            None
+        }
+        ObjData::Sync(s) => Some((o.index, measure + s.time_stamp as i64)),
+        _ => None,
+    })
 }
 
 /// Play the grace notes of a voice before its notes at `main`, which are `length` long. The result is
@@ -524,7 +588,12 @@ pub fn perform(
                     }
                     let ticks = tied_dur(score, sync, note, measure as u32, played) as i64;
                     let at = NoteRef { sync, index };
-                    let end = techniques.end(at, start, ticks * percent / 100);
+                    let slide = slides.get(&at).copied().filter(|s| played(s.from));
+                    let end = match slide {
+                        // Whatever else it has
+                        Some(s) if s.there > start => s.there,
+                        _ => techniques.end(at, start, ticks * percent / 100),
+                    };
                     let loudness = |own: u8| {
                         let velocity = velocity(score, note, own, true) as i32;
                         (velocity + louder - how.softer).clamp(1, 127) as u8
@@ -536,11 +605,7 @@ pub fn perform(
                         end: clock.milliseconds(end) - offset,
                         key: (key(score, note) as i16 + how.up).clamp(1, 127) as u8,
                         part: part_number(score, note.header.staffn),
-                        glide: glide(
-                            score,
-                            note,
-                            slides.get(&NoteRef { sync, index }).copied().unwrap_or(0),
-                        ),
+                        glide: glide(score, note, slide.map_or(0, |s| s.semitones)),
                         velocity: loudness(dynamics.velocity(note, start)),
                         swell: swell.map_or(Swell::default(), |s| Swell::of(s.map(loudness))),
                     };

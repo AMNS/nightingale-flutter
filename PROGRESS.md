@@ -349,6 +349,9 @@ steps are the cheapest, and the most use while composing.
          slur tool with a letter
    - [x] Harmonics (`<12>`) are OG's circle on notation, and muted notes have its x-shaped
          head on both, so that each staff shows what is usual there, and both come back from MusicXML
+   - [x] A slide takes from 250 ms to 1 s, more for larger leaps and longer notes, but at most three quarters
+         of the note that it leaves. It begins gradually, goes straight, and is at the other note just when
+         that begins (#222)
    - [x] Slides: OG's line from note to note, which is attached to both. Linked tablature shows
          them from fret to fret, and so do those entered on tablature. Those into a note and out of
          one are scoops, plops, falls and doits

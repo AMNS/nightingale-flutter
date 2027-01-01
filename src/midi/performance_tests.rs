@@ -839,3 +839,60 @@ fn files_can_have_what_is_played() {
         }
     }
 }
+
+/// A slide is at the other note just when that begins: after a staccato note, and from the end of a tie.
+#[test]
+fn slides_arrive_on_time() {
+    let note = |step: &str, beats: i32, more: &str| {
+        format!(
+            "<note><pitch><step>{step}</step><octave>4</octave></pitch><duration>{beats}</duration>\
+<voice>1</voice><type>{}</type>{more}</note>",
+            if beats == 2 { "half" } else { "quarter" }
+        )
+    };
+    let slide = |kind: &str, more: &str| {
+        format!(r#"<notations>{more}<slide type="{kind}" number="1"/></notations>"#)
+    };
+    let tie = |kind: &str| format!(r#"<tied type="{kind}"/>"#);
+    let short = "<articulations><staccato/></articulations>";
+    for notes in [
+        [
+            note("C", 2, &slide("start", short)),
+            note("E", 2, &slide("stop", "")),
+        ]
+        .concat(),
+        [
+            note(
+                "C",
+                1,
+                &format!(
+                    "<tie type=\"start\"/><notations>{}</notations>",
+                    tie("start")
+                ),
+            ),
+            note(
+                "C",
+                1,
+                &format!("<tie type=\"stop\"/>{}", slide("start", &tie("stop"))),
+            ),
+            note("E", 2, &slide("stop", "")),
+        ]
+        .concat(),
+    ] {
+        let xml = format!(
+            r#"<score-partwise version="4.0"><part-list><score-part id="P1"><part-name>A</part-name>
+</score-part></part-list><part id="P1"><measure number="1"><attributes><divisions>1</divisions>
+<time><beats>4</beats><beat-type>4</beat-type></time><clef><sign>G</sign><line>2</line></clef>
+</attributes>{notes}</measure></part></score-partwise>"#
+        );
+        let e = Editor::open_musicxml(xml.as_bytes()).unwrap().0;
+        let all = e.perform(PlayWhat::Entire).notes;
+        let [from, to] = all[..] else {
+            panic!("{all:?}");
+        };
+        assert_eq!((from.key, to.key), (60, 64));
+        assert!((from.end - to.start).abs() < 1.0, "{from:?} {to:?}");
+        let length = from.end - from.start;
+        assert!((from.glide.at(length, length) - 4.0).abs() < 1e-9);
+    }
+}
