@@ -14,7 +14,8 @@ fn bars_of(e: &Editor) -> Vec<Bar> {
 #[test]
 fn barlines_as_they_are_played() {
     let all = bars_of(&open("wedding_03_bride"));
-    assert!(all.len() > 8, "{all:?}");
+    // 34 measures, of which 5 are played again, and the end
+    assert_eq!((all.len(), all.last().unwrap().measure), (40, 35));
     assert!(all.windows(2).all(|w| w[0].start < w[1].start));
     assert_eq!((all[0].measure, all[0].time, all[0].start), (1, 1, 0.0));
     let xml = |more: [&str; 2]| {
@@ -36,7 +37,7 @@ fn barlines_as_they_are_played() {
     let text = xml([&bar("forward"), &bar("backward")]);
     let all = bars_of(&Editor::open_musicxml(text.as_bytes()).unwrap().0);
     let found: Vec<_> = all.iter().map(|b| (b.measure, b.time)).collect();
-    assert_eq!(found, [(1, 1), (2, 1), (2, 2), (3, 1)]);
+    assert_eq!(found, [(1, 1), (2, 1), (2, 2), (3, 1), (4, 1)]);
 }
 
 const TEXT: &str = "Nightingale recording 1
@@ -135,7 +136,7 @@ fn the_score_goes_along() {
         (along.in_score(2500.0), along.in_score(3000.0)),
         (2000.0, 2500.0)
     );
-    // Of a measure that isn't there any more
+    // Of a measure that isn't there any more, or is played without its repeat
     assert_eq!(one.along(&bars[..1]), None);
 }
 
@@ -156,4 +157,34 @@ fn barlines_are_marked() {
     assert_eq!(at(&r), [500.0]);
     r.mark(&bars, 9, 700.0);
     assert_eq!(at(&r), [500.0]);
+}
+
+/// A string quartet plays this march without its repeats, and it slows down at the end.
+#[test]
+fn a_march_without_its_repeats() {
+    let path = "/tests/fixtures/wedding_03_bride.recording";
+    let text = std::fs::read_to_string(format!("{}{path}", env!("CARGO_MANIFEST_DIR"))).unwrap();
+    let recording = Recording::parse(&text).unwrap();
+    assert_eq!(recording.points.len(), 35);
+    let bars = bars_of(&open("wedding_03_bride"));
+    let along = recording.along(&bars).unwrap();
+    // The cursor is in each measure once, and in order.
+    let mut seen: Vec<usize> = Vec::new();
+    for ms in (1160..144_500).step_by(20) {
+        let now = along.in_score(ms as f64);
+        let bar = bars.iter().rev().find(|b| b.start <= now + 1e-6).unwrap();
+        if seen.last() != Some(&bar.measure) {
+            seen.push(bar.measure);
+        }
+    }
+    assert_eq!(seen, (1..=34).collect::<Vec<_>>());
+    // From a place in a repeat that isn't played, it goes on after that.
+    let again = bars.iter().find(|b| b.time == 2).unwrap();
+    let after = recording
+        .points
+        .iter()
+        .find(|p| p.measure == 31)
+        .unwrap()
+        .at;
+    assert_eq!(along.in_recording(again.start + 100.0), after);
 }

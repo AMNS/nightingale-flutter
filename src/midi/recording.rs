@@ -21,21 +21,23 @@ pub struct Bar {
     pub start: f64,
 }
 
-/// Where the barlines are when a score is played.
+/// Where the barlines are when a score is played, and last of all the one at its end.
 pub fn bars(score: &InterpretedScore, performance: &Performance) -> Vec<Bar> {
     let mut places: HashMap<Link, (usize, usize)> = HashMap::new();
-    let (mut measure, mut n) = (0, 0);
+    let (mut measure, mut n, mut is_new) = (0, 0, false);
     for o in score.walk() {
         match &o.data {
-            ObjData::Measure(_) => measure += 1,
+            ObjData::Measure(_) => is_new = true,
             ObjData::Sync(_) => {
+                // The barline at the end of a system has no notes after it, and is no measure.
+                measure += is_new as usize;
+                is_new = false;
                 n += 1;
                 places.insert(o.index, (measure, n));
             }
             _ => {}
         }
     }
-    // The barline at the end of a system or of the piece has no notes after it, and has a number too.
     let mut all: Vec<Bar> = Vec::new();
     let mut times: HashMap<usize, usize> = HashMap::new();
     let mut last = (0, 0);
@@ -53,6 +55,15 @@ pub fn bars(score: &InterpretedScore, performance: &Performance) -> Vec<Bar> {
             });
         }
         last = here;
+    }
+    let end = performance.notes.iter().map(|n| n.end);
+    let end = end.chain(performance.syncs.iter().map(|s| s.start));
+    if let Some(end) = end.reduce(f64::max).filter(|_| !all.is_empty()) {
+        all.push(Bar {
+            measure: measure + 1,
+            time: 1,
+            start: end,
+        });
     }
     all
 }
@@ -131,22 +142,39 @@ impl Recording {
     }
 
     /// How the score's own time goes with that of the recording, if any barline of `bars` is marked.
+    ///
+    /// If one and that of the next measure of the score are marked, and not those of repeats that are
+    /// played between them, the recording is without these.
     pub fn along(&self, bars: &[Bar]) -> Option<Along> {
-        let mut all: Vec<(f64, f64)> = Vec::new();
-        let mut from = 0;
+        let mut marked: Vec<(usize, f64)> = Vec::new();
         for p in &self.points {
             let is_it = |b: &Bar| (b.measure, b.time) == (p.measure, p.time);
             // Those of measures that are gone, or are played earlier now, don't count.
-            let Some(i) = bars[from..].iter().position(is_it) else {
+            let Some(i) = bars.iter().position(is_it) else {
                 continue;
             };
-            let start = bars[from + i].start;
-            if all.last().is_none_or(|l| start > l.0 && p.at > l.1) {
-                all.push((start, p.at));
-                from += i + 1;
+            if marked.last().is_none_or(|l| i > l.0 && p.at > l.1) {
+                marked.push((i, p.at));
             }
         }
-        (!all.is_empty()).then_some(Along(all))
+        let one = |&(i, at): &(usize, f64)| Piece {
+            score: (bars[i].start, bars[i].start + 1.0),
+            recording: (at, at + 1.0),
+        };
+        let pieces = marked.windows(2).map(|w| {
+            let ((i, from), (j, to)) = (w[0], w[1]);
+            let without = j > i + 1 && bars[j].measure == bars[i].measure + 1;
+            let end = if without { i + 1 } else { j };
+            Piece {
+                score: (bars[i].start, bars[end].start),
+                recording: (from, to),
+            }
+        });
+        let mut pieces: Vec<Piece> = pieces.collect();
+        if pieces.is_empty() {
+            pieces.extend(marked.first().map(one));
+        }
+        (!pieces.is_empty()).then_some(Along(pieces))
     }
 }
 
@@ -204,32 +232,42 @@ fn read_point(line: &str) -> Option<Point> {
     })
 }
 
-/// The marked barlines: when each is in the score and in the recording, in milliseconds
+/// From one barline that is marked to the next: when it begins and ends, in milliseconds
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct Piece {
+    score: (f64, f64),
+    recording: (f64, f64),
+}
+
+/// How the time of a score goes with that of a recording
 #[derive(Debug, Clone, PartialEq)]
-pub struct Along(Vec<(f64, f64)>);
+pub struct Along(Vec<Piece>);
 
 impl Along {
     /// When in the score's own time the recording is at `ms`. Before the first barline that is marked, and
     /// after the last one, it goes on as fast as next to it.
     pub fn in_score(&self, ms: f64) -> f64 {
-        between(&self.0, ms, |p| (p.1, p.0))
+        let i = self.0.partition_point(|p| p.recording.0 <= ms);
+        let p = self.0[i.saturating_sub(1)];
+        between(ms, p.recording, p.score)
     }
 
-    /// The other way round
+    /// The other way round. What the recording is without is where it goes on after that.
     pub fn in_recording(&self, ms: f64) -> f64 {
-        between(&self.0, ms, |p| *p)
+        let i = self
+            .0
+            .partition_point(|p| p.score.0 <= ms)
+            .saturating_sub(1);
+        let (p, next) = (self.0[i], self.0.get(i + 1));
+        match next {
+            Some(next) if ms >= p.score.1 => next.recording.0,
+            _ => between(ms, p.score, p.recording),
+        }
     }
 }
 
-fn between(all: &[(f64, f64)], x: f64, of: impl Fn(&(f64, f64)) -> (f64, f64)) -> f64 {
-    let first = of(&all[0]);
-    if all.len() == 1 {
-        return first.1 + x - first.0;
-    }
-    let after = all.partition_point(|p| of(p).0 <= x);
-    let i = after.clamp(1, all.len() - 1);
-    let ((x0, y0), (x1, y1)) = (of(&all[i - 1]), of(&all[i]));
-    y0 + (x - x0) * (y1 - y0) / (x1 - x0)
+fn between(x: f64, (x0, x1): (f64, f64), (y0, y1): (f64, f64)) -> f64 {
+    y0 + (x - x0) * (y1 - y0) / (x1 - x0).max(0.001)
 }
 
 #[cfg(test)]
