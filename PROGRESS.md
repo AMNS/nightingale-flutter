@@ -106,7 +106,7 @@
       offers them after a crash
 - [ ] Cloud storage of one's own in browsers (#141): Dropbox and Google Drive (`web/cloud.js`, `cloud_dialogs.dart`).
       The page talks to them itself, without a server of ours. If a file has changed since it was opened, ours is
-      saved beside it. They aren't offered until `web/cloud.js` has their keys. On the desktop, their folders
+      saved beside it. `web/cloud.js` has the app's public keys. On the desktop, their folders
       are like any other
 - [x] Pedal lines (`draw_pedal.rs`): double-click the sign for down or up to have a line after `Ped.`, or a
       bracket, with a notch where the pedal changes. OG shows the signs. MusicXML has all three. They go on
