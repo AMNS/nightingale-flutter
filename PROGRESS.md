@@ -103,7 +103,11 @@
 - [x] Storage in browsers (#141, `web/files.js`, `browser_dialogs.dart`): scores and recordings can be kept in any
       browser, changes that weren't saved are offered when the page comes back, and Chrome and Edge save to the
       file that was opened. The desktop app keeps unsaved changes too, in its own folder (`drafts.dart`), and
-      offers them after a crash. Later: Dropbox, Google Drive and others
+      offers them after a crash
+- [ ] Cloud storage of one's own in browsers (#141): Dropbox and Google Drive (`web/cloud.js`, `cloud_dialogs.dart`).
+      The page talks to them itself, without a server of ours. If a file has changed since it was opened, ours is
+      saved beside it. They aren't offered until `web/cloud.js` has their keys. On the desktop, their folders
+      are like any other
 - [x] Pedal lines (`draw_pedal.rs`): double-click the sign for down or up to have a line after `Ped.`, or a
       bracket, with a notch where the pedal changes. OG shows the signs. MusicXML has all three. They go on
       over as many systems as they have to

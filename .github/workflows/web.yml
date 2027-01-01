@@ -67,6 +67,10 @@ jobs:
         run: flutter_rust_bridge_codegen generate
         working-directory: nightingale
 
+      - name: Try what talks to Dropbox and Google Drive with stand-ins for them
+        run: node web_test/cloud.mjs web/cloud.js
+        working-directory: nightingale
+
       - name: Build it
         run: scripts/build-web.sh
 

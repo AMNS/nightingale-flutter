@@ -9,5 +9,8 @@ void main() {
     expect(all(midi: true, tab: false), isNot(contains('Command-W')));
     expect(all(midi: true, tab: false), isNot(contains('can’t use them')));
     expect(all(midi: false, tab: false), contains('can’t use them'));
+    expect(all(midi: true, tab: true), isNot(contains('Dropbox')));
+    final withClouds = browserNotes(midi: true, tab: true, command: true, clouds: true);
+    expect(withClouds.join(), contains('Dropbox'));
   });
 }

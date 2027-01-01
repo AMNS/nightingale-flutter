@@ -6,6 +6,15 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:nightingale/browser_dialogs.dart';
 import 'package:nightingale/browser_files.dart';
+import 'package:nightingale/cloud.dart';
+
+class _NoCloud extends Cloud {
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+
+  @override
+  String get title => 'Somewhere';
+}
 
 void main() {
   Future<BuildContext> page(WidgetTester tester) async {
@@ -39,8 +48,10 @@ void main() {
   testWidgets('a score is opened from the browser, or a file is', (tester) async {
     final context = await page(tester);
     final forgotten = <String>[];
-    Future<({KeptFile? kept})?> ask() => askKept(
+    final cloud = _NoCloud();
+    Future<Chosen?> ask() => askKept(
       context,
+      clouds: [cloud],
       files: [file('March.ngl'), file('Waltz.ngl')],
       forget: (name) async => forgotten.add(name),
     );
@@ -60,13 +71,20 @@ void main() {
     await tester.tap(find.text('From a File…'));
     await tester.pumpAndSettle();
     final other = await result;
-    expect(other != null && other.kept == null, isTrue);
+    expect(other, (kept: null, cloud: null));
+    result = ask();
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Somewhere…'));
+    await tester.pumpAndSettle();
+    expect(await result, (kept: null, cloud: cloud));
   });
 
   testWidgets('a score is kept in the browser, or becomes a file', (tester) async {
     final context = await page(tester);
-    Future<String?> ask({required bool canWrite}) => askBrowserPlace(
+    final cloud = _NoCloud();
+    Future<({String place, Cloud? cloud})?> ask({required bool canWrite}) => askBrowserPlace(
       context,
+      clouds: [cloud],
       name: 'Untitled-1.ngl',
       kept: const ['March.ngl'],
       canWrite: canWrite,
@@ -78,19 +96,24 @@ void main() {
     expect(find.textContaining('It will be replaced'), findsOneWidget);
     await tester.tap(find.text('In This Browser'));
     await tester.pumpAndSettle();
-    expect(await result, '/browser/March.ngl');
+    expect(await result, (place: '/browser/March.ngl', cloud: null));
     result = ask(canWrite: false);
     await tester.pumpAndSettle();
     await tester.enterText(find.byType(TextField), 'a/b.ngl');
     await tester.pump();
     await tester.tap(find.text('Download'));
     await tester.pumpAndSettle();
-    expect(await result, 'a_b.ngl');
+    expect(await result, (place: 'a_b.ngl', cloud: null));
     result = ask(canWrite: true);
     await tester.pumpAndSettle();
     await tester.tap(find.text('File…'));
     await tester.pumpAndSettle();
-    expect(await result, 'Untitled-1.ngl');
+    expect(await result, (place: 'Untitled-1.ngl', cloud: null));
+    result = ask(canWrite: true);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Somewhere…'));
+    await tester.pumpAndSettle();
+    expect(await result, (place: 'Untitled-1.ngl', cloud: cloud));
   });
 
   testWidgets('drafts are brought back, discarded, or kept for later', (tester) async {

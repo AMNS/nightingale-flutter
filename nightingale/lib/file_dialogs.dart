@@ -6,6 +6,8 @@ import 'package:material_ui/material_ui.dart';
 
 import 'browser_dialogs.dart';
 import 'browser_files.dart';
+import 'cloud.dart';
+import 'cloud_dialogs.dart';
 import 'src/rust/api/files.dart';
 
 /// Whether to ask for the path of a file as text, instead of with the system's own dialog,
@@ -24,9 +26,20 @@ Future<String?> askOpenPath(BuildContext context, {String? kept}) async {
     if (kept != null) {
       final files = await _keptFiles(kept);
       if (!context.mounted) return null;
-      if (files.isNotEmpty) {
-        final chosen = await askKept(context, files: files, forget: forgetKept);
-        if (chosen == null) return null;
+      if (files.isNotEmpty || clouds().isNotEmpty) {
+        final chosen = await askKept(
+          context,
+          files: files,
+          clouds: clouds(),
+          forget: forgetKept,
+        );
+        if (chosen == null || !context.mounted) return null;
+        final cloud = chosen.cloud;
+        if (cloud != null) {
+          final file = await openFromCloud(context, cloud);
+          if (file != null) putFile(path: file.path, data: file.data);
+          return file?.path;
+        }
         final file = chosen.kept;
         if (file != null) {
           final path = '$browserFolder${file.name}';
@@ -78,13 +91,17 @@ Future<String?> askSavePath(
   if (kIsWeb && !typedPaths && extension == 'ngl') {
     final kept = await _keptFiles(extension);
     if (!context.mounted) return null;
-    final place = await askBrowserPlace(
+    final chosen = await askBrowserPlace(
       context,
       name: name,
       kept: [for (final f in kept) f.name],
       canWrite: canWriteToDisk(),
+      clouds: clouds(),
     );
-    if (place == null || place.startsWith(browserFolder)) return place;
+    if (chosen == null || !context.mounted) return null;
+    final (:place, :cloud) = chosen;
+    if (cloud != null) return askCloudPlace(context, cloud, name: place);
+    if (place.startsWith(browserFolder)) return place;
     return canWriteToDisk() ? await placeOnDisk(place) : '/$place';
   }
   if (kIsWeb) {
@@ -140,6 +157,12 @@ Future<String> deliver(String path, Uint8List data) async {
     if (isOnDisk(path)) {
       await writeToDisk(path, data);
       return '';
+    }
+    if (isInCloud(path)) {
+      final other = await writeToCloud(path, data);
+      return other == null
+          ? ''
+          : '“$name” was changed elsewhere since you opened it, so yours has been saved beside it as “$other”.';
     }
   } catch (e) {
     problem = '“$name” couldn’t be saved there: $e\n\nIt has been downloaded instead.';
