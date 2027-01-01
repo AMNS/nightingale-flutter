@@ -113,23 +113,26 @@ jobs:
           path: ${{ runner.temp }}/packed/*
           if-no-files-found: error
 
+  # With `git push` of a tag, this makes a draft. A release that is published in the browser makes its tag
+  # itself: then this adds the files to it. The notes are those in doc/release-notes, if there are any.
   draft:
-    name: Draft the release
+    name: Draft the release, or add to it
     if: startsWith(github.ref, 'refs/tags/v')
     needs: build
     runs-on: ubuntu-latest
     permissions:
       contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
     steps:
+      - uses: actions/checkout@v4
+
       - uses: actions/download-artifact@v4
         with:
           pattern: Nightingale-*
           path: packed
           merge-multiple: true
 
-      - name: Create it
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          gh release create "$GITHUB_REF_NAME" packed/* --repo "$GITHUB_REPOSITORY" \
-            --draft --prerelease --generate-notes --title "Nightingale ${GITHUB_REF_NAME#v}"
+      - name: Create it, or add to it
+        run: scripts/release.sh "$GITHUB_REF_NAME" packed/*
