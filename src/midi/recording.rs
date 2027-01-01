@@ -280,18 +280,3 @@ fn between(x: f64, (x0, x1): (f64, f64), (y0, y1): (f64, f64)) -> f64 {
 #[cfg(test)]
 #[path = "recording_tests.rs"]
 mod tests;
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_sound_file_is_no_saved_barlines() {
-        for sound in ["ID3\u{3}\0\0", "\u{FFFD}\u{FFFD}d"] {
-            let why = Recording::parse(sound).err().unwrap();
-            assert!(why.contains("Find Barlines"), "{why}");
-        }
-        let why = Recording::parse("Hello").err().unwrap();
-        assert!(why.contains(TITLE), "{why}");
-    }
-}

@@ -188,3 +188,13 @@ fn a_march_without_its_repeats() {
         .at;
     assert_eq!(along.in_recording(again.start + 100.0), after);
 }
+
+#[test]
+fn a_sound_file_is_no_saved_barlines() {
+    for sound in ["ID3\u{3}\0\0", "\u{FFFD}\u{FFFD}d"] {
+        let why = Recording::parse(sound).err().unwrap();
+        assert!(why.contains("Find Barlines"), "{why}");
+    }
+    let why = Recording::parse("Hello").err().unwrap();
+    assert!(why.contains(TITLE), "{why}");
+}
