@@ -5,7 +5,12 @@ globalThis.nightingaleCloud = (() => {
   // service without them isn't offered.
   const keys = globalThis.nightingaleCloudKeys ?? {
     dropbox: 'kbeb8jue34ri890',
-    google: { client: '', key: '', project: '' },
+    google: {
+      client: '315570536830-o6pcckv2ll3edn0liqdja0gmvsl9tg2e.apps.googleusercontent.com',
+      // Google only takes it from our own sites, and only for choosing files.
+      key: 'AIzaSyDW-6lKLKFVpdp9Ix96P76IEZrAzZRmRdI',
+      project: '315570536830',
+    },
   };
 
   const openable = /\.(ngl|nl|musicxml|mxl|xml|midi?|gp|gpx|gp[345])$/i;
