@@ -31,12 +31,8 @@ void main() {
     final after = Drafts(root);
     await after.keep(1, 'New', bytes([9]));
     final lost = await after.lost();
-    expect([for (final d in lost) (d.title, d.data.toList())], [
-      (
-        'Für Elise',
-        [4, 5, 6],
-      ),
-    ]);
+    expect([for (final d in lost) d.title], ['Für Elise']);
+    expect(lost.single.data, [4, 5, 6]);
     await after.dropLost();
     expect(await after.lost(), isEmpty);
     expect(await root.list().length, 1);
