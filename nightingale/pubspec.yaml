@@ -68,6 +68,8 @@ flutter:
     - assets/fonts/
     - assets/sounds/
     - assets/licenses/
+    # For the page that the desktop app has in the browser
+    - web/recording.js
     - assets/about.png
     - assets/credits.txt
     - assets/help.txt

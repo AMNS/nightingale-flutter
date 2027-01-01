@@ -82,20 +82,24 @@
 - [x] Repeats of more than twice (#213): a text over the repeat says so, such as `3x`, `play 4 times` or
       `4 x total`, at its start or end. OG opens that as the text it is. MusicXML and Guitar Pro have the
       number. Endings can have more labels, such as `1.3.`: codes from 18 on, which OG has no names for
-- [ ] Playing along with a recording (#190), in browsers only so far: Play/Rec > Play with Recording…
+- [ ] Playing along with a recording (#190): Play/Rec > Play with Recording…
    - [x] What is kept is an address and when each barline is, as text (`src/midi/recording.rs`). Between them it
          goes as in the score. Repeats that the players leave out are left out
    - [x] Barlines are found by comparing the sound with the score (`src/midi/align.rs`): pitch classes, dynamic
          time warping, then the beginnings of notes. For that the user chooses the sound file, which isn't kept
    - [x] They can be tapped, moved and clicked at (`src/midi/live.rs`, `recording_bar.dart`)
    - [x] Players of SoundCloud, YouTube, Vimeo, and for sound files (`web/recording.js`)
-   - [ ] On the Mac, Windows and Linux, which needs a web view there
+   - [x] On the Mac, Windows and Linux the player is on a page in the user's browser, which the app gives it and
+         talks to over a WebSocket (`player_page.dart`). Only this computer can reach it. A sound file to find
+         barlines in is read by Symphonia (`src/midi/sound_file.rs`)
+   - [ ] Later, maybe: that page in a window of the app, with a web view
 - [x] Copy and paste between windows, also between browsers and the desktop app (`src/edit/clip_text.rs`): the
       system's clipboard gets the pages that the music is on, as a small score in text, and what of them was
       copied. OG had one clipboard for all its scores, and nothing for other programs
 - [x] Storage in browsers (#141, `web/files.js`, `browser_dialogs.dart`): scores and recordings can be kept in any
       browser, changes that weren't saved are offered when the page comes back, and Chrome and Edge save to the
-      file that was opened. Later: Dropbox, Google Drive and others
+      file that was opened. The desktop app keeps unsaved changes too, in its own folder (`drafts.dart`), and
+      offers them after a crash. Later: Dropbox, Google Drive and others
 - [x] Pedal lines (`draw_pedal.rs`): double-click the sign for down or up to have a line after `Ped.`, or a
       bracket, with a notch where the pedal changes. OG shows the signs. MusicXML has all three. They go on
       over as many systems as they have to

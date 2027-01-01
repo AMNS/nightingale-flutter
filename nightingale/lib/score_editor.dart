@@ -536,11 +536,10 @@ class ScoreEditorState extends State<ScoreEditor>
         checked: playbackSpeed() != 100,
       ),
       Command.allNotesOff: MenuCommand(_allNotesOff),
-      if (canPlayRecordings)
-        Command.playWithRecording: MenuCommand(
-          _askRecording,
-          checked: _recording != null,
-        ),
+      Command.playWithRecording: MenuCommand(
+        _askRecording,
+        checked: _recording != null,
+      ),
       Command.stepRecordInsert: MenuCommand(() => _stepRecord(merge: false)),
       Command.stepRecordMerge: MenuCommand(() => _stepRecord(merge: true)),
     });
@@ -777,10 +776,7 @@ class ScoreEditorState extends State<ScoreEditor>
     if (path == null || !mounted) return;
     setState(() => _finding = true);
     try {
-      final sound = await samplesOf(await readFile(path));
-      // Let it say so first, since nothing is drawn meanwhile.
-      await WidgetsBinding.instance.endOfFrame;
-      final found = await recordingFind(sound: sound, rate: 22050);
+      final found = await findBarlinesIn(await readFile(path));
       if (mounted) _barlinesChanged(found);
     } catch (e) {
       debugPrint('[Nightingale] No barlines: $e');

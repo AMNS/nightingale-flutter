@@ -1667,6 +1667,20 @@ pub fn recording_find(sound: Vec<f32>, rate: u32) -> RecordingDto {
     change_recording(|live| live.find(&sound, rate))
 }
 
+/// The same from a file, such as an MP3. Browsers read those themselves.
+pub fn recording_find_in_file(file: Vec<u8>) -> RecordingDto {
+    #[cfg(not(target_family = "wasm"))]
+    return change_recording(|live| {
+        let (sound, rate) = nightingale_core::midi::sound_file::read(file)?;
+        live.find(&sound, rate)
+    });
+    #[cfg(target_family = "wasm")]
+    {
+        let _ = file;
+        recording_dto(None, "The browser reads sound files.".to_string())
+    }
+}
+
 /// When in the score's own time the recording is at `ms`. Before all notes if nothing is known.
 #[flutter_rust_bridge::frb(sync)]
 pub fn recording_in_score(ms: f64) -> f64 {

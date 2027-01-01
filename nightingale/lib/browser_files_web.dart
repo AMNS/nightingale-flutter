@@ -83,3 +83,6 @@ Future<List<KeptFile>> lostDrafts() async =>
     _list(await _files.lostDrafts().toDart);
 
 Future<void> dropLostDrafts() => _files.dropLostDrafts().toDart;
+
+/// Nothing to do: the lock goes with the page.
+Future<void> closeDrafts() async {}

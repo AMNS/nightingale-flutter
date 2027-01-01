@@ -28,6 +28,12 @@ rustysynth-ext = { version = "1.5", features = ["sf3"] }
 # Which pitches sound in a recording, to find the barlines of a score in it
 rustfft = { version = "6.4.1", default-features = false }
 
+# To find barlines in a recording that the user has as a file. Browsers can read such files themselves.
+[target.'cfg(not(target_family = "wasm"))'.dependencies]
+symphonia = { version = "0.5.5", default-features = false, features = [
+    "mp3", "aac", "isomp4", "flac", "wav", "pcm", "ogg", "vorbis",
+] }
+
 # macOS-only: native CoreGraphics PDF rendering for OG reference comparison
 [target.'cfg(target_os = "macos")'.dependencies]
 core-graphics = "0.24"
@@ -52,6 +58,9 @@ opt-level = 3
 opt-level = 3
 
 [profile.dev.package.symphonia-codec-vorbis]
+opt-level = 3
+
+[profile.dev.package.symphonia-bundle-mp3]
 opt-level = 3
 
 [profile.dev.package.symphonia-core]

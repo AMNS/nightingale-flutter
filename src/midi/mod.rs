@@ -17,6 +17,8 @@ pub mod performance;
 pub mod player;
 pub mod recording;
 pub mod repeats;
+#[cfg(not(target_family = "wasm"))]
+pub mod sound_file;
 pub mod swell;
 pub mod synth;
 pub mod techniques;

@@ -3,6 +3,8 @@ import 'dart:typed_data';
 
 import 'package:flutter/widgets.dart';
 
+import 'src/rust/api/editor.dart';
+
 // What web/recording.js has
 
 @JS('nightingaleRecording.show')
@@ -35,8 +37,6 @@ external void _click();
 @JS('nightingaleRecording.samples')
 external JSPromise<JSFloat32Array> _samples(JSUint8Array file);
 
-const bool canPlayRecordings = true;
-
 /// The player for an address. There can be one at a time.
 Widget recordingPlayer(String address) => HtmlElementView.fromTagName(
   key: ValueKey(address),
@@ -62,6 +62,10 @@ String recordingProblem() => _problem();
 
 void clickForBarline() => _click();
 
-/// The sound of a file, 22,050 samples a second
-Future<Float32List> samplesOf(Uint8List file) async =>
-    (await _samples(file.toJS).toDart).toDart;
+/// Find the barlines of the recording in its sound, from a file.
+Future<RecordingDto> findBarlinesIn(Uint8List file) async {
+  final sound = (await _samples(file.toJS).toDart).toDart;
+  // Let it say so first, since nothing is drawn meanwhile.
+  await WidgetsBinding.instance.endOfFrame;
+  return recordingFind(sound: sound, rate: 22050);
+}

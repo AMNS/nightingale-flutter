@@ -152,10 +152,9 @@ class _ScoreBrowserState extends State<ScoreBrowser> {
   Future<void> _openFirst() async {
     MacWindow.onOpened(_openAll);
     await _openAll([...widget.files, ...await MacWindow.files()]);
-    if (_scores.isNotEmpty) return;
+    await _bringBackDrafts();
+    if (_scores.isNotEmpty || !mounted) return;
     if (kIsWeb) {
-      await _bringBackDrafts();
-      if (_scores.isNotEmpty || !mounted) return;
       // Browsers only let the user ask for a file. `?score=` in the address is a sample's.
       final asked = Uri.base.queryParameters['score'];
       final sample = samples.indexWhere((s) => s.file == asked);
@@ -173,9 +172,9 @@ class _ScoreBrowserState extends State<ScoreBrowser> {
     }
   }
 
-  /// Do something with drafts. If the browser may not keep anything, there are none.
+  /// Do something with drafts. If nothing may be kept, there are none.
   Future<void> _withDrafts(Future<void> Function() action) async {
-    if (!kIsWeb || typedPaths) return;
+    if (typedPaths) return;
     try {
       await action();
     } catch (e) {
@@ -183,9 +182,9 @@ class _ScoreBrowserState extends State<ScoreBrowser> {
     }
   }
 
-  /// In a browser, keep a score with changes that aren't saved, a moment after the last one.
+  /// Keep a score with changes that aren't saved, a moment after the last one.
   void _draftSoon(OpenScore score) {
-    if (!kIsWeb || typedPaths) return;
+    if (typedPaths) return;
     score.draft?.cancel();
     score.draft = Timer(const Duration(seconds: 2), () {
       unawaited(
@@ -198,11 +197,12 @@ class _ScoreBrowserState extends State<ScoreBrowser> {
     });
   }
 
-  /// Ask about scores with changes that weren't saved when their page went away.
+  /// Ask about scores with changes that weren't saved when their page or the app went away.
   Future<void> _bringBackDrafts() => _withDrafts(() async {
     final drafts = await lostDrafts();
+    if (drafts.isEmpty) return;
     await WidgetsBinding.instance.endOfFrame;
-    if (drafts.isEmpty || !mounted) return;
+    if (!mounted) return;
     final yes = await askDrafts(context, drafts);
     if (yes == null) return;
     for (final draft in yes ? drafts : const <KeptFile>[]) {
@@ -457,6 +457,7 @@ class _ScoreBrowserState extends State<ScoreBrowser> {
     for (final score in _scores.toList()) {
       if (!await _close(score)) return false;
     }
+    await _withDrafts(closeDrafts);
     return true;
   }
 

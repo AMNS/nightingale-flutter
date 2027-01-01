@@ -4,7 +4,6 @@ import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
-import 'recording_player.dart' show canPlayRecordings;
 import 'src/rust/api/editor.dart';
 import 'src/rust/api/files.dart';
 import 'system.dart';
@@ -204,19 +203,9 @@ List<MenuDto> menusFor(List<MenuDto> all, Map<int, MenuCommand> commands) {
   final hidden = other.isEmpty ? {9, 13} : {8, 9, 13}.difference({other.first});
   return [
     for (final menu in all)
-      if (!hidden.contains(id(menu)))
-        canPlayRecordings || id(menu) != 8 ? menu : _without(menu, Command.playWithRecording),
+      if (!hidden.contains(id(menu))) menu,
   ];
 }
-
-MenuDto _without(MenuDto menu, int code) => MenuDto(
-  title: menu.title,
-  items: [
-    for (final item in menu.items)
-      if (item.code != code) item,
-  ],
-  submenuItems: menu.submenuItems,
-);
 
 /// The menus with the scores that are open at the end of the View menu.
 List<MenuDto> withScores(List<MenuDto> menus, List<String> titles) {
