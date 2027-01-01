@@ -20,10 +20,13 @@ pub struct Glide {
 
 /// In milliseconds: how long a finger takes to get there, and when vibrato begins
 const MOVE: f64 = 150.0;
-/// The same for a slide to another note: some for any, and more for each semitone, but never more than this
-/// part of the note that it leaves
-const SLIDE: f64 = 120.0;
-const SLIDE_EACH: f64 = 40.0;
+/// The same for a slide to another note that leaves one of a second: some for any, and more for a larger leap,
+/// by the square root of its semitones
+const SLIDE: f64 = 140.0;
+const SLIDE_LEAP: f64 = 40.0;
+/// A longer note has a slide that is a little quicker: for one twice as long, by this power of two.
+const SLIDE_LONGER: f64 = -0.125;
+/// It never takes more than this part of the note.
 const SLIDE_MOST: f64 = 0.5;
 const SCOOP: f64 = 90.0;
 const VIBRATO_AFTER: f64 = 120.0;
@@ -95,7 +98,8 @@ impl Glide {
         if self.slide != 0 {
             // In a straight line, and there just when the note ends
             let far = self.slide.unsigned_abs() as f64;
-            let takes = (SLIDE + SLIDE_EACH * far).min(SLIDE_MOST * length);
+            let takes = (SLIDE + SLIDE_LEAP * far.sqrt()) * (length / 1000.0).powf(SLIDE_LONGER);
+            let takes = takes.min(SLIDE_MOST * length);
             let part = ((ms - (length - takes)) / takes.max(0.001)).clamp(0.0, 1.0);
             off += self.slide as f64 * part;
         }
@@ -156,16 +160,20 @@ mod tests {
     fn slides_are_straight_and_on_time() {
         // How long the slide is, by the length of the note and how far it goes
         for (length, slide, takes) in [
-            (1000.0, 2, 200.0),
-            (1000.0, -5, 320.0),
-            (1000.0, 12, 500.0),
-            (2000.0, 12, 600.0),
+            (1000.0, 1, 180.0),
+            (1000.0, 4, 220.0),
+            (1000.0, -9, 260.0),
+            (1000.0, 16, 300.0),
+            (256_000.0, 4, 110.0),
             (200.0, 2, 100.0),
         ] {
             let what = format!("{length} {slide}");
             let far = (slide as f64).abs();
             let off = |ms: f64| (slide as f64).signum() * Glide::of([], slide).at(ms, length);
-            assert_eq!(off(length - takes), 0.0, "{what}");
+            assert!(
+                off(length - takes).abs() < 1e-9 && off(length - takes + 1.0) > 0.0,
+                "{what}"
+            );
             for i in 0..=20 {
                 let part = i as f64 / 20.0;
                 let now = off(length - takes + part * takes);

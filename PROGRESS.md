@@ -349,8 +349,9 @@ steps are the cheapest, and the most use while composing.
          slur tool with a letter
    - [x] Harmonics (`<12>`) are OG's circle on notation, and muted notes have its x-shaped
          head on both, so that each staff shows what is usual there, and both come back from MusicXML
-   - [x] A slide goes in a straight line and is at the other note just when that begins. It takes 120 ms, and
-         40 ms more for each semitone, but at most half of the note that it leaves. What it goes to isn't
+   - [x] A slide goes in a straight line and is at the other note just when that begins. It takes
+         140 ms, and 40 more times the root of its semitones, a little less for longer notes, and at most half
+         of the note that it leaves. What it goes to isn't
          struck: the same sound goes on (#222)
    - [x] Slides: OG's line from note to note, which is attached to both. Linked tablature shows
          them from fret to fret, and so do those entered on tablature. Those into a note and out of
