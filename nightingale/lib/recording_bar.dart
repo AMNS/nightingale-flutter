@@ -299,14 +299,14 @@ class _RecordingDialogState extends State<_RecordingDialog> {
               const SizedBox(height: 12),
               const Text(
                 'Of a recording on SoundCloud, YouTube or Vimeo, or of a sound file. It is played '
-                'from there, by that site’s own player. Or open one that you saved here before, with '
-                'its barlines.',
+                'from there, by that site’s own player. Then Find Barlines can take a file, such as an MP3, '
+                'to match it with the score. Or open barlines that you saved here before.',
               ),
             ],
           ),
         ),
         actions: [
-          TextButton(onPressed: _open, child: const Text('Open Saved…')),
+          TextButton(onPressed: _open, child: const Text('Open Saved Barlines…')),
           TextButton(
             onPressed: () => Navigator.of(context).pop(),
             child: const Text('Cancel'),

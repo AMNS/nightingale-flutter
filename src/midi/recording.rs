@@ -91,6 +91,13 @@ impl Recording {
     /// A first line with what it is, then `address https://...`, and for each barline its measure and when
     /// that is: `5 0:12.345`, or `5 x2 1:10.000` for the second time that it is played.
     pub fn parse(text: &str) -> Result<Self, String> {
+        if text.contains(['\0', char::REPLACEMENT_CHARACTER]) {
+            return Err(
+                "This can't be opened as saved barlines. If it is a sound file, type the address of the recording \
+                 first, and then choose Find Barlines."
+                    .to_string(),
+            );
+        }
         let mut lines = (1..).zip(text.lines().map(str::trim));
         if lines.next().is_none_or(|(_, first)| first != TITLE) {
             return Err(format!(
@@ -273,3 +280,18 @@ fn between(x: f64, (x0, x1): (f64, f64), (y0, y1): (f64, f64)) -> f64 {
 #[cfg(test)]
 #[path = "recording_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_sound_file_is_no_saved_barlines() {
+        for sound in ["ID3\u{3}\0\0", "\u{FFFD}\u{FFFD}d"] {
+            let why = Recording::parse(sound).err().unwrap();
+            assert!(why.contains("Find Barlines"), "{why}");
+        }
+        let why = Recording::parse("Hello").err().unwrap();
+        assert!(why.contains(TITLE), "{why}");
+    }
+}

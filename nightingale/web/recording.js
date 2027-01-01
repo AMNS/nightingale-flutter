@@ -40,10 +40,26 @@ globalThis.nightingaleRecording = (() => {
     return frame;
   }
 
-  async function soundCloud(element, address) {
-    const url = 'https://w.soundcloud.com/player/?show_comments=false&hide_related=true&url=' +
-      encodeURIComponent(address);
-    const widget = frame(element, url);
+  // Its Share button adds who shared it and where, which its own player doesn't understand.
+  function soundCloudAddress(url) {
+    const secret = url.searchParams.get('secret_token');
+    const site = url.hostname === 'm.soundcloud.com' ? 'soundcloud.com' : url.hostname;
+    return `https://${site}${url.pathname}` + (secret ? `?secret_token=${secret}` : '');
+  }
+
+  /** The address that SoundCloud's own embedding code has for a recording */
+  async function soundCloudTrack(address) {
+    const answer = await fetch('https://soundcloud.com/oembed?format=json&url=' + encodeURIComponent(address));
+    if (!answer.ok) throw new Error(`SoundCloud says ${answer.status}`);
+    const page = new DOMParser().parseFromString((await answer.json()).html, 'text/html');
+    return new URL(page.querySelector('iframe').src).searchParams.get('url');
+  }
+
+  async function soundCloud(element, url) {
+    const address = soundCloudAddress(url);
+    const options = 'show_comments=false&hide_related=true';
+    const widget = frame(element,
+      `https://w.soundcloud.com/player/?${options}&url=${encodeURIComponent(address)}`);
     await load('https://w.soundcloud.com/player/api.js');
     const sound = SC.Widget(widget);
     const is = SC.Widget.Events;
@@ -52,7 +68,25 @@ globalThis.nightingaleRecording = (() => {
     sound.bind(is.PAUSE, (e) => tell(e?.currentPosition ?? at, false));
     sound.bind(is.SEEK, (e) => tell(e.currentPosition, plays));
     sound.bind(is.FINISH, () => tell(at, false));
-    sound.bind(is.ERROR, () => { problem = 'SoundCloud can’t play this.'; });
+    let again = false;
+    sound.bind(is.ERROR, async () => {
+      const mine = player;
+      if (!again) {
+        again = true;
+        try {
+          const track = await soundCloudTrack(address);
+          if (player === mine && track) {
+            return sound.load(track, { show_comments: false, hide_related: true });
+          }
+        } catch (e) {
+          console.warn('[Nightingale] SoundCloud:', e);
+        }
+      }
+      if (player === mine) {
+        problem = 'SoundCloud can’t play this here. Its owner has to allow that it is played outside ' +
+          'SoundCloud, among the permissions of the track.';
+      }
+    });
     return {
       play: () => sound.play(),
       pause: () => sound.pause(),
@@ -138,7 +172,7 @@ globalThis.nightingaleRecording = (() => {
         const url = new URL(address);
         let made;
         if (url.protocol !== 'https:') throw new Error('An address begins with https://.');
-        if (isOf(url, 'soundcloud.com')) made = await soundCloud(element, address);
+        if (isOf(url, 'soundcloud.com')) made = await soundCloud(element, url);
         else if (isOf(url, 'youtube.com') || isOf(url, 'youtu.be')) made = await youTube(element, url);
         else if (isOf(url, 'vimeo.com')) made = await vimeo(element, address);
         else made = soundFile(element, address);

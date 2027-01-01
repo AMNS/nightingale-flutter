@@ -119,7 +119,7 @@ void main() {
     expect(await result, 'https://youtu.be/x');
     result = askRecording(context, open: () async => 'saved');
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Open Saved…'));
+    await tester.tap(find.text('Open Saved Barlines…'));
     await tester.pumpAndSettle();
     expect(await result, 'saved');
   });
