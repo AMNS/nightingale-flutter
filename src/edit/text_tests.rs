@@ -188,7 +188,7 @@ fn lines_go_where_og_put_them() {
                 continue;
             };
             let mut again = score.clone();
-            insert_line(&mut again, from, to).unwrap();
+            insert_line(&mut again, from, to, Default::default()).unwrap();
             let new = again.objects.last().unwrap();
             let ObjData::Graphic(g) = &new.data else {
                 unreachable!()

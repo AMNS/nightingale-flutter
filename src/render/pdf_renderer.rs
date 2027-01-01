@@ -32,7 +32,7 @@ use pdf_writer::types::{CidFontType, FontFlags, SystemInfo, UnicodeCmap};
 use pdf_writer::{Content, Finish, Name, Pdf, Rect, Ref, Str};
 
 use super::types::{BarLineType, Color, MusicGlyph, Point, RenderRect, TextFont};
-use super::MusicRenderer;
+use super::{repeat_dots_x, MusicRenderer};
 use crate::draw::draw_utils::sonata_char_to_smufl;
 use crate::music_font::{self, Kind};
 
@@ -669,9 +669,6 @@ impl MusicRenderer for PdfRenderer {
                 self.content.move_to(self.tx(x + inter), self.ty(top_y));
                 self.content.line_to(self.tx(x + inter), self.ty(bottom_y));
                 self.content.stroke();
-                // Dots right of thin bar: x + INTERLNSPACE + 0.4*lineSpace
-                let dot_x = x + inter + 0.4 * line_space;
-                self.draw_repeat_dots(top_y, bottom_y, dot_x, line_space);
             }
             BarLineType::RepeatRight => {
                 // OG PS_Repeat RPT_R: thin at left, thick at right, dots left of thin
@@ -686,9 +683,6 @@ impl MusicRenderer for PdfRenderer {
                 self.content.move_to(self.tx(thick_x), self.ty(top_y));
                 self.content.line_to(self.tx(thick_x), self.ty(bottom_y));
                 self.content.stroke();
-                // Dots left of thin bar: x - 0.8*lineSpace
-                let dot_x = x - 0.8 * line_space;
-                self.draw_repeat_dots(top_y, bottom_y, dot_x, line_space);
             }
             BarLineType::RepeatBoth => {
                 // OG PS_Repeat RPT_LR: two thick bars, dots on both sides
@@ -704,12 +698,6 @@ impl MusicRenderer for PdfRenderer {
                 self.content.move_to(self.tx(x2), self.ty(top_y));
                 self.content.line_to(self.tx(x2), self.ty(bottom_y));
                 self.content.stroke();
-                // Left dots (to the right of the bar group)
-                let dot_xl = x + inter + 0.4 * line_space;
-                self.draw_repeat_dots(top_y, bottom_y, dot_xl, line_space);
-                // Right dots (to the left of the bar group)
-                let dot_xr = x - 0.8 * line_space;
-                self.draw_repeat_dots(top_y, bottom_y, dot_xr, line_space);
             }
             BarLineType::Dotted => {
                 // Dotted barline: dashed vertical line
@@ -723,6 +711,15 @@ impl MusicRenderer for PdfRenderer {
                 // Reset dash pattern
                 self.content
                     .set_dash_pattern(std::iter::empty::<f32>(), 0.0);
+            }
+        }
+    }
+
+    fn repeat_dots(&mut self, ys: [f32; 2], x: f32, bar_type: BarLineType, line_space: f32) {
+        self.sync_fill_color();
+        for dot_x in repeat_dots_x(x, bar_type, line_space) {
+            for y in ys {
+                self.draw_circle(dot_x, y, (line_space * 0.25).max(1.0));
             }
         }
     }
@@ -1209,26 +1206,6 @@ impl MusicRenderer for PdfRenderer {
 
 // Helper methods (not part of MusicRenderer trait)
 impl PdfRenderer {
-    /// Draw two repeat dots vertically centered on the staff middle two spaces.
-    ///
-    /// OG Nightingale uses MCH_dot (augmentation dot) at 150% size for fonts without
-    /// MCH_rptDots. We use filled circles positioned at staff spaces 2 and 3
-    /// (counting from top, for a 5-line staff: spaces between lines 2-3 and 3-4).
-    ///
-    /// Reference: PS_Stdio.cp PS_Repeat() lines 1530-1545
-    fn draw_repeat_dots(&mut self, top_y: f32, bottom_y: f32, x: f32, line_space: f32) {
-        let staff_height = bottom_y - top_y;
-        // Dot radius: about 25% of line_space (similar to augmentation dot at 150%)
-        let dot_radius = (line_space * 0.25).max(1.0);
-        self.sync_fill_color();
-        // Upper dot: 1.5 spaces below top = between lines 2-3
-        let cy1 = top_y + staff_height / 2.0 - line_space / 2.0;
-        self.draw_circle(x, cy1, dot_radius);
-        // Lower dot: 2.5 spaces below top = between lines 3-4
-        let cy2 = top_y + staff_height / 2.0 + line_space / 2.0;
-        self.draw_circle(x, cy2, dot_radius);
-    }
-
     /// Draw an approximate circle using 4 cubic Bezier curves.
     ///
     /// Uses the standard Bezier circle approximation:

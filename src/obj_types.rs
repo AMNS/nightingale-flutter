@@ -580,7 +580,7 @@ pub struct BeamSet {
     pub voice: i8,        // Voice number
     pub thin: u8,         // True=narrow lines, False=normal width
     pub beam_rests: u8,   // True if beam can contain rests
-    pub feather: u8,      // (unused) 0=normal, 1=feather L end (accel.), 2=feather R (decel.)
+    pub feather: u8,      // unused in OG: 0=normal, 1=feather L end (accel.), 2=feather R (decel.)
     pub grace: u8,        // True if beam consists of grace notes
     pub first_system: u8, // True if on first system of cross-system beam
     pub cross_staff: u8,  // True if the beam is cross-staff: staffn=top staff

@@ -1003,7 +1003,11 @@ pub(super) fn sign_rects(
             let subs = subs.filter(|t| t.header.visible);
             subs.filter_map(|t| {
                 let wide = t.numerator >= 10 || t.denominator >= 10;
-                let width = if wide { 3.2 } else { 1.8 };
+                let width = match crate::meter::groups(t) {
+                    Some(_) => crate::meter::width(t) as f32 / 8.0,
+                    None if wide => 3.2,
+                    None => 1.8,
+                };
                 on_staff(t.header.staffn, t.header.staffn, xd + pt(t.xd), 0.0, width)
             })
             .collect()
@@ -1400,6 +1404,11 @@ pub(super) fn mark_rects(
                     };
                     let (before, after) = match m.mod_code {
                         MOD_WAVY => (0.2, wavy_length(m.data) - 1.0),
+                        code if mordent_waves(code, 0).is_some() => {
+                            let waves = |data| mordent_waves(code, data).unwrap_or(2) as f32;
+                            let more = (waves(m.data) - waves(0)) / 2.0;
+                            (0.2 + more, 0.2 + more)
+                        }
                         _ => (0.2, 0.2),
                     };
                     let rect = PageRect {

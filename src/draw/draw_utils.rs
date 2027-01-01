@@ -42,10 +42,10 @@ fn notehead_glyph_for_duration(l_dur: i8) -> u32 {
 ///
 /// SMuFL alternate notehead glyphs:
 /// - X-shape: 0xE0A9 (noteheadXBlack), 0xE0A8 (noteheadXHalf), 0xE0A7 (noteheadXWhole)
-/// - Harmonic: 0xE0D3 (noteheadDiamondHalf) - OG uses 'O' (0x4F) in Sonata font
-/// - Square hollow: 0xE0B9 (noteheadSquareWhite)
-/// - Square filled: 0xE0B3 (noteheadSquareBlack)
-/// - Diamond hollow: 0xE0D3 (noteheadDiamondHalf), 0xE0D2 (noteheadDiamondWhole)
+/// - Harmonic: 0xE0D9 (noteheadDiamondHalf) - OG uses 'O' (0x4F) in Sonata font
+/// - Square hollow: 0xE0B8 (noteheadSquareWhite)
+/// - Square filled: 0xE0B9 (noteheadSquareBlack)
+/// - Diamond hollow: 0xE0DD (noteheadDiamondWhite)
 /// - Diamond filled: 0xE0DB (noteheadDiamondBlack)
 /// - Slash: return 0 (must be drawn as custom line)
 pub fn notehead_glyph(head_shape: u8, l_dur: i8) -> u32 {
@@ -62,31 +62,23 @@ pub fn notehead_glyph(head_shape: u8, l_dur: i8) -> u32 {
             }
         }
         x if x == HeadShape::HarmonicShape as u8 => {
-            // Harmonic (hollow diamond-like) noteheads
-            // Reference: DrawUtils.cp line 1164, MCH_harmonicHead = 'O'
-            // Use diamond hollow shapes from SMuFL
-            match l_dur {
-                x if x == WHOLE_L_DUR || x == BREVE_L_DUR => 0xE0D2, // noteheadDiamondWhole
-                _ => 0xE0D3, // noteheadDiamondHalf (used for all other durations)
-            }
+            // Reference: DrawUtils.cp line 1164, MCH_harmonicHead = 'O', for all durations
+            0xE0D9 // noteheadDiamondHalf
         }
         x if x == HeadShape::SquareHShape as u8 => {
             // Square hollow notehead
             // Reference: DrawUtils.cp line 1166, MCH_squareHHead = 0xAD
-            0xE0B9 // noteheadSquareWhite (always hollow)
+            0xE0B8 // noteheadSquareWhite (always hollow)
         }
         x if x == HeadShape::SquareFShape as u8 => {
             // Square filled notehead
             // Reference: DrawUtils.cp line 1167, MCH_squareFHead = 0xD0
-            0xE0B3 // noteheadSquareBlack (always filled)
+            0xE0B9 // noteheadSquareBlack (always filled)
         }
         x if x == HeadShape::DiamondHShape as u8 => {
             // Diamond hollow notehead
             // Reference: DrawUtils.cp line 1168, MCH_diamondHHead = 0xE1
-            match l_dur {
-                x if x == WHOLE_L_DUR || x == BREVE_L_DUR => 0xE0D2, // noteheadDiamondWhole
-                _ => 0xE0D3,                                         // noteheadDiamondHalf
-            }
+            0xE0DD // noteheadDiamondWhite (always hollow)
         }
         x if x == HeadShape::DiamondFShape as u8 => {
             // Diamond filled notehead
@@ -103,10 +95,8 @@ pub fn notehead_glyph(head_shape: u8, l_dur: i8) -> u32 {
             // Reference: DrawUtils.cp line 1165 - returns '\0', must be drawn as line
             0 // `draw_note` draws it.
         }
-        _ => {
-            // NORMAL_VIS (1), NO_VIS (0), or NOTHING_VIS (10): use normal duration-based glyph
-            notehead_glyph_for_duration(l_dur)
-        }
+        // NORMAL_VIS (1), NO_VIS (0), or NOTHING_VIS (10): use normal duration-based glyph
+        _ => notehead_glyph_for_duration(l_dur),
     }
 }
 
@@ -439,10 +429,10 @@ pub fn sonata_char_to_smufl(ch: u8) -> Option<u32> {
         0xFA => Some(0xE0A3), // MCH_halfNoteHead -> noteheadHalf
         0xCF => Some(0xE0A4), // MCH_quarterNoteHead -> noteheadBlack
         0xC0 => Some(0xE0A9), // MCH_xShapeHead -> noteheadXBlack
-        0x4F => Some(0xE0D3), // 'O' = MCH_harmonicHead -> noteheadDiamondHalf
-        0xAD => Some(0xE0B9), // MCH_squareHHead -> noteheadSquareWhite
-        0xD0 => Some(0xE0B3), // MCH_squareFHead -> noteheadSquareBlack
-        0xE1 => Some(0xE0D3), // MCH_diamondHHead -> noteheadDiamondHalf
+        0x4F => Some(0xE0D9), // 'O' = MCH_harmonicHead -> noteheadDiamondHalf
+        0xAD => Some(0xE0B8), // MCH_squareHHead -> noteheadSquareWhite
+        0xD0 => Some(0xE0B9), // MCH_squareFHead -> noteheadSquareBlack
+        0xE1 => Some(0xE0DD), // MCH_diamondHHead -> noteheadDiamondWhite
         0xE2 => Some(0xE0DB), // MCH_diamondFHead -> noteheadDiamondBlack
 
         // Flags

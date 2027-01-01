@@ -43,6 +43,9 @@ pub fn fit(code: u32) -> Fit {
         _ => 0.0,
     };
     let (size, down) = match code {
+        // Heads that are narrower than others: as far as the stem, as OG has its harmonics
+        // (`GetNoteheadInfo`)
+        0xE0AD..=0xE0AF | 0xE0B1..=0xE0B3 | 0xE0D9 | 0xE0DB | 0xE0DD => (1.15, 0.0),
         // The numerals of time signatures and of tuplets: as high as Sonata's, on average
         0xE080..=0xE089 => (TIME_NUMERALS, 0.0),
         0xE880..=0xE889 => (SMALL_NUMERALS, 0.0),
@@ -264,7 +267,6 @@ pub(crate) fn as_sonata(code: u32) -> Vec<(u8, f32, f32)> {
         0xE069 => one(b'/', 0.0, 1.0),
         0xE0A0 => one(0xDD, 0.0, 1.0),
         0xE0A7..=0xE0A9 => at(0xC0),
-        0xE0D2 | 0xE0D3 => at(0xE1),
         0xE26A => one(b'(', 0.0, 0.9),
         0xE26B => one(b')', 0.0, 0.9),
         0xE240 => one(b'j', FLAG, OCTAVE),

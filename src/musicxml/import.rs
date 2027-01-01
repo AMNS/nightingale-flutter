@@ -13,17 +13,22 @@ use super::xml::El;
 use crate::basic_types::{Ddist, Link, Rect, NILINK};
 use crate::chord_frame::ChordFrame;
 use crate::defs::*;
+use crate::draw::draw_beam::{FEATHER_LEFT, FEATHER_RIGHT};
 use crate::draw::draw_object::ENDING_LABELS;
+use crate::draw::draw_pedal::PedalLook;
 use crate::draw::draw_tab::LINES_APART;
+use crate::draw::line_look::LineLook;
 use crate::duration::simple_l_dur;
 use crate::edit::marks::HairpinEnd;
 use crate::edit::master::{Master, STAFF_SIZES};
+use crate::edit::signs;
 use crate::edit::texts::{NewEnding, NewTempo, NewText, TextPlace};
 use crate::edit::{
     barlines, beaming, clipboard, grace, marks, master, notes, ottavas, settings, slurs, spans,
     tab, texts, NewNote, NoteRef,
 };
 use crate::midi::performance::set_transposed;
+use crate::midi::repeats;
 use crate::ngl::interpret::{InterpretedScore, ObjData, TextStyle};
 use crate::notelist::parser::{Notelist, NotelistRecord};
 use crate::obj_types::{ArpeggioType, ConnectType, GraphicType, HeadShape};
@@ -74,6 +79,8 @@ struct Bar {
     /// Barline type of its right end
     right: u8,
     ending_starts: Option<Ending>,
+    /// How often the repeat at its end is played, if that is more than twice
+    plays: Option<u8>,
     ending_stops: Option<Ending>,
     /// When notes or rests begin, from its start
     times: BTreeSet<i32>,
@@ -124,6 +131,8 @@ struct Note {
     dots: u8,
     small: bool,
     head: u8,
+    /// A character of SMuFL for it
+    character: Option<u32>,
     tied_l: bool,
     tied_r: bool,
     /// Actual and normal notes
@@ -133,12 +142,14 @@ struct Note {
     in_tuplet: bool,
     /// By level
     beams: Vec<String>,
+    /// `feather` of the beam
+    fan: u8,
     /// Whether each starts or stops, and its number
     slurs: Vec<(bool, String)>,
     /// A hammer-on or pull-off to the next note
     letter: Option<u8>,
     /// Lines to other notes: whether they start here, and their numbers
-    glissandi: Vec<(bool, String)>,
+    glissandi: Vec<(bool, String, LineLook)>,
     /// Codes, with their data
     mods: Vec<(u8, i8)>,
     lyrics: Vec<(i16, String)>,
@@ -157,7 +168,8 @@ enum MarkKind {
     Wedge(Option<u8>, String),
     /// An octave sign of a type, or its end
     Shift(Option<u8>, String),
-    Pedal(bool),
+    /// How it looks from where it goes down, or `None` where it goes up
+    Pedal(Option<PedalLook>),
     /// A MIDI program, from 1
     Patch(u8),
     /// Pedals and levers of a steel guitar: `A down, E up`
@@ -192,13 +204,14 @@ struct Mark {
     kind: MarkKind,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 enum Sign {
     Clef(u8),
     /// Sharps, or flats if less than 0
     Key(i8),
-    /// Numerator, denominator and `TimeSigType`
-    Time(i8, i8, i8),
+    /// Numerator, denominator, `TimeSigType` and the groups of beats, which are one if it isn't
+    /// additive
+    Time(i8, i8, i8, Vec<i32>),
 }
 
 /// A text on the first page: where it is as a part of the page, from the left and the top
@@ -305,6 +318,7 @@ impl Music {
         }
         new.time_bars();
         new.follow_notation();
+        new.write_plays();
         new.give_accidentals(&root);
         new.number_voices();
         new.join_tuplets();
@@ -561,6 +575,13 @@ impl Music {
                 continue;
             };
             let num: i32 = all.iter().map(|(n, d)| n * denom / d.max(&1)).sum();
+            // Of 3/8 + 2/4, 3+4 is what there can be here.
+            let beats = time.all("beats").zip(&all).map(|(b, (_, d))| {
+                let groups = crate::meter::parse(b.text().trim())?;
+                Some(groups.iter().map(|g| g * denom / d.max(&1)).collect())
+            });
+            let groups: Option<Vec<Vec<i32>>> = beats.collect();
+            let groups = groups.map_or(vec![num], |g| g.concat());
             if !(1..=99).contains(&num) || denom > 64 || !(denom as u32).is_power_of_two() {
                 continue;
             }
@@ -571,7 +592,7 @@ impl Music {
                 _ => N_OVER_D,
             };
             for staffn in staves_of(time) {
-                let sign = Sign::Time(num as i8, denom as i8, kind);
+                let sign = Sign::Time(num as i8, denom as i8, kind, groups.clone());
                 self.signs.push((at.bar, now, staffn, sign));
             }
             nominal = Some(num * 4 * QUARTER as i32 / denom);
@@ -741,6 +762,11 @@ impl Music {
             note.beams
                 .resize(note.beams.len().max(level), String::new());
             note.beams[level - 1] = beam.text().trim().to_owned();
+            match beam.get("fan") {
+                Some("accel") => note.fan = FEATHER_LEFT,
+                Some("rit") => note.fan = FEATHER_RIGHT,
+                _ => {}
+            }
             self.has_beams = true;
         }
         if let Some(head) = xml.first("notehead") {
@@ -750,15 +776,22 @@ impl Music {
             };
             note.head = match head.text().trim() {
                 "none" => HeadShape::NoVis,
-                "x" | "cross" | "circle-x" => HeadShape::XShape,
+                "x" => HeadShape::XShape,
                 "square" | "rectangle" if filled => HeadShape::SquareFShape,
                 "square" | "rectangle" => HeadShape::SquareHShape,
                 "diamond" if filled => HeadShape::DiamondFShape,
                 "diamond" => HeadShape::DiamondHShape,
-                "slash" | "slashed" => HeadShape::SlashShape,
+                "slash" => HeadShape::SlashShape,
                 "normal" if head.get("filled") == Some("no") => HeadShape::HalfnoteShape,
                 _ => HeadShape::NormalVis,
             } as u8;
+            let name = head.text().trim();
+            if let Some(ours) = crate::noteheads::by_name(name) {
+                note.head = ours.like as u8;
+                note.character = Some(ours.glyph(note.l_dur));
+            } else if let Some(smufl) = head.get("smufl").filter(|_| name == "other") {
+                note.character = crate::smufl::find(smufl);
+            }
         }
         for notations in xml.all("notations") {
             read_notations(&mut note, notations);
@@ -961,15 +994,23 @@ impl Music {
                     Some("stop") => MarkKind::Stroke(None, format!("{} {number}", t.name())),
                     _ => continue,
                 },
-                "pedal" => match t.get("type") {
-                    Some("start") => MarkKind::Pedal(true),
-                    Some("stop") => MarkKind::Pedal(false),
-                    Some("change") => {
-                        self.add_mark(&at, staff, half_ln, above, MarkKind::Pedal(false));
-                        MarkKind::Pedal(true)
+                "pedal" => {
+                    // Without a word about signs there are some only if there is no line.
+                    let look = match (t.get("line"), t.get("sign")) {
+                        (Some("yes"), Some("yes")) => PedalLook::SignAndLine,
+                        (Some("yes"), _) => PedalLook::Line,
+                        _ => PedalLook::Signs,
+                    };
+                    match t.get("type") {
+                        Some("start") => MarkKind::Pedal(Some(look)),
+                        Some("stop") => MarkKind::Pedal(None),
+                        Some("change") => {
+                            self.add_mark(&at, staff, half_ln, above, MarkKind::Pedal(None));
+                            MarkKind::Pedal(Some(look))
+                        }
+                        _ => continue,
                     }
-                    _ => continue,
-                },
+                }
                 _ => continue,
             };
             self.add_mark(&at, staff, half_ln, above, kind);
@@ -1021,7 +1062,11 @@ impl Music {
         let repeat = xml.first("repeat").and_then(|r| r.get("direction"));
         match repeat {
             Some("forward") => bar.repeat_left = true,
-            Some("backward") => bar.right = BAR_RPT_R,
+            Some("backward") => {
+                bar.right = BAR_RPT_R;
+                let times = xml.first("repeat").and_then(|r| r.get("times"));
+                bar.plays = parsed::<u8>(times).filter(|t| *t > 2);
+            }
             _ if place == "right" && bar.right != BAR_RPT_R => match style {
                 "light-light" => bar.right = BAR_DOUBLE,
                 "light-heavy" | "heavy-heavy" => bar.right = BAR_FINALDBL,
@@ -1063,6 +1108,41 @@ impl Music {
                     (n.time, n.dur) = (0, bar.len);
                 }
             }
+        }
+    }
+
+    /// Say how often repeats are played that are more than twice, in a text over them if there is none.
+    /// That is what a score has for it.
+    fn write_plays(&mut self) {
+        let mut from = 0;
+        for (i, bar) in self.bars.iter().enumerate() {
+            if bar.repeat_left {
+                from = i;
+            }
+            let start = from;
+            if bar.right == BAR_RPT_R {
+                from = i + 1;
+            }
+            let Some(plays) = bar.plays else { continue };
+            let says_so = |m: &Mark| {
+                let is_here = (start..=i).contains(&m.bar) || m.bar == i + 1 && m.time == 0;
+                is_here
+                    && matches!(&m.kind, MarkKind::Text(_, t, _) if repeats::times_of(t).is_some())
+            };
+            // Endings say it themselves.
+            let has_ending = bar.ending_starts.is_some() || bar.ending_stops.is_some();
+            if has_ending || self.marks.iter().any(says_so) {
+                continue;
+            }
+            self.marks.push(Mark {
+                bar: i,
+                time: bar.times.last().copied().unwrap_or(0),
+                staffn: 1,
+                half_ln: None,
+                above: Some(true),
+                right: 0.0,
+                kind: MarkKind::Text(GraphicType::GrString, format!("{plays}x"), Look::default()),
+            });
         }
     }
 
@@ -1659,7 +1739,7 @@ impl Music {
                             }
                         }
                         Sign::Key(sharps) => key_record(*staff, *sharps),
-                        Sign::Time(numerator, denominator, _) => NotelistRecord::TimeSig {
+                        Sign::Time(numerator, denominator, ..) => NotelistRecord::TimeSig {
                             staff: *staff,
                             numerator: *numerator,
                             denominator: *denominator,
@@ -2196,7 +2276,7 @@ impl Music {
         let refs = self.find_notes(score, &places);
         let mut rolled = BTreeSet::new();
         self.set_looks(score, &refs);
-        self.set_time_signs(score);
+        self.set_time_signs(score, &places);
         self.set_roles(score, &places, &refs);
         self.add_beams(score, &places, &refs);
         self.place_tuplets(score, &refs);
@@ -2220,6 +2300,9 @@ impl Music {
                     lose("pedals and levers");
                 }
             }
+            if n.character.is_some() && !n.rest {
+                crate::noteheads::set_character(score, at, n.character);
+            }
             for &(code, data) in &n.mods {
                 if marks::add_with_data(score, at, code, data).is_err() {
                     lose("note modifiers");
@@ -2239,7 +2322,7 @@ impl Music {
             // They can still be had from the menu.
             let _ = settings::set_measure_numbers(score, settings::MeasureNumbers { every, ..old });
         }
-        self.add_glissandi(score, &places, &refs, &mut lose);
+        self.add_glissandi(score, &refs, &mut lose);
         self.add_directions(score, &places, &mut lose);
         self.add_endings(score, &places, &mut lose);
         for credit in &self.credits {
@@ -2328,10 +2411,10 @@ impl Music {
     }
 
     /// C and the like
-    fn set_time_signs(&self, score: &mut InterpretedScore) {
+    fn set_time_signs(&self, score: &mut InterpretedScore, places: &Places) {
         let mut kinds: HashMap<i8, Vec<(i8, i8, i8)>> = HashMap::new();
         for (.., staffn, sign) in &self.signs {
-            if let Sign::Time(num, denom, kind) = sign {
+            if let Sign::Time(num, denom, kind, _) = sign {
                 let of_staff = kinds.entry(*staffn).or_default();
                 // Notelists leave out those that change nothing.
                 if of_staff.last().is_none_or(|t| (t.0, t.1) != (*num, *denom)) {
@@ -2356,7 +2439,61 @@ impl Music {
                 }
             }
         }
+        self.divide_beats(score, places);
         crate::notelist::editable::fill_contexts(score);
+    }
+
+    /// The groups of beats of additive meters. Where only those change, there is no time signature
+    /// yet.
+    fn divide_beats(&self, score: &mut InterpretedScore, places: &Places) {
+        let mut last: HashMap<i8, &Sign> = HashMap::new();
+        let mut new: BTreeMap<(usize, i8, &[i32]), Vec<i8>> = BTreeMap::new();
+        for (bar, time, staffn, sign) in &self.signs {
+            let Sign::Time(_, denom, _, groups) = sign else {
+                continue;
+            };
+            let before = last.insert(*staffn, sign);
+            let is_same = before.is_some_and(|b| b == sign);
+            let none = !matches!(before, Some(Sign::Time(.., g)) if g.len() > 1);
+            if *time == 0 && !is_same && !(groups.len() < 2 && none) {
+                new.entry((*bar, *denom, groups)).or_default().push(*staffn);
+            }
+        }
+        let count = crate::draw::helpers::count_staves(score);
+        for ((bar, denom, groups), on) in new {
+            // It is before the first barline, or after the one of its measure.
+            let measure = places.bars.get(bar).map_or(NILINK, |b| b.measure);
+            let mut here = NILINK;
+            let mut at = NILINK;
+            for o in score.walk() {
+                match o.data {
+                    ObjData::Measure(_) if o.index == measure => at = measure,
+                    ObjData::Measure(_) if bar == 0 => break,
+                    ObjData::Measure(_) | ObjData::Sync(_) if at == measure => break,
+                    ObjData::TimeSig(_) if bar == 0 || at == measure => here = o.index,
+                    _ => {}
+                }
+            }
+            if here != NILINK {
+                signs::divide_beats(score, here, &on, groups);
+                continue;
+            }
+            let Some(next) = score.get(measure).map(|o| o.header.right) else {
+                continue;
+            };
+            let place = signs::SignPlace::Before(next);
+            let beats = groups.iter().sum::<i32>() as i8;
+            let staves = match on.len() == count {
+                true => vec![None],
+                false => on.into_iter().map(Some).collect(),
+            };
+            for staffn in staves {
+                let _ = match groups.len() {
+                    1 => signs::insert_time_sig(score, place, staffn, N_OVER_D, beats, denom),
+                    _ => signs::insert_additive_time_sig(score, place, staffn, groups, denom),
+                };
+            }
+        }
     }
 
     /// Of three or more voices on a staff, the middle ones have stems on the side that most of
@@ -2405,6 +2542,7 @@ impl Music {
         }
         // Those that are open, with how the second beam goes on from each
         let mut open: HashMap<i8, Vec<(Link, String)>> = HashMap::new();
+        let mut fans: HashMap<i8, u8> = HashMap::new();
         for (n, at) in self.notes.iter().zip(refs) {
             let (Some(at), Some(first)) = (at, n.beams.first()) else {
                 continue;
@@ -2414,6 +2552,10 @@ impl Music {
             let beam = open.entry(voice).or_default();
             if first == "begin" {
                 beam.clear();
+                fans.remove(&voice);
+            }
+            if n.fan != 0 {
+                fans.insert(voice, n.fan);
             }
             beam.push((at.sync, second));
             if first != "end" {
@@ -2428,9 +2570,10 @@ impl Music {
                 continue;
             };
             let syncs = all.get(from..=to).unwrap_or_default();
-            if spans::beam_notes(score, syncs, voice).is_err() {
+            let Ok(made) = spans::beam_notes(score, syncs, voice) else {
                 continue;
-            }
+            };
+            beaming::set_feather(score, &made, fans.remove(&voice).unwrap_or(0));
             for pair in beam.windows(2) {
                 if pair[0].1 == "end" && pair[1].1 == "begin" {
                     let _ = beaming::break_beam_before(score, pair[1].0, voice);
@@ -2533,12 +2676,17 @@ impl Music {
                 lose("slurs");
             }
         }
-        // They are slurs with letters here, also if the file has no slurs for them.
+        // They are slurs with letters here, also if the file has no slurs for them. One is for all
+        // notes of a chord.
+        let mut done = BTreeSet::new();
         for (n, at) in self.notes.iter().zip(refs) {
             let (Some(letter), Some(at)) = (n.letter, *at) else {
                 continue;
             };
             let voice = crate::edit::note_at(score, at).map_or(0, |n| n.voice);
+            if !done.insert((at.sync, voice)) {
+                continue;
+            }
             let to = slurs::next_in_voice(score, at.sync, voice);
             if to.is_none_or(|to| slurs::letter_slur(score, at, to, letter).is_err()) {
                 lose("hammer-ons and pull-offs");
@@ -2653,9 +2801,16 @@ impl Music {
                         voice: NOONE,
                         half_ln: m.half_ln.unwrap_or(BELOW + 2),
                     };
-                    let new = texts::pedal(score, *down).ok_or("pedal marks");
+                    let new = texts::pedal(score, down.is_some()).ok_or("pedal marks");
                     new.and_then(|new| {
-                        texts::insert_text(score, place, &new).map_err(|_| "pedal marks")
+                        let before: BTreeSet<Link> = score.walk().map(|o| o.index).collect();
+                        let done = texts::insert_text(score, place, &new);
+                        let new = score.walk().map(|o| o.index).find(|l| !before.contains(l));
+                        let new = new.and_then(|l| score.get_mut(l)).map(|o| &mut o.data);
+                        if let (Some(ObjData::Graphic(g)), Some(look)) = (new, down) {
+                            g.info2 = *look as i16;
+                        }
+                        done.map_err(|_| "pedal marks")
                     })
                 }
                 MarkKind::Patch(program) => {
@@ -2711,31 +2866,38 @@ impl Music {
     fn add_glissandi(
         &self,
         score: &mut InterpretedScore,
-        places: &Places,
         refs: &[Option<NoteRef>],
         lose: &mut dyn FnMut(&'static str),
     ) {
-        let mut open: HashMap<(usize, &str, &str), usize> = HashMap::new();
-        for (i, n) in self.notes.iter().enumerate() {
+        let mut open: HashMap<(usize, &str, &str), (usize, LineLook)> = HashMap::new();
+        // A file has one voice after the other, and one can end in another voice.
+        let mut all: Vec<_> = self.notes.iter().enumerate().collect();
+        all.sort_by_key(|(_, n)| (n.bar, n.time));
+        for (i, n) in all {
             // Tablature that follows a staff shows the slides of that.
             if self.follows.contains_key(&n.staffn) {
                 continue;
             }
             // One can end where the next begins.
-            for (is_start, number) in n.glissandi.iter().filter(|g| !g.0) {
-                debug_assert!(!is_start);
-                let Some(from) = open.remove(&(n.part, &*n.xml_voice, &**number)) else {
+            for (_, number, _) in n.glissandi.iter().filter(|g| !g.0) {
+                let own = open.remove(&(n.part, &*n.xml_voice, &**number));
+                // Or one from another voice, if there is no doubt which
+                let own = own.or_else(|| {
+                    let mut others = open.keys().filter(|k| k.0 == n.part && k.2 == &**number);
+                    let other = *others.next().filter(|_| others.next().is_none())?;
+                    open.remove(&other)
+                });
+                let Some((from, look)) = own else {
                     continue;
                 };
                 let ends = refs[from].zip(refs[i]);
-                let ends = ends.filter(|(a, b)| self.same_system(places, a.sync, b.sync));
-                let made = ends.is_some_and(|(a, b)| texts::insert_line(score, a, b).is_ok());
+                let made = ends.is_some_and(|(a, b)| texts::insert_line(score, a, b, look).is_ok());
                 if !made {
                     lose("glissandi");
                 }
             }
-            for (_, number) in n.glissandi.iter().filter(|g| g.0) {
-                open.insert((n.part, &*n.xml_voice, &**number), i);
+            for (_, number, look) in n.glissandi.iter().filter(|g| g.0) {
+                open.insert((n.part, &*n.xml_voice, &**number), (i, *look));
             }
         }
     }
@@ -3034,15 +3196,23 @@ fn read_notations(note: &mut Note, xml: &El) {
             },
             "slur" | "glissando" | "slide" => {
                 let number = e.get("number").unwrap_or("1").to_owned();
-                let all = match e.is("slur") {
-                    true => &mut note.slurs,
-                    false => &mut note.glissandi,
+                let is_start = match e.get("type") {
+                    Some("start") => true,
+                    Some("stop") => false,
+                    _ => continue,
                 };
-                match e.get("type") {
-                    Some("start") => all.push((true, number)),
-                    Some("stop") => all.push((false, number)),
-                    _ => {}
+                if e.is("slur") {
+                    note.slurs.push((is_start, number));
+                    continue;
                 }
+                // MusicXML has glissandos as wavy lines if it doesn't say otherwise.
+                let usual = match e.is("glissando") {
+                    true => LineLook::Wavy,
+                    false => LineLook::Solid,
+                };
+                let look = e.get("line-type").and_then(LineLook::by_name);
+                note.glissandi
+                    .push((is_start, number, look.unwrap_or(usual)));
             }
             // One in another is part of it here.
             "tuplet" if e.get("number").unwrap_or("1") == "1" => match e.get("type") {
@@ -3173,8 +3343,9 @@ fn mod_code(mark: &El) -> Option<(u8, i8)> {
             } else {
                 MOD_BAR_DIVE
             };
-            // Pulled up, it is no dive.
-            return (alter < 0.0).then(|| (code, (-2.0 * alter).round().min(127.0) as i8));
+            // Less than 0 is up.
+            let data = (-2.0 * alter).round().clamp(-PULLS as f32, 127.0) as i8;
+            return (data != 0).then_some((code, data));
         }
         "bend" => {
             let alter = mark.inside().iter().find(|e| e.is("bend-alter"))?;
@@ -3190,6 +3361,7 @@ fn mod_code(mark: &El) -> Option<(u8, i8)> {
         "staccatissimo" | "spiccato" => 15,
         "tenuto" => 16,
         "detached-legato" => 16,
+        "mordent" if mark.get("long") == Some("yes") => return Some((17, 3)),
         "mordent" => 17,
         "inverted-mordent" if mark.get("long") == Some("yes") => 31,
         "inverted-mordent" => 18,
@@ -3198,6 +3370,7 @@ fn mod_code(mark: &El) -> Option<(u8, i8)> {
         "snap-pizzicato" => MOD_SNAP,
         "breath-mark" => MOD_BREATH,
         "caesura" => MOD_CAESURA,
+        "golpe" => MOD_GOLPE,
         "pluck" => {
             let finger = PLUCKS.iter().position(|p| p.0 == mark.text().trim())?;
             MOD_PLUCK + finger as u8
@@ -3206,6 +3379,10 @@ fn mod_code(mark: &El) -> Option<(u8, i8)> {
         "tap" => MOD_TAP,
         "other-technical" => {
             let text = mark.text().trim().to_lowercase();
+            let sign = mark.get("smufl").unwrap_or_default();
+            if let Some(sign) = GUITAR_SIGNS.iter().find(|s| s.smufl == sign) {
+                return Some((sign.code, 0));
+            }
             match text.as_str() {
                 "slap" => MOD_SLAP,
                 "pop" | "popped" => MOD_POP,

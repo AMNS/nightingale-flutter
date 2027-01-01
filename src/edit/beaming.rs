@@ -48,6 +48,17 @@ fn beam_groups(
     let mut groups = Vec::new();
     let mut now: Vec<Link> = Vec::new();
     let mut breaks: Option<Vec<i32>> = None;
+    // After each group but the last of an additive meter
+    let mut additive: Option<Vec<i32>> = None;
+    let ends_of = |t: &crate::obj_types::ATimeSig| {
+        let groups = crate::meter::groups(t)?;
+        let mut beats = 0;
+        let ends = groups[..groups.len() - 1].iter().map(|g| {
+            beats += g;
+            WHOLE * beats / (t.denominator as i32).max(1)
+        });
+        Some(ends.collect::<Vec<i32>>())
+    };
     let mut before = 0;
     for obj in score.walk() {
         match &obj.data {
@@ -58,7 +69,8 @@ fn beam_groups(
                 // As in OG, one staff's time signature is used for all of the voice.
                 let breaks = breaks.get_or_insert_with(|| {
                     let ctx = get_context_at(score, obj.index, note.header.staffn);
-                    beam_breaks(ctx.numerator as i32, ctx.denominator as i32)
+                    let usual = || beam_breaks(ctx.numerator as i32, ctx.denominator as i32);
+                    additive.clone().unwrap_or_else(usual)
                 });
                 let time = s.time_stamp as i32;
                 let crossed = breaks.iter().any(|&t| time >= t && before < t);
@@ -74,8 +86,12 @@ fn beam_groups(
             ObjData::TimeSig(_) => {
                 groups.push(std::mem::take(&mut now));
                 let subs = score.timesigs.get(&obj.header.first_sub_obj);
-                if let Some(sig) = subs.and_then(|s| s.first()).filter(|_| breaks.is_some()) {
-                    breaks = Some(beam_breaks(sig.numerator as i32, sig.denominator as i32));
+                if let Some(sig) = subs.and_then(|s| s.first()) {
+                    additive = ends_of(sig);
+                    if breaks.is_some() {
+                        let usual = || beam_breaks(sig.numerator as i32, sig.denominator as i32);
+                        breaks = Some(additive.clone().unwrap_or_else(usual));
+                    }
                 }
             }
             ObjData::Measure(_) => groups.push(std::mem::take(&mut now)),
@@ -132,7 +148,7 @@ pub enum CantBeam {
 }
 
 /// The beam of a voice before or at a place (`LVSearch`), if it isn't one of grace notes.
-fn beam_before(score: &InterpretedScore, sync: Link, voice: i8) -> Option<Link> {
+pub(crate) fn beam_before(score: &InterpretedScore, sync: Link, voice: i8) -> Option<Link> {
     let mut cur = sync;
     while let Some(obj) = score.get(cur) {
         if let ObjData::BeamSet(b) = &obj.data {
@@ -195,6 +211,30 @@ pub fn flip_fractional(
             Ok(true)
         }
         None => Ok(false),
+    }
+}
+
+/// The next way of feathering for the beams of these notes: the one after that of the first
+pub fn feather(score: &mut InterpretedScore, syncs: &[Link], voice: i8) {
+    let all = beams_of(score, syncs, voice);
+    let now = all.first().and_then(|b| score.get(*b)).map(|o| &o.data);
+    let next = match now {
+        Some(ObjData::BeamSet(b)) => (b.feather + 1) % 3,
+        _ => return,
+    };
+    set_feather(score, &all, next);
+}
+
+/// Feather beams, with their other halves on other systems
+pub(crate) fn set_feather(score: &mut InterpretedScore, beams: &[Link], how: u8) {
+    for &beam in beams {
+        for half in [Some(beam), super::spans::other_half(score, beam)] {
+            if let Some(ObjData::BeamSet(b)) =
+                half.and_then(|h| score.get_mut(h)).map(|o| &mut o.data)
+            {
+                b.feather = how;
+            }
+        }
     }
 }
 

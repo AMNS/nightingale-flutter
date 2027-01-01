@@ -11,12 +11,13 @@ EndPage: 3
 LedgerLine: 91
 MusicChar: 565
 NoteStem: 394
+RepeatDots: 24
 SetMusicSize: 28
 SetWidths: 1
 Slur: 51
 Staff: 28
 TextString: 40
-TOTAL: 1435
+TOTAL: 1459
 
 === STAVES ===
 y=71.3 x=[106.5..567.0] lines=5 spacing=4.75

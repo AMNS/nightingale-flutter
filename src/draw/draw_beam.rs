@@ -16,6 +16,11 @@ use crate::render::MusicRenderer;
 /// `config.crossStaffBeamExt`
 const CROSS_SYSTEM_EXTENSION: f32 = 5.0;
 
+/// `feather` of a set whose beams come from one point at the left, for an accelerando
+pub(crate) const FEATHER_LEFT: u8 = 1;
+/// They go to one at the right, for a ritardando.
+pub(crate) const FEATHER_RIGHT: u8 = 2;
+
 /// One line of a beam set: `BEAMINFO`. Levels are from the ends of the stems.
 #[derive(Debug, Clone, Copy, PartialEq)]
 struct Segment {
@@ -238,9 +243,26 @@ pub fn draw_beamset(
         true => 0.0,
         false => thick + (stacking.primary - 1) as f32 * leading,
     };
+    let (from, to) = (ends[0].x, ends[ends.len() - 1].x);
+    // How far apart the beams are there, as a part of the usual: those of a feathered beam come
+    // from one point, or go to one. Between stems that go both ways, there is no point for that.
+    let spread = |end: &StemEnd| {
+        if set.feather == 0 || !one_way || to <= from {
+            return 1.0;
+        }
+        let mut done = (end.x - from) / (to - from);
+        if set.cross_system != 0 {
+            // Each system has half of it.
+            done = (done + if set.first_system != 0 { 0.0 } else { 1.0 }) / 2.0;
+        }
+        match set.feather {
+            FEATHER_LEFT => done,
+            _ => 1.0 - done,
+        }
+    };
     let y_of = |end: &StemEnd, level: i32| {
         let extension = if end.up { extension } else { 0.0 };
-        end.y + extension + leading * level as f32
+        end.y + extension + leading * level as f32 * spread(end)
     };
     let mut draw = |x0: f32, y0: f32, x1: f32, y1: f32, start_up: bool, stop_up: bool| {
         // Beams hang from stems that go up, and sit on others.

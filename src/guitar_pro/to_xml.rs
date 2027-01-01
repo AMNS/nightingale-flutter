@@ -433,8 +433,12 @@ impl<'a> Part<'a> {
                 None => {}
             }
         }
-        if !beat.text.is_empty() {
-            new.push(mark(true, text("words", &beat.text)));
+        let words = match beat.text.is_empty() && beat.is_rasgueado {
+            true => "rasg.",
+            false => &beat.text,
+        };
+        if !words.is_empty() {
+            new.push(mark(true, text("words", words)));
         }
         let has_notes = !beat.notes.is_empty() && !beat.is_grace;
         if place.voice == 0 && has_notes && beat.dynamic > 0 && beat.dynamic != self.dynamic {
@@ -449,6 +453,10 @@ impl<'a> Part<'a> {
                 let kind = if opens { "crescendo" } else { "diminuendo" };
                 new.push(mark(self.is_sung, el("wedge").attr("type", kind)));
             }
+        }
+        if let Some(opens) = beat.fade.filter(|_| beat.hairpin.is_none()) {
+            let kind = if opens { "crescendo" } else { "diminuendo" };
+            new.push(mark(self.is_sung, el("wedge").attr("type", kind)));
         }
         if beat.ottava != last.map_or(0, |b| b.ottava) && beat.ottava != 0 {
             let size = if beat.ottava.abs() > 1 { 15 } else { 8 };
@@ -468,6 +476,9 @@ impl<'a> Part<'a> {
             el("direction").with([kind]).with(self.staff(place.line))
         };
         if beat.hairpin.is_some() && next.and_then(|b| b.hairpin) != beat.hairpin {
+            new.push(mark(el("wedge").attr("type", "stop")));
+        }
+        if beat.fade.is_some() && beat.hairpin.is_none() {
             new.push(mark(el("wedge").attr("type", "stop")));
         }
         if beat.ottava != 0 && next.map_or(0, |b| b.ottava) != beat.ottava {
@@ -687,6 +698,7 @@ impl<'a> Part<'a> {
         }
         if n == 0 {
             technical = technical.with(whammy(&beat.bar));
+            technical = technical.with(guitar_signs(beat));
             technical = technical.with(
                 beat.pick_up
                     .map(|up| el(if up { "up-bow" } else { "down-bow" })),
@@ -979,12 +991,28 @@ fn bend(points: &[(f32, f32)]) -> Vec<El> {
     [new].into_iter().chain(release).collect()
 }
 
+/// Wah pedals and golpes, by the names that they have in our MusicXML
+fn guitar_signs(beat: &Beat) -> Vec<El> {
+    use crate::ornaments::*;
+    let wah = beat.wah.map(|open| match open {
+        true => MOD_WAH_OPEN,
+        false => MOD_WAH_CLOSED,
+    });
+    let signs = wah.and_then(guitar_sign).into_iter();
+    let signs =
+        signs.map(|s| text("other-technical", s.name.to_lowercase()).attr("smufl", s.smufl));
+    signs.chain(beat.golpe.map(|_| el("golpe"))).collect()
+}
+
 fn whammy(points: &[(f32, f32)]) -> Option<El> {
-    let lowest = points.iter().map(|p| p.1).fold(0.0, f32::min);
+    // Down or up, whichever is farther
+    let all = points.iter().map(|p| p.1);
+    let (lowest, highest) = (all.clone().fold(0.0, f32::min), all.fold(0.0, f32::max));
+    let most = if highest > -lowest { highest } else { lowest };
     let last = points.last()?.1;
-    let how = if last > lowest { "dip" } else { "dive" };
-    let alter = text("bend-alter", lowest / 2.0);
-    (lowest < 0.0).then(|| el("bend").with([alter, text("with-bar", how)]))
+    let how = if last != most { "dip" } else { "dive" };
+    let alter = text("bend-alter", most / 2.0);
+    (most != 0.0).then(|| el("bend").with([alter, text("with-bar", how)]))
 }
 
 /// How high above a staff's top line the frame of a chord goes, in tenths of a space: over its notes

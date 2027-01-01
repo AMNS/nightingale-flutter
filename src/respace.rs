@@ -17,8 +17,8 @@ use crate::render::text_width::text_width;
 use crate::space_time::{
     clef_width_right, f_ideal_space_by_map, grsync_width_left, grsync_width_right,
     keysig_width_right, measure_width_left, measure_width_right, stdist_to_ddist, sync_width_left,
-    sync_width_right, timesig_width_right, NoteWidthInfo, SpacingConfig, EMPTY_MEAS_WIDTH,
-    IDEAL_SPACE_MAP, STD_LINEHT_F,
+    sync_width_right, NoteWidthInfo, SpacingConfig, EMPTY_MEAS_WIDTH, IDEAL_SPACE_MAP,
+    STD_LINEHT_F,
 };
 use crate::time_stamps::{calc_note_l_dur, end_meas_search, measure_spine};
 use std::collections::{BTreeMap, BTreeSet};
@@ -300,7 +300,7 @@ fn timesig_width(t: &ATimeSig) -> i16 {
     const CUT_TIME: i8 = 3;
     match t.header.sub_type {
         C_TIME | CUT_TIME => 2 * LINE,
-        _ => timesig_width_right(t.numerator as u8, t.denominator as u8),
+        _ => crate::meter::width(t),
     }
 }
 
@@ -942,9 +942,7 @@ fn center_whole_meas_rests(
             }
             ObjData::TimeSig(_) => {
                 let sub = score.timesigs.get(&key).and_then(|v| v.first());
-                sig_width += sub.map_or(0, |t| {
-                    to_ddist(timesig_width_right(t.numerator as u8, t.denominator as u8))
-                });
+                sig_width += sub.map_or(0, |t| to_ddist(crate::meter::width(t)));
             }
             ObjData::Sync(_) => {
                 let center = if sig_width > 0 {
@@ -981,8 +979,9 @@ pub fn move_system_start(score: &mut InterpretedScore, first: Link, shift: Ddist
     };
     let last = measures[measures.len() - 1];
     let context = get_context_at(score, end, 1);
-    let edge = if end_meas_search(score, last) == score.get(last).map_or(end, |o| o.header.right) {
-        // The last barline ends the system.
+    let is_empty = end_meas_search(score, last) == score.get(last).map_or(end, |o| o.header.right);
+    let edge = if is_empty && last != first {
+        // The last barline ends the system. The only one of a new score doesn't.
         xd_of(score, last)
     } else {
         (context.staff_right - context.staff_left) as i32

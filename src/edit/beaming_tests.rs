@@ -168,3 +168,78 @@ fn beams_break_down_to_the_primary_one() {
     println!("{broken} {refused} {flipped}");
     assert!(broken > 50 && flipped > 0, "{broken} {refused} {flipped}");
 }
+
+/// Feathered beams meet at one end, have the usual distance at the other, and come back from
+/// MusicXML and from a file.
+#[test]
+fn feathered_beams() {
+    use super::editor::Editor;
+    use crate::render::{CommandRenderer, RenderCommand};
+    let note = |i: usize| {
+        let beam = match i {
+            0 => "begin",
+            5 => "end",
+            _ => "continue",
+        };
+        let beams: String = (1..=3)
+            .map(|n| format!("<beam number=\"{n}\">{beam}</beam>"))
+            .collect();
+        format!(
+            "<note><pitch><step>G</step><octave>4</octave></pitch><duration>1</duration>
+<voice>1</voice><type>32nd</type><stem>up</stem>{beams}</note>"
+        )
+    };
+    let notes: String = (0..6).map(note).collect();
+    let plain = format!(
+        r#"<score-partwise version="4.0"><part-list><score-part id="P1"><part-name>A</part-name>
+</score-part></part-list><part id="P1"><measure number="1"><attributes><divisions>8</divisions>
+<time><beats>3</beats><beat-type>16</beat-type></time>
+<clef><sign>G</sign><line>2</line></clef></attributes>{notes}</measure></part></score-partwise>"#
+    );
+    // The heights that the beams have at the left and at the right, from the first to the last
+    let heights = |e: &Editor| -> (f32, f32) {
+        let mut r = CommandRenderer::new();
+        crate::draw::render_score(e.score(), &mut r);
+        let all = r.commands().iter().filter_map(|c| match c {
+            RenderCommand::Beam { y0, y1, .. } => Some((*y0, *y1)),
+            _ => None,
+        });
+        let all: Vec<(f32, f32)> = all.collect();
+        assert_eq!(all.len(), 3);
+        let spread = |of: fn(&(f32, f32)) -> f32| {
+            let ys = all.iter().map(of);
+            ys.clone().fold(f32::MIN, f32::max) - ys.fold(f32::MAX, f32::min)
+        };
+        (spread(|b| b.0), spread(|b| b.1))
+    };
+    let usual = heights(&Editor::open_musicxml(plain.as_bytes()).unwrap().0);
+    assert!(usual.0 > 5.0 && (usual.0 - usual.1).abs() < 0.01);
+    for (fan, wanted) in [("accel", (0.0, usual.1)), ("rit", (usual.0, 0.0))] {
+        let new = format!("<beam number=\"1\" fan=\"{fan}\">begin");
+        let xml = plain.replace("<beam number=\"1\">begin", &new);
+        let mut e = Editor::open_musicxml(xml.as_bytes()).unwrap().0;
+        for _ in 0..2 {
+            let now = heights(&e);
+            assert!((now.0 - wanted.0).abs() < 0.01 && (now.1 - wanted.1).abs() < 0.01);
+            assert!(e.to_musicxml("").contains(&new));
+            e = Editor::open(&e.to_bytes().unwrap()).unwrap();
+        }
+        // Notes that are turned keep it, and the command goes on to the next way.
+        let mut score = e.score().clone();
+        let (voice, syncs) = voices(&score).into_iter().next().unwrap();
+        let of = |score: &InterpretedScore| {
+            let mut all = score.walk().filter_map(|o| match &o.data {
+                ObjData::BeamSet(b) => Some(b.feather),
+                _ => None,
+            });
+            all.next().unwrap()
+        };
+        let was = of(&score);
+        flip_stems(&mut score, &syncs, voice).unwrap();
+        assert_eq!(of(&score), was);
+        for i in 1..=3 {
+            super::beaming::feather(&mut score, &syncs, voice);
+            assert_eq!(of(&score), (was + i) % 3);
+        }
+    }
+}

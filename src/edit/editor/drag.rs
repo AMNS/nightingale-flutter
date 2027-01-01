@@ -11,19 +11,21 @@ use crate::basic_types::{Link, NILINK};
 use crate::chord_frame::ChordFrame;
 use crate::defs::{FIRSTHAIRPIN_DYNAM, FONT_THISITEMONLY};
 use crate::draw::draw_object::ENDING_LABELS;
+use crate::draw::draw_pedal::{self, PedalLook};
 use crate::edit::drag::{self, Axis, Grip, Thing};
 use crate::edit::form::{Answers, Form};
-use crate::edit::marks;
 use crate::edit::place::{self, PagePoint};
 use crate::edit::select::{self, Selected};
 use crate::edit::signs::{self, SignPlace};
 use crate::edit::texts::equated_beat;
+use crate::edit::{harmonics, marks};
 use crate::edit::{note_at, remove_all, texts, EditError, MarkRef, SignRef};
+use crate::meter;
 use crate::ngl::interpret::{InterpretedScore, ObjData, TextStyle};
 use crate::obj_types::{ArpeggioType, GraphicType};
 use crate::ornaments::{
-    is_artificial, is_bar, is_bend, usual_data, MOD_BEND, MOD_DOIT, MOD_FALL, MOD_GHOST, MOD_PLUCK,
-    MOD_TRILL, OTHER_BENDS, OTHER_TECHNIQUES, PLUCKS,
+    is_artificial, is_bar, is_bend, usual_data, GUITAR_SIGNS, MOD_ARTIFICIAL, MOD_BEND, MOD_DOIT,
+    MOD_FALL, MOD_GHOST, MOD_PLUCK, MOD_TRILL, OTHER_BENDS, OTHER_TECHNIQUES, PLUCKS,
 };
 use crate::ui::tools::{palette, ToolKind};
 
@@ -89,6 +91,12 @@ fn sharps_of(score: &InterpretedScore, link: Link) -> Vec<(i8, i32)> {
         .collect()
 }
 
+const PEDALS: [(PedalLook, &str); 3] = [
+    (PedalLook::Signs, "Signs for down and up"),
+    (PedalLook::SignAndLine, "A sign and a line"),
+    (PedalLook::Line, "A line"),
+];
+
 const ARPEGGIOS: [(ArpeggioType, &str); 4] = [
     (ArpeggioType::Arp, "Arpeggio"),
     (ArpeggioType::Up, "Arpeggio up, with an arrow"),
@@ -110,7 +118,8 @@ fn modifiers() -> Vec<(u8, String)> {
     }
     if let Some(ghost) = all.iter().position(|m| m.0 == MOD_GHOST) {
         let others = OTHER_TECHNIQUES.map(|(code, name)| (code, name.to_string()));
-        all.splice(ghost + 1..ghost + 1, others);
+        let signs = GUITAR_SIGNS.map(|s| (s.code, s.name.to_string()));
+        all.splice(ghost + 1..ghost + 1, others.into_iter().chain(signs));
     }
     let after = all
         .iter()
@@ -376,6 +385,16 @@ impl Editor {
                 let now = (d.dynamic_type - 1).max(0) as usize;
                 Form::new("Dynamic").menu("Change it to", names, now)
             }
+            (ObjData::Graphic(_), _) if draw_pedal::pair(score, link).is_some() => {
+                let first = draw_pedal::pair(score, link).and_then(|p| score.get(p.0));
+                let look = first.and_then(|o| match &o.data {
+                    ObjData::Graphic(g) => Some(PedalLook::of(g)),
+                    _ => None,
+                });
+                let names = PEDALS.map(|p| p.1.to_owned()).to_vec();
+                let now = PEDALS.iter().position(|p| Some(p.0) == look);
+                Form::new("Pedal").menu("Show it with", names, now.unwrap_or(0))
+            }
             (ObjData::Graphic(g), _) if g.graphic_type == GraphicType::GrArpeggio as i8 => {
                 let names = ARPEGGIOS.map(|a| a.1.to_owned()).to_vec();
                 let now = ArpeggioType::of(g.info2);
@@ -462,13 +481,28 @@ impl Editor {
                 let kinds = TIMES.iter().map(|t| t.0.to_string()).collect();
                 let kind = TIMES.iter().position(|t| t.1 == now.header.sub_type);
                 let same = |t: &crate::obj_types::ATimeSig| {
-                    (t.header.sub_type, t.numerator, t.denominator)
-                        == (now.header.sub_type, now.numerator, now.denominator)
+                    (
+                        t.header.sub_type,
+                        t.numerator,
+                        t.denominator,
+                        meter::groups(t),
+                    ) == (
+                        now.header.sub_type,
+                        now.numerator,
+                        now.denominator,
+                        meter::groups(now),
+                    )
                 };
+                let groups = meter::groups(now).map_or(String::new(), |g| meter::text(&g));
                 let form = Form::new("Time Signature")
                     .menu("Kind", kinds, kind.unwrap_or(0))
                     .number("Numerator", now.numerator as i32, 1, 99)
-                    .number("Denominator", now.denominator as i32, 1, 64);
+                    .number("Denominator", now.denominator as i32, 1, 64)
+                    .text("Beats in groups", &groups)
+                    .note(
+                        "Such as 3+2+2, or nothing. They have to add up to the numerator, which can be \
+                         left as it was. For eighth notes, the denominator is 8.",
+                    );
                 match subs.len() {
                     1 => form,
                     _ => form.check("On all staves that have one here", subs.iter().all(same)),
@@ -511,23 +545,41 @@ impl Editor {
         let changed: Result<(), EditError> = match (&obj.data, thing) {
             (_, Thing::Item(Selected::Mark(MarkRef::Modifier(at, which)))) => {
                 let code = modifiers().get(asked.choice()).map(|m| m.0);
-                let first = note_at(new, at).map(|n| n.first_mod).unwrap_or(NILINK);
-                let m = new.modnrs.get_mut(&first).and_then(|m| m.get_mut(which));
-                if let (Some(m), Some(code)) = (m, code) {
-                    if m.mod_code != code {
-                        m.data = usual_data(code);
+                let staffn = note_at(new, at).map_or(0, |n| n.header.staffn);
+                // With a diamond, as the tool writes it
+                let needs_diamond = code == Some(MOD_ARTIFICIAL)
+                    && harmonics::has_diamonds(new, staffn)
+                    && harmonics::touched_note(new, at).is_none();
+                if needs_diamond {
+                    marks::remove_modifier(new, at, which)
+                        .and_then(|()| harmonics::toggle(new, &[at]))
+                } else {
+                    let first = note_at(new, at).map(|n| n.first_mod).unwrap_or(NILINK);
+                    let m = new.modnrs.get_mut(&first).and_then(|m| m.get_mut(which));
+                    if let (Some(m), Some(code)) = (m, code) {
+                        if m.mod_code != code {
+                            m.data = usual_data(code);
+                        }
+                        m.mod_code = code;
+                        let has_reach = [is_bend, is_bar, is_artificial].iter().any(|is| is(code));
+                        if matches!(code, MOD_FALL | MOD_DOIT | MOD_TRILL) || has_reach {
+                            m.data = reach_of(code, asked.number());
+                        }
                     }
-                    m.mod_code = code;
-                    let has_reach = [is_bend, is_bar, is_artificial].iter().any(|is| is(code));
-                    if matches!(code, MOD_FALL | MOD_DOIT | MOD_TRILL) || has_reach {
-                        m.data = reach_of(code, asked.number());
-                    }
+                    Ok(())
                 }
-                Ok(())
             }
             (ObjData::Dynamic(_), _) => {
                 let kind = asked.choice().min(DYNAMICS.len() - 1) as i8 + 1;
                 marks::change_dynamic(new, link, kind);
+                Ok(())
+            }
+            (ObjData::Graphic(_), _) if draw_pedal::pair(new, link).is_some() => {
+                let look = PEDALS.get(asked.choice()).map_or(PedalLook::Signs, |p| p.0);
+                let first = draw_pedal::pair(new, link).map_or(link, |p| p.0);
+                if let Some(ObjData::Graphic(g)) = new.get_mut(first).map(|o| &mut o.data) {
+                    g.info2 = look as i16;
+                }
                 Ok(())
             }
             (ObjData::Graphic(g), _) if g.graphic_type == GraphicType::GrArpeggio as i8 => {
@@ -631,10 +683,15 @@ impl Editor {
                     3 => (2, 2),
                     _ => (num as i8, denom as i8),
                 };
+                let was = new.timesigs.get(&key).and_then(|t| t.first());
+                let was = was.map_or(num as i32, |t| t.numerator as i32);
+                let asked_groups = meter::asked(asked.text(), kind, num as i32, was);
+                let groups = asked_groups.map_err(|e| alert(&e))?;
                 let several = new.timesigs.get(&key).is_some_and(|k| k.len() > 1);
                 let all = !several || asked.is_on();
-                again(new, s, all, |score, place, staffn| {
-                    signs::insert_time_sig(score, place, staffn, kind, num, denom)
+                again(new, s, all, |score, place, staffn| match &groups {
+                    Some(g) => signs::insert_additive_time_sig(score, place, staffn, g, denom),
+                    None => signs::insert_time_sig(score, place, staffn, kind, num, denom),
                 })
             }
             (ObjData::Tuplet(_), _) => {

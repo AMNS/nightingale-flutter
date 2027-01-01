@@ -158,6 +158,13 @@ pub struct Beat {
     /// Whether the pick goes up
     pub pick_up: Option<bool>,
     pub hit: Option<Hit>,
+    /// A fade in, or out if not: a hairpin of its own here
+    pub fade: Option<bool>,
+    /// Whether a wah pedal is opened or closed
+    pub wah: Option<bool>,
+    /// A tap on the body of the guitar, and whether the thumb does it
+    pub golpe: Option<bool>,
+    pub is_rasgueado: bool,
     /// Of the vibrato bar: where in percent of the beat, and quarter tones
     pub bar: Vec<(f32, f32)>,
     /// Strokes through the stem
@@ -185,6 +192,10 @@ impl Default for Beat {
             stroke: None,
             pick_up: None,
             hit: None,
+            fade: None,
+            wah: None,
+            golpe: None,
+            is_rasgueado: false,
             bar: Vec::new(),
             tremolo: 0,
             vibrato: false,

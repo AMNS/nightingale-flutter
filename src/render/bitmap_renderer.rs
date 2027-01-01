@@ -19,7 +19,7 @@ use tiny_skia::{
 };
 
 use super::types::{BarLineType, Color, MusicGlyph, Point, RenderRect, TextFont};
-use super::MusicRenderer;
+use super::{repeat_dots_x, MusicRenderer};
 use crate::music_font::{self, Kind};
 
 // ── Font outline → tiny-skia path conversion ────────────────────────────
@@ -513,16 +513,6 @@ impl BitmapRenderer {
         }
     }
 
-    /// Draw repeat dots for barlines (two filled circles at staff middle).
-    fn draw_repeat_dots(&mut self, top_y: f32, bottom_y: f32, x: f32, line_space: f32) {
-        let staff_height = bottom_y - top_y;
-        let dot_radius = (line_space * 0.25).max(1.0);
-        let cy1 = top_y + staff_height / 2.0 - line_space / 2.0;
-        let cy2 = top_y + staff_height / 2.0 + line_space / 2.0;
-        self.draw_circle(x, cy1, dot_radius);
-        self.draw_circle(x, cy2, dot_radius);
-    }
-
     /// Render a single glyph from a font at the given position in pixel coords.
     ///
     /// `font_scale` = font_size_pt / units_per_em * dpi_scale
@@ -703,9 +693,6 @@ impl MusicRenderer for BitmapRenderer {
                 if let Some(path) = pb.finish() {
                     self.stroke_path(&path, self.pw(blw), LineCap::Butt);
                 }
-                // Dots
-                let dot_x = x + inter + 0.4 * line_space;
-                self.draw_repeat_dots(top_y, bottom_y, dot_x, line_space);
             }
             BarLineType::RepeatRight => {
                 // Thin bar at x
@@ -723,9 +710,6 @@ impl MusicRenderer for BitmapRenderer {
                 if let Some(path) = pb.finish() {
                     self.stroke_path(&path, self.pw(thick_w), LineCap::Butt);
                 }
-                // Dots left of thin bar
-                let dot_x = x - 0.8 * line_space;
-                self.draw_repeat_dots(top_y, bottom_y, dot_x, line_space);
             }
             BarLineType::RepeatBoth => {
                 let tw = thick_w * 0.7;
@@ -744,11 +728,6 @@ impl MusicRenderer for BitmapRenderer {
                 if let Some(path) = pb.finish() {
                     self.stroke_path(&path, self.pw(tw), LineCap::Butt);
                 }
-                // Both-side dots
-                let dot_xl = x + inter + 0.4 * line_space;
-                self.draw_repeat_dots(top_y, bottom_y, dot_xl, line_space);
-                let dot_xr = x - 0.8 * line_space;
-                self.draw_repeat_dots(top_y, bottom_y, dot_xr, line_space);
             }
             BarLineType::Dotted => {
                 // Dotted barline: draw dashes along the vertical line
@@ -766,6 +745,14 @@ impl MusicRenderer for BitmapRenderer {
                     }
                     y += dash_len + gap_len;
                 }
+            }
+        }
+    }
+
+    fn repeat_dots(&mut self, ys: [f32; 2], x: f32, bar_type: BarLineType, line_space: f32) {
+        for dot_x in repeat_dots_x(x, bar_type, line_space) {
+            for y in ys {
+                self.draw_circle(dot_x, y, (line_space * 0.25).max(1.0));
             }
         }
     }

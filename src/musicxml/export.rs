@@ -15,14 +15,18 @@ use crate::basic_types::{Ddist, KsInfo, Link, NILINK};
 use crate::chord_frame::ChordFrame;
 use crate::context::ContextState;
 use crate::defs::*;
+use crate::draw::draw_beam::FEATHER_LEFT;
 use crate::draw::draw_object::{
     ending_label, is_sonata_font, normalize_chord_symbol, resolve_graphic_font, resolve_tempo_font,
 };
+use crate::draw::draw_pedal::{self, PedalLook};
+use crate::draw::line_look::LineLook;
 use crate::duration::simple_l_dur;
 use crate::edit::barlines::is_fake;
 use crate::edit::notes::ottava_offset;
 use crate::edit::notes::voice_role;
 use crate::edit::texts::equated_beat;
+use crate::edit::{harmonics, tab, NoteRef};
 use crate::midi::performance::is_transposed;
 use crate::midi::repeats::{self, Sign};
 use crate::ngl::interpret::{InterpretedScore, ObjData};
@@ -105,9 +109,15 @@ struct Bar {
     contexts: Vec<Context>,
     /// Whether there is a time signature to be seen at its start
     shows_time: bool,
+    /// The groups of beats of an additive meter that begins there
+    groups: Option<Vec<i32>>,
+    /// They aren't those there were before.
+    regrouped: bool,
     events: Vec<Event>,
     /// The number in the list of endings
     ending_starts: Option<u8>,
+    /// How often what the repeat sign at its end is for is played, if that is said
+    times: Option<u8>,
     /// Whether the ending has no line at its right end
     ending_stops: Option<(u8, bool)>,
     /// How many measures of rest this is, if more than one
@@ -158,6 +168,8 @@ struct Exporter<'a> {
     slurs: HashMap<(Link, i8), Vec<El>>,
     /// Where slurs with letters start and end: `<hammer-on>` and `<pull-off>`
     letters: HashMap<(Link, i8), Vec<El>>,
+    /// The same for tablature, where they are about single notes
+    more_letters: HashMap<(Link, usize), Vec<El>>,
     /// `<slide>`, by the sync and place of the note
     slides: HashMap<(Link, usize), Vec<El>>,
     /// `<lyric>`s by staff
@@ -196,8 +208,10 @@ impl Numbers {
 }
 
 /// What tells other programs how to play one of these
-fn sound_of(sign: Sign) -> El {
+fn sound_of(sign: Sign) -> Option<El> {
     let (name, value) = match sign {
+        // The repeat sign says that.
+        Sign::Times(_) => return None,
         Sign::Segno => ("segno", "segno"),
         Sign::Coda => ("coda", "coda"),
         Sign::ToCoda => ("tocoda", "coda"),
@@ -205,7 +219,7 @@ fn sound_of(sign: Sign) -> El {
         Sign::FromStart(_) => ("dacapo", "yes"),
         Sign::FromSegno(_) => ("dalsegno", "segno"),
     };
-    el("sound").attr(name, value)
+    Some(el("sound").attr(name, value))
 }
 
 /// The first staff of the part that this one is in
@@ -238,6 +252,7 @@ impl<'a> Exporter<'a> {
             beams: HashMap::new(),
             slurs: HashMap::new(),
             letters: HashMap::new(),
+            more_letters: HashMap::new(),
             slides: HashMap::new(),
             lyrics: HashMap::new(),
             arpeggios: HashMap::new(),
@@ -423,6 +438,7 @@ impl<'a> Exporter<'a> {
         let mut state = ContextState::new(staves);
         let mut current: Option<usize> = None;
         let mut done = 0;
+        let mut groups = None;
         let snapshot = |state: &ContextState| -> Vec<Context> {
             let staves = 1..=staves as i8;
             staves.filter_map(|s| state.get(s).cloned()).collect()
@@ -454,6 +470,10 @@ impl<'a> Exporter<'a> {
                 let i = place.map_or(done, |p| p.0);
                 if let Some(bar) = self.bars.get_mut(i) {
                     bar.shows_time |= shows;
+                    let first = subs.and_then(|s| s.first());
+                    bar.groups = first.and_then(crate::meter::groups);
+                    bar.regrouped |=
+                        std::mem::replace(&mut groups, bar.groups.clone()) != bar.groups;
                 }
             }
             let Some((i, time)) = place.filter(|p| p.0 < done) else {
@@ -549,7 +569,27 @@ impl<'a> Exporter<'a> {
     fn find_marks(&mut self) {
         let score = self.score;
         let signs = repeats::signs(score).into_iter();
-        let signs: HashMap<Link, Sign> = signs.map(|(link, _, sign)| (link, sign)).collect();
+        let mut plays: Vec<(Link, u8)> = Vec::new();
+        let signs: HashMap<Link, Sign> = signs
+            .map(|(link, at, sign)| {
+                if let Sign::Times(n) = sign {
+                    plays.push((at, n));
+                }
+                (link, sign)
+            })
+            .collect();
+        for (at, n) in plays {
+            // What is at a barline is about the measure before it.
+            let is_before = repeats::ends_measure(score, at, Sign::Times(n));
+            let bar = self.place_of(at);
+            let bar = bar.map(|(i, _)| i.saturating_sub(is_before as usize));
+            // It can be at the start of the repeat.
+            let ends = |b: &Bar| matches!(b.right as u8, BAR_RPT_R | BAR_RPT_LR);
+            let bar = bar.and_then(|i| self.bars[i..].iter().position(ends).map(|n| i + n));
+            if let Some(bar) = bar {
+                self.bars[bar].times = Some(n);
+            }
+        }
         let mut events: Vec<(usize, Event)> = Vec::new();
         let mut wedges: HashMap<i8, Numbers> = HashMap::new();
         let mut shifts: HashMap<i8, Numbers> = HashMap::new();
@@ -705,7 +745,13 @@ impl<'a> Exporter<'a> {
                     if let Some((a, b)) = slide {
                         let number = number(&mut slides, staffn, from, to);
                         for (at, what) in [(a, "start"), (b, "stop")] {
-                            let new = el("slide").attr("line-type", "solid");
+                            // A glissando is wavy there, and a slide isn't.
+                            let look = LineLook::of(g);
+                            let name = match look {
+                                LineLook::Wavy => "glissando",
+                                _ => "slide",
+                            };
+                            let new = el(name).attr("line-type", look.name());
                             let new = new.attr("number", number).attr("type", what);
                             let all = self.slides.entry((at.sync, at.index)).or_default();
                             all.push(new);
@@ -733,13 +779,11 @@ impl<'a> Exporter<'a> {
                             if let (Some(&sign), Kind::Direction { sound, .. }) =
                                 (signs.get(&link), &mut kind)
                             {
-                                *sound = Some(sound_of(sign));
+                                *sound = sound_of(sign);
                                 // One that ends a measure is in that, not in the next.
-                                if let Some((i @ 1.., 0)) = place.filter(|_| {
-                                    let at = score.get(g.first_obj).map(|o| &o.data);
-                                    let is_line = matches!(at, Some(ObjData::Measure(_)));
-                                    is_line && !sign.is_at_start()
-                                }) {
+                                if let Some((i @ 1.., 0)) = place
+                                    .filter(|_| repeats::ends_measure(score, g.first_obj, sign))
+                                {
                                     place = Some((i - 1, self.bars[i - 1].len));
                                 }
                             }
@@ -820,7 +864,20 @@ impl<'a> Exporter<'a> {
         let kind = |k: GraphicType| g.graphic_type == k as i8;
         let y = tidy(self.tenths(yd));
         let mut above = Some(self.is_above(yd));
-        let pedal = |what: &str| el("pedal").attr("type", what).attr("line", "no");
+        let first = draw_pedal::pair(self.score, link).and_then(|p| self.score.get(p.0));
+        let look = first.map_or(PedalLook::Signs, |o| match &o.data {
+            ObjData::Graphic(g) => PedalLook::of(g),
+            _ => PedalLook::Signs,
+        });
+        let pedal = |what: &str| {
+            let (line, sign) = match look {
+                PedalLook::Signs => ("no", "yes"),
+                PedalLook::SignAndLine => ("yes", "yes"),
+                PedalLook::Line => ("yes", "no"),
+            };
+            let new = el("pedal").attr("type", what).attr("line", line);
+            new.attr("sign", sign)
+        };
         let enclosure = ["none", "rectangle", "circle"];
         let enclosure = enclosure.get(g.enclosure as usize).unwrap_or(&"none");
         let mark = match () {
@@ -1056,7 +1113,12 @@ impl<'a> Exporter<'a> {
                         _ if sub.frac_go_left != 0 => "backward hook",
                         _ => "forward hook",
                     };
-                    beams.push(text("beam", value).attr("number", level));
+                    let mut beam = text("beam", value).attr("number", level);
+                    if value == "begin" && b.feather != 0 {
+                        let is_left = b.feather == FEATHER_LEFT;
+                        beam = beam.attr("fan", if is_left { "accel" } else { "rit" });
+                    }
+                    beams.push(beam);
                 }
                 self.beams.insert((sub.bp_sync, b.voice), beams);
             }
@@ -1138,13 +1200,57 @@ impl<'a> Exporter<'a> {
                 };
                 let mark = |of: El, what| of.attr("type", what).attr("number", number);
                 let first = mark(text(name, letter as char), "start");
-                self.letters.entry(from).or_default().push(first);
                 let last = mark(el(name), "stop");
-                self.letters.entry(to).or_default().insert(0, last);
+                let strings = self.hammered(from, to, letter);
+                for (a, b) in strings.iter().skip(1) {
+                    // One letter is enough for all notes of a chord, but it is about each.
+                    let (first, last) = (mark(el(name), "start"), mark(el(name), "stop"));
+                    self.more_letters.entry(*a).or_default().push(first);
+                    self.more_letters.entry(*b).or_default().insert(0, last);
+                }
+                match strings.first() {
+                    Some((a, b)) => {
+                        self.more_letters.entry(*a).or_default().push(first);
+                        self.more_letters.entry(*b).or_default().insert(0, last);
+                    }
+                    None => {
+                        self.letters.entry(from).or_default().push(first);
+                        self.letters.entry(to).or_default().insert(0, last);
+                    }
+                }
             }
             self.slurs.entry(from).or_default().push(start);
             self.slurs.entry(to).or_default().insert(0, slur("stop"));
         }
+    }
+
+    /// The notes of two chords that a hammer-on or pull-off is about: those on strings that both
+    /// have, where the fret goes up for one and down for the other
+    fn hammered(
+        &self,
+        from: (Link, i8),
+        to: (Link, i8),
+        letter: u8,
+    ) -> Vec<((Link, usize), (Link, usize))> {
+        let places = |(sync, voice): (Link, i8)| {
+            let notes = self.notes_of(sync).iter().enumerate();
+            let ours = notes.filter(move |(_, n)| n.voice == voice && !n.rest);
+            let place = move |(index, _)| {
+                let (string, fret, _) = tab::played(self.score, NoteRef { sync, index })?;
+                Some(((sync, index), string, fret?))
+            };
+            ours.filter_map(place).collect::<Vec<_>>()
+        };
+        let (from, to) = (places(from), places(to));
+        let is_right = |a: u8, b: u8| match letter {
+            crate::edit::slurs::HAMMER => b > a,
+            _ => b < a,
+        };
+        let pairs = from.iter().filter_map(|(a, string, fret)| {
+            let next = to.iter().find(|t| t.1 == *string)?;
+            is_right(*fret, next.2).then_some((*a, next.0))
+        });
+        pairs.collect()
     }
 
     /// The largest unit that everything is a multiple of
@@ -1529,7 +1635,11 @@ impl<'a> Exporter<'a> {
             line.push(ending(num, if open { "discontinue" } else { "stop" }));
         }
         if let Some(direction) = repeat {
-            line.push(el("repeat").attr("direction", direction));
+            let mut repeat = el("repeat").attr("direction", direction);
+            if let Some(times) = bar.times.filter(|_| !left) {
+                repeat = repeat.attr("times", times);
+            }
+            line.push(repeat);
         }
         (!line.is_empty()).then_some(line)
     }
@@ -1610,7 +1720,7 @@ impl<'a> Exporter<'a> {
             }
         }
         let time = |c: &Context| (c.numerator, c.denominator, c.time_sig_type);
-        if changed(&|a, b| time(a) != time(b)) {
+        if changed(&|a, b| time(a) != time(b)) || bar.regrouped {
             if let Some(c) = now.first() {
                 let mut time = el("time");
                 if !bar.shows_time {
@@ -1628,8 +1738,12 @@ impl<'a> Exporter<'a> {
                     }
                     _ => {}
                 }
+                let beats = match &bar.groups {
+                    Some(groups) => crate::meter::text(groups),
+                    None => c.numerator.max(1).to_string(),
+                };
                 new.push(time.with([
-                    text("beats", c.numerator.max(1)),
+                    text("beats", beats),
                     text("beat-type", c.denominator.max(1)),
                 ]));
             }
@@ -2021,7 +2135,16 @@ impl<'a> Exporter<'a> {
                 new.push(text("stem", stem));
             }
             if !note.rest {
-                let head = notehead(head);
+                let character = crate::noteheads::character(self.score, note);
+                let head = match character {
+                    Some(c) => crate::noteheads::of(c)
+                        .map(|h| text("notehead", h.musicxml))
+                        .or_else(|| {
+                            let name = crate::smufl::name_of(c)?;
+                            Some(text("notehead", "other").attr("smufl", name))
+                        }),
+                    None => notehead(head),
+                };
                 let is_ghost = self.has_mod(note, MOD_GHOST);
                 let head = head.or_else(|| is_ghost.then(|| text("notehead", "normal")));
                 new = new.with(head.map(|h| match is_ghost {
@@ -2162,10 +2285,28 @@ impl<'a> Exporter<'a> {
         let mods = self.score.modnrs.get(&note.first_mod);
         let mods = mods.filter(|_| note.first_mod != NILINK);
         let mut groups = [el("ornaments"), el("technical"), el("articulations")];
+        let index = crate::edit::place::notes_of(self.score, chord.sync).iter();
+        let index = { index }.position(|n| std::ptr::eq(n, note));
+        let at = index.map(|index| NoteRef {
+            sync: chord.sync,
+            index,
+        });
+        let diamond = at.and_then(|at| harmonics::touched_note(self.score, at));
         if i == 0 {
             for letter in self.letters.get(&key).into_iter().flatten() {
                 groups[1].push(letter.clone());
             }
+        }
+        if at.is_some_and(|at| harmonics::is_touch(self.score, at)) {
+            groups[1].push(el("harmonic").with([el("artificial"), el("touching-pitch")]));
+        }
+        if !self.more_letters.is_empty() {
+            let mut all = crate::edit::place::notes_of(self.score, chord.sync).iter();
+            let index = all.position(|n| std::ptr::eq(n, note));
+            let letters = index.and_then(|i| self.more_letters.get(&(chord.sync, i)));
+            groups[1] = groups[1]
+                .clone()
+                .with(letters.into_iter().flatten().cloned());
         }
         // As they are drawn, whether or not the note asks for a string
         if let Some(tuning) = self.tabs.get(&note.header.staffn).filter(|_| !note.rest) {
@@ -2218,8 +2359,17 @@ impl<'a> Exporter<'a> {
                 14 => (2, el("staccato")),
                 15 => (2, el("staccatissimo")),
                 16 => (2, el("tenuto")),
-                17 => (0, el("mordent")),
-                18 => (0, el("inverted-mordent")),
+                // It has no way to say how long it is, only that it is long.
+                code if mordent_waves(code, 0).is_some() => {
+                    let name = match code {
+                        MOD_MORDENT => "mordent",
+                        _ => "inverted-mordent",
+                    };
+                    match mordent_waves(code, m.data) {
+                        Some(2) => (0, el(name)),
+                        _ => (0, el(name).attr("long", "yes")),
+                    }
+                }
                 19 => (0, el("turn")),
                 20 => (1, el("stopped")),
                 21 => (1, el("harmonic")),
@@ -2230,7 +2380,6 @@ impl<'a> Exporter<'a> {
                     groups[2].push(el("strong-accent"));
                     (2, el("staccato"))
                 }
-                31 => (0, el("inverted-mordent").attr("long", "yes")),
                 code @ (MOD_FALL | MOD_DOIT) => {
                     let name = if code == MOD_FALL { "falloff" } else { "doit" };
                     let length = ["short", "medium", "long"][m.data.clamp(0, 2) as usize];
@@ -2259,6 +2408,9 @@ impl<'a> Exporter<'a> {
                     let name = if code == MOD_SLAP { "slap" } else { "pop" };
                     (1, text("other-technical", name))
                 }
+                code if is_artificial(code) && diamond.is_some() => {
+                    (1, el("harmonic").with([el("artificial"), el("base-pitch")]))
+                }
                 code if is_artificial(code) => {
                     groups[1].push(el("harmonic").with([el("artificial"), el("base-pitch")]));
                     // MusicXML can't say how it is done, nor how far above.
@@ -2272,6 +2424,14 @@ impl<'a> Exporter<'a> {
                     let how = if code == MOD_BAR_DIP { "dip" } else { "dive" };
                     let alter = text("bend-alter", -m.data as f32 / 2.0);
                     (1, el("bend").with([alter, text("with-bar", how)]))
+                }
+                MOD_GOLPE => (1, el("golpe")),
+                code if guitar_sign(code).is_some() => {
+                    let Some(sign) = guitar_sign(code) else {
+                        continue;
+                    };
+                    let name = sign.name.to_lowercase();
+                    (1, text("other-technical", name).attr("smufl", sign.smufl))
                 }
                 MOD_WAVY => {
                     groups[0].push(el("wavy-line").attr("type", "start"));

@@ -11,6 +11,7 @@ use super::{signs, spans, EditError, MarkRef, NoteRef, SignRef};
 use crate::basic_types::{DPoint, Ddist, Link, NILINK};
 use crate::context::{get_context_at, ContextState};
 use crate::defs::FIRSTHAIRPIN_DYNAM;
+use crate::edit::cross_system::crosses_system;
 use crate::ngl::interpret::{InterpretedObject, InterpretedScore, ObjData};
 use crate::obj_types::{ClefType, Context, GraphicType};
 use crate::pitch_utils::clef_middle_c_half_ln;
@@ -303,17 +304,25 @@ pub fn handles(score: &InterpretedScore, thing: Thing) -> Vec<(Grip, PagePoint)>
             let Some(obj) = score.get(link) else {
                 return Vec::new();
             };
+            // One that goes on in the next system follows its notes only.
+            if matches!(&obj.data, ObjData::Graphic(g)
+                if crosses_system(score, g.first_obj, g.last_obj))
+            {
+                return Vec::new();
+            }
             let context = ContextState::at(score, link);
             let mut drawing = CommandRenderer::new();
             crate::draw::draw_object::draw_graphic(score, obj, &context, &mut drawing);
-            let ends = drawing.commands().iter().find_map(|c| match c {
-                RenderCommand::Line { x0, y0, x1, y1, .. } => Some(vec![
-                    (Grip::First, at(*x0, *y0)),
-                    (Grip::Last, at(*x1, *y1)),
-                ]),
+            // It can be drawn in parts: dashes, or a wave.
+            let parts = drawing.commands().iter().filter_map(|c| match c {
+                RenderCommand::Line { x0, y0, x1, y1, .. } => Some([(*x0, *y0), (*x1, *y1)]),
                 _ => None,
             });
-            ends.unwrap_or_default()
+            let parts: Vec<_> = parts.collect();
+            let ends = parts.first().zip(parts.last());
+            ends.map_or(Vec::new(), |([a, _], [_, b])| {
+                vec![(Grip::First, at(a.0, a.1)), (Grip::Last, at(b.0, b.1))]
+            })
         }
         _ => Vec::new(),
     }

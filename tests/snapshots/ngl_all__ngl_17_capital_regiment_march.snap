@@ -13,12 +13,13 @@ LedgerLine: 361
 Line: 86
 MusicChar: 3733
 NoteStem: 2119
+RepeatDots: 36
 SetMusicSize: 126
 SetWidths: 1
 Slur: 276
 Staff: 126
 TextString: 236
-TOTAL: 8174
+TOTAL: 8210
 
 === STAVES ===
 y=78.4 x=[127.0..746.0] lines=5 spacing=4.00

@@ -138,7 +138,7 @@ fn keys_and_meters() {
             "<time symbol=\"common\">",
             "<time symbol=\"cut\">",
             "<time symbol=\"single-number\">",
-            "<beats>5</beats>",
+            "<beats>3+2</beats>",
         ],
     );
     assert_eq!(times(&xml, "<beats>"), 4);

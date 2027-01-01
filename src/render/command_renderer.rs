@@ -147,6 +147,11 @@ impl MusicRenderer for CommandRenderer {
         });
     }
 
+    fn repeat_dots(&mut self, ys: [f32; 2], x: f32, bar_type: BarLineType, _line_space: f32) {
+        self.commands
+            .push(RenderCommand::RepeatDots { ys, x, bar_type });
+    }
+
     fn connector_line(&mut self, top_y: f32, bottom_y: f32, x: f32) {
         self.commands.push(RenderCommand::ConnectorLine {
             top: top_y,

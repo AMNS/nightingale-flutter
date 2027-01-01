@@ -14,8 +14,8 @@ use crate::ngl::interpret::{InterpretedScore, ObjData};
 use crate::obj_types::{ADynamic, AModNr, ANote, Dynamic, HeadShape, SubObjHeader, XSTD_OFFSET};
 use crate::objects::VoiceRole;
 use crate::ornaments::{
-    excludes, pluck, usual_data, MOD_BREATH, MOD_CAESURA, MOD_INV_TURN, MOD_SNAP, MOD_TREMOLO1,
-    MOD_TREMOLO6, MOD_WAVY,
+    excludes, guitar_sign, pluck, usual_data, MOD_BREATH, MOD_CAESURA, MOD_INV_TURN, MOD_SNAP,
+    MOD_TREMOLO1, MOD_TREMOLO6, MOD_WAVY,
 };
 use crate::pitch_utils::clef_middle_c_half_ln;
 use crate::time_stamps::end_meas_search;
@@ -277,6 +277,20 @@ pub fn toggle(
     code: u8,
     q_level: Option<i16>,
 ) -> Result<(), EditError> {
+    if code == crate::ornaments::MOD_ARTIFICIAL {
+        // Where there is no tablature, they are notes with diamonds above.
+        let (own, others): (Vec<NoteRef>, Vec<_>) = notes.iter().partition(|at| {
+            let staffn = note_at(score, **at).map_or(0, |n| n.header.staffn);
+            super::harmonics::has_diamonds(score, staffn)
+        });
+        if !own.is_empty() {
+            super::harmonics::toggle(score, &own)?;
+            return match others.is_empty() {
+                true => Ok(()),
+                false => toggle(score, &others, code, q_level),
+            };
+        }
+    }
     let like = |score: &InterpretedScore, at: NoteRef, is_like: &dyn Fn(u8) -> bool| {
         let first = note_at(score, at).map_or(NILINK, |n| n.first_mod);
         let mods = score.modnrs.get(&first).into_iter().flatten().enumerate();
@@ -376,6 +390,7 @@ fn modifier_info(code: u8) -> (bool, bool, i16, i16) {
         12 => (false, false, 2, -1),
         13 | 30 => (false, false, 3, -2),
         17 | 22 | 23 | MOD_SNAP => (false, true, 0, -3),
+        code if guitar_sign(code).is_some() => (false, true, 0, -3),
         _ => (true, false, 0, 0),
     }
 }
@@ -434,15 +449,24 @@ pub fn modifier_level(score: &InterpretedScore, at: NoteRef, code: u8) -> i16 {
     };
     level += if above { above_by } else { below_by };
 
-    // OG moves it only out of the way of the note's first modifier.
-    let first = score.modnrs.get(&main.first_mod);
-    if let Some(first) = first
-        .and_then(|v| v.first())
-        .filter(|_| main.first_mod != NILINK)
-    {
-        let apart = (first.ystdpit as i16 / 2 - level).abs();
-        if apart < 4 {
-            level += flip * (4 - apart);
+    // OG moves it only out of the way of the main note's first modifier. But there can be more, and a
+    // chord of harmonics has a circle for each note.
+    let key = super::sync_key(score, at.sync).unwrap_or(NILINK);
+    let chord = score.notes.get(&key).into_iter().flatten();
+    let chord = chord.filter(|n| n.voice == main.voice && n.first_mod != NILINK);
+    let mods = chord.flat_map(|n| score.modnrs.get(&n.first_mod).into_iter().flatten());
+    let is_there = |m: &&AModNr| {
+        let is_slash = (MOD_TREMOLO1..=MOD_TREMOLO6).contains(&m.mod_code);
+        !is_slash && !crate::ornaments::is_beside_note(m.mod_code)
+    };
+    let mut taken: Vec<i16> = mods
+        .filter(is_there)
+        .map(|m| m.ystdpit as i16 / 2)
+        .collect();
+    taken.sort_unstable_by_key(|t| t * flip);
+    for there in taken {
+        if (there - level).abs() < 4 {
+            level = there + flip * 4;
         }
     }
     level

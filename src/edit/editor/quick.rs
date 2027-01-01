@@ -6,6 +6,7 @@ use super::commands::code;
 use super::{Done, Editor, PasteProblem};
 use crate::basic_types::{Ddist, Link, NILINK};
 use crate::context::get_context_at;
+use crate::draw::line_look::LineLook;
 use crate::edit::clipboard::{part_of, voice_in_part};
 use crate::edit::form::{Answers, Form};
 use crate::edit::notes::{fix_dots, fix_sync_voice, part_and_voice};
@@ -13,6 +14,7 @@ use crate::edit::place::SignRef;
 use crate::edit::select::Selected;
 use crate::edit::{marks, note_at, slurs, spans, texts, MarkRef, NoteRef};
 use crate::ngl::interpret::{InterpretedScore, ObjData};
+use crate::noteheads::{set_character, HEADS};
 use crate::obj_types::GraphicType;
 
 /// Kinds of text
@@ -52,12 +54,14 @@ enum Quick {
     Numerals,
     BeamThickness,
     LineThickness,
+    LineAppearance,
     PatchVisible,
     PanVisible,
 }
 
 const VISIBLE: [&str; 2] = ["visible", "invisible"];
 const SIZES: [&str; 2] = ["normal", "small"];
+
 /// Note shapes in OG's order, and their codes
 const SHAPES: [(&str, u8); 11] = [
     ("normal", 1),
@@ -276,7 +280,10 @@ impl Editor {
         offer(
             !c.lines.is_empty(),
             "Line",
-            &[("thickness", Quick::LineThickness)],
+            &[
+                ("thickness", Quick::LineThickness),
+                ("appearance", Quick::LineAppearance),
+            ],
         );
         offer(
             !c.patches.is_empty(),
@@ -335,8 +342,15 @@ impl Editor {
             }
             Quick::Velocity => number(form, first.map_or(75, |n| n.on_velocity) as i32, 0, 127),
             Quick::Appearance => {
-                let names = SHAPES.map(|s| s.0.to_string()).to_vec();
+                let names = SHAPES.iter().map(|s| s.0);
+                let names = names.chain(HEADS.iter().map(|h| h.name));
+                let names = names.map(str::to_string).collect();
                 form.menu("to", names, 0)
+                    .text("or to any character of SMuFL", "")
+                    .note(
+                        "By name or number, such as noteheadHeavyX or U+E0F8. This goes before the \
+                         choice above, and the notes sound as they did.",
+                    )
             }
             Quick::Size | Quick::DynamicSize => form.radio("to", &SIZES, 0),
             Quick::StemLength => number(form, 14, 0, 127).after("qtr-spaces"),
@@ -366,6 +380,14 @@ impl Editor {
             ),
             Quick::BeamThickness => form.radio("to", &["Normal", "Thin"], 0),
             Quick::LineThickness => number(form, 20, 1, 127).after("% of a space"),
+            Quick::LineAppearance => {
+                let line = c.lines.first().and_then(|l| score.get(*l)).map(|o| &o.data);
+                let now = match line {
+                    Some(ObjData::Graphic(g)) => LineLook::of(g) as usize,
+                    _ => 0,
+                };
+                form.radio("to", &LineLook::ALL.map(|l| l.1), now)
+            }
         })
     }
 
@@ -394,8 +416,24 @@ impl Editor {
                 ));
             }
         }
+        let (mut ours, mut character) = (None, None);
+        if what == Quick::Appearance {
+            let mut asked = asked.clone();
+            let choice = asked.choice();
+            ours = choice.checked_sub(SHAPES.len()).and_then(|i| HEADS.get(i));
+            character = crate::noteheads::asked(asked.text()).map_err(PasteProblem::Alert)?;
+        }
         self.change_selected(|score| {
             apply(score, what, &c, &mut asked)?;
+            if what == Quick::Appearance {
+                for at in &c.notes {
+                    let Ok(n) = note_at(score, *at) else { continue };
+                    // One with a name has another character for other durations.
+                    let named = ours.map(|h| h.glyph(n.header.sub_type));
+                    let new = character.or(named).filter(|_| !n.rest);
+                    set_character(score, *at, new);
+                }
+            }
             Ok(String::new())
         })
     }
@@ -509,7 +547,17 @@ fn apply(
         Quick::Velocity | Quick::Appearance | Quick::Size | Quick::Accidental => {
             let value = match what {
                 Quick::Velocity => asked.number().clamp(0, 127) as u8,
-                Quick::Appearance => SHAPES[asked.choice().min(SHAPES.len() - 1)].1,
+                Quick::Appearance => {
+                    let choice = asked.choice();
+                    let ours = || HEADS.get(choice - SHAPES.len()).map(|h| h.like as u8);
+                    let own = SHAPES.get(choice).map(|s| s.1).or_else(ours).unwrap_or(1);
+                    // A character that is given is instead of these.
+                    if asked.text().trim().is_empty() {
+                        own
+                    } else {
+                        1
+                    }
+                }
                 _ => asked.choice() as u8,
             };
             for at in &c.notes {
@@ -685,6 +733,14 @@ fn apply(
                             t.denom_vis = (value == 0) as u8;
                         }
                     }
+                }
+            }
+        }
+        Quick::LineAppearance => {
+            let look = LineLook::ALL[asked.choice().min(3)].0;
+            for &link in &c.lines {
+                if let Some(ObjData::Graphic(g)) = score.get_mut(link).map(|o| &mut o.data) {
+                    look.set(g);
                 }
             }
         }

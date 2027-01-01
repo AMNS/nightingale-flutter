@@ -65,7 +65,7 @@ pub fn user_voice(score: &InterpretedScore, voice: i8) -> i8 {
 }
 
 /// `qd2d`: quarter-lines to DDIST.
-pub(super) fn qd2d(qd: i16, ctx: &Context) -> Ddist {
+pub(crate) fn qd2d(qd: i16, ctx: &Context) -> Ddist {
     (qd as i32 * ctx.staff_height as i32 / (4 * (ctx.staff_lines as i32 - 1))) as Ddist
 }
 

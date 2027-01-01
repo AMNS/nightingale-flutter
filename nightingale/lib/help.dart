@@ -125,7 +125,12 @@ class _HelpBoxState extends State<HelpBox> {
                       width: double.infinity,
                       child: topic.text == '@palette'
                           ? _palette()
-                          : SelectableText(topic.text),
+                          // Not a SelectableText: when that gets another text, Flutter ends the
+                          // app on a Mac where something uses accessibility (flutter#196761).
+                          : SelectionArea(
+                              key: ValueKey(_topic),
+                              child: Text(topic.text),
+                            ),
                     ),
                   ),
                 ),

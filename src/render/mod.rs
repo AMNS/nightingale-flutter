@@ -126,6 +126,12 @@ pub trait MusicRenderer {
         line_space: f32,
     );
 
+    /// Draw the dots of a repeat bar, whose lines `bar_line` draws, at two heights on one staff.
+    /// Each staff has its own, also where the lines go through.
+    ///
+    /// Reference: PS_Stdio.cp, PS_Repeat(), line 1521; DrawUtils.cp, DrawRptBar(), `dotsOnly`
+    fn repeat_dots(&mut self, ys: [f32; 2], x: f32, bar_type: BarLineType, line_space: f32);
+
     /// Draw a system connector line (vertical line connecting multiple staves).
     ///
     /// Reference: PS_Stdio.cp, PS_ConLine(), line 1504
@@ -229,4 +235,18 @@ pub trait MusicRenderer {
 
     /// Set the current drawing color.
     fn set_color(&mut self, color: Color);
+}
+
+/// Where the dots of a repeat bar are: right of its lines, left of them, or both
+fn repeat_dots_x(x: f32, bar_type: types::BarLineType, line_space: f32) -> Vec<f32> {
+    use types::BarLineType::{RepeatBoth, RepeatLeft, RepeatRight};
+    // INTERLNSPACE, at least 2 points
+    let right = x + (line_space / 2.0).max(2.0) + 0.4 * line_space;
+    let left = x - 0.8 * line_space;
+    match bar_type {
+        RepeatLeft => vec![right],
+        RepeatRight => vec![left],
+        RepeatBoth => vec![right, left],
+        _ => Vec::new(),
+    }
 }

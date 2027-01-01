@@ -62,6 +62,7 @@ pub mod code {
     pub const BEAM_BY_BEAT: i32 = 1101;
     pub const BREAK_BEAM: i32 = 1103;
     pub const FLIP_FRACTIONAL_BEAM: i32 = 1104;
+    pub const FEATHER_BEAM: i32 = 1130;
     pub const LOOK_AT: i32 = 708;
     pub const ALL_VOICES: i32 = 709;
     pub const DURATION_PROBLEMS: i32 = 710;
@@ -216,6 +217,7 @@ impl Editor {
             (code::BEAM_BY_BEAT, notes),
             (code::BREAK_BEAM, beamed),
             (code::FLIP_FRACTIONAL_BEAM, beamed),
+            (code::FEATHER_BEAM, beamed),
             (
                 code::OCTAVE_SIGN,
                 self.has_octave_signs() || notes && !self.places_for_octave_sign().is_empty(),
@@ -437,6 +439,7 @@ impl Editor {
             code::BEAM_BY_BEAT => self.beam_by_beat(anyway),
             code::BREAK_BEAM => self.break_beams(),
             code::FLIP_FRACTIONAL_BEAM => self.flip_fractional_beams(),
+            code::FEATHER_BEAM => self.feather_beams(),
             code::OCTAVE_SIGN => self.remove_octave_signs(),
             _ => Ok(Done::default()),
         }
@@ -900,6 +903,18 @@ impl Editor {
         self.for_each_beamed(beaming::flip_fractional)
     }
 
+    /// Feather the beams of the selected notes for an accelerando, then for a ritardando, then
+    /// not at all.
+    pub fn feather_beams(&mut self) -> Result<Done, PasteProblem> {
+        let all = self.selected_syncs(false);
+        self.change_selected(|score| {
+            for (voice, syncs) in all {
+                beaming::feather(score, &syncs, voice);
+            }
+            Ok(String::new())
+        })
+    }
+
     /// Do something to the beam of each selected note. Where OG asks whether to go on after
     /// each that it can't do, this goes on, and says which at the end.
     fn for_each_beamed(
@@ -1154,6 +1169,7 @@ mod tests {
             (code::BEAM_BY_BEAT, "Beam by Beat"),
             (code::BREAK_BEAM, "Break Beam Before"),
             (code::FLIP_FRACTIONAL_BEAM, "Flip Fractional Beam"),
+            (code::FEATHER_BEAM, "Feather Beam"),
             (code::OCTAVE_SIGN, "Create Octave Sign…"),
         ] {
             assert_eq!(text(code), Some(name));

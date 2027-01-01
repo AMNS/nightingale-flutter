@@ -781,3 +781,175 @@ fn staves_get_smaller_for_it() {
         answers.len() - 1
     );
 }
+
+/// A slide to a note after a line break is drawn in two parts, on notation and on the tablature below
+/// it, and is still one when its notes are in one system again.
+#[test]
+fn slides_go_over_line_breaks() {
+    use crate::ngl::interpret::InterpretedObject;
+    let stop = r#"<slide type="stop" number="1"/>"#;
+    let start = r#"<slide type="start" number="1"/>"#;
+    let count = 24;
+    let measure = |i: usize| {
+        let clef = r#"<attributes><divisions>1</divisions><time><beats>4</beats>
+<beat-type>4</beat-type></time><clef><sign>G</sign><line>2</line></clef></attributes>"#;
+        let step = ["G", "B"][i % 2];
+        let note = |step: &str, slides: &str| {
+            format!(
+                "<note><pitch><step>{step}</step><octave>4</octave></pitch><duration>2</duration>
+<voice>1</voice><type>half</type><notations>{slides}</notations></note>"
+            )
+        };
+        format!(
+            r#"<measure number="{}">{}{}{}</measure>"#,
+            i + 1,
+            if i == 0 { clef } else { "" },
+            note(step, if i > 0 { stop } else { "" }),
+            note(step, if i + 1 < count { start } else { "" }),
+        )
+    };
+    let measures: String = (0..count).map(measure).collect();
+    let xml = format!(
+        r#"<score-partwise version="4.0"><part-list><score-part id="P1"><part-name>A</part-name>
+</score-part></part-list><part id="P1">{measures}</part></score-partwise>"#
+    );
+    let (mut e, message) = Editor::open_musicxml(xml.as_bytes()).unwrap();
+    assert_eq!(message, "");
+    add_guitar(&mut e);
+    let lines = |e: &Editor| -> Vec<InterpretedObject> {
+        let is_line = |o: &&InterpretedObject| {
+            matches!(&o.data, ObjData::Graphic(g)
+                if super::tab::slide_notes(e.score(), g, o.header.yd).is_some())
+        };
+        e.score().walk().filter(is_line).cloned().collect()
+    };
+    let crosses = |o: &&InterpretedObject| match &o.data {
+        ObjData::Graphic(g) => {
+            super::cross_system::crosses_system(e.score(), g.first_obj, g.last_obj)
+        }
+        _ => false,
+    };
+    let all = lines(&e);
+    assert_eq!(all.len(), count - 1);
+    let across = all.iter().filter(crosses).count();
+    assert!(across > 0);
+    // Those have two parts, on each of the two staves.
+    let slides = slides(e.score());
+    assert_eq!(
+        slides.len(),
+        2 * (all.len() + across),
+        "{across} {slides:?}"
+    );
+    assert!(slides.iter().all(|[x0, _, x1, _]| x1 > x0), "{slides:?}");
+    assert!(faults(e.score()).is_empty());
+    let xml = e.to_musicxml("");
+    let again = Editor::open_musicxml(xml.as_bytes()).unwrap().0;
+    assert_eq!(lines(&again).len(), all.len());
+}
+
+/// Slides on notation stay with their notes when these get other pitches, also when that is undone.
+#[test]
+fn slides_move_with_their_notes() {
+    let e = super::record_tests::four_notes();
+    let syncs = e
+        .score()
+        .walk()
+        .filter(|o| matches!(o.data, ObjData::Sync(_)));
+    let syncs: Vec<_> = syncs.map(|o| o.index).collect();
+    let note = |i: usize| NoteRef {
+        sync: syncs[i],
+        index: 0,
+    };
+    let mut score = e.score().clone();
+    super::texts::insert_line(&mut score, note(0), note(1), Default::default()).unwrap();
+    let mut e = super::EditSession::new(score);
+    let slide = |score: &InterpretedScore| {
+        let mut all = score.walk().filter_map(|o| match &o.data {
+            ObjData::Graphic(g) => super::tab::slide_notes(score, g, o.header.yd),
+            _ => None,
+        });
+        all.next()
+    };
+    let there = Some((note(0), note(1)));
+    let places = |s: &InterpretedScore| slides(s);
+    let before = places(e.score());
+    assert_eq!(slide(e.score()), there);
+    // Each of its notes far up and down
+    let mut times = 0;
+    for (i, half_ln) in [(1, -4), (0, 9), (1, 12), (0, -3)] {
+        let op = super::EditOp::SetNotePitch {
+            note: note(i),
+            half_ln,
+            accident: 0,
+        };
+        e.apply(op).unwrap();
+        times += 1;
+        assert_eq!(slide(e.score()), there, "{half_ln}");
+        assert_ne!(places(e.score()), before);
+    }
+    for _ in 0..times {
+        assert!(e.undo());
+    }
+    assert_eq!(places(e.score()), before);
+}
+
+/// The line tool draws a slide to a note in the next system, dragged either way, but not to one
+/// further on.
+#[test]
+fn the_line_tool_goes_over_line_breaks() {
+    use super::cross_system::crosses_system;
+    use super::master_tests::{middle, mouse};
+    use super::select;
+    let measure = |i: usize| {
+        let clef = r#"<attributes><divisions>1</divisions><time><beats>4</beats>
+<beat-type>4</beat-type></time><clef><sign>G</sign><line>2</line></clef></attributes>"#;
+        let note = "<note><pitch><step>B</step><octave>4</octave></pitch><duration>2</duration>
+<voice>1</voice><type>half</type></note>";
+        let clef = if i == 0 { clef } else { "" };
+        format!(
+            r#"<measure number="{}">{clef}{note}{note}</measure>"#,
+            i + 1
+        )
+    };
+    let measures: String = (0..40).map(measure).collect();
+    let xml = format!(
+        r#"<score-partwise version="4.0"><part-list><score-part id="P1"><part-name>A</part-name>
+</score-part></part-list><part id="P1">{measures}</part></score-partwise>"#
+    );
+    let mut e = Editor::open_musicxml(xml.as_bytes()).unwrap().0;
+    let notes: Vec<_> = select::items(e.score(), None)
+        .into_iter()
+        .filter_map(|i| match i.what {
+            Selected::Note(n) => Some((n.sync, middle(&i.rect))),
+            _ => None,
+        })
+        .filter(|(_, at)| at.page == 0)
+        .collect();
+    let score = e.score().clone();
+    let crossing = |w: &[(crate::basic_types::Link, super::place::PagePoint)]| {
+        crosses_system(&score, w[0].0, w[1].0)
+    };
+    let breaks: Vec<usize> = (0..notes.len() - 1)
+        .filter(|&i| crossing(&notes[i..i + 2]))
+        .collect();
+    assert!(breaks.len() > 1);
+    let line = crate::ui::tools::tool_for_code(b'_').unwrap();
+    let (last, next) = (notes[breaks[0]].1, notes[breaks[0] + 1].1);
+    let far = notes[breaks[1] + 1].1;
+    let count = |e: &Editor| {
+        let all = e.score().walk().filter(|o| {
+            matches!(&o.data, ObjData::Graphic(g)
+                if super::tab::slide_notes(e.score(), g, o.header.yd).is_some())
+        });
+        all.count()
+    };
+    for drag in [mouse(last, next), mouse(next, last)] {
+        assert!(e.click(line, drag).unwrap().is_some());
+        assert_eq!(count(&e), 1);
+        assert_eq!(slides(e.score()).len(), 2);
+        assert!(faults(e.score()).is_empty());
+        e.undo().unwrap();
+        assert_eq!(count(&e), 0);
+    }
+    assert!(e.click(line, mouse(last, far)).is_err());
+}

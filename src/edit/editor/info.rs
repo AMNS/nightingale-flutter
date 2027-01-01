@@ -10,6 +10,7 @@ use crate::edit::place::notes_of;
 use crate::edit::select::Selected;
 use crate::edit::{note_at, MarkRef, NoteRef};
 use crate::ngl::interpret::{InterpretedScore, ObjData};
+use crate::noteheads;
 use crate::obj_types::{AModNr, ANote, GraphicType};
 use crate::ornaments::*;
 
@@ -335,9 +336,16 @@ pub(super) fn ask_reach(form: Form, code: u8, data: i8) -> Form {
             form.menu("Up by, in whole steps", all, data as usize - 1)
         }
         code if is_bar(code) => {
-            let data = data.max(1);
-            let all = (1..=DIVES.max(data)).map(bar_label).collect();
-            form.menu("Down by, in whole steps", all, data as usize - 1)
+            // Up first, from the highest, and then down
+            let all = (-PULLS..=DIVES.max(data)).filter(|d| *d != 0);
+            let all: Vec<i8> = all.collect();
+            let now = if data == 0 { 1 } else { data.max(-PULLS) };
+            let now = all.iter().position(|d| *d == now).unwrap_or(0);
+            form.menu(
+                "How far, in whole steps",
+                all.into_iter().map(bar_label).collect(),
+                now,
+            )
         }
         code if is_artificial(code) => form
             .number("Touched", touched(data) as i32, 1, 24)
@@ -346,6 +354,10 @@ pub(super) fn ask_reach(form: Form, code: u8, data: i8) -> Form {
             let length = if data > 0 { data } else { USUAL_WAVY };
             form.number("Length", length as i32, 1, 127)
                 .after("half-spaces")
+        }
+        code if mordent_waves(code, data).is_some() => {
+            let waves = mordent_waves(code, data).unwrap_or(2);
+            form.number("Waves", waves as i32, 2, WAVES as i32)
         }
         MOD_TRILL => {
             let all = ["None", "Flat", "Natural", "Sharp"].map(String::from);
@@ -358,9 +370,17 @@ pub(super) fn ask_reach(form: Form, code: u8, data: i8) -> Form {
 
 /// The `data` of a modifier for an answer to that
 pub(super) fn reach_of(code: u8, answer: i32) -> i8 {
+    // 0 is the length of the sign for a mordent.
+    if mordent_waves(code, 0).is_some_and(|usual| usual as i32 == answer) {
+        return 0;
+    }
+    if is_bar(code) {
+        let data = answer - PULLS as i32;
+        return (data + (data >= 0) as i32).clamp(-128, 127) as i8;
+    }
     // The first bend in the menu is up by 1.
     let is_accidental = code == MOD_TRILL && answer > 0;
-    let data = answer + (is_bend(code) || is_bar(code) || is_accidental) as i32;
+    let data = answer + (is_bend(code) || is_accidental) as i32;
     data.clamp(-128, 127) as i8
 }
 
@@ -540,9 +560,13 @@ impl Editor {
         chosen.or_else(|| {
             let notes = self.selected_notes().into_iter();
             let mut notes = notes;
-            notes
-                .find(|&n| self.modifier_at(n, 0).is_some())
-                .map(|n| (n, 0))
+            notes.find_map(|n| {
+                let first = note_at(self.score(), n).ok()?.first_mod;
+                let mods = self.score().modnrs.get(&first)?;
+                // Not a head
+                let index = mods.iter().position(|m| !noteheads::is_head(m.mod_code))?;
+                Some((n, index))
+            })
         })
     }
 
@@ -575,7 +599,9 @@ impl Editor {
             .number("Vertical", m.ystdpit as i32, -127, 127)
             .after("eighth-spaces from middle C");
         Some(match m.mod_code {
-            code @ (MOD_WAVY | MOD_TRILL) => ask_reach(form, code, m.data),
+            code if matches!(code, MOD_WAVY | MOD_TRILL) || mordent_waves(code, 0).is_some() => {
+                ask_reach(form, code, m.data)
+            }
             _ => form.number("Data", m.data as i32, -128, 127),
         })
     }

@@ -56,11 +56,52 @@ pub const MOD_ARTIFICIAL: u8 = 90;
 pub const MOD_PINCH: u8 = 91;
 pub const MOD_TAPPED: u8 = 92;
 pub const MOD_HARP: u8 = 93;
-/// The vibrato bar goes down, or down and up again. `data` is how far, in quarter tones.
+/// The vibrato bar goes down, or down and up again. `data` is how far, in quarter tones, and less
+/// than 0 if it goes the other way.
 pub const MOD_BAR_DIVE: u8 = 94;
 pub const MOD_BAR_DIP: u8 = 95;
-/// `data` of an artificial harmonic on a bowed string: touched a fourth above
-pub(crate) const BOWED: i8 = 5;
+/// Signs of guitar music, above notes: a wah pedal, and a tap on the body of the guitar
+pub const MOD_WAH_OPEN: u8 = 99;
+pub const MOD_WAH_CLOSED: u8 = 100;
+pub const MOD_GOLPE: u8 = 101;
+
+/// What such a sign is called, there and in SMuFL, with its character there, which only Bravura
+/// has, and its width in eighth-spaces
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct GuitarSign {
+    pub code: u8,
+    pub name: &'static str,
+    pub smufl: &'static str,
+    pub glyph: u32,
+    pub width: i16,
+}
+
+const fn sign(
+    code: u8,
+    name: &'static str,
+    smufl: &'static str,
+    glyph: u32,
+    width: i16,
+) -> GuitarSign {
+    GuitarSign {
+        code,
+        name,
+        smufl,
+        glyph,
+        width,
+    }
+}
+
+/// They have no tool, but are choices for a modifier that is there.
+pub(crate) const GUITAR_SIGNS: [GuitarSign; 3] = [
+    sign(MOD_WAH_OPEN, "Wah open", "guitarOpenPedal", 0xE83D, 9),
+    sign(MOD_WAH_CLOSED, "Wah closed", "guitarClosePedal", 0xE83F, 9),
+    sign(MOD_GOLPE, "Golpe", "guitarGolpe", 0xE842, 9),
+];
+
+pub(crate) fn guitar_sign(code: u8) -> Option<&'static GuitarSign> {
+    GUITAR_SIGNS.iter().find(|s| s.code == code)
+}
 
 /// Those that have no tool, but are choices for one that is there
 pub(crate) const OTHER_TECHNIQUES: [(u8, &str); 5] = [
@@ -143,12 +184,13 @@ pub(crate) fn is_bend(code: u8) -> bool {
 /// Whether it is one of those here, which a note has once: the tools put them on and take them
 /// off
 pub fn is_ours(code: u8) -> bool {
-    (MOD_FALL..=MOD_CAESURA).contains(&code) || is_technique(code)
+    (MOD_FALL..=MOD_CAESURA).contains(&code) || is_technique(code) || guitar_sign(code).is_some()
 }
 
 /// Those that a note can't have together: they go the same way from it, or to it
 pub(crate) fn excludes(code: u8, other: u8) -> bool {
-    const PAIRS: [[u8; 2]; 6] = [
+    const PAIRS: [[u8; 2]; 7] = [
+        [MOD_WAH_OPEN, MOD_WAH_CLOSED],
         [MOD_TAP, MOD_SLAP],
         [MOD_TAP, MOD_POP],
         [MOD_SLAP, MOD_POP],
@@ -189,14 +231,40 @@ pub(crate) fn wavy_length(data: i8) -> f32 {
     length as f32 / 2.0
 }
 
+/// OG's mordents: with a line through it, without, and long. The first is played downward.
+pub(crate) const MOD_MORDENT: u8 = 17;
+pub(crate) const MOD_INV_MORDENT: u8 = 18;
+pub(crate) const MOD_LONG_INVMORDENT: u8 = 31;
+/// The longest that is offered
+pub(crate) const WAVES: i8 = 20;
+
+/// How many waves a mordent has: what its `data` says, which OG doesn't use, or as many as the
+/// sign for it has
+pub(crate) fn mordent_waves(code: u8, data: i8) -> Option<i8> {
+    let usual = match code {
+        MOD_MORDENT | MOD_INV_MORDENT => 2,
+        MOD_LONG_INVMORDENT => 3,
+        _ => return None,
+    };
+    Some(if (2..=WAVES).contains(&data) {
+        data
+    } else {
+        usual
+    })
+}
+
 /// The deepest dive that is offered, in quarter tones: an octave
 pub(crate) const DIVES: i8 = 24;
 
-/// What is written at the vibrato bar: how many whole steps
+/// The farthest up: three whole steps
+pub(crate) const PULLS: i8 = 12;
+
+/// What is written at the vibrato bar: how many whole steps, up or down
 pub(crate) fn bar_label(quarter_tones: i8) -> String {
-    match bend_label(quarter_tones).as_str() {
-        "full" => "1".into(),
-        label => label.into(),
+    let way = if quarter_tones < 0 { "+" } else { "-" };
+    match bend_label(quarter_tones.saturating_abs()).as_str() {
+        "full" => format!("{way}1"),
+        label => format!("{way}{label}"),
     }
 }
 
@@ -219,5 +287,83 @@ mod tests {
     fn labels_of_bends() {
         let labels = [1, 2, 3, 4, 5, 6, 8, 11].map(bend_label);
         assert_eq!(labels, ["¼", "½", "¾", "full", "1¼", "1½", "2", "2¾"]);
+    }
+}
+
+#[cfg(test)]
+mod mordent_tests {
+    use super::*;
+    use crate::edit::editor::Editor;
+    use crate::ngl::interpret::InterpretedScore;
+    use crate::render::types::MusicGlyph;
+    use crate::render::{CommandRenderer, RenderCommand};
+
+    fn score(sign: &str) -> Editor {
+        let xml = format!(
+            r#"<score-partwise version="4.0"><part-list><score-part id="P1"><part-name>A</part-name>
+</score-part></part-list><part id="P1"><measure number="1"><attributes><divisions>1</divisions>
+<time><beats>4</beats><beat-type>4</beat-type></time>
+<clef><sign>G</sign><line>2</line></clef></attributes>
+<note><pitch><step>G</step><octave>4</octave></pitch><duration>4</duration><voice>1</voice>
+<type>whole</type><notations><ornaments>{sign}</ornaments></notations></note>
+</measure></part></score-partwise>"#
+        );
+        Editor::open_musicxml(xml.as_bytes()).unwrap().0
+    }
+
+    fn glyphs(score: &InterpretedScore) -> Vec<u32> {
+        let mut r = CommandRenderer::new();
+        crate::draw::render_score(score, &mut r);
+        let all = r.commands().iter().filter_map(|c| match c {
+            RenderCommand::MusicChar {
+                glyph: MusicGlyph::Smufl(code),
+                ..
+            } => Some(*code),
+            _ => None,
+        });
+        all.filter(|g| (0xE56C..=0xE56E).contains(g) || (0xE59D..=0xE5A0).contains(g))
+            .collect()
+    }
+
+    /// As long as `data` says, with the usual signs for the usual lengths
+    #[test]
+    fn mordents_have_any_length() {
+        let (part, end, line) = (0xE59D, 0xE59E, 0xE59F);
+        for (sign, code, usual, glyph) in [
+            ("<mordent/>", MOD_MORDENT, 2, 0xE56D),
+            ("<inverted-mordent/>", MOD_INV_MORDENT, 2, 0xE56C),
+            (
+                "<inverted-mordent long=\"yes\"/>",
+                MOD_LONG_INVMORDENT,
+                3,
+                0xE56E,
+            ),
+        ] {
+            let e = score(sign);
+            assert_eq!(glyphs(e.score()), [glyph]);
+            for data in [0, 1, -3, 21, usual] {
+                assert_eq!(mordent_waves(code, data), Some(usual));
+            }
+            for waves in [2, 3, 5, WAVES] {
+                let mut score = e.score().clone();
+                let m = score.modnrs.values_mut().flatten().next().unwrap();
+                assert_eq!(m.mod_code, code);
+                m.data = waves;
+                let mut wanted = vec![part; waves as usize - 1];
+                wanted.push(end);
+                wanted.extend((code == MOD_MORDENT).then_some(line));
+                if waves == usual {
+                    wanted = vec![glyph];
+                }
+                assert_eq!(glyphs(&score), wanted, "{sign}: {waves}");
+                let first = score.walk().next().unwrap().index;
+                let played = crate::midi::performance::perform(&score, first, None, None);
+                let played = played.notes.len();
+                assert_eq!(played, 2 * waves as usize - 1, "{sign}: {waves}");
+            }
+        }
+        // A long one of the first kind comes back as that.
+        let xml = score("<mordent long=\"yes\"/>").to_musicxml("");
+        assert!(xml.contains("<mordent long=\"yes\"/>"), "{xml}");
     }
 }

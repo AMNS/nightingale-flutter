@@ -22,6 +22,7 @@ pub mod form;
 pub mod format;
 mod from_notelist;
 pub mod grace;
+pub mod harmonics;
 #[cfg(test)]
 mod issue_tests;
 pub mod marks;
@@ -391,6 +392,8 @@ impl EditSession {
         if crate::follow::has_strays(&score) {
             return Err(EditError::Follows);
         }
+        harmonics::settle(&self.score, &mut score);
+        tab::keep_slides(&self.score, &mut score);
         // The raw heap bytes from the file no longer match the objects. Without
         // them the writer rebuilds the heaps.
         score.heaps_raw = None;
@@ -521,7 +524,9 @@ fn apply_to(score: &mut InterpretedScore, op: EditOp) -> Result<Option<NoteRef>,
             tempo,
         } => texts::insert_tempo(score, at, staffn, half_ln, &tempo).map(|_| None),
         EditOp::InsertEnding(ending) => texts::insert_ending(score, ending).map(|_| None),
-        EditOp::InsertLine { from, to } => texts::insert_line(score, from, to).map(|_| None),
+        EditOp::InsertLine { from, to } => {
+            texts::insert_line(score, from, to, Default::default()).map(|_| None)
+        }
         EditOp::InsertArpeggio { note, bracket } => {
             let how = match bracket {
                 true => crate::obj_types::ArpeggioType::NonArp,

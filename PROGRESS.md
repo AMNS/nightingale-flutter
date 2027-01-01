@@ -79,6 +79,13 @@
       neither. So are D.C., D.S., segno, coda and Fine, which are texts, in words or as signs of the
       music font: once each, and without repeats of what was played already. MusicXML has them as
       `<sound>` (#189).
+- [x] Repeats of more than twice (#213): a text over the repeat says so, such as `3x`, `play 4 times` or
+      `4 x total`, at its start or end. OG opens that as the text it is. MusicXML and Guitar Pro have the
+      number. Endings can have more labels, such as `1.3.`: codes from 18 on, which OG has no names for
+- [x] Pedal lines (`draw_pedal.rs`): double-click the sign for down or up to have a line after `Ped.`, or a
+      bracket, with a notch where the pedal changes. OG shows the signs. MusicXML has all three. They go on
+      over as many systems as they have to
+- [x] Each staff has its own dots at a repeat sign, also where the lines go through (`DrawRptBar`)
 - [x] New; Notelists open as scores to edit (`src/notelist/editable.rs`)
 - [x] MIDI keyboards: Step Record Insert and Merge, MIDI Thru (`src/edit/record.rs`,
       `src/edit/editor/step.rs`, `nightingale/rust/src/keyboard.rs`)
@@ -143,7 +150,7 @@ doc/DetailedVersionHistory_2012ToPresent.txt and a comparison of its resources w
       score of its own
 - We go by the source of 6.0, but don't run it: the build in OG's repository doesn't open N105
   files, and lacks its palettes
-- [ ] "2027" in the copyright, from January on (`about.dart`, `Runner.rc`, `AppInfo.xcconfig`)
+- [x] The year in the copyright: 2027 now, and to change each January (`about.dart`, `Runner.rc`, `AppInfo.xcconfig`)
 - [x] A window icon on Linux
 - Left out: NoteScan and Finale ETF files, the Test menu; Paste as Cue and artificial harmonics,
   which OG never finished
@@ -219,6 +226,8 @@ Also asked for over the years:
 - [ ] Triangles in chord symbols, which OG didn't always print
 - [ ] A cue command that makes heads, stems, beams and dynamics small at once
 - [ ] Spacing by dragging on a timeline over the music
+- [ ] Fewer dialogs for changing things: Get Info, QuickChange, Change Note/Rest Appearance and the ones
+      that double-clicking opens overlap. Consider one for all
 - [ ] Notes that don't fill the measure stay as they are, on purpose: no rests put in unasked
 
 New:
@@ -252,14 +261,14 @@ New:
       become a `Song`, that MusicXML, and that a score, so what tablature can do in one it can in the other.
       A track with strings is notation with tablature that follows it. Read against alphaTab with the 419
       files of its tests: notes, rhythms and marks are the same but for a few that are odd in the files
-   - [ ] Slides over the end of a system, and endings such as "1. 3.", which OG has no label for
+   - [x] Slides over the end of a system
    - [x] Drums sound as the file says, and instruments change within a track where it does
-   - [ ] Fades, wah, golpes, rasgueados and slashes
+   - [x] Fades, as hairpins; wah, golpes, and rasgueados as a text. Slashes become ordinary chords
    - [x] Export Guitar Pro File: version 7, by way of our MusicXML (`from_xml.rs`, `write.rs`). Linked
          tablature is one track with its notation, and notes without strings get those of a guitar.
          alphaTab reads in what we write what it reads in the originals. Guitar Pro 8 and Soundslice open it. Pedals
          and levers become the frets that sound the same without them
-   - [ ] Repeats that are played more than twice: a score has no place for that
+   - [x] Repeats that are played more than twice: a text says so, as below
 - [x] Ties and slurs of Notelists are objects, as in OG (`CreateAllTies`, `IICreateAllSlurs`)
 - [x] From an import of an old Finale file: tuplets go where the file has them, close to the beams;
       one distance for all staves; `relative-x`; no second page number
@@ -327,7 +336,14 @@ steps are the cheapest, and the most use while composing.
    - [x] Pedals and levers of steel guitars (`A=5+2,10+2` in the tuning), and strings after the 15th,
          are in modifiers with new codes. OG says these are illegal when it draws them
    - [x] Slurs, over the frets, on linked tablature too
-   - [ ] Octave signs and beams to other staves: left out for now (#147)
+   - [x] Octave signs aren't drawn there on purpose: a fret is where it is, whatever the notation says.
+         Notes in a beam that goes to another staff have flags instead
+   - [x] The line tool draws slides to the next system too, from a note to one of its voice on the same
+         staff. It says so where that isn't the case
+   - [x] A slide to a note after a line break is drawn in two parts, and moving measures no longer cuts it
+         short. OG has no such lines
+   - [x] A hammer-on or pull-off between chords has one letter, and is about every string that both have
+         and whose fret goes that way
    - [x] Hammer-ons and pull-offs: slurs with a letter, `H` or `P`, on notation and tablature. It is in
          `reserved` of OG's slurs (`src/edit/slurs.rs`), which is always 0 in OG. Their tools are its
          slur tool with a letter
@@ -373,19 +389,44 @@ steps are the cheapest, and the most use while composing.
          cells of the palette; the fingers of a right hand (p i m a), chosen by double-clicking any
          modifier; and an accidental for a trill's other note, asked for by double-clicking the trill
    - [ ] Room for those before notes and after them
-   - [ ] Mordents of any length, instead of wavy lines, which look worse and have no tool any more.
-         Those from MusicXML are still drawn
+   - [x] Mordents of any length: double-clicking one asks how many waves it has. That is in `data`, which
+         OG doesn't use for them, so there they have the usual length. MusicXML has only `long`. Wavy
+         lines from MusicXML are still drawn, and have no tool
    - [x] Bends that are let go, and that are there before the note: other kinds of a bend, chosen by
          double-clicking it
    - [x] Playing them (`midi/glide.rs`, `midi/ornaments.rs`)
   - [x] How a string is played (`src/draw/draw_technique.rs`): palm mute and let ring, each written once
         for all notes in a row that have it, a tie to nothing, tapping, slap and pop, ghost notes,
-        artificial harmonics (stopped and touched fret, `2<14>`) and the vibrato bar. They are above the
+        artificial harmonics (stopped and touched fret, `2<14>`) and the vibrato bar, down or up. They are above the
         staff, on linked tablature and not on its notation. MusicXML has no names for slap, pop, let ring
         and the kind of harmonic: these are `other-technical` and `other-play`
+- [x] Slides go up and down with their notes when those get other pitches (`tab::keep_slides`)
+- [x] Seven more noteheads (`src/noteheads.rs`): circled x, plus, triangles, slashed both ways and circled,
+      in Quick Change and Get Info and in MusicXML. OG draws them as ordinary heads. Its own hollow
+      diamonds and squares had the wrong codes of SMuFL, which showed only without Briard
+- [x] Signs of guitar music, chosen by double-clicking another modifier: wah open and
+      closed, golpe. They come from Guitar Pro and MusicXML and go there. "rasg." for rasgueados is a text,
+      and which fingers play it is lost. Fades and volume swells of Guitar Pro are hairpins.
+      Its slashes for rhythm are ordinary chords here: OG's chord slash tool draws such slashes
+- [x] Any character of SMuFL as a notehead, by name or number, in Quick Change. It is in a
+      modifier that OG ignores (codes 102 to 126). It changes only the look: a muted note is still one with
+      an x, and a harmonic one with its sign
+- [x] Artificial harmonics for bowed strings (`src/edit/harmonics.rs`): the tool adds a diamond a fourth
+      above, a note of the chord with its own accidental, and what sounds is the harmonic. Where the
+      diamond is moved decides which, so an open string with a diamond is the same thing. What sounds can
+      be written too, as a small ghost note with a velocity of 0. Where there is tablature they have letters instead
+- [x] Lines from note to note can be dashed, dotted or wavy (`src/draw/line_look.rs`, Quick Change), and go to
+      another voice or staff of the part. OG shows them solid
+- [x] Feathered beams: Feather Beam in the Groups menu goes from accelerando to ritardando to none. It is in
+      `feather` of OG's beams, which OG reads and doesn't draw. MusicXML has them as `fan`. Not in
+      center beams, and playback is as if they weren't there
 - [ ] Nested tuplets, a tuplet inside another
 - [ ] Time signatures above the staff, once per bracket, and large time signatures, per layout
-- [ ] Unpitched percussion notation
+- [x] Unpitched percussion notation (`src/drums.rs`)
+- [x] Additive meters, such as 3+2+2 (`src/meter.rs`): asked for by double-clicking a time signature, read
+      from MusicXML and written there, and Beam by Beat follows them. The groups are in two fields of
+      OG's time signatures that it doesn't use, so there it is 7/8. Up to 12 beats. Notelists have only
+      the sum
 - [ ] New durations for notes in tuplets (refused today, `src/edit/mod.rs`)
 - [ ] D.C., D.S. and segno as objects of their own: OG has the types, but doesn't draw them either
       (`DrawRptBar`). The double heavy barline (`BAR_HEAVYDBL`)

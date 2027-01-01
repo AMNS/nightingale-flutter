@@ -13,6 +13,7 @@ Nightingale > About Nightingale…) has the full texts.
 |------|---------|-------|
 | Briard, © Francis X. (Fox) Mahoney, Jr., who made it with Don Byrd's guidance | By permission | `nightingale/assets/fonts/LICENSE-Briard.txt` |
 | [Bravura](https://github.com/steinbergmedia/bravura), © Steinberg | SIL OFL 1.1 | `nightingale/assets/fonts/OFL.txt` |
+| Names of music characters, from [SMuFL](https://github.com/w3c/smufl), © W3C Music Notation Community Group | [W3C Community Final Specification Agreement](https://w3c-cg.github.io/smufl/latest/preamble/license.html) | `src/smufl_names.txt` |
 | [Liberation fonts](https://github.com/liberationfonts/liberation-fonts), © Google, Red Hat | SIL OFL 1.1 | `nightingale/assets/fonts/LICENSE-Liberation.txt` |
 | FluidR3Mono GM sounds, © Frank Wen, Michael Cowgill and others | MIT | `nightingale/assets/sounds/LICENSE-FluidR3Mono.txt` |
 | Rust libraries | MIT, Apache 2.0, BSD, ISC, Zlib, CC0, Unicode, MPL 2.0 | `nightingale/assets/licenses/rust.txt` |

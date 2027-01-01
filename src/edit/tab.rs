@@ -1,10 +1,12 @@
 //! Making a staff one of tablature. See `tablature`.
 
+use super::clipboard::part_of;
 use super::master::{Master, BRACKET};
 use super::notes::voice_role;
 use super::texts::{self, NewText, TextPlace};
 use super::{marks, place, record, signs, EditError, EditOp, NewNote, NoteRef};
 use crate::basic_types::{Ddist, Link};
+use crate::context::get_context_at;
 use crate::defs::{FONT_THISITEMONLY, NOONE};
 use crate::follow::{self, tab_for};
 use crate::ngl::interpret::{InterpretedObject, InterpretedScore, ObjData, TextStyle};
@@ -225,8 +227,8 @@ fn set_data(
     Ok(())
 }
 
-/// The notes that a line goes between, if its ends are at notes of its voice: a slide. `yd` is
-/// where it starts.
+/// The notes that a line goes between: a slide. It begins at a note of its voice, at `yd`, and ends at
+/// one of its part, mostly of the same voice.
 pub(crate) fn slide_notes(
     score: &InterpretedScore,
     g: &Graphic,
@@ -239,20 +241,88 @@ pub(crate) fn slide_notes(
     let (height, spaces) = staff_size(score, staffn);
     let of = |sync: Link| {
         let all = place::notes_of(score, sync).iter().enumerate();
-        let here = |n: &ANote| n.header.staffn == staffn && n.voice == g.voice && !n.rest;
-        all.filter(move |(_, n)| here(n))
-            .map(move |(index, n)| (NoteRef { sync, index }, n.yd))
+        all.filter(|(_, n)| !n.rest)
+            .map(move |(index, n)| (NoteRef { sync, index }, n))
     };
-    let off = |(from, y1): (NoteRef, Ddist), (to, y2): (NoteRef, Ddist)| {
-        let [y1, y2] = slide_ends(score, staffn, (from, to)).unwrap_or([y1, y2]);
-        let off = |a: Ddist, b: Ddist| (a as i32 - b as i32).abs();
-        off(y1, yd).max(off(y2, g.info2))
-    };
-    let pairs = of(g.first_obj).flat_map(|a| of(g.last_obj).map(move |b| (a, b)));
-    let (off, from, to) = pairs
-        .map(|(a, b)| (off(a, b), a.0, b.0))
-        .min_by_key(|p| p.0)?;
+    let is_own = |n: &ANote| n.header.staffn == staffn && n.voice == g.voice;
+    let part = part_of(score, staffn);
+    let pairs = of(g.first_obj).filter(|(_, n)| is_own(n)).flat_map(|a| {
+        let last = of(g.last_obj).filter(|(_, n)| part_of(score, n.header.staffn) == part);
+        last.map(move |b| (a.0, b))
+    });
+    let far = |a: Ddist, b: Ddist| (a as i32 - b as i32).abs();
+    let pairs = pairs.filter_map(|(a, (b, n))| {
+        let [y1, y2] = line_ends(score, staffn, (a, b))?;
+        // One of its own voice comes before another at the same height.
+        Some(((far(y1, yd).max(far(y2, g.info2)), !is_own(n)), a, b))
+    });
+    let ((off, _), from, to) = pairs.min_by_key(|p| p.0)?;
     (off <= height / spaces).then_some((from, to))
+}
+
+/// Where the ends of a line between two notes are, from the top of the staff of the first, which is
+/// `staffn`. The second can be on another.
+pub(crate) fn line_ends(
+    score: &InterpretedScore,
+    staffn: i8,
+    (from, to): (NoteRef, NoteRef),
+) -> Option<[Ddist; 2]> {
+    let note = |at: NoteRef| {
+        let notes = place::notes_of(score, at.sync);
+        notes.get(at.index).filter(|n| !n.rest)
+    };
+    let (a, b) = (note(from)?, note(to)?);
+    if a.header.staffn == staffn && b.header.staffn == staffn {
+        return Some(slide_ends(score, staffn, (from, to)).unwrap_or([a.yd, b.yd]));
+    }
+    let end = |at: NoteRef, n: &ANote| {
+        let own = n.header.staffn;
+        let (height, spaces) = staff_size(score, own);
+        let yd = match tuning_at(score, own, at.sync, true) {
+            Some(tuning) => {
+                let notes = place::notes_of(score, at.sync);
+                (tuning.row(tuning.string_of(score, n, notes)) as i32 * height / spaces) as Ddist
+            }
+            None => n.yd,
+        };
+        let top = |staffn| get_context_at(score, at.sync, staffn).staff_top;
+        yd.saturating_add(top(own)).saturating_sub(top(staffn))
+    };
+    Some([end(from, a), end(to, b)])
+}
+
+/// After a change from `old`, slides go up and down with their notes. Those that were moved
+/// themselves stay where they were put.
+pub(super) fn keep_slides(old: &InterpretedScore, new: &mut InterpretedScore) {
+    let mut moved = Vec::new();
+    for obj in old.walk() {
+        let (ObjData::Graphic(g), yd) = (&obj.data, obj.header.yd) else {
+            continue;
+        };
+        let Some((from, to)) = slide_notes(old, g, yd) else {
+            continue;
+        };
+        let now = new.get(obj.index).map(|o| (&o.data, o.header.yd));
+        let is_same = matches!(now, Some((ObjData::Graphic(n), y))
+            if (n.first_obj, n.last_obj, n.info2, y) == (g.first_obj, g.last_obj, g.info2, yd));
+        // Chords with other notes than before may have these in other places.
+        let as_many = |s: Link| place::notes_of(old, s).len() == place::notes_of(new, s).len();
+        if !is_same || !as_many(from.sync) || !as_many(to.sync) {
+            continue;
+        }
+        let ends = |score: &InterpretedScore| line_ends(score, g.ext_header.staffn, (from, to));
+        if let Some((was, now)) = ends(old).zip(ends(new)).filter(|(a, b)| a != b) {
+            moved.push((obj.index, now[0] - was[0], now[1] - was[1]));
+        }
+    }
+    for (link, first, last) in moved {
+        if let Some(o) = new.get_mut(link) {
+            o.header.yd += first;
+            if let ObjData::Graphic(g) = &mut o.data {
+                g.info2 += last;
+            }
+        }
+    }
 }
 
 /// The height of a staff, and how many spaces it has

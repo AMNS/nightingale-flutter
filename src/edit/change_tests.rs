@@ -103,6 +103,8 @@ fn quick_changes() {
                 .filter_map(|f| match &f.kind {
                     Kind::Note => None,
                     Kind::Number { .. } => Some("9".into()),
+                    // No character of SMuFL
+                    Kind::Text if what.contains("appearance") => Some(String::new()),
                     _ => Some("1".into()),
                 })
                 .collect();

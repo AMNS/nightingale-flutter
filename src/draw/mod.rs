@@ -28,11 +28,13 @@ pub mod draw_high_level;
 pub mod draw_nrgr;
 pub mod draw_object;
 pub(crate) mod draw_ornament;
+pub mod draw_pedal;
 pub(crate) mod draw_tab;
 pub(crate) mod draw_technique;
 pub mod draw_tuplet;
 pub mod draw_utils;
 pub mod helpers;
+pub mod line_look;
 pub mod master;
 
 // Keep score_renderer as a backward-compatible re-export shim.

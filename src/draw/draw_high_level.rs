@@ -5,17 +5,22 @@
 //!
 //! Reference: Nightingale/src/CFilesBoth/DrawHighLevel.cp
 
+use crate::basic_types::Link;
 use crate::context::ContextState;
+use crate::edit::cross_system::crosses_system;
 use crate::ngl::interpret::{InterpretedScore, ObjData};
+use crate::ngl::InterpretedObject;
+use crate::obj_types::GraphicType;
 use crate::render::{Color, MusicRenderer};
 
 use super::draw_beam::draw_beamset;
 use super::draw_nrgr::{collect_slur_endpoints, collect_tie_endpoints, draw_grsync, draw_sync};
 use super::draw_object::{
-    draw_clef, draw_connect, draw_dynamic, draw_ending, draw_graphic, draw_keysig, draw_measure,
-    draw_ottava, draw_page_number, draw_part_names, draw_psmeas, draw_rptend, draw_slur,
-    draw_slurs_from_endpoints, draw_staff, draw_tempo, draw_ties, draw_timesig,
+    draw_clef, draw_connect, draw_dynamic, draw_ending, draw_graphic, draw_keysig, draw_line_end,
+    draw_measure, draw_ottava, draw_page_number, draw_part_names, draw_psmeas, draw_rptend,
+    draw_slur, draw_slurs_from_endpoints, draw_staff, draw_tempo, draw_ties, draw_timesig,
 };
+use super::draw_pedal::{draw_passing_line, end_in_other_system};
 use super::draw_tab::is_left_out;
 use super::draw_tuplet::draw_tuplet;
 use super::helpers::{count_staves, first_staff_lnspace, TieEndpoint};
@@ -101,9 +106,25 @@ fn render(score: &InterpretedScore, view: &View, renderer: &mut dyn MusicRendere
     // Reference: DrawUtils.cp:2157 — FirstMeasInSys()
     let mut first_meas_in_system = false;
 
+    // Lines that go on in another system, until the note there that they go to
+    let mut lines: Vec<&InterpretedObject> = Vec::new();
+    // And lines of the pedal, by both of their signs
+    let mut pedals: Vec<(Link, Link)> = Vec::new();
+
     for obj in score.walk() {
         // Update context BEFORE drawing (matches C++ pipeline)
         ctx.update_from_object(obj, score);
+        if let ObjData::Graphic(g) = &obj.data {
+            let is_line = g.graphic_type == GraphicType::GrDraw as i8 && obj.header.visible;
+            if is_line && crosses_system(score, g.first_obj, g.last_obj) {
+                lines.push(obj);
+            }
+            if obj.header.visible {
+                let end = end_in_other_system(score, obj.index);
+                pedals.extend(end.map(|e| (obj.index, e)));
+            }
+            pedals.retain(|p| p.1 != obj.index);
+        }
 
         if let ObjData::Page(page) = &obj.data {
             drawn = renderer.draws_page((page.sheet_num + 1) as u32);
@@ -162,6 +183,9 @@ fn render(score: &InterpretedScore, view: &View, renderer: &mut dyn MusicRendere
                 // Reference: DrawObject.cp, DrawSTAFF(), lines 636-651
                 let system_num = ctx.get(1).map_or(0, |c| c.system_num);
                 draw_part_names(score, &ctx, renderer, system_num);
+                for &pedal in &pedals {
+                    draw_passing_line(score, pedal, obj.index, &ctx, renderer);
+                }
                 // The next Measure after a Staff is the first in the system.
                 first_meas_in_system = true;
             }
@@ -207,6 +231,11 @@ fn render(score: &InterpretedScore, view: &View, renderer: &mut dyn MusicRendere
             // DrawSPACER
             ObjData::Spacer(_) if view.invisibles => draw_space(obj, &ctx, renderer),
             _ => {}
+        }
+        for line in &lines {
+            if matches!(&line.data, ObjData::Graphic(g) if g.last_obj == obj.index) {
+                draw_line_end(score, line, &ctx, renderer);
+            }
         }
         if color.is_some() {
             renderer.set_color(Color::BLACK);
