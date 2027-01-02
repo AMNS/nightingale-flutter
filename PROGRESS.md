@@ -233,23 +233,26 @@ Wrong here too:
       less with what people did in the sample scores
 - [ ] A septuplet of 16ths takes 476 ticks, not 480 (#149). Files of OG's have such times
 
-To try here:
-- [ ] A whole rest put in a second voice (#126); Paste Merge into a new system (#178); a text pasted
-      with its Space object (#147); unisons and the other side of the stem (#64); too much space
-      where a system starts (#183); measures changing width when respaced (#164); the repeat
-      measure symbol (#133); where one is after the Master Page (#81); notes that swap voices,
-      played (#159); selected notes on top of each other (#107)
+Tried here (`src/edit/issue_tests.rs`):
+- [x] Wrong here too, and mended: a whole rest put in a second voice after the first note, which made the measure too
+      long (#126); notes at the same height in a chord, which were on top of each other (#64); measures respaced
+      together, which all got the first one's spacing (#164); where one is after the Master Page (#81)
+- [x] Right here: Paste Merge into a new system (#178), the dots of repeat signs (#133), which aren't from the font,
+      and, by reading the code only, a text pasted with its Space object (#147)
+- [x] Can't happen here: selected notes on top of each other, which aren't inverted twice (#107), and notes that swap
+      voices, which depended on the synthesizer (#159). Too much space where a system starts (#183) has OG's remedy:
+      Respace with a clef or key signature selected
 
 Engraving:
 - [x] Tremolo slashes too near noteheads and flags (#56): new ones lengthen the stem and go below
       the flags. Beamed notes, and stems laid out again later (a pitch drag, a flip), are not covered
-- [ ] Octave signs' length and height (#88); widths of multibar rests (#148);
-      courtesy accidentals too far or too near (#169); Space
-      objects that add more than their width (#61)
+- [x] Octave signs' length (#88) and courtesy accidentals (#169) look right here, also above ledger lines
+- [ ] Widths of multibar rests (#148): Don thought of 14 and 3 quarter-spaces instead of the 12 and 2 of OG, by eye.
+      Ours are OG's. Space objects that add more than their width (#61)
 - [ ] Two voices far apart on a staff don't need room for each other (#46)
 
 Also asked for over the years:
-- [ ] Grace notes at the end of a tuplet are better outside its bracket, and don't change its slope
+- [x] Grace notes at the end of a tuplet are outside its bracket here
 - [x] Stemlets on rests under beams: Stemlets on Rests in the Groups menu, for the beams of the selected notes. OG has a
       setting (`config.drawStemlets`), but only for its screen. MusicXML has nothing for them
 - [x] *Subito* as part of a dynamic, before or after it (OG's unused `DYNMOD_SUBITO_PRE` and `POST`): in QuickChange
@@ -285,7 +288,6 @@ New:
       and MusicXML has it as `dashes`
 - [x] Score Info: instruments that come in after a long rest without a dynamic (#60); how many
       rests Fill Empty Measures added
-- [ ] The last system only as long as its music (#127)
 - [ ] Split Part when a staff's voice is on another one (#103)
 - [ ] MIDI Modifier Effects that change the notes, not only how they are played (#106)
 

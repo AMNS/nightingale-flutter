@@ -52,7 +52,7 @@ pub mod tuplets;
 
 use crate::accidentals::del_note_fix_accs;
 use crate::basic_types::{Ddist, Link, NILINK};
-use crate::defs::SYNC_TYPE;
+use crate::defs::{SYNC_TYPE, WHOLE_L_DUR};
 use crate::ngl::interpret::{InterpretedObject, InterpretedScore, ObjData};
 use crate::obj_types::{ANote, ObjectHeader, Sync};
 use crate::pitch_utils::qd2half_ln;
@@ -427,8 +427,36 @@ impl EditSession {
     }
 }
 
+/// A whole rest that is alone in its voice is for the whole measure, so it goes to the first sync
+/// wherever it is put. In OG it can be at another, and the measure is then too long (its issue 126).
+fn whole_rest_first(score: &InterpretedScore, op: EditOp) -> EditOp {
+    let (at, note) = match op {
+        EditOp::InsertSync { before, note } => {
+            (score.get(before).map_or(NILINK, |o| o.header.left), note)
+        }
+        EditOp::AddNoteToSync { sync, note } => (sync, note),
+        op => return op,
+    };
+    if !note.rest || note.l_dur != WHOLE_L_DUR {
+        return op;
+    }
+    let Some(measure) = crate::time_stamps::measure_of(score, at) else {
+        return op;
+    };
+    let end = end_meas_search(score, measure);
+    let all = std::iter::successors(score.get(measure), |o| score.get(o.header.right));
+    let all = all.take_while(|o| o.index != end);
+    let syncs = all.filter(|o| matches!(o.data, ObjData::Sync(_)));
+    let syncs: Vec<Link> = syncs.map(|o| o.index).collect();
+    let is_there = |s: &Link| !spans::voice_notes(score, *s, note.voice).is_empty();
+    match syncs.first() {
+        Some(&sync) if !syncs.iter().any(is_there) => EditOp::AddNoteToSync { sync, note },
+        _ => op,
+    }
+}
+
 fn apply_to(score: &mut InterpretedScore, op: EditOp) -> Result<Option<NoteRef>, EditError> {
-    match op {
+    match whole_rest_first(score, op) {
         EditOp::InsertSync { before, note } => insert_sync(score, before, &note).map(Some),
         EditOp::AddNoteToSync { sync, note } => add_note_to_sync(score, sync, note).map(Some),
         EditOp::InsertGrace { before, note } => grace::insert(score, before, &note).map(Some),

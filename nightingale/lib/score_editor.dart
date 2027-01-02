@@ -266,6 +266,9 @@ class ScoreEditorState extends State<ScoreEditor> with _Plays {
   /// The tool in the palette
   int _chosen = arrowTool;
 
+  /// How far down the score was before another view
+  double _before = 0;
+
   /// The one that the mouse uses. The Master Page and Work on Page Format have no others.
   int get _tool => _state.mode == 0 ? _chosen : arrowTool;
 
@@ -829,6 +832,22 @@ class ScoreEditorState extends State<ScoreEditor> with _Plays {
     if (at.right > at.left) _bringAcross(at, evenIfFar: true);
   }
 
+  /// Go back to where one was before the Master Page or Work on Page Format.
+  void _keepPlace(int was) {
+    if (!_scroll.hasClients || (was == 0) == (_state.mode == 0)) return;
+    if (was == 0) {
+      _before = _scroll.offset;
+      return;
+    }
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !_scroll.hasClients) return;
+      final position = _scroll.position;
+      _scroll.jumpTo(
+        _before.clamp(position.minScrollExtent, position.maxScrollExtent),
+      );
+    });
+  }
+
   void _goToSelection() {
     final at = _state.selection.firstOrNull ?? _state.caret;
     if (at != null) _scrollTo(at.page, at.top);
@@ -981,7 +1000,9 @@ class ScoreEditorState extends State<ScoreEditor> with _Plays {
         }
       }
       if (!mounted) return;
+      final was = _state.mode;
       setState(() => _state = state);
+      _keepPlace(was);
       if (state.changedPage >= 0) await _renewRecording();
       if (!mounted) return;
       if (state.opened.isNotEmpty) widget.onOpened(state.opened);

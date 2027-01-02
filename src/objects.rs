@@ -369,7 +369,8 @@ pub fn arrange_chord_notes(yds: &[i16], stem_down: bool, half_ln: i16) -> Vec<bo
         // A "second" = exactly one diatonic step = one half-line of staff spacing.
         // OG: |yqpit delta| == QD_SECOND (2 quarter-tone units)
         // Ours: |yd delta| == half_ln DDIST
-        if delta > 0 && delta <= half_ln {
+        // And unisons, which OG leaves on top of each other (its issue 64)
+        if delta <= half_ln {
             other_side = !other_side; // Toggle for seconds
         } else {
             other_side = false; // Reset for thirds or larger

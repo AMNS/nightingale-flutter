@@ -752,7 +752,8 @@ pub fn set_automatic(score: &mut InterpretedScore, on: bool) {
 }
 
 /// `RespaceBars`: respace the measures of one system from `first` to `last`, and fit
-/// the system around them. As in OG, all get the first one's `space_percent`.
+/// the system around them. Each keeps its own `space_percent`, and a new one gets the first's. In OG
+/// all get that, so that others suddenly are wider or narrower (its issue 164).
 pub fn respace_measures(score: &mut InterpretedScore, first: Link, last: Link) {
     if !is_automatic(score) {
         return;
@@ -760,7 +761,7 @@ pub fn respace_measures(score: &mut InterpretedScore, first: Link, last: Link) {
     let Some(ObjData::Measure(m)) = score.get(first).map(|o| &o.data) else {
         return;
     };
-    let percent = match m.space_percent {
+    let usual = match m.space_percent {
         p if p > 0 => p,
         _ => 100,
     };
@@ -768,6 +769,10 @@ pub fn respace_measures(score: &mut InterpretedScore, first: Link, last: Link) {
     let mut widths = Vec::new();
     let mut measure = first;
     loop {
+        let percent = match score.get(measure).map(|o| &o.data) {
+            Some(ObjData::Measure(m)) if m.space_percent > 0 => m.space_percent,
+            _ => usual,
+        };
         let (positions, width) = positions_at(score, measure, percent as i32);
         let width = stdist_to_ddist(width as f32, staff_height) as i32;
         for (link, at) in positions {
