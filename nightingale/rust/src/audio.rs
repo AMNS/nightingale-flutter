@@ -82,7 +82,9 @@ pub fn play(sequence: Sequence) -> Result<(), String> {
     answer.recv().map_err(|_| failed())?
 }
 
-/// As in audio_web.rs. Here the instruments are always there.
+/// As in audio_web.rs, like the next three. Here the instruments are always there.
+pub fn fetch_early() {}
+
 pub fn prepare() -> Result<(), String> {
     Ok(())
 }

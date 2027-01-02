@@ -52,11 +52,10 @@ struct Output {
 
 #[derive(Default)]
 struct Audio {
-    /// The address of the instruments' sounds. They are large, so they aren't fetched until there is something
-    /// to be heard.
+    /// The address of the instruments' sounds. They are large, so they aren't fetched until a score is shown.
     sounds: Option<String>,
     worker: Option<Worker>,
-    /// Whether the instruments are here. The worker may still be reading them.
+    /// Whether the instruments are here, and the worker has read them
     fetched: bool,
     /// How much of them is, in percent
     percent: i32,
@@ -84,7 +83,7 @@ impl Audio {
         }
         if let Some(text) = data.as_string() {
             match text.as_str() {
-                "fetched" => self.fetched = true,
+                "ready" => self.fetched = true,
                 _ => self.problem = Some(text),
             }
             if let Some(sequence) = self.waiting.take().filter(|_| self.fetched) {
@@ -324,6 +323,20 @@ fn fill_always() -> Result<(), JsValue> {
 /// Where the instruments' sounds are, one of the app's assets
 pub fn load(path: PathBuf) {
     AUDIO.with_borrow_mut(|a| a.sounds = Some(format!("assets/{}", path.display())));
+}
+
+/// Have the instruments fetched before they are needed, unless the user wants to save data. If that goes wrong,
+/// playing tries again and says so.
+pub fn fetch_early() {
+    let of = |from: &JsValue, what: &str| js_sys::Reflect::get(from, &what.into()).ok();
+    let navigator = web_sys::window().map(|w| w.navigator());
+    let connection = navigator.and_then(|n| of(&n, "connection"));
+    let saves = connection
+        .filter(|c| c.is_object())
+        .and_then(|c| of(&c, "saveData"));
+    if saves.is_none_or(|s| !s.is_truthy()) {
+        let _ = AUDIO.with_borrow_mut(|a| a.fetch());
+    }
 }
 
 /// Play this from the start, in place of what is being played. If the instruments aren't here yet, it begins

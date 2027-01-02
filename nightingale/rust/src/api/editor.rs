@@ -1543,6 +1543,12 @@ pub fn load_sounds(folder: String) {
     audio::load(Path::new(&folder).join(nightingale_core::midi::synth::FILE));
 }
 
+/// In a browser, have the instruments fetched and read before anything is played.
+#[flutter_rust_bridge::frb(sync)]
+pub fn fetch_sounds() {
+    audio::fetch_early();
+}
+
 /// Notes that are played together.
 #[derive(Debug, Clone)]
 pub struct PlayedDto {

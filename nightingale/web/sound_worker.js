@@ -23,8 +23,8 @@ async function begin() {
   }
   const data = new Uint8Array(await new Blob(parts).arrayBuffer());
   await engine;
-  postMessage('fetched');
   wasm_bindgen.sound_load(data);
+  postMessage('ready');
 }
 
 const ready = begin();

@@ -138,6 +138,7 @@ class _ScoreBrowserState extends State<ScoreBrowser> {
 
   @override
   void dispose() {
+    _soundsSoon?.cancel();
     _lifecycle.dispose();
     _commands.dispose();
     super.dispose();
@@ -610,8 +611,14 @@ class _ScoreBrowserState extends State<ScoreBrowser> {
       _loading = false;
       _status = '';
     });
+    if (kIsWeb && _front != null) _fetchSoundsSoon();
     if (problem != null) await _alert(problem);
   }
+
+  Timer? _soundsSoon;
+
+  /// Have a browser fetch the instruments once the score is shown, so that Play needn't wait for them.
+  void _fetchSoundsSoon() => _soundsSoon ??= Timer(const Duration(seconds: 1), fetchSounds);
 
   @override
   Widget build(BuildContext context) {
