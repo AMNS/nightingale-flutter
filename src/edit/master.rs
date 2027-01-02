@@ -13,7 +13,7 @@ use crate::basic_types::{Ddist, KsInfo, Link, Rect, NILINK};
 use crate::defs::{HEADER_TYPE, WHOLEMR_L_DUR};
 use crate::doc_types::{DocumentHeader, ScoreHeader};
 use crate::ngl::interpret::{InterpretedObject, InterpretedScore, ObjData};
-use crate::obj_types::{AConnect, ConnLevel, ConnectType, PartInfo};
+use crate::obj_types::{AConnect, ANote, ConnLevel, ConnectType, PartInfo};
 use crate::utility::staff_to_font_size;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
@@ -1680,8 +1680,31 @@ fn scale_notation(score: &mut InterpretedScore, ratio: f64, on: impl Fn(i8) -> b
             }
         };
     }
-    scale_all!(notes: xd, yd, ystem);
-    scale_all!(grnotes: xd, yd, ystem);
+    // Notes stay right on their lines and spaces, also if the new height can't be divided by them.
+    let height = score.staffs.values().next().into_iter().flatten();
+    let height = height.map(|s| (s.staffn, (s.staff_height as i32, s.staff_lines as i32)));
+    let height: HashMap<i8, (i32, i32)> = height.collect();
+    let place = |n: &mut ANote| match height.get(&n.header.staffn) {
+        Some(&(old, lines)) if old > 0 && lines > 1 => {
+            let halves = 2 * (lines - 1);
+            let half_ln = (n.yd as f64 * halves as f64 / old as f64).round() as i32;
+            let exactly = |height: i32| half_ln * height / halves;
+            n.yd = match (exactly(old) - n.yd as i32).abs() <= 1 {
+                true => exactly(scaled(old as Ddist, ratio) as i32) as Ddist,
+                // A rest that was dragged
+                false => scaled(n.yd, ratio),
+            };
+        }
+        _ => n.yd = scaled(n.yd, ratio),
+    };
+    let notes = score.notes.values_mut().chain(score.grnotes.values_mut());
+    for n in notes.flatten().filter(|n| on(n.header.staffn)) {
+        // Without a stem it ends where the note is.
+        let stem = n.ystem != n.yd;
+        scale(&mut n.xd);
+        place(n);
+        n.ystem = if stem { scaled(n.ystem, ratio) } else { n.yd };
+    }
     scale_all!(clefs: xd, yd);
     scale_all!(keysigs: xd);
     scale_all!(timesigs: xd);
