@@ -174,7 +174,9 @@ void main() {
     }
     final help = platformMenus(_menus, commands).last as PlatformMenu;
     expect(help.label, 'Help');
-    for (final item in help.menus) {
+    final [topics, reports] = help.menus.cast<PlatformMenuItemGroup>();
+    expect(topics.members.single.label, 'Nightingale Help…');
+    for (final item in reports.members) {
       item.onSelected!();
     }
     expect(done, [104, 105, 104, 105]);

@@ -354,11 +354,6 @@ List<PlatformMenuItem> platformMenus(
               label: _about,
               onSelected: commands[Command.about]?.run,
             ),
-            PlatformMenuItem(
-              label: _help,
-              shortcut: _helpKey,
-              onSelected: commands[Command.help]?.run,
-            ),
           ],
         ),
         PlatformMenuItemGroup(
@@ -385,13 +380,27 @@ List<PlatformMenuItem> platformMenus(
     PlatformMenu(
       label: 'Help',
       menus: [
-        PlatformMenuItem(
-          label: _report,
-          onSelected: commands[Command.report]?.run,
+        // The original has it beside About. Here it is where it is on other systems.
+        PlatformMenuItemGroup(
+          members: [
+            PlatformMenuItem(
+              label: _help,
+              shortcut: _helpKey,
+              onSelected: commands[Command.help]?.run,
+            ),
+          ],
         ),
-        PlatformMenuItem(
-          label: _request,
-          onSelected: commands[Command.request]?.run,
+        PlatformMenuItemGroup(
+          members: [
+            PlatformMenuItem(
+              label: _report,
+              onSelected: commands[Command.report]?.run,
+            ),
+            PlatformMenuItem(
+              label: _request,
+              onSelected: commands[Command.request]?.run,
+            ),
+          ],
         ),
       ],
     ),
