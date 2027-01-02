@@ -1,0 +1,17 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="referrer" content="no-referrer">
+<title>Nightingale</title>
+</head>
+<body>
+<p>You can close this page and go back to Nightingale.</p>
+<script>
+  // Dropbox leads here after signing in. See cloud.js.
+  new BroadcastChannel('nightingale-signed-in').postMessage(location.search);
+  history.replaceState(null, '', location.pathname);
+  setTimeout(close, 300);
+</script>
+</body>
+</html>

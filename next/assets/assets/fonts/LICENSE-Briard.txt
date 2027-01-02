@@ -1,0 +1,9 @@
+Briard, a music font
+
+Copyright (c) 1988-2001 by Francis X. (Fox) Mahoney, Jr.
+
+Fox Mahoney made Briard with Donald Byrd's guidance, for Nightingale. It is in this program with
+his permission, given in December 2026, for Nightingale and all programs that descend from it.
+
+It is not under the Mozilla Public License that Nightingale is under, nor under another open
+license. For any other use, ask Fox Mahoney (https://fxmahoney.com).
