@@ -2,6 +2,7 @@
 //! what NoteScan made of a page.
 
 pub mod layout;
+pub mod meter;
 pub mod net;
 pub mod notes;
 pub mod page;

@@ -1,9 +1,10 @@
 //! Puts what was read on all pages together, and writes it as MusicXML.
 
 use super::layout::{self, System, View};
+use super::meter::{self, Bar, Solved};
 use super::net::{Area, Found, Symbol};
 use super::notes::{self, Event, QUARTER};
-use super::rhythm::{self, Place};
+use super::rhythm::Place;
 use super::signs::{self, At, Clef};
 use super::staves::{Staff, SPACE};
 use crate::defs::{BAR_DOUBLE, BAR_FINALDBL, BAR_RPT_L, BAR_RPT_LR, BAR_RPT_R, BAR_SINGLE};
@@ -175,6 +176,39 @@ impl Line {
         near.min_by(|a, b| a.2.total_cmp(&b.2)).map(|n| (n.0, n.1))
     }
 
+    /// Its measures, with what is in each
+    fn bars(&self) -> Vec<Bar<'_>> {
+        let first = self
+            .events
+            .iter()
+            .find(|e| !e.grace)
+            .map_or(f32::MAX, |e| e.x);
+        let measures = self.measures().into_iter().enumerate();
+        let bars = measures.map(|(m, (from, to, end))| {
+            let inside = |x: f32| x > from - 0.5 && x < to + 0.5;
+            let events: Vec<usize> = (0..self.events.len())
+                .filter(|i| inside(self.events[*i].x))
+                .collect();
+            // A time signature for the next system is at the end of this one.
+            let last = events.last().map_or(f32::MAX, |i| self.events[*i].x);
+            let times = self.times.iter();
+            let time = { times }.rfind(|t| (inside(t.x) || m == 0 && t.x < first) && t.x < last);
+            let staves = (0..self.system.staves.len()).map(|s| {
+                let own = events.iter().map(|i| &self.events[*i]);
+                own.filter(|e| e.staff == s && !e.grace).collect()
+            });
+            Bar {
+                from,
+                to,
+                end,
+                staves: staves.collect(),
+                events,
+                time: time.map(|t| t.is),
+            }
+        });
+        bars.collect()
+    }
+
     /// From where to where each measure goes, and how it ends
     fn measures(&self) -> Vec<(f32, f32, u8)> {
         let end = self
@@ -228,8 +262,8 @@ fn triplets(view: &View, events: &mut [Event], symbols: &[(Found, usize)], stave
                 None => e.is_rest().then_some(e.y < middle),
             };
             let of = |up: Option<bool>| {
-                let all =
-                    (0..events.len()).filter(|i| near(&events[*i]) && (up.is_none() || goes(&events[*i]) == up));
+                let all = (0..events.len())
+                    .filter(|i| near(&events[*i]) && (up.is_none() || goes(&events[*i]) == up));
                 all.collect::<Vec<usize>>()
             };
             for voice in [of(None), of(Some(true)), of(Some(false))] {
@@ -243,11 +277,16 @@ fn triplets(view: &View, events: &mut [Event], symbols: &[(Found, usize)], stave
                     if !fits || off > 1.5 * SPACE || b.x - a.x > 25.0 * SPACE {
                         continue;
                     }
-                    let mut cost = off + 0.15 * all.iter().map(|e| apart(e)).fold(f32::MAX, f32::min);
+                    let mut cost =
+                        off + 0.15 * all.iter().map(|e| apart(e)).fold(f32::MAX, f32::min);
                     // Best are all the notes of a beam.
                     let whole = a.group.is_some()
                         && all.iter().all(|e| e.group == a.group)
-                        && voice.iter().filter(|i| events[**i].group == a.group).count() == w.len();
+                        && voice
+                            .iter()
+                            .filter(|i| events[**i].group == a.group)
+                            .count()
+                            == w.len();
                     cost += match (whole, bracket) {
                         (true, _) => 0.0,
                         (false, true) => 4.0,
@@ -366,12 +405,12 @@ impl Reading {
     pub fn write(&mut self) -> String {
         let parts = self.parts();
         let mut score = Score::new(&parts);
-        let lines = std::mem::take(&mut self.lines);
-        self.lines = lines;
         let keys = self.smooth_keys(&parts);
-        for (n, line) in self.lines.iter().enumerate() {
+        let bars: Vec<Vec<Bar>> = self.lines.iter().map(Line::bars).collect();
+        let mut meters = meter::find(&bars.iter().flatten().collect::<Vec<_>>()).into_iter();
+        for ((line, bars), keys) in self.lines.iter().zip(&bars).zip(&keys) {
             let places = self.staves_of(line, &parts);
-            score.add(line, &places, &keys[n]);
+            score.add(line, bars, &places, keys, &mut meters);
         }
         self.doubtful = std::mem::take(&mut score.doubtful);
         score.finish()
@@ -446,53 +485,24 @@ impl Score {
         }
     }
 
-    fn add(&mut self, line: &Line, places: &[usize], keys: &HashMap<usize, i32>) {
-        let first_event = line
-            .events
-            .iter()
-            .find(|e| !e.grace)
-            .map_or(f32::MAX, |e| e.x);
-        for (m, (from, to, end)) in line.measures().into_iter().enumerate() {
+    fn add(
+        &mut self,
+        line: &Line,
+        bars: &[Bar],
+        places: &[usize],
+        keys: &HashMap<usize, i32>,
+        meters: &mut impl Iterator<Item = Solved>,
+    ) {
+        for (m, bar) in bars.iter().enumerate() {
+            let Some(found) = meters.next() else { return };
+            let (from, to, end, events) = (bar.from, bar.to, bar.end, &bar.events);
             let inside = |x: f32| x > from - 0.5 && x < to + 0.5;
             let starts = m == 0;
             self.count += 1;
-            // A time signature for the next system is at the end of this one.
-            let events: Vec<usize> = (0..line.events.len())
-                .filter(|i| inside(line.events[*i].x))
-                .collect();
             let last = events.last().map_or(f32::MAX, |i| line.events[*i].x);
-            let time = line
-                .times
-                .iter()
-                .rfind(|t| (inside(t.x) || starts && t.x < first_event) && t.x < last);
-            let time = time.map(|t| t.is);
-            let new_time = time.filter(|t| self.time != Some(*t));
-            self.time = time.or(self.time);
-
-            let staves: Vec<Vec<&Event>> = (0..places.len())
-                .map(|s| {
-                    let own = events.iter().map(|i| &line.events[*i]);
-                    own.filter(|e| e.staff == s && !e.grace).collect()
-                })
-                .collect();
-            let length = match self.time {
-                Some((beats, kind)) => beats * 4 * QUARTER / kind,
-                None => rhythm::seems(&staves).unwrap_or(4 * QUARTER),
-            };
-            let (mut cost, mut solved) = rhythm::measure(&staves, length);
-            let mut real = length;
-            // An upbeat, or a measure that a repeat sign divides, is shorter.
-            if cost >= 5.0 {
-                if let Some(other) = rhythm::seems(&staves).filter(|o| *o < length) {
-                    let short = rhythm::measure(&staves, other);
-                    let usual = self.count == 1 || end != BAR_SINGLE || self.begins_repeat;
-                    if short.0 + if usual { 0.0 } else { 6.0 } < cost {
-                        (cost, solved) = short;
-                        real = other;
-                    }
-                }
-            }
-            if cost > 3.5 * staves.len().max(1) as f32 {
+            let new_time = Some(found.time).filter(|t| self.time != Some(*t));
+            self.time = Some(found.time);
+            if found.cost > 3.5 * bar.staves.len().max(1) as f32 {
                 self.doubtful.push(self.count);
             }
             for p in 0..self.parts.len() {
@@ -525,7 +535,7 @@ impl Score {
                     }
                 }
                 attributes = attributes.with(new_key.map(|k| el("key").with([text("fifths", k)])));
-                if let Some((beats, kind)) = new_time.or(self.time.filter(|_| self.count == 1)) {
+                if let Some((beats, kind)) = new_time {
                     attributes
                         .push(el("time").with([text("beats", beats), text("beat-type", kind)]));
                 }
@@ -562,9 +572,9 @@ impl Score {
                     line,
                     places,
                     (first, n),
-                    &events,
-                    &solved,
-                    real,
+                    events,
+                    &found.places,
+                    found.length,
                     (from, to),
                 );
                 match end {

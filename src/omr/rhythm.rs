@@ -57,7 +57,7 @@ mod cost {
 }
 
 /// Ticks of an event, whether that is as part of a triplet, and what it costs to take it to be so
-fn lengths(e: &Event, careful: bool) -> Vec<(i32, bool, f32)> {
+fn lengths(e: &Event, threes: bool, careful: bool) -> Vec<(i32, bool, f32)> {
     let ticks = e.ticks();
     let plain = 4 * QUARTER / e.value;
     let mut all = match e.triplet {
@@ -65,7 +65,11 @@ fn lengths(e: &Event, careful: bool) -> Vec<(i32, bool, f32)> {
         false => vec![(ticks, false, 0.0)],
     };
     if careful {
-        all.push((if e.dots == 0 { plain * 3 / 2 } else { plain }, false, cost::OTHER_DOT));
+        all.push((
+            if e.dots == 0 { plain * 3 / 2 } else { plain },
+            false,
+            cost::OTHER_DOT,
+        ));
         if e.value >= 4 {
             all.push((ticks / 2, false, cost::OTHER_VALUE));
         }
@@ -76,7 +80,7 @@ fn lengths(e: &Event, careful: bool) -> Vec<(i32, bool, f32)> {
             all.push((ticks / 2, false, cost::OTHER_VALUE + 1.0));
         }
     }
-    if !e.triplet && e.value >= 4 && e.dots == 0 {
+    if !e.triplet && threes {
         all.push((ticks * 2 / 3, true, 0.0));
     }
     all
@@ -117,6 +121,15 @@ fn solve(
         places: Vec::new(),
     };
     let mut ways = vec![start];
+    // Only three notes of a beam, or six, can be triplets without saying so.
+    let threes: Vec<bool> = events
+        .iter()
+        .map(|e| {
+            let group = events.iter().filter(|o| o.group == e.group);
+            e.group.is_some() && group.clone().count() % 3 == 0 && { group }
+                .all(|o| o.ticks() == e.ticks())
+        })
+        .collect();
     // With two stem directions at a time there are two voices.
     let two = events
         .windows(2)
@@ -194,14 +207,12 @@ fn solve(
                             more += cost::OVERLAP;
                         }
                     }
-                    for (ticks, triplet, mut c) in lengths(e, careful) {
+                    for (ticks, triplet, mut c) in lengths(e, threes[i], careful) {
                         let (mut open, mut triplets) = (way.open, way.triplets);
                         if triplet {
                             if open[voice] == 0 && !e.triplet {
-                                // Without a number, only if it is beamed
-                                c += match (triplets, e.group) {
-                                    (0, None) => 2.0 * cost::TRIPLET,
-                                    (0, _) => cost::TRIPLET,
+                                c += match triplets {
+                                    0 => cost::TRIPLET,
                                     _ => cost::NEXT_TRIPLET,
                                 };
                             }
@@ -331,7 +342,7 @@ pub fn seems(staves: &[Vec<&Event>]) -> Option<i32> {
                 .count();
             sum += rest[..n]
                 .iter()
-                .map(|e| lengths(e, false)[0].0)
+                .map(|e| lengths(e, false, false)[0].0)
                 .min()
                 .unwrap_or(0);
             rest = &rest[n..];
@@ -345,36 +356,14 @@ pub fn seems(staves: &[Vec<&Event>]) -> Option<i32> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::omr::net::Symbol;
-    use crate::omr::notes::{Head, Stem};
-
-    /// Notes as (x, step, value, stem up) and rests without a step
-    fn event(x: f32, step: Option<i32>, value: i32, up: bool) -> Event {
-        let y = 100.0 - step.unwrap_or(0) as f32 * SPACE / 2.0;
-        let what = Symbol::Black;
-        Event {
-            staff: 0,
-            x,
-            y,
-            heads: step.map(|step| Head { what, x, y, step }).into_iter().collect(),
-            stem: step.map(|_| Stem {
-                x,
-                top: y - 35.0,
-                bottom: y,
-                up,
-            }),
-            value,
-            dots: 0,
-            grace: false,
-            beams: (0, 0),
-            group: None,
-            triplet: false,
-        }
-    }
+    use crate::omr::notes::tests::event;
 
     fn starts(events: &[Event], length: i32) -> Vec<(usize, i32, i32)> {
         let (_, places) = measure(&[events.iter().collect()], length);
-        places[0].iter().map(|p| (p.voice, p.start, p.ticks)).collect()
+        places[0]
+            .iter()
+            .map(|p| (p.voice, p.start, p.ticks))
+            .collect()
     }
 
     #[test]
@@ -399,7 +388,13 @@ mod tests {
             event(100.0, Some(1), 2, true),
             event(112.0, Some(0), 2, false),
         ];
-        let wanted = [(0, 0, 480), (1, 0, 960), (0, 480, 480), (0, 960, 960), (1, 960, 960)];
+        let wanted = [
+            (0, 0, 480),
+            (1, 0, 960),
+            (0, 480, 480),
+            (0, 960, 960),
+            (1, 960, 960),
+        ];
         assert_eq!(starts(&all, 1920), wanted);
     }
 
@@ -419,12 +414,13 @@ mod tests {
     #[test]
     fn other_staves_help() {
         // A triplet without its number, above quarter notes
-        let above = [
+        let mut above = [
             event(0.0, Some(0), 8, true),
             event(25.0, Some(0), 8, true),
             event(50.0, Some(0), 8, true),
             event(75.0, Some(0), 4, true),
         ];
+        above[..3].iter_mut().for_each(|e| e.group = Some(1));
         let below = [event(0.0, Some(0), 4, true), event(75.0, Some(0), 4, true)];
         let (_, places) = measure(&[above.iter().collect(), below.iter().collect()], 960);
         let starts: Vec<i32> = places[0].iter().map(|p| p.start).collect();

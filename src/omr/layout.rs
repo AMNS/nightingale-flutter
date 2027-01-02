@@ -216,7 +216,25 @@ fn barlines(view: &View, system: &System) -> Vec<Barline> {
         };
         view.seen.symbols.iter().filter(is_it).count() > system.staves.len().max(2) - 1
     };
-    let made = groups.into_iter().map(|group| {
+    // The upright parts of a 4 are long enough too, but there is more beside them.
+    let beside = |x: f32| {
+        let mut black = 0.0;
+        for s in &system.staves {
+            let rows = [-1.5f32, -0.5, 0.5, 1.5]
+                .iter()
+                .flat_map(|k| (-2..=2).map(move |d| k * s.space + d as f32));
+            black += rows
+                .map(|y| view.ink.get(x as i32, (s.y_at(x) + y) as i32))
+                .sum::<f32>()
+                / 20.0;
+        }
+        black / system.staves.len() as f32
+    };
+    let groups = groups.into_iter().filter(|g| {
+        let (from, to) = (g[0], g[g.len() - 1]);
+        beside(from - 3.0) < 0.3 && beside(to + 3.0) < 0.3
+    });
+    let made = groups.map(|group| {
         // How wide each of its lines is
         let mut lines: Vec<(f32, f32)> = Vec::new();
         for x in group {

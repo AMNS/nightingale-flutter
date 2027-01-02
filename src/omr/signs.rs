@@ -88,13 +88,18 @@ fn key_of(all: &[(Symbol, i32)]) -> Option<(i32, f32)> {
     };
     let letters: Vec<i32> = all.iter().filter(|a| a.0 == what).map(|a| a.1).collect();
     let order = |i: usize| if way > 0 { SHARPS[i] } else { SHARPS[6 - i] };
+    // Those that are right, without what has to be changed for the rest
     let fit = |n: usize| {
-        let wanted: Vec<i32> = (0..n).map(order).collect();
-        let there = wanted.iter().filter(|w| letters.contains(w)).count() as f32;
-        let other = letters.iter().filter(|l| !wanted.contains(l)).count() as f32;
-        // One more or less than there are signs is less likely than one that is a step off.
-        let off = (n as f32 - letters.len() as f32).abs();
-        there - 0.7 * (n as f32 - there) - other - 0.5 * off
+        let mut row: Vec<f32> = (0..=letters.len()).map(|j| -(j as f32)).collect();
+        for i in 0..n {
+            let mut next = vec![row[0] - 0.9];
+            for (j, letter) in letters.iter().enumerate() {
+                let same = row[j] + if *letter == order(i) { 1.0 } else { -1.0 };
+                next.push(same.max(row[j + 1] - 0.9).max(next[j] - 1.0));
+            }
+            row = next;
+        }
+        row[letters.len()]
     };
     let best = (1..=7).max_by(|a, b| fit(*a).total_cmp(&fit(*b)))?;
     Some((best as i32 * way, fit(best)))
@@ -484,7 +489,12 @@ mod tests {
         assert_eq!(key_of(&[(Flat, 6), (Flat, 2), (Flat, 5)]).unwrap().0, -3);
         assert_eq!(key_of(&[(Natural, 6), (Natural, 2)]).unwrap().0, 0);
         // One that is a step off
-        assert_eq!(key_of(&[(Flat, 6), (Flat, 2), (Flat, 4), (Flat, 1)]).unwrap().0, -4);
+        assert_eq!(
+            key_of(&[(Flat, 6), (Flat, 2), (Flat, 4), (Flat, 1)])
+                .unwrap()
+                .0,
+            -4
+        );
         // A sharp that belongs to a note
         assert!(key_of(&[(Sharp, 5)]).unwrap().1 < 0.55);
     }

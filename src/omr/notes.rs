@@ -141,7 +141,8 @@ pub fn staff_of(view: &View, system: &System, f: &Found) -> Option<usize> {
         let mut k = 6;
         while k <= step.abs() {
             let y = s.y_at(f.x) - (k * step.signum()) as f32 * s.space / 2.0;
-            let black = |x: f32| (-1..=1).any(|d| view.ink.get(x as i32, y.round() as i32 + d) > 0.3);
+            let black =
+                |x: f32| (-1..=1).any(|d| view.ink.get(x as i32, y.round() as i32 + d) > 0.3);
             // Its ends are beside the head.
             all += 2;
             there += black(f.x - wide) as i32 + black(f.x + wide) as i32;
@@ -610,6 +611,38 @@ fn join_beams(view: &View, events: &mut [Event]) {
             });
             events[i].group = Some(group);
             events[j].group = Some(group);
+        }
+    }
+}
+
+#[cfg(test)]
+pub mod tests {
+    use super::*;
+
+    /// Notes as (x, step, value, stem up) and rests without a step
+    pub fn event(x: f32, step: Option<i32>, value: i32, up: bool) -> Event {
+        let y = 100.0 - step.unwrap_or(0) as f32 * SPACE / 2.0;
+        let what = Symbol::Black;
+        Event {
+            staff: 0,
+            x,
+            y,
+            heads: step
+                .map(|step| Head { what, x, y, step })
+                .into_iter()
+                .collect(),
+            stem: step.map(|_| Stem {
+                x,
+                top: y - 35.0,
+                bottom: y,
+                up,
+            }),
+            value,
+            dots: 0,
+            grace: false,
+            beams: (0, 0),
+            group: None,
+            triplet: false,
         }
     }
 }
