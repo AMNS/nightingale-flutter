@@ -1252,6 +1252,7 @@ mod tests {
                 code::TRANSPOSE_KEY,
                 tab::MAKE,
                 tab::ADD,
+                tab::COPEDENT,
             ];
             whole.contains(&c) || matches!(c / 100, 7 | 8)
         };
