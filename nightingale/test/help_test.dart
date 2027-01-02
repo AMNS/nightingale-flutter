@@ -85,7 +85,7 @@ void main() {
     expect(find.text('Selecting'), findsNothing);
     expect(find.text('What Is New in This Version'), findsOneWidget);
     expect(find.textContaining('Stemlets on Rests'), findsOneWidget);
-    await tester.enterText(find.byType(TextField), 'no such thing');
+    await tester.enterText(find.byType(TextField), 'qqq');
     await tester.pumpAndSettle();
     expect(find.text('Nothing found'), findsOneWidget);
     await tester.enterText(find.byType(TextField), '');
