@@ -33,9 +33,6 @@ void setRecordingSpeed(int percent) {
   _page?.setSpeed(percent);
 }
 
-/// What it really plays at
-int recordingSpeed() => _page?.speed ?? 100;
-
 void closeRecordingPlayer() {
   final making = _making;
   _making = null;

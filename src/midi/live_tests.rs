@@ -72,33 +72,3 @@ fn no_more_than_the_end() {
     assert_eq!(live.tap(40_000.0), None);
     assert!(live.find(&[], 22_050).is_err());
 }
-
-/// Our instruments follow the barlines of the recording, which is without the repeats.
-#[test]
-fn instruments_play_along() {
-    let text = include_str!("../../tests/fixtures/wedding_03_bride.recording");
-    let live = begin(text).unwrap();
-    let all = live.along_from(0.0);
-    let played = live.performance().notes.len();
-    assert!(all.notes.len() < played && all.notes.len() > played * 3 / 4);
-    let marked: Vec<f64> = live.rows().iter().filter_map(|r| r.at).collect();
-    let (first, last) = (marked[0], marked[marked.len() - 1]);
-    // Something begins at each barline but the last, and nothing outside of the piece.
-    for (i, at) in marked[..marked.len() - 1].iter().enumerate() {
-        let near = all.notes.iter().map(|n| (n.start - at).abs());
-        let near = near.fold(f64::MAX, f64::min);
-        assert!(near < 1500.0, "measure {}: {near}", i + 1);
-    }
-    assert!(all.notes.iter().all(|n| n.start >= first - 1.0
-        && n.start < last
-        && n.end <= last + 1.0
-        && n.end > n.start));
-    // From later on, it is what is left.
-    let later = live.along_from(marked[10]);
-    let rest = all.notes.iter().filter(|n| n.start >= marked[10]).count();
-    assert_eq!(later.notes.len(), rest);
-    assert!(later.notes.iter().any(|n| n.start < 5.0));
-    assert!(later.controls.iter().all(|c| c.start >= 0.0));
-    // With no barlines there is nothing to go by.
-    assert!(begin(ADDRESS).unwrap().along_from(0.0).notes.is_empty());
-}

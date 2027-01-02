@@ -25,7 +25,6 @@ import 'sign_dialogs.dart';
 import 'src/rust/api/editor.dart';
 import 'system.dart';
 import 'text_dialogs.dart';
-import 'together.dart';
 import 'tool_palette.dart';
 
 /// Where a score is scrolled to, while another is in front.
@@ -378,9 +377,8 @@ class ScoreEditorState extends State<ScoreEditor> {
   bool _finding = false;
   bool _recordingPlays = false;
 
-  /// What Play plays, if there is a recording
-  Hears _hears = Hears.recording;
-  late final Together _together = Together(_beginAlong);
+  /// Whether Play plays the recording, or else the instruments
+  bool _hearsRecording = true;
 
   /// What of the recording is played again and again, if anything
   RangeDto? _loop;
@@ -584,7 +582,7 @@ class ScoreEditorState extends State<ScoreEditor> {
     // Not until what was done before is there.
     await _last;
     if (!mounted) return;
-    if (_recording != null && _hears != Hears.instruments) return _playRecording(what);
+    if (_recording != null && _hearsRecording) return _playRecording(what);
     final result = from == null
         ? await editorPlay(what: what)
         : await editorPlayFrom(link: from);
@@ -661,7 +659,6 @@ class ScoreEditorState extends State<ScoreEditor> {
     if (playing == null) return;
     if (isRecording) {
       pauseRecording();
-      _stopAlong();
       setState(() => _recordingPlays = false);
     } else {
       stopPlaying();
@@ -739,7 +736,7 @@ class ScoreEditorState extends State<ScoreEditor> {
     setState(() {
       _recording = opened;
       _along = _Playing(opened.played, selectedOnly: false);
-      _hears = Hears.recording;
+      _hearsRecording = true;
       _loop = null;
       _recordingUntil = -1;
       _atBarline = -1;
@@ -762,7 +759,6 @@ class ScoreEditorState extends State<ScoreEditor> {
   void _closeRecording() {
     if (_recording == null) return;
     _endRecording();
-    _stopAlong();
     if (_playing == null) _stopClock();
     if (!mounted) return;
     setState(() {
@@ -785,13 +781,11 @@ class ScoreEditorState extends State<ScoreEditor> {
       _along = _Playing(renewed.played, selectedOnly: false);
       _loop = null;
     });
-    _together.renew();
   }
 
   /// What came of a change of its barlines
   void _barlinesChanged(RecordingDto now) {
     setState(() => _recording = now);
-    _together.renew();
     widget.onUnsavedChanged(now.unsaved);
     if (now.alert.isNotEmpty) unawaited(_alert(now.alert));
   }
@@ -805,11 +799,7 @@ class ScoreEditorState extends State<ScoreEditor> {
       if (problem.isNotEmpty) unawaited(_alert(problem));
     }
     final plays = isRecordingPlaying();
-    if (plays != _recordingPlays) {
-      setState(() => _recordingPlays = plays);
-      // It can have been stopped in its own player.
-      if (!plays) _stopAlong();
-    }
+    if (plays != _recordingPlays) setState(() => _recordingPlays = plays);
     if (!plays) return;
     final ms = recordingPosition();
     // Only just past it: what it says just after going somewhere else can still be from before.
@@ -817,18 +807,8 @@ class ScoreEditorState extends State<ScoreEditor> {
     if (until >= 0 && ms >= until && ms < until + 1000) {
       final loop = _loop;
       if (loop == null) return _stop();
-      _together.renew();
       seekRecording(loop.from);
       return;
-    }
-    if (_hears == Hears.both) {
-      _together.follow(
-        recording: ms,
-        percent: recordingSpeed(),
-        instruments: playPosition().toDouble(),
-      );
-      final awaited = soundsAwaited();
-      if (awaited != _soundsAwaited) setState(() => _soundsAwaited = awaited);
     }
     final barline = barlineAt(recording.barlines, ms);
     if (barline != _atBarline) {
@@ -836,22 +816,6 @@ class ScoreEditorState extends State<ScoreEditor> {
       setState(() => _atBarline = barline);
     }
     _showPlayed(along, recordingInScore(ms: ms));
-  }
-
-  /// Have the instruments play along from there on.
-  Future<void> _beginAlong(double ms, int percent) async {
-    final problem = await recordingPlayAlong(ms: ms, percent: percent);
-    // It can have been stopped since.
-    if (!mounted || !_recordingPlays || _hears != Hears.both) return _stopAlong();
-    if (problem.isEmpty) return;
-    _hearWhat(Hears.recording);
-    _tellIfWrong(problem);
-  }
-
-  void _stopAlong() {
-    _together.renew();
-    if (_playing == null) stopPlaying();
-    _soundsAwaited = -1;
   }
 
   /// Play what is selected again and again, or no more.
@@ -863,7 +827,7 @@ class ScoreEditorState extends State<ScoreEditor> {
     }
     setState(() => _loop = range);
     _recordingUntil = range?.until ?? -1;
-    if (range != null && _hears != Hears.instruments) seekRecording(range.from);
+    if (range != null && _hearsRecording) seekRecording(range.from);
   }
 
   /// As `_play` does
@@ -876,7 +840,6 @@ class ScoreEditorState extends State<ScoreEditor> {
       return;
     }
     _recordingUntil = range.until;
-    _together.renew();
     setRecordingSpeed(playbackSpeed());
     seekRecording(math.max(0.0, range.from));
     playRecording();
@@ -885,7 +848,7 @@ class ScoreEditorState extends State<ScoreEditor> {
 
   /// The button in its bar: on from where it is, or for the instruments from the selection or insertion point
   void _playOrPause() {
-    if (_hears == Hears.instruments) {
+    if (!_hearsRecording) {
       if (_playing != null) return _stop(select: true);
       unawaited(_play(_loop == null ? 2 : 3));
     } else if (isRecordingPlaying()) {
@@ -897,22 +860,15 @@ class ScoreEditorState extends State<ScoreEditor> {
     }
   }
 
-  /// Change between the recording, the instruments and both. If one is being heard, the other goes on from there.
-  void _hearWhat(Hears what) {
-    final before = _hears;
-    if (what == before) return;
-    if (what != Hears.instruments && before != Hears.instruments) {
-      // The recording goes on.
-      _stopAlong();
-      setState(() => _hears = what);
-      return;
-    }
-    final playing = before == Hears.instruments ? _playing : (_recordingPlays ? _along : null);
+  /// Change between the recording and the instruments. If one is being heard, the other goes on from there.
+  void _hearRecording(bool recording) {
+    if (recording == _hearsRecording) return;
+    final playing = _hearsRecording ? (_recordingPlays ? _along : null) : _playing;
     final link = playing == null || playing.now < 0 ? null : playing.notes[playing.now].link;
     _stop();
-    setState(() => _hears = what);
+    setState(() => _hearsRecording = recording);
     if (link == null) return;
-    if (what == Hears.instruments) {
+    if (!recording) {
       unawaited(_play(1, from: link));
       return;
     }
@@ -933,7 +889,6 @@ class ScoreEditorState extends State<ScoreEditor> {
     setState(() => _atBarline = index);
     final at = recording.barlines[index].at;
     if (at < 0) return;
-    _together.renew();
     seekRecording(at);
     final along = _along;
     if (along != null) _showPlayed(along, recordingInScore(ms: at));
@@ -993,8 +948,8 @@ class ScoreEditorState extends State<ScoreEditor> {
       recording: recording,
       player: recordingPlayer(recording.address),
       chosen: _atBarline,
-      playing: _hears == Hears.instruments ? _playing != null : _recordingPlays,
-      hears: _hears,
+      playing: _hearsRecording ? _recordingPlays : _playing != null,
+      hearsRecording: _hearsRecording,
       speed: playbackSpeed(),
       loops: _loop != null,
       clicks: _barlineClicks,
@@ -1003,8 +958,8 @@ class ScoreEditorState extends State<ScoreEditor> {
         _playOrPause();
         _focus.requestFocus();
       },
-      onHears: (what) {
-        _hearWhat(what);
+      onHears: (recording) {
+        _hearRecording(recording);
         _focus.requestFocus();
       },
       onSpeed: _setPlaybackSpeed,

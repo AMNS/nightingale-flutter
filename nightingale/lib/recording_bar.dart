@@ -5,7 +5,6 @@ import 'package:material_ui/material_ui.dart';
 import 'dialog_keys.dart';
 import 'src/rust/api/editor.dart';
 import 'system.dart';
-import 'together.dart';
 
 /// Minutes, seconds and hundredths
 String timeText(double ms) {
@@ -37,7 +36,8 @@ class RecordingBar extends StatelessWidget {
   final int chosen;
   final bool playing;
 
-  final Hears hears;
+  /// Whether the recording is heard, or else the instruments
+  final bool hearsRecording;
 
   /// In percent
   final int speed;
@@ -49,7 +49,7 @@ class RecordingBar extends StatelessWidget {
   /// While the barlines are being found
   final bool busy;
   final VoidCallback onPlay;
-  final ValueChanged<Hears> onHears;
+  final ValueChanged<bool> onHears;
   final VoidCallback onSpeed;
   final ValueChanged<bool> onLoops;
 
@@ -72,7 +72,7 @@ class RecordingBar extends StatelessWidget {
     required this.player,
     required this.chosen,
     required this.playing,
-    required this.hears,
+    required this.hearsRecording,
     required this.speed,
     required this.loops,
     required this.clicks,
@@ -114,12 +114,10 @@ class RecordingBar extends StatelessWidget {
   /// The one that is chosen, if any
   BarlineDto? get _chosen => chosen < 0 ? null : recording.barlines.elementAtOrNull(chosen);
 
-  int get _marked => recording.barlines.where((b) => b.at >= 0).length;
-
   Widget _controls(BuildContext context) {
     final all = recording.barlines;
     final hasOneSpeed =
-        hears != Hears.instruments &&
+        hearsRecording &&
         RegExp(r'^https://([^/]*\.)?soundcloud\.com/').hasMatch(recording.address);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -133,20 +131,14 @@ class RecordingBar extends StatelessWidget {
               playing ? 'Pause (space bar)' : 'Play (space bar)',
               onPlay,
             ),
-            SegmentedButton<Hears>(
+            SegmentedButton<bool>(
               showSelectedIcon: false,
               style: const ButtonStyle(visualDensity: VisualDensity.compact),
-              segments: [
-                const ButtonSegment(value: Hears.recording, label: Text('Recording')),
-                // They go by the barlines.
-                ButtonSegment(
-                  value: Hears.both,
-                  label: const Text('Both'),
-                  enabled: _marked > 1,
-                ),
-                const ButtonSegment(value: Hears.instruments, label: Text('Instruments')),
+              segments: const [
+                ButtonSegment(value: true, label: Text('Recording')),
+                ButtonSegment(value: false, label: Text('Instruments')),
               ],
-              selected: {hears},
+              selected: {hearsRecording},
               onSelectionChanged: (now) => onHears(now.first),
             ),
             _icon(
@@ -194,7 +186,7 @@ class RecordingBar extends StatelessWidget {
   /// What is for the barlines and the recording itself, not for listening
   List<Widget> _marking(BuildContext context) {
     final all = recording.barlines;
-    final marked = _marked;
+    final marked = all.where((b) => b.at >= 0).length;
     final canMove = (_chosen?.at ?? -1) >= 0;
     final unsure = [
       for (final (i, b) in all.indexed)
@@ -208,7 +200,7 @@ class RecordingBar extends StatelessWidget {
           Tooltip(
             message: 'While it plays: mark the next barline. The T key does, too.',
             child: FilledButton.tonal(
-              onPressed: playing && hears != Hears.instruments ? onTap : null,
+              onPressed: playing && hearsRecording ? onTap : null,
               child: const Text('Barline (T)'),
             ),
           ),

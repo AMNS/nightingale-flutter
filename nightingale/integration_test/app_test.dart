@@ -27,7 +27,7 @@ import 'package:nightingale/menus.dart';
 import 'package:nightingale/open_scores.dart';
 import 'package:nightingale/score_page.dart';
 import 'package:nightingale/recording_bar.dart';
-import 'package:nightingale/src/rust/api/editor.dart' show playPosition, pretendKeyboard;
+import 'package:nightingale/src/rust/api/editor.dart' show pretendKeyboard;
 import 'package:nightingale/src/rust/frb_generated.dart';
 import 'package:nightingale/system.dart';
 import 'package:nightingale/tool_palette.dart';
@@ -861,17 +861,6 @@ void main() {
     await tap(find.text('Loop the selection'));
     await tap(find.byTooltip('Pause (space bar)'));
 
-    // Together with the instruments, which follow it
-    await tap(find.text('Both'));
-    await t.choose(Command.playEntire);
-    if (devicesExpected) {
-      await t.until(() => playPosition() > 0, 'the instruments');
-      player.plays = false;
-      await t.until(() => playPosition() < 0, 'that they stop when it does');
-    }
-    await t.sendKeyEvent(LogicalKeyboardKey.escape);
-    await t.answer();
-
     await tap(find.text('Speed 100%'));
     await t.enterText(find.byType(TextField), '50');
     await t.pump();
@@ -890,7 +879,6 @@ void main() {
     await t.until(() => bar().recording.barlines[bar().chosen].at == at + 100, 'that it moved');
 
     // From the recording to the instruments and back
-    await tap(find.text('Recording'));
     await t.choose(Command.playEntire);
     await t.until(() => bar().playing, 'that it plays');
     await tap(find.text('Instruments'));
