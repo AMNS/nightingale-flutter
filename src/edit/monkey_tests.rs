@@ -77,6 +77,7 @@ impl Random {
                 }
                 Kind::Check => self.up_to(2).to_string(),
                 Kind::Radio(all) | Kind::Menu(all) => self.up_to(all.len()).to_string(),
+                Kind::Combo { options, .. } => self.of(options).cloned().unwrap_or_default(),
                 Kind::Text | Kind::Lines | Kind::Note | Kind::Copedent => f.value.clone(),
             }
         };

@@ -27,55 +27,101 @@ pub fn chart(tuning: &Tuning) -> String {
     lines.join("\n")
 }
 
-/// The strings and changes that a chart says, or what is wrong with it. Empty rows and columns are left out.
+/// What is wrong in a cell of a chart, which is at a row and column from 0
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Problem {
+    pub row: usize,
+    pub column: usize,
+    pub text: String,
+}
+
+/// The strings and changes that a chart says, or the first thing that is wrong with it. Empty rows and columns
+/// are left out.
 pub fn read(chart: &str) -> Result<Tuning, String> {
-    let mut lines = chart.split('\n').map(|line| {
+    let (strings, changes, problems) = examine(chart);
+    match problems.into_iter().next() {
+        Some(problem) => Err(problem.text),
+        None => Tuning::new(strings, changes),
+    }
+}
+
+/// All that is wrong with a chart. What isn't about one cell is at row 0 and column 0, where there is none.
+pub fn problems(chart: &str) -> Vec<Problem> {
+    let (strings, changes, mut problems) = examine(chart);
+    if let (true, Err(text)) = (problems.is_empty(), Tuning::new(strings, changes)) {
+        let (row, column) = (0, 0);
+        problems.push(Problem { row, column, text });
+    }
+    problems
+}
+
+fn examine(chart: &str) -> (Vec<u8>, Vec<Change>, Vec<Problem>) {
+    let mut rows = chart.split('\n').map(|line| {
         let cells = line.split('\t').map(str::trim);
         cells.collect::<Vec<_>>()
     });
-    let names = lines.next().unwrap_or_default();
-    let rows = lines.filter(|row| row.iter().any(|c| !c.is_empty()));
+    let names = rows.next().unwrap_or_default();
+    let rows = (1..).zip(rows);
+    let rows = rows.filter(|(_, cells)| cells.iter().any(|c| !c.is_empty()));
+    let mut problems = Vec::new();
+    let mut wrong = |row, column, text| problems.push(Problem { row, column, text });
     let mut strings = Vec::new();
     let mut alters = vec![Vec::new(); names.len()];
-    for (string, row) in (1u8..).zip(rows) {
-        let open = note_named(row[0]).and_then(|n| u8::try_from(n.0).ok());
-        let open = open.filter(|o| *o <= 127).ok_or(format!(
-            "String {string} needs a note with its octave, like F#4. C4 is middle C."
-        ))?;
-        for (column, text) in row.iter().enumerate().skip(1) {
-            let name = names.get(column).copied().unwrap_or_default();
-            let by = shift(text, open).ok_or(format!(
-                "\"{text}\" at string {string} of \"{name}\" is no change. ++ or +2 is up two \
-                 semitones, - is down one, and C# is to the nearest C#."
-            ))?;
-            if let Some(all) = alters.get_mut(column).filter(|_| by != 0) {
-                all.push((string, by));
+    let mut is_used = vec![false; names.len()];
+    for (string, (row, cells)) in (1u8..).zip(rows) {
+        let open = note_named(cells[0]).and_then(|n| u8::try_from(n.0).ok());
+        let Some(open) = open.filter(|o| *o <= 127) else {
+            let text =
+                format!("String {string} needs a note with its octave, like F#4. C4 is middle C.");
+            wrong(row, 0, text);
+            continue;
+        };
+        strings.push(open);
+        for (column, text) in cells.iter().enumerate().skip(1) {
+            let Some(used) = is_used.get_mut(column).filter(|_| !text.is_empty()) else {
+                continue;
+            };
+            *used = true;
+            match shift(text, open) {
+                Some(0) => {}
+                Some(by) => alters[column].push((string, by)),
+                None => {
+                    let name = names[column];
+                    let text = format!(
+                        "\"{text}\" at string {string} of \"{name}\" is no change. ++ or +2 is up two \
+                         semitones, - is down one, and C# is to the nearest C#."
+                    );
+                    wrong(row, column, text);
+                }
             }
         }
-        strings.push(open);
     }
     strings.reverse();
-    let mut changes: Vec<Change> = Vec::new();
-    for (name, alters) in names.into_iter().zip(alters).skip(1) {
+    let mut changes = Vec::new();
+    let mut seen = Vec::new();
+    for (column, (name, alters)) in names.into_iter().zip(alters).enumerate().skip(1) {
         // One that does nothing isn't there.
-        if alters.is_empty() {
+        if !is_used[column] {
             continue;
         }
         if !is_name(name) {
-            return Err(match name {
+            let text = match name {
                 "" => "Each pedal and lever needs a name, such as A or LKL.".into(),
                 _ => format!(
                     "\"{name}\" can't be the name of a pedal or lever. It can't have spaces, commas, \
                      equals signs or unusual characters."
                 ),
-            });
+            };
+            wrong(0, column, text);
+        } else if seen.contains(&name) {
+            let text = format!("There are two pedals or levers called \"{name}\".");
+            wrong(0, column, text);
+        } else if !alters.is_empty() {
+            changes.push(Change::new(name, alters));
         }
-        if changes.iter().any(|c| c.name == name) {
-            return Err(format!("There are two pedals or levers called \"{name}\"."));
-        }
-        changes.push(Change::new(name, alters));
+        seen.push(name);
     }
-    Tuning::new(strings, changes)
+    (strings, changes, problems)
 }
 
 /// What a cell says: how far up or down, and what the string is then, such as `++C#`
@@ -91,6 +137,24 @@ fn cell(open: u8, by: i8) -> String {
     // A number before it would look like one with the octave.
     let class = name.trim_end_matches(|c: char| c == '-' || c.is_ascii_digit());
     sign + class
+}
+
+/// What a cell says after a change by some semitones, for a string as it is written. `None` if either makes no
+/// sense, or it can't go there.
+pub fn step(string: &str, text: &str, by: i8) -> Option<String> {
+    let open = u8::try_from(note_named(string)?.0).ok()?;
+    let new = shift(text, open)? as i32 + by as i32;
+    let is_there = new.abs() <= FARTHEST && (0..=127).contains(&(open as i32 + new));
+    is_there.then(|| match new {
+        0 => String::new(),
+        new => cell(open, new as i8),
+    })
+}
+
+/// The same for an open string
+pub fn step_string(string: &str, by: i8) -> Option<String> {
+    let new = note_named(string)?.0 + by as i16;
+    u8::try_from(new).ok().filter(|n| *n <= 127).map(note_name)
 }
 
 /// How many semitones up a cell says, for a string with this pitch: 0 if it is empty
@@ -211,6 +275,44 @@ B2\t\t-Bb\t\t++C#\t\t\t\t\t";
             assert_eq!(shift(text, B3), None, "{text}");
         }
         assert_eq!(shift("-3", 2), None, "below all notes");
+    }
+
+    #[test]
+    fn cells_go_up_and_down() {
+        let up = |text| step("B3", text, 1);
+        assert_eq!(up("").as_deref(), Some("+C"));
+        assert_eq!(up("+C").as_deref(), Some("++C#"));
+        assert_eq!(up("2").as_deref(), Some("+3D"));
+        assert_eq!(up("-").as_deref(), Some(""));
+        assert_eq!(step("B3", "", -1).as_deref(), Some("-A#"));
+        assert_eq!((up("x"), up("+24"), step("B", "", 1)), (None, None, None));
+        assert_eq!(step_string("Bb2", 1).as_deref(), Some("B2"));
+        assert_eq!(step_string("C4", -1).as_deref(), Some("B3"));
+        assert_eq!((step_string("x", 1), step_string("G9", 1)), (None, None));
+        // What comes out can be read again.
+        for by in -12..=12 {
+            let text = step("E4", "", by).unwrap();
+            assert_eq!(shift(&text, 64), Some(by), "{text}");
+        }
+    }
+
+    /// Each cell that is wrong is found, and no others.
+    #[test]
+    fn problems_are_where_they_are() {
+        let all = |chart| -> Vec<(usize, usize)> {
+            let all = problems(chart).into_iter();
+            all.map(|p| (p.row, p.column)).collect()
+        };
+        assert_eq!(all("\tA\tB\nE4\t+\t-\nB3\t\t"), []);
+        assert_eq!(
+            all("\tA\tA\nE4\tx\t-\n\t\t\nB\t+\t\nG3\t\t+C"),
+            [(1, 1), (3, 0), (4, 2), (0, 2)]
+        );
+        // Farther than a string can go
+        assert_eq!(all("\tA\nE4\t+30"), [(1, 1)]);
+        assert_eq!(all("\t\nE4\t+"), [(0, 1)]);
+        // No strings
+        assert_eq!(all("\tA\n\t"), [(0, 0)]);
     }
 
     /// What is empty is left out, and what is wrong is said.

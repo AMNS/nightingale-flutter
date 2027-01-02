@@ -43,6 +43,13 @@ pub enum Kind {
     Radio(Vec<String>),
     /// One of many, in a menu.
     Menu(Vec<String>),
+    /// Text, or one of these, of which the user can take the last ones off the list. It is another answer once
+    /// one is chosen, and not at each letter.
+    Combo {
+        options: Vec<String>,
+        own: usize,
+        is_needed: bool,
+    },
     /// The chart of a steel guitar, to change: see `copedent::chart`
     Copedent,
 }
@@ -103,6 +110,21 @@ impl Form {
 
     pub fn menu(self, label: &str, options: Vec<String>, chosen: usize) -> Self {
         self.with(label, Kind::Menu(options), chosen.to_string())
+    }
+
+    pub fn combo(
+        self,
+        label: &str,
+        (options, own): (Vec<String>, usize),
+        value: &str,
+        is_needed: bool,
+    ) -> Self {
+        let kind = Kind::Combo {
+            options,
+            own,
+            is_needed,
+        };
+        self.with(label, kind, value.into())
     }
 
     pub fn copedent(self, label: &str, value: String) -> Self {
