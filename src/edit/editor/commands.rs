@@ -247,6 +247,7 @@ impl Editor {
             tab::MAKE | tab::ADD | tab::TUNING | tab::COPEDENT => Some(self.tab_form(code)),
             tab::FRET => self.fret_form(),
             tab::PEDALS => self.pedals_form(),
+            tab::HARP => self.harp_form(),
             code::PATCH => Some(self.patch_form()),
             preferences::MODIFIERS => Some(self.modifiers_form()),
             code::DOUBLE => self.double_form(),
@@ -321,6 +322,7 @@ impl Editor {
             tab::COPEDENT => self.set_copedent(asked),
             tab::FRET => self.set_fret(asked),
             tab::PEDALS => self.set_pedals(asked),
+            tab::HARP => self.set_harp(asked),
             code::PATCH => self.set_patch(asked.number()),
             preferences::MODIFIERS => self.set_modifiers(asked),
             code::ADD_SYSTEM => self.add_system(Some(match asked.choice() {

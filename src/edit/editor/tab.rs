@@ -6,8 +6,9 @@ use crate::copedent;
 use crate::edit::form::{Answers, Form};
 use crate::edit::place::{self, NoteClick};
 use crate::edit::select::Selected;
-use crate::edit::{tab, NoteRef};
+use crate::edit::{tab, texts, NoteRef};
 use crate::follow;
+use crate::harp::{self, HarpPedals};
 use crate::ngl::interpret::InterpretedScore;
 use crate::tablature::{is_tab, tab_staves, tuning_at, tuning_on, Place, Rhythm, Tuning, TUNINGS};
 
@@ -23,6 +24,7 @@ pub mod code {
     pub const HIGHER: i32 = 2708;
     pub const LOWER: i32 = 2709;
     pub const COPEDENT: i32 = 2710;
+    pub const HARP: i32 = 2711;
 }
 
 const RHYTHMS: [Rhythm; 3] = [Rhythm::Hidden, Rhythm::Below, Rhythm::Above];
@@ -34,7 +36,7 @@ impl Editor {
     }
 
     /// Which of these commands can be done now
-    pub(super) fn tab_commands(&self) -> [(i32, bool); 10] {
+    pub(super) fn tab_commands(&self) -> [(i32, bool); 11] {
         let is_made = is_tab(self.score(), self.tab_staff());
         let frets = !self.on_tab().is_empty();
         [
@@ -48,6 +50,7 @@ impl Editor {
             (code::HIGHER, frets),
             (code::LOWER, frets),
             (code::COPEDENT, true),
+            (code::HARP, self.harp_note().is_some()),
         ]
     }
 
@@ -307,6 +310,60 @@ impl Editor {
         let down: Vec<u8> = all.filter(|_| asked.is_on()).collect();
         self.change_selected(|score| {
             tab::hold(score, sync, staffn, &down)?;
+            Ok(String::new())
+        })
+    }
+
+    // ── Harps ───────────────────────────────────────────────────
+
+    /// The sync and staff of the first note that is selected, for pedals from there on
+    fn harp_note(&self) -> Option<(Link, i8)> {
+        let all = self.selected_notes().into_iter();
+        let mut all = all.filter(|n| !crate::edit::grace::is_grace(self.score(), n.sync));
+        let first = all.next()?;
+        let note = crate::edit::note_at(self.score(), first).ok()?;
+        Some((first.sync, note.header.staffn))
+    }
+
+    /// The diagram that there is already at a sync, for the part of a staff
+    fn harp_diagram(&self, sync: Link, staffn: i8) -> Option<(Link, HarpPedals)> {
+        let part = crate::edit::clipboard::part_of(self.score(), staffn);
+        self.score().walk().find_map(|o| {
+            let (pedals, at, on) = harp::pedals_of(self.score(), o)?;
+            let is_it = at == sync && crate::edit::clipboard::part_of(self.score(), on) == part;
+            is_it.then_some((o.index, pedals))
+        })
+    }
+
+    pub(super) fn harp_form(&self) -> Option<Form> {
+        let (sync, staffn) = self.harp_note()?;
+        let (needed, change) = HarpPedals::for_notes(self.score(), sync, staffn);
+        let there = self.harp_diagram(sync, staffn);
+        let mut form = harp_fields(&there.map_or(needed, |t| t.1));
+        if there.is_none() {
+            form = form.note("This is what the notes need from here to the next diagram.");
+        }
+        if !change.is_empty() {
+            let letters: Vec<String> = change.iter().map(char::to_string).collect();
+            let letters = letters.join(", ");
+            form = form.note(format!(
+                "Before then these have to change: {letters}. There can be another diagram at that note."
+            ));
+        }
+        Some(form)
+    }
+
+    pub(super) fn set_harp(&mut self, mut asked: Answers) -> Result<Done, PasteProblem> {
+        let Some((sync, staffn)) = self.harp_note() else {
+            return Ok(Done::default());
+        };
+        let pedals = harp_answers(&mut asked);
+        let there = self.harp_diagram(sync, staffn).map(|t| t.0);
+        self.change_selected(|score| {
+            match there {
+                Some(link) => texts::set_text(score, link, &pedals.to_string())?,
+                None => harp::insert(score, sync, staffn, &pedals, None)?,
+            }
             Ok(String::new())
         })
     }
@@ -579,6 +636,20 @@ impl AskedTuning {
             false => crate::prefs::set(prefs),
         }
     }
+}
+
+/// One choice for each pedal
+pub(super) fn harp_fields(pedals: &HarpPedals) -> Form {
+    let mut form = Form::new("Harp Pedals");
+    for (pedal, alter) in harp::PEDALS.iter().zip(pedals.0) {
+        let positions = ["flat", "natural", "sharp"].map(String::from).to_vec();
+        form = form.menu(&pedal.to_string(), positions, (alter + 1) as usize);
+    }
+    form
+}
+
+pub(super) fn harp_answers(asked: &mut Answers) -> HarpPedals {
+    HarpPedals([(); 7].map(|_| asked.choice().min(2) as i8 - 1))
 }
 
 fn smaller_text(size: i16) -> String {

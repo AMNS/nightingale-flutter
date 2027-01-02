@@ -20,6 +20,7 @@ use crate::edit::signs::{self, SignPlace};
 use crate::edit::texts::equated_beat;
 use crate::edit::{harmonics, marks};
 use crate::edit::{note_at, remove_all, texts, EditError, MarkRef, SignRef};
+use crate::harp::pedals_of;
 use crate::meter;
 use crate::ngl::interpret::{InterpretedScore, ObjData, TextStyle};
 use crate::obj_types::{ArpeggioType, GraphicType};
@@ -427,6 +428,9 @@ impl Editor {
                     Form::new("MIDI Pan").number("Pan Setting", g.info as i32, 0, 127)
                 } else if is(GraphicType::GrChordSym) {
                     Form::new("Chord Symbol").text("Chord symbol", &text)
+                } else if let Some((pedals, ..)) = score.get(link).and_then(|o| pedals_of(score, o))
+                {
+                    super::tab::harp_fields(&pedals)
                 } else if is(GraphicType::GrChordFrame) {
                     Form::new("Chord Frame")
                         .text("Frets", &text)
@@ -590,6 +594,11 @@ impl Editor {
                     g.info2 = kind.info();
                 }
                 Ok(())
+            }
+            (ObjData::Graphic(_), _)
+                if new.get(link).is_some_and(|o| pedals_of(new, o).is_some()) =>
+            {
+                texts::set_text(new, link, &super::tab::harp_answers(asked).to_string())
             }
             (ObjData::Graphic(g), _) => {
                 let mut text = asked.text().replace("\r\n", "\r").replace('\n', "\r");

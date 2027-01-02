@@ -412,6 +412,8 @@ steps are the cheapest, and the most use while composing.
          removed. A lever that also stops halfway has a column for that
    - [x] Tunings that the user makes are kept by name in the preferences, from that dialog or the Copedent
          Editor in the Tab menu, and are among the instruments
+   - [x] Harp pedals (`src/harp.rs`), by analogy: Harp Pedals in the Tab menu puts a diagram at a note, filled in
+         from the notes of the part up to its next diagram, and says which pedals have to change before then
    - [x] Pedals and levers in MusicXML, which has nothing for them: an `other-direction` that isn't
          shown, with `TAB:` and the tuning's text. Other programs show the fret and pitch without them
 - [ ] Ornaments that OG doesn't have, on notation and tablature (`src/ornaments.rs`): modifiers with

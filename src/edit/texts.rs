@@ -15,6 +15,7 @@ use crate::defs::{
 };
 use crate::draw::draw_utils::utf8_char_to_mac_roman;
 use crate::draw::line_look::LineLook;
+use crate::harp::HarpPedals;
 use crate::limits::MAX_SCOREFONTS;
 use crate::ngl::interpret::{InterpretedScore, ObjData, TextStyle};
 use crate::obj_types::{
@@ -361,13 +362,22 @@ pub fn insert_text(
 /// `GRStaffHeight`
 const STAFF_HEIGHT: u8 = 9;
 
+/// The pedals of a harp, in the size of the staff
+pub(crate) fn harp_pedals(score: &InterpretedScore, pedals: &HarpPedals) -> Option<NewText> {
+    frame_text(score, pedals.to_string())
+}
+
 /// A chord frame, as large as the staff. `None` if the score has no text styles.
 pub(crate) fn chord_frame(score: &InterpretedScore, frame: &ChordFrame) -> Option<NewText> {
+    frame_text(score, frame.to_string())
+}
+
+fn frame_text(score: &InterpretedScore, text: String) -> Option<NewText> {
     // `ChordFrameDialog` takes the font of chord symbols, and nothing else of their style.
     let look = style_for(score, GraphicType::GrChordSym)?;
     Some(NewText {
         kind: GraphicType::GrChordFrame,
-        text: frame.to_string(),
+        text,
         style: FONT_THISITEMONLY,
         look: TextStyle {
             font_name: look.font_name,

@@ -146,7 +146,7 @@ fn respelled((letter, acc): Spelling) -> Option<(Spelling, i16)> {
 }
 
 /// The letter of a note, from C = 0.
-fn letter_of(note: &ANote) -> i16 {
+pub(crate) fn letter_of(note: &ANote) -> i16 {
     (-qd2half_ln(note.yqpit)).rem_euclid(7)
 }
 

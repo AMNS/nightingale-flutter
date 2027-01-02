@@ -17,7 +17,7 @@ use crate::render::text_width::text_width;
 use crate::render::types::{ddist_to_render, BarLineType, MusicGlyph, Point, TextFont};
 use crate::render::MusicRenderer;
 
-use super::draw_chord_frame::draw_chord_frame;
+use super::draw_chord_frame::{draw_chord_frame, draw_harp_pedals};
 use super::draw_tab::{draw_tab_clef, music_size};
 use super::draw_utils::{clef_glyph, clef_halfline_position, get_ks_y_offset};
 use super::helpers::{d2r_sum, d2r_sum3, lnspace_for_staff, TieEndpoint};
@@ -2331,6 +2331,11 @@ pub fn draw_graphic(
         || crate::tablature::moves_of(score, obj).is_some_and(|m| ctx.tuning(m.1).is_some());
     let is_followed = || crate::follow::is_followed(score, obj);
     if crate::tablature::tuning_of(score, obj).is_some() || is_hold() || is_followed() {
+        return;
+    }
+    if let Some((pedals, ..)) = crate::harp::pedals_of(score, obj) {
+        let percent = 100.0 * font.size / (4.0 * line_space as f32 / 16.0);
+        draw_harp_pedals(&pedals, (x, y), (font.size, percent), renderer);
         return;
     }
     // One of OG's own is a character of its font, which is all there is to show without that.
