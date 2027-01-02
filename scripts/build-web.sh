@@ -11,8 +11,10 @@ if ! wasm-bindgen --version 2>/dev/null | grep -qF " $version"; then
 fi
 
 if command -v rustup >/dev/null; then rustup target add wasm32-unknown-unknown; fi
-(cd rust && cargo build --release --lib --target wasm32-unknown-unknown)
-wasm-bindgen --target no-modules --no-typescript --out-dir web/pkg \
+# It has to go over the network, so take longer to make it small, and leave out the names of functions.
+(cd rust && CARGO_PROFILE_RELEASE_LTO=fat CARGO_PROFILE_RELEASE_CODEGEN_UNITS=1 \
+  cargo build --release --lib --target wasm32-unknown-unknown)
+wasm-bindgen --target no-modules --no-typescript --remove-name-section --out-dir web/pkg \
   rust/target/wasm32-unknown-unknown/release/rust_lib_nightingale.wasm
 
 # Flutter's own files too, instead of from Google
