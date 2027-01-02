@@ -1,8 +1,9 @@
 // Makes the sound, apart from the page, which stays free meanwhile. It is the same engine, a
 // second time: see rust/src/audio_web.rs, which starts this and says what it is to do.
-importScripts('pkg/rust_lib_nightingale.js');
-
-const sounds = new URL(location).searchParams.get('sounds');
+const asked = new URL(location).searchParams;
+const sounds = asked.get('sounds');
+// Of the same build as the page, and not an old one that a cache has
+importScripts(`pkg/rust_lib_nightingale.js?v=${asked.get('v')}`);
 
 async function begin() {
   const engine = wasm_bindgen({ module_or_path: 'pkg/rust_lib_nightingale_bg.wasm' });

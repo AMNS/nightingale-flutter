@@ -291,7 +291,10 @@ pub fn page_time() -> f64 {
 }
 
 fn start_worker(sounds: &str) -> Result<Worker, JsValue> {
-    let address = format!("sound_worker.js?sounds={sounds}");
+    // With the build in it, or a cache could have that of another one
+    let build = js_sys::Reflect::get(&js_sys::global(), &"nightingaleBuild".into());
+    let build = build.ok().and_then(|b| b.as_string()).unwrap_or_default();
+    let address = format!("sound_worker.js?v={build}&sounds={sounds}");
     let worker = Worker::new(&address)?;
     let heard = Closure::<dyn FnMut(MessageEvent)>::new(|e: MessageEvent| {
         AUDIO.with_borrow_mut(|a| a.heard_from_worker(e.data()));
