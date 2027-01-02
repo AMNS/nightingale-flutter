@@ -75,7 +75,10 @@ jobs:
           flutter_rust_bridge_codegen generate
 
       - name: flutter build
-        run: flutter build ${{ matrix.device }} --release
+        env:
+          # Not the merge that GitHub makes for a pull request
+          BUILT_FROM: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: flutter build ${{ matrix.device }} --release --dart-define=COMMIT=${BUILT_FROM:0:7}
 
       - name: Pack it
         run: |

@@ -10,19 +10,21 @@ APP := nightingale
 API := $(wildcard $(APP)/rust/src/api/*.rs) $(APP)/flutter_rust_bridge.yaml
 BINDINGS := $(APP)/lib/src/rust/frb_generated.dart
 PACKAGES := $(APP)/.dart_tool/package_config.json
+# For the About box
+COMMIT = --dart-define=COMMIT=$(shell scripts/commit.sh)
 # The version that pubspec.yaml pins.
 FRB := $(shell sed -n 's/^  flutter_rust_bridge: *//p' $(APP)/pubspec.yaml)
 
 .PHONY: licenses web test-small test-large test-huge run run-release build package bindings codegen-tool test ui-test coverage check clean help
 
 run: $(BINDINGS)  ## Run the app, with the samples and tools for developers
-	cd $(APP) && flutter run -d $(DEVICE)
+	cd $(APP) && flutter run -d $(DEVICE) $(COMMIT)
 
 run-release: $(BINDINGS)  ## Run it as others get it, as much like the original as it can be
-	cd $(APP) && flutter run -d $(DEVICE) --release
+	cd $(APP) && flutter run -d $(DEVICE) --release $(COMMIT)
 
 build: $(BINDINGS)  ## Build it as others get it
-	cd $(APP) && flutter build $(DEVICE) --release
+	cd $(APP) && flutter build $(DEVICE) --release $(COMMIT)
 
 package: DEVICE = macos
 package: build  ## Build it on a Mac and zip it for a release, as Nightingale-macos.zip

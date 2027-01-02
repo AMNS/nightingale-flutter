@@ -7,7 +7,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
-import 'about.dart' show appVersion, appSource;
+import 'about.dart' show fullVersion, appSource;
 import 'dialog_keys.dart';
 import 'file_dialogs.dart' show openInViewer;
 
@@ -24,7 +24,7 @@ String reportAddress({required bool problem, String? system}) =>
     Uri.parse('$appSource/issues/new').replace(
       queryParameters: {
         'template': problem ? 'bug.yml' : 'feature.yml',
-        'version': appVersion,
+        'version': fullVersion(),
         if (problem) 'system': system ?? systemName(),
       },
     ).toString();
@@ -44,7 +44,7 @@ String reportMail({required bool problem, String? system}) {
   final body = [
     reportNotice,
     for (final q in questions) '# $q\r\n\r\n',
-    'Version: $appVersion${problem ? '\r\nSystem: ${system ?? systemName()}' : ''}',
+    'Version: ${fullVersion()}${problem ? '\r\nSystem: ${system ?? systemName()}' : ''}',
   ].join('\r\n\r\n');
   // Not `queryParameters`, which has plus signs for spaces. Mail programs show those.
   return 'mailto:$reportEmail?subject=${Uri.encodeComponent(subject)}'

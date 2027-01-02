@@ -9,6 +9,14 @@ import 'package:material_ui/material_ui.dart';
 import 'package:nightingale/about.dart';
 
 void main() {
+  test('the commit is beside the version', () {
+    expect(fullVersion(''), appVersion);
+    expect(fullVersion('1a2b3c4'), '$appVersion (1a2b3c4)');
+    expect(sourceOf(''), appSource);
+    expect(sourceOf('1a2b3c4'), '$appSource/tree/1a2b3c4');
+    expect(sourceOf('1a2b3c4-dirty'), '$appSource/tree/1a2b3c4');
+  });
+
   test('the version is that of the app', () {
     final pubspec = File('pubspec.yaml').readAsStringSync();
     expect(pubspec, contains('\nversion: $appVersion+'));
