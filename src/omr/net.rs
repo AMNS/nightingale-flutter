@@ -72,7 +72,7 @@ pub enum Symbol {
 const SYMBOLS: usize = Symbol::Coda as usize + 1;
 
 impl Symbol {
-    fn all() -> impl Iterator<Item = Self> {
+    pub fn all() -> impl Iterator<Item = Self> {
         use Symbol::*;
         const ALL: [Symbol; SYMBOLS] = [
             Black, Half, Whole, Breve, X, Small, RestWhole, RestHalf, Rest4, Rest8, Rest16, Rest32, Rest64, ClefG,
@@ -99,7 +99,7 @@ pub enum Area {
     Bracket,
 }
 
-const AREAS: [Area; 9] = [
+pub const AREAS: [Area; 9] = [
     Area::None,
     Area::Stem,
     Area::Beam,
@@ -129,6 +129,16 @@ pub struct Seen {
 }
 
 impl Seen {
+    /// With what is known to be there, to check what follows by itself
+    pub fn of(symbols: Vec<Found>, areas: Vec<Area>, width: usize, height: usize) -> Self {
+        Self {
+            symbols,
+            areas,
+            width,
+            height,
+        }
+    }
+
     /// What a pixel of the page belongs to
     pub fn area(&self, x: f32, y: f32) -> Area {
         let (x, y) = (x / 2.0, y / 2.0);

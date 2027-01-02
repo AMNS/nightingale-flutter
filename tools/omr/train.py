@@ -2,7 +2,9 @@
 
     python train.py FOLDER MINUTES [CHECKPOINT]     goes on from the checkpoint if there is one
 """
+import copy
 import glob
+import itertools
 import math
 import os
 import random
@@ -148,16 +150,18 @@ def heat(points, n):
 
 
 class Pages(torch.utils.data.IterableDataset):
-    def __init__(self, files, seed):
-        self.files, self.seed = files, seed
+    def __init__(self, folder, seed):
+        self.folder, self.seed = folder, seed
 
     def __iter__(self):
         info = torch.utils.data.get_worker_info()
         rng = random.Random(self.seed * 100 + (info.id if info else 0))
         np.random.seed(rng.randint(0, 2 ** 31))
         pool = []
-        while True:
-            f = rng.choice(self.files)
+        for n in itertools.count():
+            if n % 200 == 0:  # More can be made meanwhile.
+                files = sorted(glob.glob(f'{self.folder}/*.npz'))
+            f = rng.choice(files)
             try:
                 d = np.load(f)
                 page, areas, points = d['page'], d['areas'], d['points']
@@ -192,8 +196,7 @@ def loss_of(out, areas, hills):
 def main():
     folder, minutes = sys.argv[1], float(sys.argv[2])
     place = sys.argv[3] if len(sys.argv) > 3 else 'net.pt'
-    files = sorted(glob.glob(f'{folder}/*.npz'))
-    print(len(files), 'pages', flush=True)
+    print(len(glob.glob(f'{folder}/*.npz')), 'pages', flush=True)
     net = Net()
     print(sum(p.numel() for p in net.parameters()), 'weights')
     net = net.to(memory_format=torch.channels_last)
@@ -204,8 +207,9 @@ def main():
         net.load_state_dict(d['net']); best.load_state_dict(d['opt']); step = d['step']
     high = float(os.environ.get('RATE', '2e-3'))
     start = time.time()
-    data = torch.utils.data.DataLoader(Pages(files, step + 1), batch_size=16, num_workers=1, prefetch_factor=4)
+    data = torch.utils.data.DataLoader(Pages(folder, step + 1), batch_size=16, num_workers=1, prefetch_factor=4)
     seen = [0, 0, 0]
+    good = copy.deepcopy((net.state_dict(), best.state_dict()))
     for x, areas, hills in data:
         part = (time.time() - start) / 60 / minutes
         if part >= 1:
@@ -218,14 +222,20 @@ def main():
         a, b = loss_of(out.float(), areas, hills)
         best.zero_grad()
         (a + 2 * b).backward()
-        nn.utils.clip_grad_norm_(net.parameters(), 5)
+        size = nn.utils.clip_grad_norm_(net.parameters(), 2)
+        if not torch.isfinite(size):  # Back to where all was well
+            print(step, 'not finite', flush=True)
+            net.load_state_dict(good[0])
+            best.load_state_dict(good[1])
+            continue
         best.step()
         step += 1
         seen[0] += a.item(); seen[1] += b.item(); seen[2] += 1
         if step % 50 == 0:
+            good = copy.deepcopy((net.state_dict(), best.state_dict()))
             print(step, f'{seen[0] / seen[2]:.3f} {seen[1] / seen[2]:.3f} {(time.time() - start) / 60:.1f} min', flush=True)
             seen = [0, 0, 0]
-        if step % 500 == 0:
+        if step % 250 == 0:
             torch.save({'net': net.state_dict(), 'opt': best.state_dict(), 'step': step}, place)
     torch.save({'net': net.state_dict(), 'opt': best.state_dict(), 'step': step}, place)
 

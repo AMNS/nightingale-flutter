@@ -70,7 +70,8 @@ fn runs(ink: &Ink, x: usize) -> Vec<(usize, usize)> {
     let mut found = Vec::new();
     let mut start = None;
     for y in 0..ink.height {
-        let black = ink.at[y * ink.width + x] > 0.45;
+        // A thin line between two rows of pixels is gray in both.
+        let black = ink.at[y * ink.width + x] > 0.3;
         match (black, start) {
             (true, None) => start = Some(y),
             (false, Some(s)) => {
@@ -178,56 +179,80 @@ pub fn find(ink: &Ink) -> Vec<Staff> {
         if middle.len() > 1 {
             let mut staff = Staff { middle, space };
             extend(ink, &mut staff);
-            staves.push(staff);
+            staves.push((staff, track.len()));
         }
     }
     join(staves)
 }
 
-/// How much of the five lines there is near a place
-fn lines_at(ink: &Ink, staff: &Staff, x: f32) -> f32 {
-    let y = staff.y_at(x);
-    let most = (0.12 * staff.space).max(1.0) as i32;
+/// How black four of the five lines are at least at a place, as something can be over one, and all five
+/// together
+fn lines_at(ink: &Ink, x: f32, y: f32, space: f32) -> (f32, f32) {
     let line = |k: i32| {
-        let y = (y + k as f32 * staff.space).round() as i32;
-        let near = -most..=most;
-        near.map(|d| ink.get(x as i32, y + d)).fold(0.0, f32::max)
+        let y = y + k as f32 * space;
+        let (row, part) = (y.floor() as i32, y - y.floor());
+        ink.get(x as i32, row) * (1.0 - part) + ink.get(x as i32, row + 1) * part
     };
-    (-2..=2).map(line).sum::<f32>() / 5.0
+    let mut all = [-2, -1, 0, 1, 2].map(line);
+    all.sort_by(f32::total_cmp);
+    (all[1], all.iter().sum())
 }
 
 /// To where its lines end on both sides
 fn extend(ink: &Ink, staff: &mut Staff) {
+    let space = staff.space;
+    // The height near `y` that the lines are at best
+    let best = |x: f32, y: f32| {
+        let most = (0.12 * space).max(1.0);
+        let places = (-4..=4).map(|d| y + d as f32 / 4.0 * most);
+        let all = places.map(|y| (lines_at(ink, x, y, space), y));
+        all.max_by(|a, b| (a.0 .1).total_cmp(&b.0 .1)).expect("there are nine")
+    };
+    // Thin lines can be gray everywhere.
+    let mut usual: Vec<f32> = staff.middle.iter().map(|p| best(p.0, p.1).0 .0).collect();
+    usual.sort_by(f32::total_cmp);
+    let enough = 0.6 * usual[usual.len() / 2].min(1.0);
     for way in [-1.0f32, 1.0] {
-        let mut x = if way < 0.0 { staff.left() } else { staff.right() };
-        let start = x;
-        let mut missing = 0.0;
-        let mut end = x;
-        while x > 0.0 && x < ink.width as f32 && missing < 1.5 * staff.space {
-            if lines_at(ink, staff, x) > 0.7 {
-                end = x;
+        let (mut x, mut y) = staff.middle[if way < 0.0 { 0 } else { staff.middle.len() - 1 }];
+        let (mut missing, mut since) = (0.0, 0.0);
+        let mut new = Vec::new();
+        while x > 0.0 && x < ink.width as f32 && missing < 1.5 * space {
+            let (black, at) = best(x, y);
+            if black.0 > enough {
+                // It can be bent a little.
+                y += 0.1 * (at - y);
                 missing = 0.0;
+                since += 1.0;
+                if since > 2.0 * space {
+                    new.push((x, y));
+                    since = 0.0;
+                }
             } else {
                 missing += 1.0;
             }
             x += way;
         }
-        if (end - start).abs() > 1.0 {
-            let y = staff.y_at(end);
-            match way < 0.0 {
-                true => staff.middle.insert(0, (end, y)),
-                false => staff.middle.push((end, y)),
-            }
+        let end = x - way * missing;
+        if (end - new.last().map_or(end - way * space, |p: &(f32, f32)| p.0)).abs() > 1.0 {
+            new.push((end, y));
+        }
+        if way < 0.0 {
+            new.reverse();
+            new.append(&mut staff.middle);
+            staff.middle = new;
+        } else {
+            staff.middle.append(&mut new);
         }
     }
 }
 
-/// Put parts of the same staff together, and leave out what can't be staves.
-fn join(mut staves: Vec<Staff>) -> Vec<Staff> {
-    staves.sort_by(|a, b| a.left().total_cmp(&b.left()));
-    let mut whole: Vec<Staff> = Vec::new();
-    for s in staves {
-        let same = whole.iter_mut().find(|w| {
+/// Put parts of the same staff together, and leave out what can't be staves. Each comes with the number of
+/// places where it was seen.
+fn join(mut staves: Vec<(Staff, usize)>) -> Vec<Staff> {
+    staves.sort_by(|a, b| a.0.left().total_cmp(&b.0.left()));
+    let mut whole: Vec<(Staff, usize)> = Vec::new();
+    for (s, n) in staves {
+        let same = whole.iter_mut().find(|(w, _)| {
             let x = s.left();
             let level = (w.y_at(x) - s.y_at(x)).abs() < 0.7 * s.space;
             let level = level && (w.space / s.space - 1.0).abs() < 0.15;
@@ -235,17 +260,19 @@ fn join(mut staves: Vec<Staff>) -> Vec<Staff> {
             level && x - w.right() < 6.0 * s.space
         });
         match same {
-            Some(w) => {
+            Some((w, m)) => {
+                *m += n;
                 let right = w.right();
                 w.middle.extend(s.middle.iter().filter(|p| p.0 > right + 0.5).copied());
             }
-            None => whole.push(s),
+            None => whole.push((s, n)),
         }
     }
-    // Of those on top of each other, the longer one
-    whole.sort_by(|a, b| (b.right() - b.left()).total_cmp(&(a.right() - a.left())));
+    // Of those on top of each other, the one that was seen most. Four lines of a staff with one more, such as
+    // a ledger line, can look like another.
+    whole.sort_by_key(|(_, n)| std::cmp::Reverse(*n));
     let mut kept: Vec<Staff> = Vec::new();
-    for s in whole {
+    for (s, _) in whole {
         let over = kept.iter().any(|k| {
             let x = s.left().max(k.left());
             let both = s.right().min(k.right()) - x;
