@@ -105,6 +105,9 @@ const ALL_NGL_FILES: &[&str] = &[
     "tests/fixtures/og_08_meters.ngl",
     "tests/fixtures/og_09_accidentals_and_chords.ngl",
     "tests/fixtures/og_10_dynamics.ngl",
+    // ── Drums ──
+    "tests/drum_samples/drum_kit.ngl",
+    "tests/drum_samples/slambang_sundown.ngl",
     // ── Schumann (N102) ──
     "tests/fixtures/tc_schumann_eusebius_play.ng2",
     "tests/fixtures/tc_schumann_reconnaissance.ng2",
@@ -758,6 +761,8 @@ fn test_all_ngl_command_stream_hashes() {
         ("tc_old_komm_heiliger_geist_qt", 11014861793145235837),
         ("tc_old_babbitt_guitar_piece", 2117345611215513750),
         ("tc_old_pm_calypso", 4475897242330339362),
+        ("drum_kit", 9081690692941421113),
+        ("slambang_sundown", 9670391090995041808),
     ]
     .into_iter()
     .collect();
