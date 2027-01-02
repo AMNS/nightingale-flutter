@@ -51,6 +51,14 @@ void main() {
     expect(find.text('Quarter note'), findsOneWidget);
     expect(find.text('q'), findsOneWidget);
 
+    await tester.scrollUntilVisible(
+      find.text('Selecting'),
+      40,
+      scrollable: find.descendant(
+        of: find.byType(ListView),
+        matching: find.byType(Scrollable),
+      ),
+    );
     await tester.tap(find.text('Selecting'));
     await tester.pumpAndSettle();
     expect(find.textContaining('Select a single musical symbol'), findsOneWidget);

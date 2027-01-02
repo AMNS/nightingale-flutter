@@ -15,6 +15,9 @@ This is the help of the original Nightingale, much of it by Donald Byrd and Davi
 
 • Chord frames are made by clicking strings and frets, or typing them, such as x32010, not chosen from a font. Nightingale 5 and 6 show that text in their place, and frames made there show as a letter here.
 
+# Palette Quick Reference
+@palette
+
 # What Is New in This Version
 These are not in the original Nightingale. There is more about each in the topics after this one.
 
@@ -86,9 +89,6 @@ Harp: ‘Harp Pedals’ puts a diagram at the selected note, filled in from the 
 • What the browser keeps is only on this device, and goes if you clear the browser’s data for this site. Save what matters as a file too.
 
 • Changes that weren’t saved are offered when you come back.
-
-# Palette Quick Reference
-@palette
 
 # Tips
 Dear fellow Nightingale user,
