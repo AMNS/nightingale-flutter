@@ -73,6 +73,12 @@ void main() {
         ),
       );
       await tester.pumpWidget(bar(chosen: 1, playing: true));
+      if (width < 600) {
+        // There is not much room on a phone, and marking isn't what it is mostly for.
+        expect(find.text('Find Barlines…'), findsNothing);
+        await tester.tap(find.text('Mark Barlines'));
+        await tester.pumpAndSettle();
+      }
       expect(find.textContaining('Measure 2 of 2'), findsOneWidget);
       expect(find.textContaining('0:06.31'), findsOneWidget);
       expect(find.text('3 of 4 barlines are marked.'), findsOneWidget);

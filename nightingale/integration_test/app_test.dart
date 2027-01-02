@@ -26,12 +26,14 @@ import 'package:nightingale/main.dart';
 import 'package:nightingale/menus.dart';
 import 'package:nightingale/open_scores.dart';
 import 'package:nightingale/score_page.dart';
-import 'package:nightingale/src/rust/api/editor.dart' show pretendKeyboard;
+import 'package:nightingale/recording_bar.dart';
+import 'package:nightingale/src/rust/api/editor.dart' show playPosition, pretendKeyboard;
 import 'package:nightingale/src/rust/frb_generated.dart';
 import 'package:nightingale/system.dart';
 import 'package:nightingale/tool_palette.dart';
 
 import 'files.dart';
+import 'pretend_player.dart';
 
 const _window = ValueKey('window');
 
@@ -805,6 +807,119 @@ void main() {
     expect(t.isPlaying, isFalse);
     await play(Command.playEntire);
     await t.until(() => !t.isPlaying, 'the end');
+  }, skip: kIsWeb);
+
+  testWidgets('a recording is played along', (t) async {
+    final player = PretendPlayer();
+    pretendViewer = player.open;
+    addTearDown(() async {
+      pretendViewer = null;
+      await player.close();
+    });
+    await t.start();
+    await t.fourNotes();
+    Future<void> tap(Finder what) async {
+      await t.ensureVisible(what);
+      await t.pump();
+      await t.tap(what);
+      await t.pump(const Duration(milliseconds: 200));
+    }
+
+    RecordingBar bar() => t.widget<RecordingBar>(find.byType(RecordingBar));
+
+    await t.choose(Command.playWithRecording);
+    await t.until(() => find.byType(TextField).evaluate().isNotEmpty, 'a dialog');
+    await t.enterText(find.byType(TextField), 'https://example.com/four.mp3');
+    await t.pump();
+    await t.tap(find.text('OK'));
+    await t.until(() => player.address == 'https://example.com/four.mp3', 'its player');
+    await t.until(() => t.shows('It plays in your browser'), 'that it is ready');
+
+    // There are no barlines to go by, until some are marked while it plays.
+    await tap(find.text('Loop the selection'));
+    await t.answer();
+    expect(bar().loops, isFalse);
+    await tap(find.byTooltip('Play (space bar)'));
+    await t.until(() => bar().playing, 'that it plays');
+    await tap(find.text('Click at barlines'));
+    await tap(find.text('Barline (T)'));
+    await t.pump(const Duration(seconds: 2));
+    await t.sendKeyEvent(LogicalKeyboardKey.keyT);
+    await t.until(() => bar().recording.barlines.where((b) => b.at >= 0).length == 2, 'two barlines');
+    await t.picture('recording');
+
+    // What is selected, again and again
+    await t.sendKeyEvent(LogicalKeyboardKey.escape);
+    await t.until(() => !player.plays, 'that it stops');
+    await t.choose(Command.selectAll);
+    await t.pump(const Duration(milliseconds: 300));
+    await tap(find.text('Loop the selection'));
+    expect(bar().loops, isTrue);
+    await tap(find.byTooltip('Play (space bar)'));
+    final sought = player.sought;
+    await t.until(() => player.sought > sought + 1, 'that it is played again and again');
+    await tap(find.text('Loop the selection'));
+    await tap(find.byTooltip('Pause (space bar)'));
+
+    // Together with the instruments, which follow it
+    await tap(find.text('Both'));
+    await t.choose(Command.playEntire);
+    if (devicesExpected) {
+      await t.until(() => playPosition() > 0, 'the instruments');
+      player.plays = false;
+      await t.until(() => playPosition() < 0, 'that they stop when it does');
+    }
+    await t.sendKeyEvent(LogicalKeyboardKey.escape);
+    await t.answer();
+
+    await tap(find.text('Speed 100%'));
+    await t.enterText(find.byType(TextField), '50');
+    await t.pump();
+    await t.tap(find.text('OK'));
+    await t.until(() => player.speed == 50, 'another speed');
+    await tap(find.text('Speed 50%'));
+    await t.enterText(find.byType(TextField), '100');
+    await t.pump();
+    await t.tap(find.text('OK'));
+    await t.pump(const Duration(milliseconds: 300));
+
+    // Barlines are chosen and moved.
+    await tap(find.byTooltip('The barline before'));
+    final at = bar().recording.barlines[bar().chosen].at;
+    await tap(find.text('+0.1 s'));
+    await t.until(() => bar().recording.barlines[bar().chosen].at == at + 100, 'that it moved');
+
+    // From the recording to the instruments and back
+    await tap(find.text('Recording'));
+    await t.choose(Command.playEntire);
+    await t.until(() => bar().playing, 'that it plays');
+    await tap(find.text('Instruments'));
+    await t.answer();
+    await t.until(() => !player.plays, 'that the recording stops');
+    await tap(find.text('Recording'));
+    await t.sendKeyEvent(LogicalKeyboardKey.escape);
+
+    // This is no sound.
+    writeText('$testFolder/four.txt', 'No sound');
+    await tap(find.text('Find Barlines…'));
+    await t.tap(find.text('Choose File…'));
+    await t.giveFile('$testFolder/four.txt');
+    await t.until(() => t.shows('OK'), 'what is wrong');
+    await t.answer();
+    player.problem = 'It is gone.';
+    await t.until(() => t.shows('It is gone.'), 'what the player says');
+    player.problem = '';
+    await t.answer();
+
+    // Put away, shown again and removed
+    await tap(find.text('Close'));
+    expect(find.byType(RecordingBar), findsNothing);
+    await t.choose(Command.playWithRecording);
+    await t.until(() => find.byType(RecordingBar).evaluate().isNotEmpty, 'it again');
+    expect(bar().recording.barlines.where((b) => b.at >= 0), hasLength(2));
+    await tap(find.text('Remove…'));
+    await t.tap(find.text('Remove').last);
+    await t.until(() => find.byType(RecordingBar).evaluate().isEmpty, 'that it is gone');
   }, skip: kIsWeb);
 
   testWidgets('a MIDI keyboard is played', (t) async {
