@@ -9,6 +9,7 @@ use super::take::code as take;
 use super::windows::{self, Window};
 use super::{truncated_note, Caret, Done, EditError, Editor, PasteProblem};
 use crate::basic_types::Link;
+use crate::draw::line_look::LineLook;
 use crate::edit::beaming::{self, CantBeam};
 use crate::edit::durations::{self, SetDuration};
 use crate::edit::form::{Answers, Form};
@@ -16,7 +17,7 @@ use crate::edit::pitches::{self, Change};
 use crate::edit::reformat::{self, CantReformat, Way};
 use crate::edit::select::Selected;
 use crate::edit::systems::Overflow;
-use crate::edit::{marks, ottavas, place, slurs, spans, MarkRef, NoteRef};
+use crate::edit::{jumps, marks, ottavas, place, slurs, spans, texts, MarkRef, NoteRef};
 use crate::midi::performance;
 use crate::ngl::interpret::{InterpretedScore, ObjData};
 use crate::obj_types::{GraphicType, PartInfo};
@@ -66,6 +67,8 @@ pub mod code {
     pub const FEATHER_BEAM: i32 = 1130;
     pub const TREMOLO_BETWEEN: i32 = 1131;
     pub const STEMLETS: i32 = 1132;
+    pub const LINE_AFTER_TEXT: i32 = 632;
+    pub const JUMP: i32 = 633;
     pub const LOOK_AT: i32 = 708;
     pub const ALL_VOICES: i32 = 709;
     pub const DURATION_PROBLEMS: i32 = 710;
@@ -206,6 +209,8 @@ impl Editor {
             (code::MULTIBAR_RESTS, self.has_long_rest()),
             (code::REPEAT_MEASURE, self.has_measure_rest()),
             (code::CUE_SIZE, notes),
+            (code::JUMP, notes),
+            (code::LINE_AFTER_TEXT, self.text_and_note().is_some()),
             (code::END_WITH_MUSIC, true),
             (code::TRANSPOSE_KEY, self.is_before_first()),
             (code::MULTIVOICE, notes),
@@ -275,6 +280,9 @@ impl Editor {
             code::GO_TO => Some(self.go_to_form()),
             code::LOOK_AT => self.look_form(),
             code::TREMOLO_BETWEEN => self.tremolo_form(),
+            code::JUMP => {
+                Some(Form::new("Segno, Coda, D.C., D.S.").menu("Insert", jumps::names(), 0))
+            }
             code::EXTRACT => Some(self.extract_form()),
             code::COMBINE => self.combine_form(),
             code::QUICK_CHANGE => self.quick_form(),
@@ -349,6 +357,7 @@ impl Editor {
             code::GO_TO => self.go_to(asked),
             code::LOOK_AT => self.look_at(asked),
             code::TREMOLO_BETWEEN => self.set_tremolo(asked),
+            code::JUMP => self.insert_jump(asked),
             code::EXTRACT => self.extract_parts(asked),
             code::COMBINE => self.combine_parts(asked),
             code::QUICK_CHANGE => self.choose_quick(asked),
@@ -459,6 +468,7 @@ impl Editor {
             code::STEMLETS => self.toggle_stemlets(),
             code::REPEAT_MEASURE => self.toggle_repeat_measures(),
             code::CUE_SIZE => self.toggle_cue_size(),
+            code::LINE_AFTER_TEXT => self.add_line_after_text(),
             code::END_WITH_MUSIC => self.toggle_short(),
             code::OCTAVE_SIGN => self.remove_octave_signs(),
             _ => Ok(Done::default()),
@@ -518,6 +528,42 @@ impl Editor {
             _ => false,
         };
         texts.filter(is_chord).collect()
+    }
+
+    fn insert_jump(&mut self, mut asked: Answers) -> Result<Done, PasteProblem> {
+        let which = asked.choice();
+        let Some(note) = self.selected_notes().last().copied() else {
+            return Ok(Done::default());
+        };
+        self.change_selected(|score| {
+            jumps::insert(score, note.sync, which)?;
+            Ok(String::new())
+        })
+    }
+
+    /// The only text that is selected, and the last selected note, if a line can go from one to
+    /// the other
+    fn text_and_note(&self) -> Option<(Link, Link)> {
+        let mut texts = self.selected.iter().filter_map(|s| match s {
+            Selected::Mark(MarkRef::Text(link)) => Some(*link),
+            _ => None,
+        });
+        let text = texts.next().filter(|_| texts.next().is_none())?;
+        let score = self.score();
+        let notes = self.selected_notes();
+        let is_it = |l: &Link| notes.iter().any(|n| n.sync == *l);
+        let last = score.walk().map(|o| o.index).filter(is_it).last()?;
+        texts::can_go_on(score, text, last).then_some((text, last))
+    }
+
+    fn add_line_after_text(&mut self) -> Result<Done, PasteProblem> {
+        let Some((text, last)) = self.text_and_note() else {
+            return Ok(Done::default());
+        };
+        self.change_selected(|score| {
+            texts::line_after(score, text, last, LineLook::Dashed);
+            Ok(String::new())
+        })
     }
 
     /// `Transpose`, `DTranspose` or `Respell` for what is selected. With `slashes`, also for
@@ -1237,6 +1283,8 @@ mod tests {
             (code::STEMLETS, "Stemlets on Rests"),
             (code::REPEAT_MEASURE, "Repeat-Measure Sign"),
             (code::CUE_SIZE, "Cue Size"),
+            (code::JUMP, "Segno, Coda, D.C., D.S.…"),
+            (code::LINE_AFTER_TEXT, "Line from Text to Note"),
             (code::END_WITH_MUSIC, "End Staves with the Music"),
             (code::TREMOLO_BETWEEN, "Tremolo Between Notes…"),
             (code::OCTAVE_SIGN, "Create Octave Sign…"),

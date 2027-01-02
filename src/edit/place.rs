@@ -1590,6 +1590,19 @@ fn text_rect(
     drawn_box(&drawing, 4.0 * space, page)
 }
 
+/// Where a text ends, from the place of an object in its system, in points
+pub(super) fn end_of_text(score: &InterpretedScore, text: Link, from: Link) -> Option<f32> {
+    let mut context = ContextState::of(score);
+    for obj in score.walk() {
+        context.update_from_object(obj, score);
+        if obj.index == text {
+            let left = context.get(1)?.staff_left as i32 + score.sys_rel_xd(from);
+            return Some(text_rect(score, obj, &context, 0)?.right - left as f32 / 16.0);
+        }
+    }
+    None
+}
+
 /// Around text, music symbols and lines. `size` is that of the music font.
 fn drawn_box(drawing: &CommandRenderer, size: f32, page: usize) -> Option<PageRect> {
     let space = size / 4.0;

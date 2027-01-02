@@ -26,6 +26,7 @@ pub mod grace;
 pub mod harmonics;
 #[cfg(test)]
 mod issue_tests;
+mod jumps;
 pub mod marks;
 pub mod master;
 pub mod merge;

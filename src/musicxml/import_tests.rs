@@ -4,6 +4,7 @@ use super::super::export::export_musicxml;
 use super::super::file;
 use super::*;
 use crate::edit::editor::Editor;
+use crate::edit::select::Selected;
 use crate::ngl::{interpret::interpret_heap, NglFile};
 use std::path::PathBuf;
 
@@ -560,7 +561,7 @@ fn lines_and_measure_numbers() {
         note("C5", 1920, "whole", ""),
         line("stop", 20, "down"),
     ));
-    assert!(open(&hooked).1.contains("dashed or hooked lines (1)"));
+    assert!(open(&hooked).1.contains("hooked lines (1)"));
 }
 
 /// Grace notes of two staves go to their own notes, with room for the meter before them.
@@ -727,4 +728,68 @@ fn subito_is_part_of_a_dynamic() {
     assert_eq!(subito(&again), [1, 2, 0]);
     let again = Editor::open(&e.to_bytes().unwrap()).unwrap();
     assert_eq!(subito(&again), [1, 2, 0]);
+}
+
+/// "rit. - - -" has a line as long as it is, and as high.
+#[test]
+fn lines_after_texts() {
+    use crate::draw::line_look::LineLook;
+    let dashes = |what: &str| {
+        format!("<direction placement=\"above\"><direction-type><dashes type=\"{what}\"/></direction-type></direction>")
+    };
+    let rit = "<direction placement=\"above\"><direction-type><words>rit.</words></direction-type></direction>";
+    let quarter = note("C5", 480, "quarter", "");
+    let bar = |dashed: bool| {
+        let line = |what| if dashed { dashes(what) } else { String::new() };
+        let notes = format!("{quarter}{quarter}{}{quarter}", line("stop"));
+        one_part(&format!("{quarter}{rit}{}{notes}", line("start")))
+    };
+    let line = |e: &Editor| {
+        let line = e.score().walk().find_map(|o| match &o.data {
+            ObjData::Graphic(g) if g.graphic_type == GraphicType::GrDraw as i8 => Some((o, g)),
+            _ => None,
+        });
+        let (o, g) = line.unwrap();
+        assert_eq!((LineLook::of(g), o.header.yd), (LineLook::Dashed, g.info2));
+        assert!(o.header.xd > 0 && g.info > 0);
+        let syncs = e
+            .score()
+            .walk()
+            .filter(|o| matches!(o.data, ObjData::Sync(_)));
+        let syncs: Vec<Link> = syncs.map(|o| o.index).collect();
+        let at = |l: Link| syncs.iter().position(|s| *s == l).unwrap();
+        (at(g.first_obj), at(g.last_obj))
+    };
+    let (e, lost) = open(&bar(true));
+    assert!(!lost.contains("lines"), "{lost}");
+    assert_eq!(line(&e), (1, 2));
+    let xml = export_musicxml(e.score());
+    assert!(xml.contains("<dashes"), "{xml}");
+    assert_eq!(line(&open(&xml).0).0, 1);
+
+    // With the command, after which it slows down only for the two notes
+    let (mut e, _) = open(&bar(false));
+    let tempi = |e: &Editor| crate::midi::tempi::Tempi::of(e.score()).changes(0, 1920);
+    let last = |e: &Editor| tempi(e).last().unwrap().1;
+    let usual = tempi(&e)[0].1;
+    assert_ne!(last(&e), usual);
+    let score = e.score();
+    let text = score
+        .walk()
+        .find(|o| matches!(o.data, ObjData::Graphic(_)))
+        .unwrap()
+        .index;
+    let sync = score
+        .walk()
+        .filter(|o| matches!(o.data, ObjData::Sync(_)))
+        .nth(2)
+        .unwrap()
+        .index;
+    e.set_selected(vec![
+        Selected::Mark(crate::edit::MarkRef::Text(text)),
+        Selected::Note(NoteRef { sync, index: 0 }),
+    ]);
+    e.command(632, false).unwrap();
+    assert_eq!(line(&e), (1, 2));
+    assert_eq!(last(&e), usual);
 }

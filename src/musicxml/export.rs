@@ -772,8 +772,17 @@ impl<'a> Exporter<'a> {
                     }
                     let number = number(&mut lines, staffn, from, to);
                     let line = |what: &str, x: Ddist, y: Ddist| {
-                        let new = el("bracket").attr("type", what).attr("number", number);
-                        let new = new.attr("line-end", "none").attr("line-type", "solid");
+                        let look = LineLook::of(g);
+                        // As in "rit. - - -"
+                        let dashes = look == LineLook::Dashed && g.info2 == yd;
+                        let new = match dashes {
+                            true => el("dashes"),
+                            false => el("bracket"),
+                        };
+                        let mut new = new.attr("type", what).attr("number", number);
+                        if !dashes {
+                            new = new.attr("line-end", "none").attr("line-type", look.name());
+                        }
                         let x = x as f32 * TENTHS / self.staff_height as f32;
                         let new = new.attr("default-y", tidy(self.tenths(y)));
                         mark(new.attr("relative-x", tidy(x)), None)

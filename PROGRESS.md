@@ -278,7 +278,9 @@ New:
 - [ ] Staves of two sizes (#52)
 - [x] Hiding an accidental, for unisons of two voices (#45): QuickChange. It is hidden only as long as it is the same one
       (a modifier, `src/noteheads.rs`)
-- [ ] An end for texts, with a line that goes to it (#49)
+- [x] A line that goes on from a text, *rit. - - -* (#49): Line from Text to Note in the Notes/Rests menu, for a
+      text and a note that are selected. It is one of OG's lines, dashed. A gradual change of tempo ends where it does,
+      and MusicXML has it as `dashes`
 - [x] Score Info: instruments that come in after a long rest without a dynamic (#60); how many
       rests Fill Empty Measures added
 - [ ] The last system only as long as its music (#127)
@@ -480,8 +482,10 @@ steps are the cheapest, and the most use while composing.
 - [x] Repeat-measure signs (`src/repeat_measures.rs`): Repeat-Measure Sign in the Notes/Rests menu, for whole-measure
       rests. They play the measure before again, unless playing starts at them, and are in MusicXML. OG shows the rest.
       Signs for two or four measures aren't there. For slashes, there is the chord slash tool
-- [ ] D.C., D.S. and segno as objects of their own: OG has the types, but doesn't draw them either
-      (`DrawRptBar`). The double heavy barline (`BAR_HEAVYDBL`)
+- [x] D.C., D.S. and segno: OG has types for them as objects, but doesn't draw them either (`DrawRptBar`). Here they
+      are texts and signs, which are played and are in MusicXML. Segno, Coda, D.C., D.S… in the Notes/Rests menu puts
+      them in place (`src/edit/jumps.rs`)
+- [ ] The double heavy barline (`BAR_HEAVYDBL`)
 - [x] Text in a circle, as well as a box (`ENCL_CIRCLE`, which OG has behind `NOTYET`): in the Text dialog, and for a
       style such as that of rehearsal marks in Define Text Styles
 - [x] Dotted and dashed barlines, by QuickChange (`barlines.rs`, `kind_of`). OG shows them as single ones

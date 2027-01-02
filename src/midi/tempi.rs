@@ -9,6 +9,7 @@
 use super::performance::{time_scale, DEFAULT_TEMPO, QUARTER};
 use crate::basic_types::Link;
 use crate::defs::{BAR_LAST, BAR_SINGLE};
+use crate::draw::line_look::LineLook;
 use crate::edit::marks::MOD_FERMATA;
 use crate::ngl::interpret::{InterpretedScore, ObjData};
 use crate::obj_types::GraphicType;
@@ -115,6 +116,8 @@ struct Marks {
     /// Metronome marks, in ticks per minute
     scales: BTreeMap<i64, i64>,
     words: Vec<(i64, Word)>,
+    /// Until when dashed lines and the like go, by when they begin
+    lines: BTreeMap<i64, i64>,
     measures: BTreeSet<i64>,
     /// Double bars and the like
     sections: BTreeSet<i64>,
@@ -129,6 +132,7 @@ impl Marks {
         let mut marks = Self::default();
         let mut places = HashMap::<Link, i64>::new();
         let mut texts = Vec::new();
+        let mut lines = Vec::new();
         let mut syncs = BTreeSet::new();
         // Until when the notes with fermatas are, by when they begin
         let mut fermatas = BTreeMap::<i64, i64>::new();
@@ -157,6 +161,12 @@ impl Marks {
                     let word = score.graphic_strings.get(key).and_then(|t| Word::read(t));
                     texts.extend(word.map(|w| (g.first_obj, w)));
                 }
+                ObjData::Graphic(g)
+                    if g.graphic_type == GraphicType::GrDraw as i8
+                        && LineLook::of(g) != LineLook::Solid =>
+                {
+                    lines.push((g.first_obj, g.last_obj));
+                }
                 ObjData::Sync(s) => {
                     let now = measure + s.time_stamp as i64;
                     places.insert(obj.index, now);
@@ -184,6 +194,12 @@ impl Marks {
             .words
             .extend(texts.filter_map(|(at, word)| Some((*places.get(&at)?, word))));
         marks.words.sort_by_key(|w| w.0);
+        for (from, to) in lines {
+            if let (Some(&from), Some(&to)) = (places.get(&from), places.get(&to)) {
+                let end = syncs.range(to + 1..).next().copied().unwrap_or(marks.end);
+                marks.lines.insert(from, end);
+            }
+        }
         // Not what others play meanwhile, but the last of it
         marks.held = fermatas
             .into_iter()
@@ -206,13 +222,17 @@ impl Marks {
                 continue;
             }
             let after = start + 1..;
+            // A line after it says how long it is.
+            let line = self.lines.get(&start).copied();
+            let most = self.measures.range(after.clone()).nth(MOST_MEASURES - 1);
             let ends = [
                 self.scales.range(after.clone()).next().map(|s| *s.0),
                 self.words.iter().map(|w| w.0).find(|t| *t > start),
-                self.sections.range(after.clone()).next().copied(),
+                self.sections.range(after).next().copied(),
                 self.held.iter().map(|h| h.1).find(|t| *t > start),
-                self.measures.range(after).nth(MOST_MEASURES - 1).copied(),
+                most.filter(|_| line.is_none()).copied(),
                 Some(self.end),
+                line,
             ];
             let end = ends.into_iter().flatten().min().unwrap_or(start);
             if end <= start {

@@ -81,6 +81,28 @@ fn every_command_can_be_given() {
         two.set_selected(pair.iter().map(|s| note(*s)).collect());
         can.extend(two.commands());
     }
+    // A text and a note
+    two.set_selected(vec![Selected::Note(super::NoteRef {
+        sync: syncs[0],
+        index: 0,
+    })]);
+    two.submit(633, &["0".into()]).unwrap();
+    let text = two.score().walk().find(|o| match &o.data {
+        ObjData::Graphic(g) => g.graphic_type == crate::obj_types::GraphicType::GrString as i8,
+        ObjData::Tempo(_) => true,
+        _ => false,
+    });
+    let text = Selected::Mark(super::MarkRef::Text(text.unwrap().index));
+    for sync in &syncs {
+        two.set_selected(vec![
+            text,
+            Selected::Note(super::NoteRef {
+                sync: *sync,
+                index: 0,
+            }),
+        ]);
+        can.extend(two.commands());
+    }
     let (tab, selected) = super::tab_tests::with_a_fret_selected();
     assert!(selected);
     can.extend(tab.commands());

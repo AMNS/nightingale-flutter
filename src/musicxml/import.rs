@@ -22,7 +22,7 @@ use crate::duration::simple_l_dur;
 use crate::edit::marks::HairpinEnd;
 use crate::edit::master::{Master, STAFF_SIZES};
 use crate::edit::signs;
-use crate::edit::texts::{NewEnding, NewTempo, NewText, TextPlace};
+use crate::edit::texts::{style, NewEnding, NewTempo, NewText, TextPlace};
 use crate::edit::{
     barlines, beaming, clipboard, grace, marks, master, notes, ottavas, settings, slurs, spans,
     tab, texts, NewNote, NoteRef,
@@ -30,7 +30,7 @@ use crate::edit::{
 use crate::harp::{self, HarpPedals};
 use crate::midi::performance::set_transposed;
 use crate::midi::repeats;
-use crate::ngl::interpret::{InterpretedScore, ObjData, TextStyle};
+use crate::ngl::interpret::{InterpretedScore, ObjData};
 use crate::notelist::parser::{Notelist, NotelistRecord};
 use crate::obj_types::{
     ArpeggioType, ConnectType, GraphicType, HeadShape, SUBITO_AFTER, SUBITO_BEFORE,
@@ -188,7 +188,7 @@ enum MarkKind {
     /// A dotted or double line in a measure
     Line(i8),
     /// A line above, below or through the staff, and whether OG has such a line, or its end
-    Stroke(Option<bool>, String),
+    Stroke(Option<Option<LineLook>>, String),
 }
 
 /// What a text looks like, as far as the file says
@@ -1086,9 +1086,10 @@ impl Music {
                 "bracket" | "dashes" => match t.get("type") {
                     Some("start") => {
                         let hooks = t.get("line-end").is_some_and(|e| e != "none");
-                        let solid = t.get("line-type").is_none_or(|l| l == "solid");
-                        let plain = t.is("bracket") && solid && !hooks;
-                        MarkKind::Stroke(Some(plain), format!("{} {number}", t.name()))
+                        let usual = if t.is("dashes") { "dashed" } else { "solid" };
+                        let look = LineLook::by_name(t.get("line-type").unwrap_or(usual));
+                        let look = look.filter(|_| !hooks);
+                        MarkKind::Stroke(Some(look), format!("{} {number}", t.name()))
                     }
                     Some("stop") => MarkKind::Stroke(None, format!("{} {number}", t.name())),
                     _ => continue,
@@ -2962,10 +2963,12 @@ impl Music {
                     tab::add_moves(score, sync, m.staffn, moves).map_err(|_| "pedals and levers")
                 }
                 // Slides that are shown on tablature are those of the staff that it follows.
-                MarkKind::Stroke(Some(true), _) if self.follows.contains_key(&m.staffn) => Ok(()),
-                MarkKind::Stroke(Some(false), _) => Err("dashed or hooked lines"),
-                MarkKind::Stroke(Some(true), number) => self
-                    .add_stroke(score, places, (i, m), number, place(false))
+                MarkKind::Stroke(Some(Some(_)), _) if self.follows.contains_key(&m.staffn) => {
+                    Ok(())
+                }
+                MarkKind::Stroke(Some(None), _) => Err("hooked lines"),
+                MarkKind::Stroke(Some(Some(look)), number) => self
+                    .add_stroke(score, places, (i, m), (number, *look), place(false))
                     .ok_or("lines"),
                 MarkKind::Stroke(None, _) => Ok(()),
                 MarkKind::Line(kind) => {
@@ -3033,7 +3036,7 @@ impl Music {
         score: &mut InterpretedScore,
         places: &Places,
         (i, m): (usize, &Mark),
-        number: &str,
+        (number, look): (&str, LineLook),
         half_ln: i16,
     ) -> Option<()> {
         let is_end = |o: &&Mark| {
@@ -3045,6 +3048,32 @@ impl Music {
         let to = self.sync_at(places, end.bar, end.time)?;
         if !self.same_system(places, from, to) {
             return None;
+        }
+        // After a text, it is as high as that.
+        let is_text = |(_, t): &(usize, &Mark)| {
+            let text = matches!(
+                t.kind,
+                MarkKind::Text(GraphicType::GrString, ..) | MarkKind::Tempo(_)
+            );
+            text && (t.bar, t.time, t.staffn) == (m.bar, m.time, m.staffn)
+        };
+        if look != LineLook::Solid && self.marks[..i].iter().enumerate().any(|t| is_text(&t)) {
+            let texts = score.walk().filter(|o| match &o.data {
+                ObjData::Graphic(g) => {
+                    g.graphic_type == GraphicType::GrString as i8
+                        && (g.first_obj, g.ext_header.staffn) == (from, m.staffn)
+                }
+                ObjData::Tempo(t) => (t.first_obj_l, t.ext_header.staffn) == (from, m.staffn),
+                _ => false,
+            });
+            let text = texts.last().map(|o| o.index);
+            // It ends before the note that it ends at, unless that is the first too.
+            let covered = self.syncs_between(places, (m.bar, m.time), (end.bar, end.time));
+            let last = covered.last().copied().unwrap_or(to);
+            let done = text.and_then(|t| texts::line_after(score, t, last, look));
+            if done.is_some() {
+                return done;
+            }
         }
         let ctx = crate::context::get_context_at(score, from, m.staffn);
         let d = |half_ln: i16| (half_ln as i32 * ctx.staff_height as i32 / 8) as Ddist;
@@ -3061,7 +3090,7 @@ impl Music {
         let voice = crate::edit::place::notes_of(score, from).iter();
         let voice = { voice }.find(|n| n.header.staffn == m.staffn);
         let voice = voice.map_or(NOONE, |n| n.voice);
-        texts::insert_stroke(score, (m.staffn, voice), [from, to], [start, stop]);
+        texts::insert_stroke(score, (m.staffn, voice), [from, to], [start, stop], look);
         Some(())
     }
 
@@ -3599,11 +3628,6 @@ fn metronome_mark(xml: &El) -> NewTempo {
         metronome,
         expanded: false,
     }
-}
-
-/// A style of the score
-fn style(score: &InterpretedScore, number: u8) -> Option<TextStyle> {
-    score.text_styles.get(number as usize - 1).cloned()
 }
 
 /// OG has fonts with these names.
