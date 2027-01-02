@@ -89,7 +89,7 @@ pub struct MouseDrag {
     pub down: PagePoint,
     pub pitch_y: f32,
     pub accident: u8,
-    /// Where the button came up.
+    /// Where the button came up. Slurs and lines can go to the next page.
     pub up: PagePoint,
     /// Whether the Shift key was down when the button went down.
     pub extend: bool,
@@ -901,7 +901,8 @@ impl Editor {
         let Some(note) = place::slur_start(self.score(), mouse.down) else {
             return Ok(None);
         };
-        let to = if (mouse.up.x - mouse.down.x).abs() < SLUR_SLOP {
+        let is_click = (mouse.up.x - mouse.down.x).abs() < SLUR_SLOP;
+        let to = if is_click && mouse.up.page == mouse.down.page {
             None
         } else {
             let end = place::slur_end(self.score(), mouse.up);
@@ -1052,7 +1053,8 @@ impl Editor {
     /// `InsertLine` and `TrackAndAddLine`.
     fn add_line(&mut self, mouse: MouseDrag) -> Result<Option<usize>, String> {
         let (dx, dy) = (mouse.up.x - mouse.down.x, mouse.up.y - mouse.down.y);
-        if dx.abs() < LINE_MIN_LENGTH && dy.abs() < LINE_MIN_LENGTH {
+        let is_click = dx.abs() < LINE_MIN_LENGTH && dy.abs() < LINE_MIN_LENGTH;
+        if is_click && mouse.up.page == mouse.down.page {
             return Ok(None);
         }
         let ends = [mouse.down, mouse.up].map(|p| place::note_at_point(self.score(), p));

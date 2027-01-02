@@ -383,7 +383,7 @@ fn pages_of(open: Option<&Editor>) -> EditorPagesDto {
 
 /// Use a tool: `x` and `y` are where the mouse went down, `pitch_y` its height when
 /// last moved without the Shift key, and `accidental` from `drag_accidental`, or 0.
-/// `up_x` and `up_y` are where it came up.
+/// `up_page`, `up_x` and `up_y` are where it came up. Only slurs and lines can go to another page.
 /// For selecting, `extend` is whether the Shift key was down at first, and `add` the
 /// Command key.
 pub fn editor_click(
@@ -393,6 +393,7 @@ pub fn editor_click(
     y: f64,
     pitch_y: f64,
     accidental: i32,
+    up_page: i32,
     up_x: f64,
     up_y: f64,
     extend: bool,
@@ -404,7 +405,7 @@ pub fn editor_click(
             down: point(page, x, y),
             pitch_y: pitch_y as f32,
             accident: accidental as u8,
-            up: point(page, up_x, up_y),
+            up: point(up_page, up_x, up_y),
             extend,
             add,
         };

@@ -41,6 +41,21 @@ Future<Offset> _findMark(WidgetTester tester, Finder boundary) async {
 }
 
 void main() {
+  test('a place past the edge is on the page that is there', () {
+    (int, Offset) under(int page, Offset at, {int columns = 2}) =>
+        pageUnder(page, at, size: _pageSize, gap: 10, columns: columns, count: 5);
+    expect(under(0, const Offset(60, 50)), (0, const Offset(60, 50)));
+    expect(under(0, const Offset(150, 50)), (1, const Offset(20, 50)));
+    expect(under(1, const Offset(-30, 120)), (2, const Offset(100, 10)));
+    expect(under(3, const Offset(10, -60)), (1, const Offset(10, 50)));
+    // One column of them
+    expect(under(0, const Offset(60, 120), columns: 1), (1, const Offset(60, 10)));
+    // There is none.
+    expect(under(1, const Offset(150, 50)), (1, const Offset(150, 50)));
+    expect(under(3, const Offset(10, 120)), (3, const Offset(10, 120)));
+    expect(under(0, const Offset(-5, 50)), (0, const Offset(-5, 50)));
+  });
+
   for (final zoom in [0.5, 1.0, 1.5, 2.0, 2.5, 3.0, 4.0]) {
     testWidgets('a click lands on what is under it at $zoom', (tester) async {
       const mark = Offset(30, 25);

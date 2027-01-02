@@ -1710,6 +1710,7 @@ class ScoreEditorState extends State<ScoreEditor> with _Plays {
           y: drag.down.dy,
           pitchY: drag.at.dy,
           accidental: 0,
+          upPage: drag.page,
           upX: drag.at.dx,
           upY: drag.at.dy,
           extend: false,
@@ -1820,6 +1821,17 @@ class ScoreEditorState extends State<ScoreEditor> with _Plays {
 
   Future<void> _enter(_Drag drag) async {
     var next = 0;
+    final canLeave = slurTools.contains(drag.tool) || drag.tool == lineTool;
+    final (upPage, up) = !canLeave
+        ? (drag.page, drag.at)
+        : pageUnder(
+            drag.page,
+            drag.at,
+            size: _pageSize,
+            gap: _pageGap / widget.zoom,
+            columns: _columns,
+            count: _pageCount,
+          );
     await _act(() async {
       final state = await editorClick(
         tool: drag.tool,
@@ -1828,8 +1840,9 @@ class ScoreEditorState extends State<ScoreEditor> with _Plays {
         y: drag.down.dy,
         pitchY: drag.pitchY,
         accidental: drag.accidental,
-        upX: drag.at.dx,
-        upY: drag.at.dy,
+        upPage: upPage,
+        upX: up.dx,
+        upY: up.dy,
         extend: drag.extend,
         add: drag.add,
       );

@@ -582,3 +582,92 @@ fn moved_measures_keep_the_signs_in_effect() {
     }
     assert!(wrong.is_empty(), "{}\n{}", wrong.len(), wrong.join("\n"));
 }
+
+/// A line or a slur can be dragged from the last note of a page to the first of the next, and is drawn on both.
+#[test]
+fn lines_and_slurs_go_to_the_next_page() {
+    use super::{editor::MouseDrag, select};
+    use crate::render::RenderCommand;
+    use crate::ui::tools::{ToolKind, TOOLS};
+    let note = |step: &str| {
+        format!("<note><pitch><step>{step}</step><octave>4</octave></pitch><duration>2</duration><voice>1</voice><type>half</type></note>")
+    };
+    let bar = |i: usize| {
+        let first = "<attributes><divisions>1</divisions><time><beats>4</beats><beat-type>4</beat-type></time></attributes>";
+        let first = if i == 1 { first } else { "" };
+        format!(
+            "<measure number=\"{i}\">{first}{}{}</measure>",
+            note("E"),
+            note("G")
+        )
+    };
+    let xml = format!(
+        "<score-partwise><part-list><score-part id=\"P1\"><part-name/></score-part></part-list>\
+         <part id=\"P1\">{}{}</part></score-partwise>",
+        bar(1),
+        bar(2)
+    );
+    let mut e = Editor::open_musicxml(xml.as_bytes()).unwrap().0;
+    let how = Reformat {
+        measures: Some(1),
+        exactly: true,
+        anew: true,
+        systems_per_page: Some(1),
+        ..Reformat::usual(e.score())
+    };
+    e.select_all();
+    e.reformat(&how, true).unwrap();
+    let notes: Vec<NoteRef> = times(e.score())
+        .iter()
+        .map(|(sync, _)| NoteRef {
+            sync: *sync,
+            index: 0,
+        })
+        .collect();
+    let at = |e: &Editor, i: usize| {
+        let rects = select::rects_of(e.score(), select::Selected::Note(notes[i]));
+        rects[0].middle()
+    };
+    let (down, up) = (at(&e, 1), at(&e, 2));
+    assert_eq!((down.page, up.page), (0, 1));
+    // How many of something there are on each page
+    let count = |e: &Editor, is: fn(&RenderCommand) -> bool| -> Vec<usize> {
+        let mut r = CommandRenderer::new();
+        render_score(e.score(), &mut r);
+        let all = r.take_commands();
+        let pages = all.split(|c| c.name() == "EndPage");
+        let counts = pages.map(|p| p.iter().filter(|c| is(c)).count());
+        counts.take(2).collect()
+    };
+    for (is_it, is) in [
+        (
+            (|k| matches!(k, ToolKind::Line)) as fn(&ToolKind) -> bool,
+            (|c| matches!(c, RenderCommand::Line { .. })) as fn(&RenderCommand) -> bool,
+        ),
+        (
+            |k| matches!(k, ToolKind::Slur(None)),
+            |c| c.name() == "Slur",
+        ),
+    ] {
+        let tool = TOOLS.iter().find(|t| is_it(&t.kind)).unwrap();
+        let before = count(&e, is);
+        let drag = |up| MouseDrag {
+            down,
+            pitch_y: down.y,
+            accident: 0,
+            up,
+            extend: false,
+            add: false,
+        };
+        e.click(tool, drag(up)).unwrap();
+        let after = count(&e, is);
+        assert!(
+            after.len() == 2 && after.iter().zip(&before).all(|(a, b)| a > b),
+            "{before:?} {after:?}"
+        );
+        // And it is there again from a file.
+        let again = Editor::open(&e.to_bytes().unwrap()).unwrap();
+        assert_eq!(count(&again, is), after);
+        assert!(faults(e.score()).is_empty());
+    }
+}
