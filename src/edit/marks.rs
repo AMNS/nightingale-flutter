@@ -311,6 +311,10 @@ pub fn toggle(
             }
         }
     }
+    let syncs: std::collections::BTreeSet<_> = notes.iter().map(|n| n.sync).collect();
+    for sync in syncs {
+        crate::respace::make_room_beside(score, sync, code);
+    }
     Ok(())
 }
 

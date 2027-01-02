@@ -188,7 +188,8 @@ impl Item {
 }
 
 /// Widths of the notes of a sync, by staff.
-fn sync_extents(notes: &[ANote], graphs: bool) -> BTreeMap<i8, Extent> {
+fn sync_extents(score: &InterpretedScore, notes: &[ANote]) -> BTreeMap<i8, Extent> {
+    let graphs = has_graphs(score);
     let mut staves: BTreeMap<i8, Vec<&ANote>> = BTreeMap::new();
     for n in notes {
         staves.entry(n.header.staffn).or_default().push(n);
@@ -211,9 +212,37 @@ fn sync_extents(notes: &[ANote], graphs: bool) -> BTreeMap<i8, Extent> {
             left: sync_width_left(&widths),
             right: sync_width_right(&widths, false),
         };
+        let signs = on_staff.iter().filter_map(|n| beside(score, n));
+        let extent = signs.fold(extent, |all, (left, right)| Extent {
+            // Beyond the accidentals
+            left: all.left.max(left + if left > 0 { extent.left } else { 0 }),
+            right: all.right.max(right),
+        });
         (staffn, extent)
     });
     extents.collect()
+}
+
+/// How far to the left of a note, and to the right of its left edge, there are signs that OG doesn't have,
+/// such as a scoop or a fall
+fn beside(score: &InterpretedScore, note: &ANote) -> Option<(i16, i16)> {
+    /// A notehead, as `sync_width_right` has it
+    const HEAD: f32 = 4.0 / 3.0;
+    let mods = score.modnrs.get(&note.first_mod);
+    let mods = mods.filter(|_| note.first_mod != 0).into_iter().flatten();
+    let std = |spaces: f32| (spaces * crate::space_time::STD_LINEHT as f32).ceil() as i16;
+    let all = mods.filter(|m| m.visible).filter_map(|m| {
+        let (left, right) = crate::draw::draw_ornament::beside(m)?;
+        let moved = m.xstd as i16 - crate::obj_types::XSTD_OFFSET as i16;
+        let right = if right > 0.0 {
+            std(HEAD + right) + moved
+        } else {
+            0
+        };
+        let left = if left > 0.0 { std(left) - moved } else { 0 };
+        Some((left, right))
+    });
+    all.reduce(|a, b| (a.0.max(b.0), a.1.max(b.1)))
 }
 
 /// Widths of any object that is not attached to another, by staff.
@@ -226,7 +255,7 @@ fn extents(score: &InterpretedScore, link: Link) -> BTreeMap<i8, Extent> {
     match &obj.data {
         ObjData::Sync(_) => {
             let notes = score.notes.get(key).map_or(&[][..], |v| v);
-            sync_extents(notes, has_graphs(score))
+            sync_extents(score, notes)
         }
         ObjData::GrSync(_) => {
             let notes = score.grnotes.get(key).map_or(&[][..], |v| v);
@@ -693,6 +722,16 @@ fn heads_width(score: &InterpretedScore, sync: Link) -> i16 {
 /// Respace the measure that starts at `measure`, and fit its system around it.
 pub fn respace_measure(score: &mut InterpretedScore, measure: Link) {
     respace_measures(score, measure, measure);
+}
+
+/// Respace the measure of a note that got or lost a modifier, if it is one that is beside the note
+pub(crate) fn make_room_beside(score: &mut InterpretedScore, sync: Link, code: u8) {
+    use crate::ornaments::{is_bend, MOD_FALL, MOD_PLOP};
+    let is_beside = (MOD_FALL..=MOD_PLOP).contains(&code) || is_bend(code);
+    let measure = crate::time_stamps::measure_of(score, sync).filter(|_| is_beside);
+    if let Some(measure) = measure {
+        respace_measure(score, measure);
+    }
 }
 
 /// `doc->autoRespace`, in the score header: whether to respace whatever changes.
