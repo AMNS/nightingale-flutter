@@ -23,6 +23,7 @@ use nightingale_core::music_font;
 use nightingale_core::musicxml::is_musicxml;
 use nightingale_core::ngl::interpret::TextStyle;
 use nightingale_core::obj_types::GraphicType;
+use nightingale_core::omr::{is_scannable, Scan, Scanned};
 use nightingale_core::prefs;
 use nightingale_core::render::{BitmapRenderer, CommandRenderer, Fonts, MusicRenderer};
 use nightingale_core::ui::menu_bar;
@@ -271,8 +272,85 @@ fn act(action: impl FnOnce(&mut Editor) -> Result<Option<usize>, String>) -> Edi
     }
 }
 
+/// The score that is being scanned, and what came of it
+static SCAN: Mutex<(Option<Scan>, Option<Scanned>)> = Mutex::new((None, None));
+/// How many have been begun or stopped, so that a page of one that was stopped comes to nothing
+static SCANS: AtomicI32 = AtomicI32::new(0);
+
+pub struct ScanDto {
+    /// How many pages the file has, and how many have been read
+    pub pages: i32,
+    pub done: i32,
+    /// Empty if it goes well. It is done then if all pages are.
+    pub alert: String,
+}
+
+/// Begin to read a printed score from a PDF, PNG or JPEG file. Then come as many `scan_page` as it has pages, and
+/// `editor_open` with the same file.
+pub fn scan_begin(data: Vec<u8>) -> ScanDto {
+    scan_stop();
+    match Scan::new(&data) {
+        Ok(scan) => {
+            let pages = scan.pages() as i32;
+            SCAN.lock().unwrap_or_else(|e| e.into_inner()).0 = Some(scan);
+            ScanDto {
+                pages,
+                done: 0,
+                alert: String::new(),
+            }
+        }
+        Err(alert) => ScanDto {
+            pages: 0,
+            done: 0,
+            alert,
+        },
+    }
+}
+
+/// Read the next page, which takes a while.
+pub fn scan_page() -> ScanDto {
+    let which = SCANS.load(Ordering::Relaxed);
+    // The lock isn't kept, as `scan_stop` mustn't wait.
+    let taken = SCAN.lock().unwrap_or_else(|e| e.into_inner()).0.take();
+    let Some(mut scan) = taken else {
+        return ScanDto {
+            pages: 0,
+            done: 0,
+            alert: "Nothing is being scanned.".into(),
+        };
+    };
+    scan.next_page();
+    let (pages, done) = (scan.pages(), scan.done());
+    let mut alert = String::new();
+    let mut next = (None, None);
+    if done < pages {
+        next.0 = Some(scan);
+    } else {
+        match scan.finish() {
+            Ok(scanned) => next.1 = Some(scanned),
+            Err(e) => alert = e,
+        }
+    }
+    let mut now = SCAN.lock().unwrap_or_else(|e| e.into_inner());
+    if SCANS.load(Ordering::Relaxed) == which {
+        *now = next;
+    }
+    ScanDto {
+        pages: pages as i32,
+        done: done as i32,
+        alert,
+    }
+}
+
+/// Forget what is being scanned.
+#[flutter_rust_bridge::frb(sync)]
+pub fn scan_stop() {
+    SCANS.fetch_add(1, Ordering::Relaxed);
+    *SCAN.lock().unwrap_or_else(|e| e.into_inner()) = (None, None);
+}
+
 /// Open the contents of an .ngl, Notelist, MusicXML or Guitar Pro file, or a new score if there are none, in front of
-/// any others. If that can't be done, the score in front stays there. For a MIDI file, `answers`
+/// any others. For a PDF or a picture, that is what `scan_page` has read. If that can't be done, the score in front stays there. For a MIDI file, `answers`
 /// are those to `midi_form`. If there is an alert and a new score in front, it is about what
 /// couldn't be brought into the score.
 pub fn editor_open(data: Vec<u8>, answers: Vec<String>) -> EditorStateDto {
@@ -290,6 +368,14 @@ pub fn editor_open(data: Vec<u8>, answers: Vec<String>) -> EditorStateDto {
             lost = message;
             new
         }),
+        _ if is_scannable(&data) => {
+            let mut now = SCAN.lock().unwrap_or_else(|e| e.into_inner());
+            let scanned = now.1.take().ok_or("It has to be scanned first.".to_string());
+            scanned.and_then(|s| Editor::open_scan(&s)).map(|(new, message)| {
+                lost = message;
+                new
+            })
+        }
         _ => Editor::open(&data),
     };
     match opened {

@@ -345,9 +345,18 @@ steps are the cheapest, and the most use while composing.
    - [ ] Basic Pitch (Apache 2.0; 230 KB as ONNX) gives MIDI. It found 91 % and 84 % of the notes in
          two duets, and 70 % and 47 % in fuller scores, all synthesized. Enough for a solo or duet to correct
    - [ ] Beats are the harder half: tap along, or say the tempo, then Transcribe as for a take
-4. **Pictures and PDFs of scores** (OMR)
-   - [ ] Run a program that writes MusicXML, if the user has it: Audiveris or homr. Both have the AGPL, so
-         they stay programs of their own. OG's own PDFs and ours can test it, since the notes are known
+4. **Pictures and PDFs of scores** (OMR, #128): Scan PDF or Picture in the File menu (`src/omr`)
+   - [x] Whole printed scores, page by page, with any number of staves. All our own, in Rust: pages (`page.rs`,
+         with the `hayro` library for PDFs), staves and making them straight (`staves.rs`), a small network that
+         says where symbols and lines are (`net.rs`, `assets/omr/net.bin`), systems and barlines (`layout.rs`),
+         notes from heads, stems, beams, flags and dots (`notes.rs`), clefs, signatures, accidentals, slurs and so
+         on (`signs.rs`), voices and when notes begin (`rhythm.rs`), and MusicXML, which is then opened as any (`score.rs`)
+   - [x] The network learns from pages that Verovio engraves of random scores and of music21's corpus, in several
+         fonts, made worse as a scanner would: `tools/omr/`. `compare.py` says how much of a score was read right
+   - [ ] Words: titles, lyrics, tempos, names of parts. A PDF from a music program has them as text
+   - [ ] Tuplets other than triplets; octave signs, endings, trill lines, pedals, cue notes, tremolos, arpeggios
+   - [ ] Percussion staves with one line, and tablature
+   - [ ] Photos of pages that aren't flat; old prints with worn or odd type
 
 ### Notation we don't do yet (roughly by priority; open meter is already the default)
 - [ ] Tablature, which OG doesn't have (`src/tablature.rs`). Notes are as on other staves, with a string

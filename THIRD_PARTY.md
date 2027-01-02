@@ -23,6 +23,10 @@ Nightingale > About Nightingale…) has the full texts.
 After changing a Rust dependency, run `make licenses`. CI fails if that list is out of date or a
 license isn't among those in `nightingale/rust/about.toml`.
 
+The network that reads printed scores (`assets/omr/net.bin`) is our own. It learnt from pictures of random scores and of
+those in [music21](https://github.com/cuthbertLab/music21)'s corpus, which [Verovio](https://github.com/rism-digital/verovio)
+drew with Leipzig, Bravura, LilyPond's Emmentaler (all SIL OFL 1.1) and Briard. None of that is in the app.
+
 ## Samples of tablature
 
 They are on the web site, from `tests/tab_samples/`. The music is in the public domain, and so are these

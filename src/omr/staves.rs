@@ -60,7 +60,11 @@ pub fn usual_space(ink: &Ink) -> Option<(f32, f32)> {
     }
     let near = best - 1..=best + 1;
     let n: u32 = near.clone().map(|i| pairs[i]).sum();
-    let space = near.clone().map(|i| i as f32 * pairs[i] as f32).sum::<f32>() / n as f32;
+    let space = near
+        .clone()
+        .map(|i| i as f32 * pairs[i] as f32)
+        .sum::<f32>()
+        / n as f32;
     let line = (1..40).max_by_key(|t| near.clone().map(|i| thick[i][*t]).sum::<u32>())?;
     Some((space, line as f32))
 }
@@ -206,7 +210,8 @@ fn extend(ink: &Ink, staff: &mut Staff) {
         let most = (0.12 * space).max(1.0);
         let places = (-4..=4).map(|d| y + d as f32 / 4.0 * most);
         let all = places.map(|y| (lines_at(ink, x, y, space), y));
-        all.max_by(|a, b| (a.0 .1).total_cmp(&b.0 .1)).expect("there are nine")
+        all.max_by(|a, b| (a.0 .1).total_cmp(&b.0 .1))
+            .expect("there are nine")
     };
     // Thin lines can be gray everywhere.
     let mut usual: Vec<f32> = staff.middle.iter().map(|p| best(p.0, p.1).0 .0).collect();
@@ -263,7 +268,8 @@ fn join(mut staves: Vec<(Staff, usize)>) -> Vec<Staff> {
             Some((w, m)) => {
                 *m += n;
                 let right = w.right();
-                w.middle.extend(s.middle.iter().filter(|p| p.0 > right + 0.5).copied());
+                w.middle
+                    .extend(s.middle.iter().filter(|p| p.0 > right + 0.5).copied());
             }
             None => whole.push((s, n)),
         }
@@ -294,7 +300,9 @@ pub fn level(ink: &Ink) -> Option<(Ink, Vec<Staff>)> {
     let staves = find(ink);
     let longest = staves.iter().map(|s| s.right() - s.left());
     let longest = longest.fold(0.0, f32::max);
-    let long = staves.iter().filter(|s| s.right() - s.left() > longest / 2.0);
+    let long = staves
+        .iter()
+        .filter(|s| s.right() - s.left() > longest / 2.0);
     let long: Vec<&Staff> = long.collect();
     let mut spaces: Vec<f32> = long.iter().map(|s| s.space).collect();
     spaces.sort_by(f32::total_cmp);
@@ -312,7 +320,11 @@ pub fn level(ink: &Ink) -> Option<(Ink, Vec<Staff>)> {
     let scale = page.width as f32 / ink.width as f32;
     if angle.abs() < 0.001 {
         let staves = staves.iter().map(|s| Staff {
-            middle: s.middle.iter().map(|p| (p.0 * scale, p.1 * scale)).collect(),
+            middle: s
+                .middle
+                .iter()
+                .map(|p| (p.0 * scale, p.1 * scale))
+                .collect(),
             space: s.space * scale,
         });
         return Some((page, staves.collect()));
@@ -323,7 +335,8 @@ pub fn level(ink: &Ink) -> Option<(Ink, Vec<Staff>)> {
     for y in 0..new.height {
         for x in 0..new.width {
             let (dx, dy) = (x as f32 - cx, y as f32 - cy);
-            new.at[y * new.width + x] = page.between(cx + dx * cos - dy * sin, cy + dx * sin + dy * cos);
+            new.at[y * new.width + x] =
+                page.between(cx + dx * cos - dy * sin, cy + dx * sin + dy * cos);
         }
     }
     let staves = staves.iter().map(|s| Staff {

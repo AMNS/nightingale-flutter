@@ -83,6 +83,15 @@ Harp: ‘Harp Pedals’ puts a diagram at the selected note, filled in from the 
 
 • Recordings and some notation, such as stemlets, have no place in these files. Save the score in Nightingale’s own format too.
 
+# Scanning Printed Scores
+• ‘Scan PDF or Picture’ in the File menu reads a whole printed score: a PDF, or a PNG or JPEG picture of a page. So does ‘Open’. It becomes a new score, which has nothing to do with the file any more. Each page takes some seconds. All of it happens in Nightingale: nothing is sent anywhere.
+
+• Notes, chords, rests, clefs, key and time signatures, ties, slurs, dynamics, hairpins, articulations and repeats are read, for any number of staves. Words aren’t, so titles, lyrics and tempos are missing. Nor are fingerings, tablature, percussion staves with one line, or handwriting.
+
+• There are always mistakes to look for. Nightingale says which measures have a rhythm that doesn’t add up, but it can’t know about a wrong accidental. Listening helps.
+
+• A PDF that comes from a music program is read best. Scan paper flat and straight, with 300 dots per inch or more. A photo of a page on a table seldom goes well.
+
 # In the Browser
 • Scores can be saved as files, in the browser itself, or in your Dropbox or Google Drive. They go straight from your browser to your own account. Google asks you to sign in again after an hour.
 

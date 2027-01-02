@@ -35,6 +35,7 @@ abstract final class Command {
   static const exportMusicXml = 213;
   static const exportGuitarPro = 230;
   static const openMusicXml = 214;
+  static const scan = 231;
   static const openNotelist = 215;
   static const midiMap = 216;
   static const print = 220;

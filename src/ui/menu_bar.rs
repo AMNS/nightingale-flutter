@@ -60,8 +60,9 @@ const INSTEAD: [((i16, usize), &str); 2] = [
 ];
 
 /// Items that OG doesn't have, by the code of the one that each comes after
-const ADDED: [(i32, i32, &str); 10] = [
+const ADDED: [(i32, i32, &str); 11] = [
     (213, 230, "Export Guitar Pro File…"),
+    (214, 231, "Scan PDF or Picture…"),
     (517, 530, "End Staves with the Music"),
     (606, 630, "Repeat-Measure Sign"),
     (630, 631, "Cue Size"),
@@ -219,6 +220,7 @@ mod tests {
         assert_eq!(item(212).text, "Export MIDI File…");
         assert_eq!(item(213).text, "Export MusicXML File…");
         assert_eq!(item(230).text, "Export Guitar Pro File…");
+        assert_eq!(item(231).text, "Scan PDF or Picture…");
         assert_eq!(item(214).text, "Open MusicXML or Guitar Pro File…");
         assert_eq!(item(305).text, "Paste Insert");
         assert_eq!(item(1102).text, "Beam Notes");

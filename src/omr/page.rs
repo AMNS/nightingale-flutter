@@ -96,7 +96,10 @@ impl Ink {
                 let mut n = 0;
                 for y in (by * SQUARE..((by + 1) * SQUARE).min(self.height)).step_by(2) {
                     let row = self.row(y);
-                    for v in row[bx * SQUARE..((bx + 1) * SQUARE).min(self.width)].iter().step_by(2) {
+                    for v in row[bx * SQUARE..((bx + 1) * SQUARE).min(self.width)]
+                        .iter()
+                        .step_by(2)
+                    {
                         counts[(v * 255.0) as usize] += 1;
                         n += 1;
                     }
@@ -123,7 +126,10 @@ impl Ink {
         for y in 0..new.height {
             for x in 0..new.width {
                 let place = |v: usize| (v as f32 + 0.5) / SQUARE as f32 - 0.5;
-                let (px, py) = (place(x).clamp(0.0, (w - 1) as f32), place(y).clamp(0.0, (h - 1) as f32));
+                let (px, py) = (
+                    place(x).clamp(0.0, (w - 1) as f32),
+                    place(y).clamp(0.0, (h - 1) as f32),
+                );
                 let light = paper.between(px, py).min(0.9 * dark);
                 let v = &mut new.at[y * new.width + x];
                 *v = ((*v - light - 0.04) / (dark - light - 0.08).max(0.1)).clamp(0.0, 1.0);
@@ -159,21 +165,36 @@ fn covers(old: usize, new: usize) -> Vec<Vec<(usize, f32)>> {
     (0..new).map(parts).collect()
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Kind {
+    Pdf,
+    Png,
+    Jpeg,
+}
+
+/// Which kind of file this is, if it is one that can be read
+pub fn kind(data: &[u8]) -> Option<Kind> {
+    // Something can be before a PDF.
+    let start = &data[..data.len().min(1024)];
+    match () {
+        _ if data.starts_with(b"\x89PNG") => Some(Kind::Png),
+        _ if data.starts_with(b"\xff\xd8") => Some(Kind::Jpeg),
+        _ if start.windows(5).any(|w| w == b"%PDF-") => Some(Kind::Pdf),
+        _ => None,
+    }
+}
+
 /// The pages of a PDF file, or the one of a PNG or JPEG file
 pub fn load(data: &[u8]) -> Result<Pages, String> {
-    if data.starts_with(b"\x89PNG") {
-        return Ok(Pages::One(Some(png(data)?)));
+    match kind(data).ok_or("It has to be a PDF, PNG or JPEG file.")? {
+        Kind::Png => Ok(Pages::One(Some(png(data)?))),
+        Kind::Jpeg => Ok(Pages::One(Some(jpeg(data)?))),
+        Kind::Pdf => {
+            let pdf = hayro::hayro_syntax::Pdf::new(Arc::new(data.to_vec()));
+            let pdf = pdf.map_err(|_| "The PDF file is damaged, or it has a password.")?;
+            Ok(Pages::Pdf(Box::new(pdf)))
+        }
     }
-    if data.starts_with(b"\xff\xd8") {
-        return Ok(Pages::One(Some(jpeg(data)?)));
-    }
-    let start = &data[..data.len().min(1024)];
-    if start.windows(5).any(|w| w == b"%PDF-") {
-        let pdf = hayro::hayro_syntax::Pdf::new(Arc::new(data.to_vec()));
-        let pdf = pdf.map_err(|_| "The PDF file is damaged, or it has a password.")?;
-        return Ok(Pages::Pdf(Box::new(pdf)));
-    }
-    Err("It has to be a PDF, PNG or JPEG file.".into())
 }
 
 /// Pages are drawn one at a time, as each takes a lot of memory.
@@ -244,7 +265,9 @@ fn png(data: &[u8]) -> Result<Ink, String> {
     let mut decoder = png::Decoder::new(std::io::Cursor::new(data));
     decoder.set_transformations(png::Transformations::normalize_to_color8());
     let mut reader = decoder.read_info().map_err(failed)?;
-    let size = reader.output_buffer_size().ok_or("The picture is too large.")?;
+    let size = reader
+        .output_buffer_size()
+        .ok_or("The picture is too large.")?;
     let mut pixels = vec![0; size];
     let info = reader.next_frame(&mut pixels).map_err(failed)?;
     let bytes = info.color_type.samples();
@@ -254,10 +277,14 @@ fn png(data: &[u8]) -> Result<Ink, String> {
 }
 
 fn jpeg(data: &[u8]) -> Result<Ink, String> {
-    use zune_jpeg::zune_core::{bytestream::ZCursor, colorspace::ColorSpace, options::DecoderOptions};
+    use zune_jpeg::zune_core::{
+        bytestream::ZCursor, colorspace::ColorSpace, options::DecoderOptions,
+    };
     let options = DecoderOptions::default().jpeg_set_out_colorspace(ColorSpace::Luma);
     let mut decoder = zune_jpeg::JpegDecoder::new_with_options(ZCursor::new(data), options);
-    let pixels = decoder.decode().map_err(|e| format!("The JPEG file can't be read: {e}"))?;
+    let pixels = decoder
+        .decode()
+        .map_err(|e| format!("The JPEG file can't be read: {e}"))?;
     let (width, height) = decoder.dimensions().ok_or("The JPEG file is damaged.")?;
     let gray = to_gray(&pixels, (pixels.len() / (width * height).max(1)).max(1));
     Ok(Ink::from_gray(width, height, &gray))

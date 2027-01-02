@@ -17,6 +17,7 @@ use crate::midi::map::NoteMap;
 use crate::musicxml::import::Music;
 use crate::ngl::interpret::{InterpretedScore, ObjData};
 use crate::ngl::writer::NglWriter;
+use crate::omr::Scanned;
 use crate::prefs;
 use crate::render::PdfRenderer;
 use std::path::{Path, PathBuf};
@@ -124,6 +125,40 @@ impl Editor {
                 lost.join(", ")
             ),
         };
+        Ok((new, message))
+    }
+
+    /// A new score from what was read of a printed or scanned one, and what to look at
+    pub fn open_scan(scanned: &Scanned) -> Result<(Self, String), String> {
+        let (new, _) = Self::open_musicxml(scanned.musicxml.as_bytes())?;
+        let list = |all: &[usize]| {
+            let some = all
+                .iter()
+                .take(30)
+                .map(usize::to_string)
+                .collect::<Vec<_>>()
+                .join(", ");
+            match all.len() > 30 {
+                true => format!("{some} and {} more", all.len() - 30),
+                false => some,
+            }
+        };
+        let mut message = String::from(
+            "Compare this with the original before you use it, as there can be mistakes anywhere. Words, such as titles \
+             and lyrics, aren't read.",
+        );
+        if !scanned.doubtful.is_empty() {
+            message += &format!(
+                "\n\nThe rhythm doesn't add up in these measures, counted from 1: {}.",
+                list(&scanned.doubtful)
+            );
+        }
+        if !scanned.empty.is_empty() {
+            message += &format!(
+                "\n\nNo staves were found on these pages: {}.",
+                list(&scanned.empty)
+            );
+        }
         Ok((new, message))
     }
 

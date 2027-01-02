@@ -76,7 +76,11 @@ impl Event {
 
 /// Of symbols on top of each other, the one that is most sure
 pub fn clear_up(symbols: &[Found]) -> Vec<Found> {
-    let mut all: Vec<Found> = symbols.iter().filter(|f| f.sure > least(f.what)).copied().collect();
+    let mut all: Vec<Found> = symbols
+        .iter()
+        .filter(|f| f.sure > least(f.what))
+        .copied()
+        .collect();
     all.sort_by(|a, b| b.sure.total_cmp(&a.sure));
     let mut kept: Vec<Found> = Vec::new();
     for f in all {
@@ -129,25 +133,38 @@ pub fn staff_of(view: &View, system: &System, f: &Found) -> Option<usize> {
     let ledgers = |s: &Staff| {
         let step = step_at(s, f.x, f.y);
         let (mut all, mut there) = (0, 0);
+        let wide = match f.what {
+            Symbol::Whole | Symbol::Breve => 9.5,
+            Symbol::Small => 5.0,
+            _ => 7.5,
+        };
         let mut k = 6;
         while k <= step.abs() {
             let y = s.y_at(f.x) - (k * step.signum()) as f32 * s.space / 2.0;
-            let black = |x: f32| (-1..=1).any(|d| view.ink.get(x as i32, y.round() as i32 + d) > 0.45);
+            let black = |x: f32| (-1..=1).any(|d| view.ink.get(x as i32, y.round() as i32 + d) > 0.3);
             // Its ends are beside the head.
             all += 2;
-            there += black(f.x - 7.5) as i32 + black(f.x + 7.5) as i32;
+            there += black(f.x - wide) as i32 + black(f.x + wide) as i32;
             k += 2;
         }
-        there as f32 / all.max(1) as f32
+        if all == 0 {
+            return 1.0;
+        }
+        there as f32 / all as f32
     };
     let (i, staff) = nearest;
     let other = match f.y < staff.y_at(f.x) {
         true => i.checked_sub(1),
         false => Some(i + 1).filter(|i| *i < system.staves.len()),
     };
-    let Some(other) = other else { return Some(i) };
-    let (here, there) = (ledgers(staff), ledgers(&system.staves[other]));
-    Some(if there > here + 0.3 { other } else { i })
+    let here = ledgers(staff);
+    let there = other.map_or(0.0, |o| ledgers(&system.staves[o]));
+    match other {
+        // Without any, it is a letter or something else.
+        _ if here.max(there) < 0.3 => None,
+        Some(o) if there > here + 0.3 => Some(o),
+        _ => Some(i),
+    }
 }
 
 /// All stems of a system
@@ -193,10 +210,19 @@ fn stems(view: &View, system: &System) -> Vec<Stem> {
                 });
                 let darkness = |x: f32| {
                     let mid = (from + to) / 2.0;
-                    (-8..8).map(|d| view.ink.get(x as i32, (mid + d as f32 * long / 20.0) as i32)).sum::<f32>()
+                    (-8..8)
+                        .map(|d| {
+                            view.ink
+                                .get(x as i32, (mid + d as f32 * long / 20.0) as i32)
+                        })
+                        .sum::<f32>()
                 };
                 match same {
-                    Some(s) if long > s.bottom - s.top + 2.0 || (long - s.bottom + s.top).abs() <= 2.0 && darkness(x) > darkness(s.x) => {
+                    Some(s)
+                        if long > s.bottom - s.top + 2.0
+                            || (long - s.bottom + s.top).abs() <= 2.0
+                                && darkness(x) > darkness(s.x) =>
+                    {
                         (s.x, s.top, s.bottom) = (x, from, to);
                     }
                     Some(_) => {}
@@ -285,12 +311,17 @@ pub fn events(view: &View, system: &System, symbols: &[(Found, usize)]) -> Vec<E
             far.fold(f32::MAX, f32::min)
         };
         let (ups, downs) = (beside(true, stem), beside(false, stem));
-        let goes = |up: bool, all: &[usize]| !all.is_empty() && at_end(up, all, stem) && free(up, all, stem) > 10.0;
+        let goes = |up: bool, all: &[usize]| {
+            !all.is_empty() && at_end(up, all, stem) && free(up, all, stem) > 10.0
+        };
         stem.up = match (goes(true, &ups), goes(false, &downs)) {
             (true, false) => true,
             (false, true) => false,
             (true, true) => free(true, &ups, stem) >= free(false, &downs, stem),
-            _ => !ups.is_empty() && (downs.is_empty() || free(true, &ups, stem) >= free(false, &downs, stem)),
+            _ => {
+                !ups.is_empty()
+                    && (downs.is_empty() || free(true, &ups, stem) >= free(false, &downs, stem))
+            }
         };
         let mut own = if stem.up { ups } else { downs };
         // Of two a step apart, one is on the other side.
@@ -304,12 +335,18 @@ pub fn events(view: &View, system: &System, symbols: &[(Found, usize)]) -> Vec<E
     }
     // A head with two stems has one of each way, and is for two voices. Otherwise it is for the nearer one.
     for i in 0..heads.len() {
-        let all: Vec<usize> = (0..stems.len()).filter(|s| of_stem[*s].contains(&i)).collect();
+        let all: Vec<usize> = (0..stems.len())
+            .filter(|s| of_stem[*s].contains(&i))
+            .collect();
         if all.len() < 2 {
             continue;
         }
         let off = |s: usize| {
-            let wide = if heads[i].0.what == Symbol::Small { 4.0 } else { 6.0 };
+            let wide = if heads[i].0.what == Symbol::Small {
+                4.0
+            } else {
+                6.0
+            };
             ((heads[i].0.x - stems[s].x).abs() - wide).abs()
         };
         let best = |up: bool| {
@@ -418,7 +455,11 @@ pub fn events(view: &View, system: &System, symbols: &[(Found, usize)]) -> Vec<E
         }
         let dots = symbols.iter().filter(|(d, _)| {
             let (dx, dy) = (d.x - f.x, d.y - f.y);
-            matches!(d.what, Symbol::Dot | Symbol::Staccato) && dx > 4.0 && dx < 18.0 && dy > -11.0 && dy < 6.0
+            matches!(d.what, Symbol::Dot | Symbol::Staccato)
+                && dx > 4.0
+                && dx < 18.0
+                && dy > -11.0
+                && dy < 6.0
         });
         events.push(Event {
             staff: *staff,
@@ -440,9 +481,18 @@ pub fn events(view: &View, system: &System, symbols: &[(Found, usize)]) -> Vec<E
 }
 
 /// A note or chord with a stem
-fn stemmed(view: &View, stem: Stem, heads: Vec<Head>, staff: usize, symbols: &[(Found, usize)]) -> Event {
+fn stemmed(
+    view: &View,
+    stem: Stem,
+    heads: Vec<Head>,
+    staff: usize,
+    symbols: &[(Found, usize)],
+) -> Event {
     let way = if stem.up { 1.0 } else { -1.0 };
-    let nearest = heads.iter().map(|h| (h.y - stem.tip()) * way).fold(f32::MAX, f32::min);
+    let nearest = heads
+        .iter()
+        .map(|h| (h.y - stem.tip()) * way)
+        .fold(f32::MAX, f32::min);
     let small = heads.iter().all(|h| h.what == Symbol::Small);
     let room = (nearest - if small { 4.0 } else { 7.0 }).max(0.0);
     let side = |dx: f32| {
@@ -453,7 +503,9 @@ fn stemmed(view: &View, stem: Stem, heads: Vec<Head>, staff: usize, symbols: &[(
         all[1]
     };
     let beams = (side(-1.0), side(1.0));
-    let black = heads.iter().any(|h| matches!(h.what, Symbol::Black | Symbol::X | Symbol::Small));
+    let black = heads
+        .iter()
+        .any(|h| matches!(h.what, Symbol::Black | Symbol::X | Symbol::Small));
     let flag = symbols.iter().filter_map(|(f, _)| {
         let n = match f.what {
             Symbol::Flag8 => 1,
@@ -528,7 +580,9 @@ fn join_beams(view: &View, events: &mut [Event]) {
             continue;
         }
         let y_at = |s: &Stem, side: f32| beams_at(view, s.x + side * 4.0, s, 30.0).1;
-        let Some(from) = y_at(&stem, 1.0) else { continue };
+        let Some(from) = y_at(&stem, 1.0) else {
+            continue;
+        };
         // The next that the beam goes to. Those of another voice can be between them.
         let next = beamed[n + 1..].iter().take(6).copied().find(|j| {
             let b = &events[*j];
@@ -536,7 +590,9 @@ fn join_beams(view: &View, events: &mut [Event]) {
             if b.beams.0 == 0 || b.grace != a.grace || other.x - stem.x < 4.0 {
                 return false;
             }
-            let Some(to) = y_at(&other, -1.0) else { return false };
+            let Some(to) = y_at(&other, -1.0) else {
+                return false;
+            };
             let (x0, x1) = (stem.x + 4.0, other.x - 4.0);
             let steps = ((x1 - x0) / 2.0).max(1.0) as i32;
             let there = (0..=steps).filter(|k| {

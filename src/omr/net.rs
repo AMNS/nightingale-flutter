@@ -75,10 +75,63 @@ impl Symbol {
     pub fn all() -> impl Iterator<Item = Self> {
         use Symbol::*;
         const ALL: [Symbol; SYMBOLS] = [
-            Black, Half, Whole, Breve, X, Small, RestWhole, RestHalf, Rest4, Rest8, Rest16, Rest32, Rest64, ClefG,
-            ClefF, ClefC, ClefPerc, Clef8, Sharp, Flat, Natural, DoubleSharp, DoubleFlat, Flag8, Flag16, Flag32, D0,
-            D1, D2, D3, D4, D5, D6, D7, D8, D9, Common, Cut, Dot, Staccato, Accent, Tenuto, Marcato, Fermata, Trill,
-            Mordent, Turn, Small3, SmallDigit, DynP, DynM, DynF, DynS, DynZ, RepeatDot, Segno, Coda,
+            Black,
+            Half,
+            Whole,
+            Breve,
+            X,
+            Small,
+            RestWhole,
+            RestHalf,
+            Rest4,
+            Rest8,
+            Rest16,
+            Rest32,
+            Rest64,
+            ClefG,
+            ClefF,
+            ClefC,
+            ClefPerc,
+            Clef8,
+            Sharp,
+            Flat,
+            Natural,
+            DoubleSharp,
+            DoubleFlat,
+            Flag8,
+            Flag16,
+            Flag32,
+            D0,
+            D1,
+            D2,
+            D3,
+            D4,
+            D5,
+            D6,
+            D7,
+            D8,
+            D9,
+            Common,
+            Cut,
+            Dot,
+            Staccato,
+            Accent,
+            Tenuto,
+            Marcato,
+            Fermata,
+            Trill,
+            Mordent,
+            Turn,
+            Small3,
+            SmallDigit,
+            DynP,
+            DynM,
+            DynF,
+            DynS,
+            DynZ,
+            RepeatDot,
+            Segno,
+            Coda,
         ];
         ALL.into_iter()
     }
@@ -184,7 +237,8 @@ impl Layers {
         for n in 0..self.n {
             for y in 0..like.height {
                 let row = self.row(n, (y / 2).min(self.height - 1));
-                new.at.extend((0..like.width).map(|x| row[(x / 2).min(self.width - 1)]));
+                new.at
+                    .extend((0..like.width).map(|x| row[(x / 2).min(self.width - 1)]));
             }
         }
         new
@@ -212,7 +266,8 @@ impl Conv {
         let mut at = vec![0.0; self.to * width * height];
         {
             // Each thread has some of the rows, of all layers.
-            let mut rows: Vec<Vec<&mut [f32]>> = (0..height).map(|_| Vec::with_capacity(self.to)).collect();
+            let mut rows: Vec<Vec<&mut [f32]>> =
+                (0..height).map(|_| Vec::with_capacity(self.to)).collect();
             for (i, row) in at.chunks_mut(width).enumerate() {
                 rows[i % height].push(row);
             }
@@ -254,7 +309,11 @@ impl Conv {
                 } else {
                     for (x, t) in to.iter_mut().enumerate() {
                         let x = (x * self.stride) as i32 + across;
-                        *t = row.get(x as usize).copied().filter(|_| x >= 0).unwrap_or(0.0);
+                        *t = row
+                            .get(x as usize)
+                            .copied()
+                            .filter(|_| x >= 0)
+                            .unwrap_or(0.0);
                     }
                 }
             }
@@ -263,7 +322,11 @@ impl Conv {
             true => input.row(i, y),
             false => &moved[i * width..(i + 1) * width],
         };
-        let each = if self.apart { points } else { self.from * points };
+        let each = if self.apart {
+            points
+        } else {
+            self.from * points
+        };
         for (c, out) in out.iter_mut().enumerate() {
             out.fill(self.bias[c]);
             let weights = &self.weights[c * each..(c + 1) * each];
@@ -280,7 +343,9 @@ impl Conv {
                 i += 4;
             }
             for (k, w) in weights.iter().enumerate().skip(i) {
-                out.iter_mut().zip(source(first + k)).for_each(|(o, s)| *o += w * s);
+                out.iter_mut()
+                    .zip(source(first + k))
+                    .for_each(|(o, s)| *o += w * s);
             }
             if relu {
                 out.iter_mut().for_each(|o| *o = o.max(0.0));
@@ -349,7 +414,15 @@ impl Reader<'_> {
         f32::from_le_bytes(now.try_into().expect("four bytes"))
     }
 
-    fn conv(&mut self, from: usize, to: usize, size: usize, stride: usize, dilation: usize, apart: bool) -> Conv {
+    fn conv(
+        &mut self,
+        from: usize,
+        to: usize,
+        size: usize,
+        stride: usize,
+        dilation: usize,
+        apart: bool,
+    ) -> Conv {
         let each = size * size * if apart { 1 } else { from };
         let mut new = Conv {
             from,
@@ -366,15 +439,21 @@ impl Reader<'_> {
             let scale = self.float();
             let (now, rest) = self.0.split_at(each);
             self.0 = rest;
-            new.weights.extend(now.iter().map(|w| *w as i8 as f32 * scale));
+            new.weights
+                .extend(now.iter().map(|w| *w as i8 as f32 * scale));
         }
         new
     }
 
     fn blocks(&mut self, n: usize, dilations: &[usize]) -> Vec<Block> {
         let all = dilations.iter();
-        all.map(|d| Block(self.conv(n, n, 3, 1, *d, true), self.conv(n, n, 1, 1, 1, false)))
-            .collect()
+        all.map(|d| {
+            Block(
+                self.conv(n, n, 3, 1, *d, true),
+                self.conv(n, n, 1, 1, 1, false),
+            )
+        })
+        .collect()
     }
 }
 
@@ -477,7 +556,9 @@ fn peaks(at: &[f32], (width, height): (usize, usize), what: Symbol, found: &mut 
             }
             // Between the pixels, by how high those beside it are
             let p = |j: usize| sigmoid(at[j]).max(1e-4).ln();
-            let shift = |a: f32, b: f32, c: f32| ((a - c) / (2.0 * (a - 2.0 * b + c)).min(-1e-3)).clamp(-0.5, 0.5);
+            let shift = |a: f32, b: f32, c: f32| {
+                ((a - c) / (2.0 * (a - 2.0 * b + c)).min(-1e-3)).clamp(-0.5, 0.5)
+            };
             let (dx, dy) = (
                 shift(p(i - 1), p(i), p(i + 1)),
                 shift(p(i - width), p(i), p(i + width)),

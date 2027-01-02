@@ -23,6 +23,7 @@ import 'mac_window.dart';
 import 'menus.dart';
 import 'open_scores.dart';
 import 'report.dart';
+import 'scan_dialog.dart';
 import 'score_editor.dart';
 import 'system.dart';
 
@@ -260,6 +261,7 @@ class _ScoreBrowserState extends State<ScoreBrowser> {
       Command.openReadOnly: MenuCommand(() => _openFile(readOnly: true)),
       Command.openNotelist: MenuCommand(_openFile),
       Command.openMusicXml: MenuCommand(_openFile),
+      Command.scan: MenuCommand(_openFile),
       Command.importMidi: MenuCommand(_openFile),
       Command.close: MenuCommand(shown ? () => _close(front) : null),
       Command.closeAll: MenuCommand(shown ? _closeAll : null),
@@ -425,6 +427,9 @@ class _ScoreBrowserState extends State<ScoreBrowser> {
     if (RegExp(r'\.midi?$', caseSensitive: false).hasMatch(path)) {
       return _importMidi(path);
     }
+    if (RegExp(r'\.(pdf|png|jpe?g)$', caseSensitive: false).hasMatch(path)) {
+      return _scan(path);
+    }
     await _openPath(path, readOnly: readOnly);
   }
 
@@ -451,6 +456,21 @@ class _ScoreBrowserState extends State<ScoreBrowser> {
       read: () async => bytes,
       answers: answers,
     );
+  }
+
+  /// Read a printed score, and open what comes of it as a new one.
+  Future<void> _scan(String path) async {
+    final Uint8List bytes;
+    try {
+      bytes = await readFile(path);
+    } catch (e) {
+      return _alert('This file can’t be read: $e');
+    }
+    if (!mounted) return;
+    final alert = await scanWithProgress(context, bytes);
+    if (alert == null || !mounted) return;
+    if (alert.isNotEmpty) return _alert(alert);
+    await _load(title: _titleOf(path), read: () async => bytes);
   }
 
   /// `DoCloseDocument`. False if the user thinks better of it.

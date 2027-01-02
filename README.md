@@ -43,6 +43,7 @@ nightingale-flutter/
 │   ├── notelist/           # Notelist text format parser + score converter
 │   ├── guitar_pro/         # Guitar Pro import and export
 │   ├── musicxml/           # MusicXML import and export
+│   ├── omr/                # Scanning printed scores
 │   ├── midi/               # Playback, MIDI files
 │   ├── edit/               # Everything that changes a score
 │   ├── draw/               # Drawing modules (mirrors OG C source layout)

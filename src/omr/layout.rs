@@ -21,7 +21,9 @@ impl View<'_> {
     /// Whether any place beside this is of some kind
     pub fn is_near(&self, area: Area, x: f32, y: f32) -> bool {
         let around = [(0.0, 0.0), (-2.0, 0.0), (2.0, 0.0), (0.0, -2.0), (0.0, 2.0)];
-        around.iter().any(|(dx, dy)| self.seen.area(x + dx, y + dy) == area)
+        around
+            .iter()
+            .any(|(dx, dy)| self.seen.area(x + dx, y + dy) == area)
     }
 
     /// How much of an upright line there is between two heights, and how much of that is of some kind
@@ -36,7 +38,10 @@ impl View<'_> {
             }
             y += 1.0;
         }
-        (black as f32 / all.max(1) as f32, ours as f32 / black.max(1) as f32)
+        (
+            black as f32 / all.max(1) as f32,
+            ours as f32 / black.max(1) as f32,
+        )
     }
 }
 
@@ -69,7 +74,10 @@ impl System {
     fn edges(&self) -> (f32, f32) {
         let middle = |s: &Staff| s.y_at((s.left() + s.right()) / 2.0);
         let (first, last) = (&self.staves[0], &self.staves[self.staves.len() - 1]);
-        (middle(first) - 2.0 * first.space, middle(last) + 2.0 * last.space)
+        (
+            middle(first) - 2.0 * first.space,
+            middle(last) + 2.0 * last.space,
+        )
     }
 
     pub fn has(&self, y: f32) -> bool {
@@ -113,7 +121,10 @@ pub fn systems(view: &View, staves: Vec<Staff>) -> Vec<System> {
 }
 
 /// Where the space between two staves begins and ends
-fn gap<'a>(above: &'a Staff, below: &'a Staff) -> (impl Fn(f32) -> f32 + 'a, impl Fn(f32) -> f32 + 'a) {
+fn gap<'a>(
+    above: &'a Staff,
+    below: &'a Staff,
+) -> (impl Fn(f32) -> f32 + 'a, impl Fn(f32) -> f32 + 'a) {
     (
         |x| above.y_at(x) + 2.0 * above.space + 1.0,
         |x| below.y_at(x) - 2.0 * below.space - 1.0,
@@ -161,7 +172,11 @@ fn is_braced(view: &View, above: &Staff, below: &Staff) -> bool {
 }
 
 fn barlines(view: &View, system: &System) -> Vec<Barline> {
-    let left = system.staves.iter().map(|s| s.left()).fold(f32::MAX, f32::min);
+    let left = system
+        .staves
+        .iter()
+        .map(|s| s.left())
+        .fold(f32::MAX, f32::min);
     let right = system.staves.iter().map(|s| s.right()).fold(0.0, f32::max);
     // Where there is one on most staves
     let mut columns: Vec<f32> = Vec::new();
@@ -183,14 +198,20 @@ fn barlines(view: &View, system: &System) -> Vec<Barline> {
     // Those beside each other are one, or the lines of one.
     let mut groups: Vec<Vec<f32>> = Vec::new();
     for x in columns {
-        match groups.last_mut().filter(|g| x - g[g.len() - 1] < 1.1 * SPACE) {
+        match groups
+            .last_mut()
+            .filter(|g| x - g[g.len() - 1] < 1.1 * SPACE)
+        {
             Some(group) => group.push(x),
             None => groups.push(vec![x]),
         }
     }
     let dots = |from: f32, to: f32| {
         let is_it = |f: &&Found| {
-            let on = system.staves.iter().any(|s| (f.y - s.y_at(f.x)).abs() < 1.1 * s.space);
+            let on = system
+                .staves
+                .iter()
+                .any(|s| (f.y - s.y_at(f.x)).abs() < 1.1 * s.space);
             matches!(f.what, Symbol::RepeatDot) && f.sure > 0.3 && f.x > from && f.x < to && on
         };
         view.seen.symbols.iter().filter(is_it).count() > system.staves.len().max(2) - 1

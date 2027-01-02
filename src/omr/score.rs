@@ -1,7 +1,7 @@
 //! Puts what was read on all pages together, and writes it as MusicXML.
 
 use super::layout::{self, System, View};
-use super::net::{Found, Symbol};
+use super::net::{Area, Found, Symbol};
 use super::notes::{self, Event, QUARTER};
 use super::rhythm::{self, Place};
 use super::signs::{self, At, Clef};
@@ -49,13 +49,15 @@ impl Line {
         let starting: Vec<Clef> = (0..n)
             .map(|s| {
                 let own = clefs.iter().find(|c| c.staff == s && c.x < first);
-                own.map(|c| c.is).or(before.get(s).copied()).unwrap_or(Clef::TREBLE)
+                own.map(|c| c.is)
+                    .or(before.get(s).copied())
+                    .unwrap_or(Clef::TREBLE)
             })
             .collect();
         let (keys, accidentals) = signs::accidentals(&system, &symbols, &clefs, &starting);
         let times = signs::times(&system, &symbols);
         let mut events = notes::events(view, &system, &symbols);
-        triplets(&mut events, &symbols, &system.staves);
+        triplets(view, &mut events, &symbols, &system.staves);
         let mut line = Self {
             dynamics: signs::dynamics(&symbols),
             hairpins: signs::hairpins(view, bounds),
@@ -76,13 +78,20 @@ impl Line {
             let f = &symbols[*head].0;
             for (i, e) in self.events.iter().enumerate() {
                 if let Some(h) = e.heads.iter().position(|h| h.x == f.x && h.y == f.y) {
-                    self.marks.entry(i).or_default().accidentals.insert(h, *what);
+                    self.marks
+                        .entry(i)
+                        .or_default()
+                        .accidentals
+                        .insert(h, *what);
                 }
             }
         }
         for (f, staff) in symbols {
             use Symbol::*;
-            if !matches!(f.what, Staccato | Accent | Tenuto | Marcato | Fermata | Trill | Mordent | Turn) {
+            if !matches!(
+                f.what,
+                Staccato | Accent | Tenuto | Marcato | Fermata | Trill | Mordent | Turn
+            ) {
                 continue;
             }
             if let Some(i) = signs::chord_at(&self.events, *staff, f.x, f.y) {
@@ -111,7 +120,9 @@ impl Line {
                 all.min_by(|a, b| a.1.total_cmp(&b.1)).map(|a| a.0)
             };
             let (from, to) = (near(c.from, false), near(c.to, true));
-            let (Some(a), Some(b)) = (from, to) else { continue };
+            let (Some(a), Some(b)) = (from, to) else {
+                continue;
+            };
             if a == b || self.events[a].x >= self.events[b].x {
                 continue;
             }
@@ -142,14 +153,19 @@ impl Line {
                 (Some(x), Some(y)) => x.up == y.up,
                 _ => true,
             };
-            e.staff == from.staff && !e.grace && same && e.x > from.x + 0.9 * SPACE && e.x < to.x - 0.9 * SPACE
+            e.staff == from.staff
+                && !e.grace
+                && same
+                && e.x > from.x + 0.9 * SPACE
+                && e.x < to.x - 0.9 * SPACE
         });
         if between {
             return None;
         }
         let pairs = from.heads.iter().enumerate().flat_map(|(i, h)| {
             let all = to.heads.iter().enumerate();
-            all.filter(|(_, k)| k.step == h.step).map(move |(j, k)| (i, j, h.y, k.y))
+            all.filter(|(_, k)| k.step == h.step)
+                .map(move |(j, k)| (i, j, h.y, k.y))
         });
         // The end of a tie is beside the note.
         let near = pairs.filter_map(|(i, j, y, z)| {
@@ -161,7 +177,12 @@ impl Line {
 
     /// From where to where each measure goes, and how it ends
     fn measures(&self) -> Vec<(f32, f32, u8)> {
-        let end = self.system.staves.iter().map(Staff::right).fold(0.0, f32::max);
+        let end = self
+            .system
+            .staves
+            .iter()
+            .map(Staff::right)
+            .fold(0.0, f32::max);
         let mut all = Vec::new();
         let mut from = 0.0;
         for b in &self.system.bars {
@@ -173,7 +194,9 @@ impl Line {
             all.push((from, end + SPACE, BAR_SINGLE));
         }
         // What is before the first barline can be a repeat sign.
-        let first = all.first().is_some_and(|(from, to, _)| !self.events.iter().any(|e| e.x > *from && e.x < *to));
+        let first = all
+            .first()
+            .is_some_and(|(from, to, _)| !self.events.iter().any(|e| e.x > *from && e.x < *to));
         if first && all.len() > 1 {
             let begin = all.remove(0);
             if begin.2 == BAR_RPT_L {
@@ -185,36 +208,61 @@ impl Line {
 }
 
 /// Mark the notes that a small 3 can be for. It can be a fingering too.
-fn triplets(events: &mut [Event], symbols: &[(Found, usize)], staves: &[Staff]) {
-    for (f, staff) in symbols.iter().filter(|(f, _)| f.what == Symbol::Small3) {
-        let near = |e: &Event| {
-            let ys = e.heads.iter().map(|h| h.y).chain([e.y]);
-            e.staff == *staff && !e.grace && ys.map(|y| (y - f.y).abs()).fold(f32::MAX, f32::min) < 8.0 * SPACE
-        };
-        // Of one voice, whose stems go the same way, or of all
-        let middle = staves[*staff].y_at(f.x);
-        let goes = |e: &Event| match e.stem {
-            Some(s) => Some(s.up),
-            None => e.is_rest().then_some(e.y < middle),
-        };
-        let of = |up: Option<bool>| {
-            let all = (0..events.len()).filter(|i| near(&events[*i]) && (up.is_none() || goes(&events[*i]) == up));
-            all.collect::<Vec<usize>>()
-        };
-        let voices = [of(None), of(Some(true)), of(Some(false))];
-        let windows = voices.iter().flat_map(|v| (2..=5).flat_map(move |n| v.windows(n)));
-        let best = windows.filter_map(|w| {
-            let ticks: i32 = w.iter().map(|i| events[*i].ticks()).sum();
-            let unit = ticks / 3;
-            if ticks % 3 != 0 || ![60, 120, 240, 480, 960].contains(&unit) {
-                return None;
-            }
-            let (a, b) = (&events[w[0]], &events[w[w.len() - 1]]);
-            let off = ((a.x + b.x) / 2.0 - f.x).abs();
-            let groups = w.iter().filter_map(|i| events[*i].group).collect::<std::collections::HashSet<_>>();
-            (off < 1.3 * SPACE && b.x - a.x < 25.0 * SPACE).then_some((w.to_vec(), off + 6.0 * groups.len() as f32))
+fn triplets(view: &View, events: &mut [Event], symbols: &[(Found, usize)], staves: &[Staff]) {
+    for (f, _) in symbols.iter().filter(|(f, _)| f.what == Symbol::Small3) {
+        let bracket = [-9.0, 9.0].iter().any(|dx| {
+            let near = (-3..=3).map(|dy| view.seen.area(f.x + dx, f.y + dy as f32 * 2.0));
+            { near }.any(|a| a == Area::Bracket)
         });
-        if let Some((all, _)) = best.min_by(|a, b| a.1.total_cmp(&b.1)) {
+        let mut best: Option<(f32, Vec<usize>)> = None;
+        for (staff, lines) in staves.iter().enumerate() {
+            let apart = |e: &Event| {
+                let ys = e.heads.iter().map(|h| h.y).chain([e.y]);
+                ys.map(|y| (y - f.y).abs()).fold(f32::MAX, f32::min)
+            };
+            let near = |e: &Event| e.staff == staff && !e.grace && apart(e) < 8.0 * SPACE;
+            // Of one voice, whose stems go the same way, or of all
+            let middle = lines.y_at(f.x);
+            let goes = |e: &Event| match e.stem {
+                Some(s) => Some(s.up),
+                None => e.is_rest().then_some(e.y < middle),
+            };
+            let of = |up: Option<bool>| {
+                let all =
+                    (0..events.len()).filter(|i| near(&events[*i]) && (up.is_none() || goes(&events[*i]) == up));
+                all.collect::<Vec<usize>>()
+            };
+            for voice in [of(None), of(Some(true)), of(Some(false))] {
+                for w in (2..=6).flat_map(|n| voice.windows(n)) {
+                    let all: Vec<&Event> = w.iter().map(|i| &events[*i]).collect();
+                    let ticks: i32 = all.iter().map(|e| e.ticks()).sum();
+                    let (a, b) = (all[0], all[all.len() - 1]);
+                    let off = ((a.x + b.x) / 2.0 - f.x).abs();
+                    let unit = ticks / 3;
+                    let fits = ticks % 3 == 0 && [60, 120, 240, 480, 960].contains(&unit);
+                    if !fits || off > 1.5 * SPACE || b.x - a.x > 25.0 * SPACE {
+                        continue;
+                    }
+                    let mut cost = off + 0.15 * all.iter().map(|e| apart(e)).fold(f32::MAX, f32::min);
+                    // Best are all the notes of a beam.
+                    let whole = a.group.is_some()
+                        && all.iter().all(|e| e.group == a.group)
+                        && voice.iter().filter(|i| events[**i].group == a.group).count() == w.len();
+                    cost += match (whole, bracket) {
+                        (true, _) => 0.0,
+                        (false, true) => 4.0,
+                        (false, false) => 14.0,
+                    };
+                    if all.iter().any(|e| e.ticks() != a.ticks()) {
+                        cost += 6.0;
+                    }
+                    if best.as_ref().is_none_or(|b| cost < b.0) {
+                        best = Some((cost, w.to_vec()));
+                    }
+                }
+            }
+        }
+        if let Some((_, all)) = best.filter(|b| b.0 < 30.0) {
             all.into_iter().for_each(|i| events[i].triplet = true);
         }
     }
@@ -231,9 +279,17 @@ pub struct Reading {
 impl Reading {
     pub fn add_page(&mut self, view: &View, staves: Vec<Staff>) {
         for system in layout::systems(view, staves) {
-            let before = self.lines.last().filter(|l| l.system.staves.len() == system.staves.len());
+            let before = self
+                .lines
+                .last()
+                .filter(|l| l.system.staves.len() == system.staves.len());
             let clefs: Vec<Clef> = before.map_or(Vec::new(), |l| {
-                let last = |s| l.clefs.iter().rfind(|c| c.staff == s).map_or(Clef::TREBLE, |c| c.is);
+                let last = |s| {
+                    l.clefs
+                        .iter()
+                        .rfind(|c| c.staff == s)
+                        .map_or(Clef::TREBLE, |c| c.is)
+                };
                 (0..l.system.staves.len()).map(last).collect()
             });
             self.lines.push(Line::read(view, system, &clefs));
@@ -246,9 +302,17 @@ impl Reading {
 
     /// The staves of the score, as the parts that they are in: how many each has
     fn parts(&self) -> Vec<usize> {
-        let fullest = self.lines.iter().map(|l| l.system.staves.len()).max().unwrap_or(1);
+        let fullest = self
+            .lines
+            .iter()
+            .map(|l| l.system.staves.len())
+            .max()
+            .unwrap_or(1);
         // What most systems with all staves have
-        let full = self.lines.iter().filter(|l| l.system.staves.len() == fullest);
+        let full = self
+            .lines
+            .iter()
+            .filter(|l| l.system.staves.len() == fullest);
         let full: Vec<&Line> = full.collect();
         let braced = |i: usize| full.iter().filter(|l| l.system.braced[i]).count() * 2 > full.len();
         let mut parts = vec![1];
@@ -281,7 +345,11 @@ impl Reading {
                 let mut cost = (clef(line, i - 1) != wanted(j - 1)) as i32 as f32;
                 cost += (braced == starts[j - 1]) as i32 as f32;
                 let with = (best[i - 1][j - 1].0 + cost, j);
-                best[i][j] = if best[i][j - 1].0 <= with.0 { best[i][j - 1] } else { with };
+                best[i][j] = if best[i][j - 1].0 <= with.0 {
+                    best[i][j - 1]
+                } else {
+                    with
+                };
             }
         }
         let mut found = vec![0; n];
@@ -313,7 +381,8 @@ impl Reading {
     /// a sign that was overlooked.
     fn smooth_keys(&self, parts: &[usize]) -> Vec<HashMap<usize, i32>> {
         let all: usize = parts.iter().sum();
-        let mut keys: Vec<HashMap<usize, i32>> = self.lines.iter().map(|_| HashMap::new()).collect();
+        let mut keys: Vec<HashMap<usize, i32>> =
+            self.lines.iter().map(|_| HashMap::new()).collect();
         for (n, line) in self.lines.iter().enumerate() {
             let first = line.events.first().map_or(f32::MAX, |e| e.x);
             for (own, staff) in self.staves_of(line, parts).into_iter().enumerate() {
@@ -322,10 +391,13 @@ impl Reading {
             }
         }
         for s in 0..all {
-            let with: Vec<usize> = (0..keys.len()).filter(|n| keys[*n].contains_key(&s)).collect();
+            let with: Vec<usize> = (0..keys.len())
+                .filter(|n| keys[*n].contains_key(&s))
+                .collect();
             for k in 0..with.len() {
                 let of = |i: usize| keys[with[i]][&s];
-                let (before, after) = (k.checked_sub(1).map(of), with.get(k + 1).map(|_| of(k + 1)));
+                let (before, after) =
+                    (k.checked_sub(1).map(of), with.get(k + 1).map(|_| of(k + 1)));
                 let lone = match (before, after) {
                     (Some(a), Some(b)) => a == b && of(k) != a,
                     _ => false,
@@ -375,15 +447,24 @@ impl Score {
     }
 
     fn add(&mut self, line: &Line, places: &[usize], keys: &HashMap<usize, i32>) {
-        let first_event = line.events.iter().find(|e| !e.grace).map_or(f32::MAX, |e| e.x);
+        let first_event = line
+            .events
+            .iter()
+            .find(|e| !e.grace)
+            .map_or(f32::MAX, |e| e.x);
         for (m, (from, to, end)) in line.measures().into_iter().enumerate() {
             let inside = |x: f32| x > from - 0.5 && x < to + 0.5;
             let starts = m == 0;
             self.count += 1;
             // A time signature for the next system is at the end of this one.
-            let events: Vec<usize> = (0..line.events.len()).filter(|i| inside(line.events[*i].x)).collect();
+            let events: Vec<usize> = (0..line.events.len())
+                .filter(|i| inside(line.events[*i].x))
+                .collect();
             let last = events.last().map_or(f32::MAX, |i| line.events[*i].x);
-            let time = line.times.iter().rfind(|t| (inside(t.x) || starts && t.x < first_event) && t.x < last);
+            let time = line
+                .times
+                .iter()
+                .rfind(|t| (inside(t.x) || starts && t.x < first_event) && t.x < last);
             let time = time.map(|t| t.is);
             let new_time = time.filter(|t| self.time != Some(*t));
             self.time = time.or(self.time);
@@ -431,7 +512,10 @@ impl Score {
                     let key = if starts {
                         keys.get(staff).copied()
                     } else {
-                        let all = line.keys.iter().filter(|k| k.staff == own && inside(k.x) && k.x < last);
+                        let all = line
+                            .keys
+                            .iter()
+                            .filter(|k| k.staff == own && inside(k.x) && k.x < last);
                         all.last().map(|k| k.is)
                     };
                     let key = key.or(if self.count == 1 { Some(0) } else { None });
@@ -442,7 +526,8 @@ impl Score {
                 }
                 attributes = attributes.with(new_key.map(|k| el("key").with([text("fifths", k)])));
                 if let Some((beats, kind)) = new_time.or(self.time.filter(|_| self.count == 1)) {
-                    attributes.push(el("time").with([text("beats", beats), text("beat-type", kind)]));
+                    attributes
+                        .push(el("time").with([text("beats", beats), text("beat-type", kind)]));
                 }
                 if self.count == 1 && n > 1 {
                     attributes.push(text("staves", n));
@@ -456,7 +541,10 @@ impl Score {
                     });
                     let first_x = first_x.unwrap_or(f32::MAX);
                     let clef = own.and_then(|own| {
-                        let all = line.clefs.iter().filter(|c| c.staff == own && c.x < first_x);
+                        let all = line
+                            .clefs
+                            .iter()
+                            .filter(|c| c.staff == own && c.x < first_x);
                         all.filter(|c| inside(c.x) || starts && c.x < to).last()
                     });
                     let was = self.clefs[staff];
@@ -469,9 +557,20 @@ impl Score {
                 if !attributes.inside().is_empty() {
                     measure.push(attributes);
                 }
-                self.notes(&mut measure, line, places, (first, n), &events, &solved, real, (from, to));
+                self.notes(
+                    &mut measure,
+                    line,
+                    places,
+                    (first, n),
+                    &events,
+                    &solved,
+                    real,
+                    (from, to),
+                );
                 match end {
-                    BAR_RPT_R | BAR_RPT_LR => measure.push(barline("right", "light-heavy", Some("backward"))),
+                    BAR_RPT_R | BAR_RPT_LR => {
+                        measure.push(barline("right", "light-heavy", Some("backward")))
+                    }
                     BAR_FINALDBL => measure.push(barline("right", "light-heavy", None)),
                     BAR_DOUBLE => measure.push(barline("right", "light-light", None)),
                     _ => {}
@@ -508,14 +607,19 @@ impl Score {
                 .copied()
                 .filter(|i| Some(line.events[*i].staff) == own)
                 .collect();
-            let timed: Vec<usize> = of_staff.iter().copied().filter(|i| !line.events[*i].grace).collect();
+            let timed: Vec<usize> = of_staff
+                .iter()
+                .copied()
+                .filter(|i| !line.events[*i].grace)
+                .collect();
             let places: &[Place] = own.map_or(&[], |o| &solved[o]);
             if written {
                 back(measure, length);
             }
             written = true;
             if timed.is_empty() || timed.len() != places.len() {
-                let rest = el("note").with([el("rest").attr("measure", "yes"), text("duration", length)]);
+                let rest =
+                    el("note").with([el("rest").attr("measure", "yes"), text("duration", length)]);
                 let mut rest = rest.with([text("voice", (number - 1) * 4 + 1)]);
                 if n > 1 {
                     rest.push(text("staff", number));
@@ -546,8 +650,13 @@ impl Score {
                 for (k, (i, place)) in ours.iter().enumerate() {
                     let e = &line.events[*i];
                     if place.start > now {
-                        let skip = el("forward").with([text("duration", place.start - now), text("voice", tag)]);
-                        measure.push(if n > 1 { skip.with([text("staff", number)]) } else { skip });
+                        let skip = el("forward")
+                            .with([text("duration", place.start - now), text("voice", tag)]);
+                        measure.push(if n > 1 {
+                            skip.with([text("staff", number)])
+                        } else {
+                            skip
+                        });
                     } else if place.start < now {
                         back(measure, now - place.start);
                     }
@@ -555,13 +664,25 @@ impl Score {
                     // What is under it: a dynamic, and the start of a hairpin
                     let next = ours.get(k + 1).map_or(to, |(j, _)| line.events[*j].x);
                     if voice == 0 {
-                        for d in self.directions(line, own, e.x, if k == 0 { from } else { e.x - 1.2 * SPACE }, next) {
-                            measure.push(if n > 1 { d.with([text("staff", number)]) } else { d });
+                        for d in self.directions(
+                            line,
+                            own,
+                            e.x,
+                            if k == 0 { from } else { e.x - 1.2 * SPACE },
+                            next,
+                        ) {
+                            measure.push(if n > 1 {
+                                d.with([text("staff", number)])
+                            } else {
+                                d
+                            });
                         }
                     }
                     // Grace notes right before it
                     let previous = k.checked_sub(1).map_or(from, |k| line.events[ours[k].0].x);
-                    let same = |g: &Event| g.stem.map(|s| s.up) == e.stem.map(|s| s.up) || voices == 1 || voice == 0;
+                    let same = |g: &Event| {
+                        g.stem.map(|s| s.up) == e.stem.map(|s| s.up) || voices == 1 || voice == 0
+                    };
                     for g in of_staff.iter().copied() {
                         let grace = &line.events[g];
                         if grace.grace && grace.x > previous && grace.x < e.x && same(grace) {
@@ -570,7 +691,9 @@ impl Score {
                     }
                     let group: Vec<usize> = match e.group {
                         Some(group) => {
-                            let all = ours.iter().filter(|(j, _)| line.events[*j].group == Some(group));
+                            let all = ours
+                                .iter()
+                                .filter(|(j, _)| line.events[*j].group == Some(group));
                             all.map(|o| o.0).collect()
                         }
                         None => Vec::new(),
@@ -582,13 +705,26 @@ impl Score {
                         Some(_) => "continue",
                         None => "",
                     };
-                    self.chord(measure, line, *i, Some(place), &pitches, (tag, number, n), beam);
+                    self.chord(
+                        measure,
+                        line,
+                        *i,
+                        Some(place),
+                        &pitches,
+                        (tag, number, n),
+                        beam,
+                    );
                 }
                 if now > length {
                     back(measure, now - length);
                 } else if now < length {
-                    let skip = el("forward").with([text("duration", length - now), text("voice", tag)]);
-                    measure.push(if n > 1 { skip.with([text("staff", number)]) } else { skip });
+                    let skip =
+                        el("forward").with([text("duration", length - now), text("voice", tag)]);
+                    measure.push(if n > 1 {
+                        skip.with([text("staff", number)])
+                    } else {
+                        skip
+                    });
                 }
             }
         }
@@ -606,7 +742,11 @@ impl Score {
         let key = self.keys[staff].unwrap_or(0);
         let mut now: HashMap<i32, i32> = HashMap::new();
         let mut found = HashMap::new();
-        let changes: Vec<&At<Clef>> = line.clefs.iter().filter(|c| c.staff == own && c.x > from && c.x < to).collect();
+        let changes: Vec<&At<Clef>> = line
+            .clefs
+            .iter()
+            .filter(|c| c.staff == own && c.x > from && c.x < to)
+            .collect();
         for &i in events {
             let e = &line.events[i];
             if let Some(c) = changes.iter().rfind(|c| c.x < e.x) {
@@ -653,7 +793,10 @@ impl Score {
         for h in &line.hairpins {
             let staves = line.system.staves.iter().enumerate();
             // It is for the staff above it, if it is between two.
-            let staff = staves.filter(|(_, s)| s.y_at(h.from) < h.y).last().map_or(0, |s| s.0);
+            let staff = staves
+                .filter(|(_, s)| s.y_at(h.from) < h.y)
+                .last()
+                .map_or(0, |s| s.0);
             if Some(staff) != own {
                 continue;
             }
@@ -688,7 +831,12 @@ impl Score {
             Some(t) => looks_of(t).unwrap_or((e.value, e.dots, false)),
             None => (e.value.max(8), 0, false),
         };
-        let heads = e.heads.iter().enumerate().map(Some).chain(e.heads.is_empty().then_some(None));
+        let heads = e
+            .heads
+            .iter()
+            .enumerate()
+            .map(Some)
+            .chain(e.heads.is_empty().then_some(None));
         for (n, head) in heads.enumerate() {
             let mut note = el("note");
             if place.is_none() {
@@ -703,11 +851,21 @@ impl Score {
                     let letter = ["C", "D", "E", "F", "G", "A", "B"][step.rem_euclid(7) as usize];
                     let percussion = e.staff < self.clefs.len() && self.clefs[e.staff].sign == 'P';
                     let mut pitch = el(if percussion { "unpitched" } else { "pitch" });
-                    pitch.push(text(if percussion { "display-step" } else { "step" }, letter));
+                    pitch.push(text(
+                        if percussion { "display-step" } else { "step" },
+                        letter,
+                    ));
                     if alter != 0 && !percussion {
                         pitch.push(text("alter", alter));
                     }
-                    pitch.push(text(if percussion { "display-octave" } else { "octave" }, step.div_euclid(7)));
+                    pitch.push(text(
+                        if percussion {
+                            "display-octave"
+                        } else {
+                            "octave"
+                        },
+                        step.div_euclid(7),
+                    ));
                     note.push(pitch);
                 }
                 None => note.push(el("rest")),
@@ -716,7 +874,12 @@ impl Score {
                 note.push(text("duration", t));
             }
             let ties: Vec<bool> = match head {
-                Some((h, _)) => marks.ties.iter().filter(|t| t.0 == h).map(|t| t.1).collect(),
+                Some((h, _)) => marks
+                    .ties
+                    .iter()
+                    .filter(|t| t.0 == h)
+                    .map(|t| t.1)
+                    .collect(),
                 None => Vec::new(),
             };
             let word = |starts: bool| if starts { "start" } else { "stop" };
@@ -749,7 +912,10 @@ impl Score {
                 note.push(text("accidental", name));
             }
             if triplet {
-                note.push(el("time-modification").with([text("actual-notes", 3), text("normal-notes", 2)]));
+                note.push(
+                    el("time-modification")
+                        .with([text("actual-notes", 3), text("normal-notes", 2)]),
+                );
             }
             if let Some(stem) = e.stem {
                 note.push(text("stem", if stem.up { "up" } else { "down" }));
@@ -808,7 +974,11 @@ impl Score {
         let mut list = el("part-list");
         for p in 1..=self.parts.len() {
             let id = format!("P{p}");
-            list.push(el("score-part").attr("id", id).with([text("part-name", format!("Part {p}"))]));
+            list.push(
+                el("score-part")
+                    .attr("id", id)
+                    .with([text("part-name", format!("Part {p}"))]),
+            );
         }
         root.push(list);
         for (p, measures) in self.measures.into_iter().enumerate() {
@@ -839,7 +1009,10 @@ fn looks_of(ticks: i32) -> Option<(i32, i32, bool)> {
 /// What a key signature does to a note
 fn in_key(key: i32, step: i32) -> i32 {
     const SHARPS: [i32; 7] = [3, 0, 4, 1, 5, 2, 6];
-    let at = SHARPS.iter().position(|s| *s == step.rem_euclid(7)).unwrap_or(0) as i32;
+    let at = SHARPS
+        .iter()
+        .position(|s| *s == step.rem_euclid(7))
+        .unwrap_or(0) as i32;
     if key > at {
         1
     } else if -key > 6 - at {
@@ -854,7 +1027,9 @@ fn clef_el(clef: Clef, number: usize) -> El {
         'P' => "percussion".to_string(),
         c => c.to_string(),
     };
-    let new = el("clef").attr("number", number).with([text("sign", sign), text("line", clef.line)]);
+    let new = el("clef")
+        .attr("number", number)
+        .with([text("sign", sign), text("line", clef.line)]);
     match clef.octave {
         0 => new,
         n => new.with([text("clef-octave-change", n)]),
@@ -862,6 +1037,8 @@ fn clef_el(clef: Clef, number: usize) -> El {
 }
 
 fn barline(place: &str, style: &str, repeat: Option<&str>) -> El {
-    let new = el("barline").attr("location", place).with([text("bar-style", style)]);
+    let new = el("barline")
+        .attr("location", place)
+        .with([text("bar-style", style)]);
     new.with(repeat.map(|r| el("repeat").attr("direction", r)))
 }
