@@ -451,7 +451,7 @@ steps are the cheapest, and the most use while composing.
       another voice or staff of the part. OG shows them solid
 - [x] Feathered beams: Feather Beam in the Groups menu goes from accelerando to ritardando to none. It is in
       `feather` of OG's beams, which OG reads and doesn't draw. MusicXML has them as `fan`. Not in
-      center beams, and playback is as if they weren't there
+      center beams. Notes get faster or slower as the beams show (`src/midi/feathers.rs`)
 - [ ] Nested tuplets, a tuplet inside another
 - [ ] Time signatures above the staff, once per bracket, and large time signatures, per layout
 - [x] Unpitched percussion notation (`src/drums.rs`)
