@@ -60,10 +60,11 @@ const INSTEAD: [((i16, usize), &str); 2] = [
 ];
 
 /// Items that OG doesn't have, by the code of the one that each comes after
-const ADDED: [(i32, i32, &str); 3] = [
+const ADDED: [(i32, i32, &str); 4] = [
     (213, 230, "Export Guitar Pro File…"),
     (805, 830, "Play with Recording…"),
     (1104, 1130, "Feather Beam"),
+    (1130, 1131, "Tremolo Between Notes…"),
 ];
 
 /// One line of a menu.
@@ -178,8 +179,8 @@ fn items<'a>(menu: &Menu, find: &dyn Fn(i16) -> Option<&'a Menu>) -> Vec<Item> {
         })
     };
     own.flat_map(|item| {
-        let next = added(&item);
-        [Some(item), next].into_iter().flatten()
+        // One that is added can have another after it.
+        std::iter::successors(Some(item), |i| added(i))
     })
     .collect()
 }

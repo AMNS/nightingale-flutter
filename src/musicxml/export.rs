@@ -42,6 +42,7 @@ use crate::pitch_utils::{clef_middle_c_half_ln, pitch_to_midi, qd2half_ln};
 use crate::render::types::TextFont;
 use crate::tablature::{note_name, tab_staves, tuning_at, Rhythm, Tuning};
 use crate::time_stamps::{object_times_with, time_sig_dur};
+use crate::tremolo_pairs;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 /// The staff is this high in MusicXML's units.
@@ -2080,7 +2081,9 @@ impl<'a> Exporter<'a> {
         let mut made = Vec::new();
         for (i, note) in chord.notes.iter().enumerate() {
             let staffn = note.header.staffn;
-            let l_dur = note.header.sub_type;
+            let pair = tremolo_pairs::of_note(self.score, chord.sync, note);
+            // It is written as long as the tremolo is, and takes half of that.
+            let l_dur = note.header.sub_type - pair.is_some() as i8;
             let head = note.head_shape;
             let hidden = !note.header.visible
                 || head == HeadShape::NothingVis as u8
@@ -2135,10 +2138,12 @@ impl<'a> Exporter<'a> {
                 }
                 new.push(accidental);
             }
-            if let Some(t) = tuplet {
+            let doubled = if pair.is_some() { 2 } else { 1 };
+            let ratio = tuplet.map(|t| (t.num as i32 * doubled, t.denom as i32));
+            if let Some((num, denom)) = ratio.or(pair.map(|_| (2, 1))) {
                 new.push(
                     el("time-modification")
-                        .with([text("actual-notes", t.num), text("normal-notes", t.denom)]),
+                        .with([text("actual-notes", num), text("normal-notes", denom)]),
                 );
             }
             if !note.rest && l_dur > WHOLE_L_DUR {
@@ -2303,6 +2308,15 @@ impl<'a> Exporter<'a> {
             index,
         });
         let diamond = at.and_then(|at| harmonics::touched_note(self.score, at));
+        if let Some(pair) = tremolo_pairs::of_note(self.score, chord.sync, note).filter(|_| i == 0)
+        {
+            let which = if pair.first == chord.sync {
+                "start"
+            } else {
+                "stop"
+            };
+            groups[0].push(text("tremolo", pair.strokes).attr("type", which));
+        }
         if i == 0 {
             for letter in self.letters.get(&key).into_iter().flatten() {
                 groups[1].push(letter.clone());

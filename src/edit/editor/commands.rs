@@ -22,6 +22,7 @@ use crate::ngl::interpret::{InterpretedScore, ObjData};
 use crate::obj_types::{GraphicType, PartInfo};
 use crate::ornaments::is_ours;
 use crate::time_stamps::measure_of;
+use crate::tremolo_pairs;
 use crate::ui::move_meas_sys::{move_meas_sys_state, MoveFacts, MoveMeasSysState};
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -63,6 +64,7 @@ pub mod code {
     pub const BREAK_BEAM: i32 = 1103;
     pub const FLIP_FRACTIONAL_BEAM: i32 = 1104;
     pub const FEATHER_BEAM: i32 = 1130;
+    pub const TREMOLO_BETWEEN: i32 = 1131;
     pub const LOOK_AT: i32 = 708;
     pub const ALL_VOICES: i32 = 709;
     pub const DURATION_PROBLEMS: i32 = 710;
@@ -218,6 +220,7 @@ impl Editor {
             (code::BREAK_BEAM, beamed),
             (code::FLIP_FRACTIONAL_BEAM, beamed),
             (code::FEATHER_BEAM, beamed),
+            (code::TREMOLO_BETWEEN, self.two_for_tremolo().is_some()),
             (
                 code::OCTAVE_SIGN,
                 self.has_octave_signs() || notes && !self.places_for_octave_sign().is_empty(),
@@ -263,6 +266,7 @@ impl Editor {
             code::FILL_EMPTY => self.fill_form(),
             code::GO_TO => Some(self.go_to_form()),
             code::LOOK_AT => self.look_form(),
+            code::TREMOLO_BETWEEN => self.tremolo_form(),
             code::EXTRACT => Some(self.extract_form()),
             code::COMBINE => self.combine_form(),
             code::QUICK_CHANGE => self.quick_form(),
@@ -336,6 +340,7 @@ impl Editor {
             code::FILL_EMPTY => self.fill_empty(asked),
             code::GO_TO => self.go_to(asked),
             code::LOOK_AT => self.look_at(asked),
+            code::TREMOLO_BETWEEN => self.set_tremolo(asked),
             code::EXTRACT => self.extract_parts(asked),
             code::COMBINE => self.combine_parts(asked),
             code::QUICK_CHANGE => self.choose_quick(asked),
@@ -918,6 +923,40 @@ impl Editor {
         })
     }
 
+    /// The two notes or chords that are selected, if they are all there is, and can have a tremolo between them
+    fn two_for_tremolo(&self) -> Option<([Link; 2], i8)> {
+        let all = self.selected_syncs(false);
+        let (voice, syncs) = all.first_key_value().filter(|_| all.len() == 1)?;
+        let can = tremolo_pairs::is_possible(self.score(), syncs, *voice);
+        can.then(|| ([syncs[0], syncs[1]], *voice))
+    }
+
+    fn tremolo_form(&self) -> Option<Form> {
+        let (syncs, voice) = self.two_for_tremolo()?;
+        let now = tremolo_pairs::pair_of(self.score(), syncs[0], voice);
+        let strokes = now
+            .filter(|p| p.first == syncs[0])
+            .map_or(3, |p| p.strokes as i32);
+        let most = tremolo_pairs::MOST_STROKES as i32;
+        Some(
+            Form::new("Tremolo Between Notes")
+                .number("Strokes", strokes, 0, most)
+                .after("0 is none")
+                .note("Each note looks twice as long, as long as the tremolo."),
+        )
+    }
+
+    fn set_tremolo(&mut self, mut asked: Answers) -> Result<Done, PasteProblem> {
+        let Some((syncs, voice)) = self.two_for_tremolo() else {
+            return Ok(Done::default());
+        };
+        let strokes = asked.number().clamp(0, tremolo_pairs::MOST_STROKES as i32) as u8;
+        self.change_selected(|score| {
+            tremolo_pairs::set(score, syncs, voice, strokes);
+            Ok(String::new())
+        })
+    }
+
     /// Do something to the beam of each selected note. Where OG asks whether to go on after
     /// each that it can't do, this goes on, and says which at the end.
     fn for_each_beamed(
@@ -1173,6 +1212,7 @@ mod tests {
             (code::BREAK_BEAM, "Break Beam Before"),
             (code::FLIP_FRACTIONAL_BEAM, "Flip Fractional Beam"),
             (code::FEATHER_BEAM, "Feather Beam"),
+            (code::TREMOLO_BETWEEN, "Tremolo Between Notes…"),
             (code::OCTAVE_SIGN, "Create Octave Sign…"),
         ] {
             assert_eq!(text(code), Some(name));

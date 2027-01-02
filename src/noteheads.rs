@@ -4,10 +4,10 @@
 
 use crate::basic_types::NILINK;
 use crate::defs::{HALF_L_DUR, WHOLE_L_DUR};
-use crate::edit::clipboard::notes_mut;
 use crate::edit::{marks, note_at, NoteRef};
 use crate::ngl::interpret::InterpretedScore;
 use crate::obj_types::{ANote, HeadShape};
+use crate::tremolo_pairs::MOD_PAIR;
 
 /// Those that have names in MusicXML, and so in our menu
 #[derive(Debug)]
@@ -106,7 +106,7 @@ const MOD_HIDES_ACCIDENTAL: u8 = 127;
 
 /// Modifiers that aren't signs of their own, but say how the note looks
 pub(crate) fn is_look(mod_code: u8) -> bool {
-    is_head(mod_code) || mod_code == MOD_HIDES_ACCIDENTAL
+    is_head(mod_code) || matches!(mod_code, MOD_HIDES_ACCIDENTAL | MOD_PAIR)
 }
 
 pub(crate) fn hides_accidental(score: &InterpretedScore, note: &ANote) -> bool {
@@ -121,44 +121,12 @@ pub(crate) fn hides_accidental(score: &InterpretedScore, note: &ANote) -> bool {
 pub(crate) fn hide_accidental(score: &mut InterpretedScore, at: NoteRef, hide: bool) {
     let accident = note_at(score, at).map_or(0, |n| n.accident as i8);
     let new = (hide && accident > 0).then_some((MOD_HIDES_ACCIDENTAL, accident));
-    set_look(score, at, |code| code == MOD_HIDES_ACCIDENTAL, new);
+    marks::set_look(score, at, |code| code == MOD_HIDES_ACCIDENTAL, new);
 }
 
 /// Give a note a character for its head, or none of its own.
 pub(crate) fn set_character(score: &mut InterpretedScore, at: NoteRef, to: Option<u32>) {
-    set_look(score, at, is_head, to.and_then(to_modifier));
-}
-
-/// Put a modifier in place of those with such a code, or none.
-fn set_look(
-    score: &mut InterpretedScore,
-    at: NoteRef,
-    is_it: fn(u8) -> bool,
-    new: Option<(u8, i8)>,
-) {
-    let Ok(first) = note_at(score, at).map(|n| n.first_mod) else {
-        return;
-    };
-    if let Some(mods) = score.modnrs.get_mut(&first).filter(|_| first != NILINK) {
-        mods.retain(|m| !is_it(m.mod_code));
-        if mods.is_empty() {
-            score.modnrs.remove(&first);
-            let note = notes_mut(score, at.sync).and_then(|n| n.get_mut(at.index));
-            if let Some(n) = note {
-                n.first_mod = NILINK;
-            }
-        }
-    }
-    let Some((code, data)) = new else {
-        return;
-    };
-    if marks::add_with_data(score, at, code, data).is_ok() {
-        let first = note_at(score, at).map_or(NILINK, |n| n.first_mod);
-        let mods = score.modnrs.get_mut(&first).into_iter().flatten();
-        for m in mods.filter(|m| is_it(m.mod_code)) {
-            m.visible = false;
-        }
-    }
+    marks::set_look(score, at, is_head, to.and_then(to_modifier));
 }
 
 /// The character that a dialog was given, `None` for nothing, or why it won't do
@@ -180,6 +148,7 @@ pub(crate) fn asked(text: &str) -> Result<Option<u32>, String> {
 mod tests {
     use super::*;
     use crate::draw::draw_utils::notehead_glyph;
+    use crate::edit::clipboard::notes_mut;
     use crate::edit::editor::Editor;
     use crate::edit::place::notes_of;
 

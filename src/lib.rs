@@ -60,6 +60,7 @@ pub(crate) mod smufl;
 pub mod space_time;
 pub mod tablature;
 pub mod time_stamps;
+mod tremolo_pairs;
 pub mod ui;
 pub mod utility;
 

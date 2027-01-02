@@ -10,6 +10,7 @@ use super::{insert_object, note_at, unlink, EditError, NoteRef};
 use crate::basic_types::{Ddist, Link, NILINK};
 use crate::context::get_context_at;
 use crate::defs::{DYNAMIC_TYPE, FIRSTHAIRPIN_DYNAM};
+use crate::edit::clipboard::notes_mut;
 use crate::ngl::interpret::{InterpretedScore, ObjData};
 use crate::obj_types::{ADynamic, AModNr, ANote, Dynamic, HeadShape, SubObjHeader, XSTD_OFFSET};
 use crate::objects::VoiceRole;
@@ -267,6 +268,38 @@ pub fn add_with_data(
         }
     }
     Ok(())
+}
+
+/// Put a modifier that says how a note looks in place of those with such a code, or none.
+pub(crate) fn set_look(
+    score: &mut InterpretedScore,
+    at: NoteRef,
+    is_it: impl Fn(u8) -> bool,
+    new: Option<(u8, i8)>,
+) {
+    let Ok(first) = note_at(score, at).map(|n| n.first_mod) else {
+        return;
+    };
+    if let Some(mods) = score.modnrs.get_mut(&first).filter(|_| first != NILINK) {
+        mods.retain(|m| !is_it(m.mod_code));
+        if mods.is_empty() {
+            score.modnrs.remove(&first);
+            let note = notes_mut(score, at.sync).and_then(|n| n.get_mut(at.index));
+            if let Some(n) = note {
+                n.first_mod = NILINK;
+            }
+        }
+    }
+    let Some((code, data)) = new else {
+        return;
+    };
+    if add_with_data(score, at, code, data).is_ok() {
+        let first = note_at(score, at).map_or(NILINK, |n| n.first_mod);
+        let mods = score.modnrs.get_mut(&first).into_iter().flatten();
+        for m in mods.filter(|m| is_it(m.mod_code)) {
+            m.visible = false;
+        }
+    }
 }
 
 /// Put one of our ornaments on notes, instead of others like it, or take it off if they all have

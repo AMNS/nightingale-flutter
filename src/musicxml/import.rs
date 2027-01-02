@@ -38,6 +38,7 @@ use crate::ornaments::*;
 use crate::pitch_utils::{clef_middle_c_half_ln, pitch_to_midi, qd2half_ln};
 use crate::render::text_width::text_width;
 use crate::tablature::{note_name, Rhythm, Tuning, TUNINGS};
+use crate::tremolo_pairs;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 /// Ticks of a quarter note in scores
@@ -136,6 +137,9 @@ struct Note {
     head: u8,
     /// A character of SMuFL for it
     character: Option<u32>,
+    /// Strokes of a tremolo to the next note, and whether it is either of the two
+    strokes: u8,
+    in_pair: bool,
     tied_l: bool,
     tied_r: bool,
     /// Actual and normal notes
@@ -746,6 +750,21 @@ impl Music {
             None => {
                 let (actual, normal) = note.ratio.unwrap_or((1, 1));
                 (note.l_dur, note.dots) = nearest_value(dur * actual as f64 / normal as f64);
+            }
+        }
+        let ornaments = xml.all("notations").flat_map(|n| n.all("ornaments"));
+        let tremolo = ornaments.flat_map(|o| o.all("tremolo"));
+        let tremolo = { tremolo }.find(|t| matches!(t.get("type"), Some("start" | "stop")));
+        // Only the first note of a chord has the sign.
+        let goes_on = chord && self.notes.last().is_some_and(|n| n.in_pair);
+        // It is written twice as long as it is, and the file says so as if it were a tuplet.
+        let ratio = note.ratio.filter(|r| r.0 % 2 == 0 && !is_grace);
+        if let Some((actual, normal)) = ratio.filter(|_| tremolo.is_some() || goes_on) {
+            note.ratio = Some((actual / 2, normal)).filter(|(a, b)| a != b);
+            note.l_dur += 1;
+            note.in_pair = true;
+            if let Some(t) = tremolo.filter(|t| t.get("type") == Some("start")) {
+                note.strokes = parsed::<u8>(Some(t.text())).unwrap_or(3).clamp(1, 5);
             }
         }
         note.stem_up = match xml.text_of("stem").map(str::trim) {
@@ -2308,6 +2327,14 @@ impl Music {
         self.add_beams(score, &places, &refs);
         self.place_tuplets(score, &refs);
         self.add_slurs(score, &refs, &mut lose);
+        for (n, at) in self.notes.iter().zip(&refs).filter(|(n, _)| n.strokes > 0) {
+            let Some(at) = *at else { continue };
+            let voice = crate::edit::note_at(score, at).map_or(0, |n| n.voice);
+            match tremolo_pairs::pair_from(score, at.sync, voice) {
+                Some(syncs) => tremolo_pairs::set(score, syncs, voice, n.strokes),
+                None => lose("tremolos"),
+            }
+        }
         for (n, at) in self.notes.iter().zip(&refs) {
             let Some(at) = *at else { continue };
             if n.string > 0

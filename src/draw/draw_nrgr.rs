@@ -19,6 +19,7 @@ use crate::pitch_utils::clef_middle_c_half_ln;
 use crate::render::types::{ddist_to_render, ddist_wide_to_render, MusicGlyph};
 use crate::render::{Color, MusicRenderer};
 use crate::space_time::multibar_rest_length;
+use crate::tremolo_pairs;
 use crate::utility::{acc_x_offset, std2d};
 
 use super::draw_ornament::{draw_mordent, draw_ornament, is_before, At};
@@ -105,6 +106,7 @@ pub fn draw_sync(
             }
         }
         draw_techniques(score, obj, ctx, renderer);
+        draw_pairs(score, obj, ctx, renderer);
         for anote in anote_list {
             // OG: DrawNRGR.cp:1009 and 1443
             let is_nothing = anote.head_shape == HeadShape::NothingVis as u8;
@@ -146,7 +148,8 @@ pub fn draw_sync(
                     let character = noteheads::character(score, anote);
 
                     // l_dur is stored in header.sub_type
-                    let l_dur = anote.header.sub_type;
+                    let pair = tremolo_pairs::of_note(score, obj.index, anote);
+                    let l_dur = anote.header.sub_type - pair.is_some() as i8;
 
                     // Half-space for dot positioning
                     let half_sp = lnspace / 2.0;
@@ -1449,6 +1452,85 @@ fn draw_tremolo_slashes(
             y - slash_height,
             slash_thick,
         );
+    }
+}
+
+/// The strokes of tremolos that begin here, between them and the next note of the voice
+fn draw_pairs(
+    score: &InterpretedScore,
+    obj: &InterpretedObject,
+    ctx: &ContextState,
+    renderer: &mut dyn MusicRenderer,
+) {
+    /// From one stroke to the next, how thick they are, and how far they stay from the notes, in spaces
+    const APART: f32 = 0.75;
+    const THICK: f32 = 0.5;
+    const GAP: f32 = 0.5;
+    /// The most that they go up or down
+    const SLOPE: f32 = 1.0;
+    let notes = score.notes.get(&obj.header.first_sub_obj);
+    let mut done: Vec<i8> = Vec::new();
+    for note in notes.into_iter().flatten().filter(|n| n.double_dur != 0) {
+        let (voice, staffn) = (note.voice, note.header.staffn);
+        let pair = tremolo_pairs::of_note(score, obj.index, note);
+        let Some(pair) = pair.filter(|p| p.first == obj.index && !done.contains(&voice)) else {
+            continue;
+        };
+        done.push(voice);
+        let staff = ctx
+            .get(staffn)
+            .filter(|c| c.visible && ctx.tuning(staffn).is_none());
+        let (Some(staff), Some(second)) = (staff, score.get(pair.second)) else {
+            continue;
+        };
+        let space = lnspace_for_staff(staff.staff_height, staff.staff_lines);
+        let head = 1.125 * space;
+        // Where the strokes meet each note: the end of its stem, or the middle of its heads
+        let end_of = |obj: &InterpretedObject| {
+            let all = score
+                .notes
+                .get(&obj.header.first_sub_obj)
+                .into_iter()
+                .flatten();
+            let ours: Vec<&ANote> = all.filter(|n| n.voice == voice).collect();
+            let main = ours.iter().find(|n| n.ystem != n.yd).or(ours.first())?;
+            let x = d2r_sum3(staff.measure_left, obj.header.xd, main.xd);
+            let y = |yd: crate::basic_types::Ddist| d2r_sum(staff.staff_top, yd);
+            let has_stem = main.header.sub_type - 1 > WHOLE_L_DUR && main.ystem != main.yd;
+            if has_stem {
+                let down = main.ystem > main.yd;
+                let x = if down { x } else { x + head };
+                return Some((x, x, y(main.ystem), Some(down)));
+            }
+            let ys = ours.iter().map(|n| n.yd);
+            let (top, bottom) = (ys.clone().min()?, ys.max()?);
+            Some((x, x + 1.4 * head, (y(top) + y(bottom)) / 2.0, None))
+        };
+        let (Some(a), Some(b)) = (end_of(obj), end_of(second)) else {
+            continue;
+        };
+        let (x0, x1) = (a.1 + GAP * space, b.0 - GAP * space);
+        let middle = (a.2 + b.2) / 2.0;
+        let half = ((b.2 - a.2) / 2.0).clamp(-SLOPE * space / 2.0, SLOPE * space / 2.0);
+        // From the ends of stems towards the notes, or around the middle
+        let all = (pair.strokes - 1) as f32 * APART * space;
+        let (from, step) = match (a.3, b.3) {
+            (Some(true), Some(true)) => (a.2.min(b.2) + half.abs(), -APART * space),
+            (Some(false), Some(false)) => (a.2.max(b.2) - half.abs(), APART * space),
+            _ => (middle - all / 2.0, APART * space),
+        };
+        for i in 0..pair.strokes {
+            let y = from + i as f32 * step;
+            renderer.beam(
+                x0,
+                y - half,
+                x1,
+                y + half,
+                THICK * space,
+                step > 0.0,
+                step > 0.0,
+            );
+        }
     }
 }
 

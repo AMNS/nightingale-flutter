@@ -251,8 +251,9 @@ Engraving:
 Also asked for over the years:
 - [ ] Grace notes at the end of a tuplet are better outside its bracket, and don't change its slope
 - [ ] Stemlets on rests under beams: OG has a setting (`config.drawStemlets`), but only for its screen
-- [ ] Tremolos between two notes, with note heads of the whole duration; a whole note's head to
-      choose in Get Info and Quick Change
+- [x] Tremolos between two notes (`src/tremolo_pairs.rs`): Tremolo Between Notes in the Groups menu, for two notes that
+      are as long as each other. They look twice as long (`doubleDur`, which OG has and doesn't draw), play by turns,
+      and are so in MusicXML. Not yet on linked tablature
 - [ ] Triangles in chord symbols, which OG didn't always print
 - [ ] A cue command that makes heads, stems, beams and dynamics small at once
 - [ ] Spacing by dragging on a timeline over the music
