@@ -95,7 +95,7 @@ void main() {
     await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
     await tester.pumpAndSettle();
     expect(now, '\tA\tB\nE4\t++\t+F\nB3\t++C#\t');
-    await press(tester, find.text('String'));
+    await press(tester, find.byTooltip('Add a String'));
     expect(of(tester, 'Redo'), null);
   });
 
@@ -127,16 +127,24 @@ void main() {
 
   testWidgets('the buttons are about the cell that was chosen', (tester) async {
     await show(tester);
-    expect(find.byIcon(Icons.delete_outline), findsNothing);
     expect(of(tester, 'Up a semitone'), null);
+    // Each string and pedal has its own, beside it, in red.
+    final deletes = find.byIcon(Icons.close);
+    expect(deletes, findsNWidgets(4));
+    final color = tester.widget<Icon>(deletes.first).color!;
+    expect(color.r, greaterThan(2 * color.g));
+    final (string, pedal) = (find.byTooltip('Delete String 2'), find.byTooltip('Delete A'));
+    expect(tester.getCenter(string).dy, moreOrLessEquals(tester.getCenter(cell(2, 0)).dy, epsilon: 2));
+    expect(tester.getCenter(pedal).dx, moreOrLessEquals(tester.getCenter(cell(0, 1)).dx, epsilon: 2));
+    expect(
+      tester.getCenter(find.byTooltip('Add a String')).dy,
+      greaterThan(tester.getCenter(cell(2, 0)).dy),
+    );
+    expect(
+      tester.getCenter(find.byTooltip('Add a Pedal or Lever')).dx,
+      greaterThan(tester.getCenter(cell(0, 2)).dx),
+    );
     await press(tester, cell(2, 1));
-    expect(find.byIcon(Icons.delete_outline), findsNWidgets(2));
-    final color = tester
-        .widget<TextButton>(find.ancestor(of: find.text('String 2'), matching: find.byType(TextButton)))
-        .style!
-        .foregroundColor!
-        .resolve({})!;
-    expect(color.r, greaterThan(2 * color.g), reason: 'red');
     await press(tester, find.byTooltip('Up a semitone'));
     expect(now, '\tA\tB\nE4\t\t+F\nB3\tB3++C#1\t');
     await press(tester, find.byTooltip('Undo'));
@@ -155,21 +163,18 @@ void main() {
     expect(of(tester, 'Up a semitone'), null);
     await press(tester, find.byTooltip('Undo'));
 
-    await press(tester, cell(2, 1));
-    await press(tester, find.widgetWithText(TextButton, 'A'));
+    await press(tester, pedal);
     expect(now, '\tB\nE4\t+F\nB3\t');
-    await press(tester, cell(1, 0));
-    await press(tester, find.text('String 1'));
+    await press(tester, find.byTooltip('Delete String 1'));
     expect(now, '\tB\nB3\t');
     // The last has to stay.
-    await press(tester, cell(1, 0));
-    expect(find.text('String 1'), findsNothing);
+    expect(find.byTooltip('Delete String 1'), findsNothing);
     await press(tester, find.byTooltip('Undo'));
     await press(tester, find.byTooltip('Undo'));
     expect(now, start);
 
     // Another pedal gets the next letter.
-    await press(tester, find.text('Pedal or Lever'));
+    await press(tester, find.byTooltip('Add a Pedal or Lever'));
     expect(now, '\tA\tB\tC\nE4\t\t+F\t\nB3\t++C#\t\t');
   });
 }

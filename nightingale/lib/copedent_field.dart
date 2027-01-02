@@ -56,6 +56,7 @@ class _Cell {
 }
 
 class _CopedentFieldState extends State<CopedentField> {
+  static const double _smallWidth = 28;
   static const double _numberWidth = 24;
   static const double _cellWidth = 60;
   static const double _rowHeight = 32;
@@ -273,55 +274,58 @@ class _CopedentFieldState extends State<CopedentField> {
     onPressed: onPressed,
   );
 
-  /// The string or pedal that goes, in red. It says which.
-  Widget _delete(String what, VoidCallback onPressed) => TextButton.icon(
-    style: TextButton.styleFrom(
-      foregroundColor: Colors.red.shade700,
-      visualDensity: VisualDensity.compact,
-    ),
+  /// A small button beside what it adds or deletes
+  Widget _small(IconData icon, Color color, String tip, VoidCallback onPressed) => IconButton(
+    icon: Icon(icon, size: 18, color: color),
+    tooltip: tip,
+    padding: EdgeInsets.zero,
+    constraints: const BoxConstraints.tightFor(width: _smallWidth, height: _smallWidth),
+    style: IconButton.styleFrom(tapTargetSize: MaterialTapTargetSize.shrinkWrap),
     onPressed: onPressed,
-    icon: const Icon(Icons.delete_outline, size: 20),
-    label: Text(what),
   );
 
-  Widget _buttons() {
-    final (row, column) = _at ?? (0, 0);
-    final name = _cells[0][column].text.text;
-    return Wrap(
-      crossAxisAlignment: WrapCrossAlignment.center,
-      children: [
-        _button(Icons.undo, 'Undo', _before.isEmpty ? null : _undo),
-        _button(Icons.redo, 'Redo', _undone.isEmpty ? null : _redo),
-        const SizedBox(width: 12),
-        _button(Icons.arrow_upward, 'Up a semitone', _higher(1) == null ? null : () => _step(1)),
-        _button(Icons.arrow_downward, 'Down a semitone', _higher(-1) == null ? null : () => _step(-1)),
-        const SizedBox(width: 12),
-        TextButton.icon(
-          onPressed: _addString,
-          icon: const Icon(Icons.add, size: 20),
-          label: const Text('String'),
-        ),
-        Tooltip(
-          message: 'A lever that also stops halfway has a column for that, such as RKR/2.',
-          child: TextButton.icon(
-            onPressed: _addPedal,
-            icon: const Icon(Icons.add, size: 20),
-            label: const Text('Pedal or Lever'),
+  Widget _delete(String what, VoidCallback onPressed) =>
+      _small(Icons.close, Colors.red.shade700, 'Delete $what', onPressed);
+
+  Widget _add(String what, VoidCallback onPressed) =>
+      _small(Icons.add_circle_outline, Colors.green.shade700, 'Add a $what', onPressed);
+
+  Widget _buttons() => Wrap(
+    children: [
+      _button(Icons.undo, 'Undo', _before.isEmpty ? null : _undo),
+      _button(Icons.redo, 'Redo', _undone.isEmpty ? null : _redo),
+      const SizedBox(width: 12),
+      _button(Icons.arrow_upward, 'Up a semitone', _higher(1) == null ? null : () => _step(1)),
+      _button(Icons.arrow_downward, 'Down a semitone', _higher(-1) == null ? null : () => _step(-1)),
+    ],
+  );
+
+  /// Above each pedal, what deletes it
+  Widget _deletePedals() => Row(
+    children: [
+      const SizedBox(width: _smallWidth + _numberWidth + _cellWidth),
+      for (var i = 1; i < _cells[0].length; i++)
+        SizedBox(
+          width: _cellWidth,
+          child: Center(
+            child: _delete(
+              _cells[0][i].text.text.isEmpty ? 'This Column' : _cells[0][i].text.text,
+              () => _removePedal(i),
+            ),
           ),
         ),
-        // The last string has to stay.
-        if (row > 0 && _cells.length > 2) _delete('String $row', () => _removeString(row)),
-        if (column > 0) _delete(name.isEmpty ? 'This Column' : name, () => _removePedal(column)),
-      ],
-    );
-  }
+    ],
+  );
 
   Widget _row(int row) {
     final cells = Row(
       children: [
         for (var i = 1; i < _cells[row].length; i++) _cell(row, i),
-        // A string goes on a little.
-        const SizedBox(width: 24, height: _rowHeight),
+        if (row == 0)
+          _add('Pedal or Lever', _addPedal)
+        else
+          // A string goes on a little.
+          const SizedBox(width: _smallWidth, height: _rowHeight),
       ],
     );
     return SizedBox(
@@ -329,6 +333,13 @@ class _CopedentFieldState extends State<CopedentField> {
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
+          SizedBox(
+            width: _smallWidth,
+            // The last string has to stay.
+            child: row > 0 && _cells.length > 2
+                ? _delete('String $row', () => _removeString(row))
+                : null,
+          ),
           SizedBox(width: _numberWidth, child: Text(row == 0 ? '' : '$row')),
           row == 0 ? const SizedBox(width: _cellWidth) : _cell(row, 0),
           if (row == 0)
@@ -366,7 +377,17 @@ class _CopedentFieldState extends State<CopedentField> {
             scrollDirection: Axis.horizontal,
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
-              children: [for (var row = 0; row < _cells.length; row++) _row(row)],
+              children: [
+                if (_cells[0].length > 1) _deletePedals(),
+                for (var row = 0; row < _cells.length; row++) _row(row),
+                Padding(
+                  padding: const EdgeInsets.only(left: _smallWidth + _numberWidth),
+                  child: SizedBox(
+                    width: _cellWidth,
+                    child: Center(child: _add('String', _addString)),
+                  ),
+                ),
+              ],
             ),
           ),
           const SizedBox(height: 4),

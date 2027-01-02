@@ -215,7 +215,7 @@ void main() {
     expect(isReady(), true);
 
     // Another pedal gets the next letter, and typing leaves the rest as it is. It is no such steel any more.
-    await tester.tap(find.text('Pedal or Lever'));
+    await tester.tap(find.byTooltip('Add a Pedal or Lever'));
     await tester.pumpAndSettle();
     expect((text(cell(0, 2)), text(name), isReady()), ('B', '', false));
     // A name that is typed changes nothing else, and can't be that of a usual one.
@@ -233,7 +233,7 @@ void main() {
     expect(isReady(), false);
     await tester.enterText(cell(1, 2), '- -G');
     await tester.enterText(cell(0, 2), 'RKR/2');
-    await tester.tap(find.text('String'));
+    await tester.tap(find.byTooltip('Add a String'));
     await tester.pumpAndSettle();
     await tester.enterText(cell(3, 0), 'B3');
     await tester.pumpAndSettle();
