@@ -20,6 +20,19 @@ void main() {
     expect(topics.map((t) => t.name), contains('Selecting'));
   });
 
+  test('searching', () {
+    String name(int i) => topics[i].name;
+    expect(findTopics(topics, '  ').length, topics.length);
+    expect(findTopics(topics, 'DRUMS').map(name).first, 'Drums');
+    expect(findTopics(topics, 'repeat-measure').map(name), ['What Is New in This Version']);
+    expect(findTopics(topics, 'qqq'), isEmpty);
+    expect(bestParagraph(['a b', 'c d'], ['c']), 1);
+    expect(bestParagraph(['a b', 'c d'], ['x']), -1);
+    final span = marked('One (two) three', ['(two)'], const Color(0xFF000000));
+    expect(span.toPlainText(), 'One (two) three');
+    expect(span.children!.length, 3);
+  });
+
   testWidgets('topics are chosen from the list, with buttons, and with keys', (
     tester,
   ) async {
@@ -62,8 +75,31 @@ void main() {
     await tester.tap(find.text('Selecting'));
     await tester.pumpAndSettle();
     expect(find.textContaining('Select a single musical symbol'), findsOneWidget);
-    // No text field for accessibility, whose text changes with the topic: that ended the app on Macs.
-    expect(find.byType(EditableText), findsNothing);
+    // The only text field is for searching. One whose text changes with the topic ended the app on Macs,
+    // for accessibility.
+    expect(find.byType(EditableText), findsOneWidget);
+
+    // Searching leaves only topics with all the words, and marks them.
+    await tester.enterText(find.byType(TextField), 'stemlets menu');
+    await tester.pumpAndSettle();
+    expect(find.text('Selecting'), findsNothing);
+    expect(find.text('What Is New in This Version'), findsOneWidget);
+    expect(find.textContaining('Stemlets on Rests'), findsOneWidget);
+    await tester.enterText(find.byType(TextField), 'no such thing');
+    await tester.pumpAndSettle();
+    expect(find.text('Nothing found'), findsOneWidget);
+    await tester.enterText(find.byType(TextField), '');
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(
+      find.text('Selecting'),
+      40,
+      scrollable: find.descendant(
+        of: find.byType(ListView),
+        matching: find.byType(Scrollable),
+      ),
+    );
+    await tester.tap(find.text('Selecting'));
+    await tester.pumpAndSettle();
 
     await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp);
     await tester.pumpAndSettle();
