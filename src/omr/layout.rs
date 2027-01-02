@@ -151,10 +151,13 @@ fn is_braced(view: &View, above: &Staff, below: &Staff) -> bool {
     let mut edges = Vec::new();
     let mut y = top;
     while y < bottom {
-        // What is left of the line at the start
-        let from = (left - 3.5 * SPACE) as i32;
-        let edge = (from..(left - 2.0) as i32).find(|x| view.ink.get(*x, y as i32) > 0.3);
-        edges.extend(edge.map(|x| x as f32));
+        // The middle of what is left of the line at the start
+        let is_black = |x: &i32| view.ink.get(*x, y as i32) > 0.3;
+        let (from, to) = ((left - 3.5 * SPACE) as i32, (left - 2.0) as i32);
+        if let Some(start) = (from..to).find(is_black) {
+            let end = (start..to).find(|x| !is_black(x)).unwrap_or(to);
+            edges.push((start + end) as f32 / 2.0);
+        }
         y += 2.0;
     }
     if (edges.len() as f32) < (bottom - top) / 2.0 * 0.7 {
