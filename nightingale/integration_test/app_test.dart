@@ -1279,7 +1279,9 @@ void main() {
     await t.ensureVisible(find.text('Mine'));
     await t.pump(const Duration(milliseconds: 300));
     await t.tap(find.text('Mine'));
-    await t.until(() => cell(1, 1) == '+3G', 'what was kept');
+    final pedal = find.byKey(const ValueKey('copedent-1-1'));
+    await t.until(() => pedal.evaluate().isNotEmpty, 'what was kept');
+    expect(cell(1, 1), '+3G');
     final forget = find.byTooltip('Take “Mine” off the list');
     await t.tap(forget);
     await t.pump();
