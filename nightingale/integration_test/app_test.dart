@@ -1236,17 +1236,14 @@ void main() {
     }
 
     expect((cell(1, 0), cell(6, 0)), ('E4', 'E2'));
-    expect(find.byTooltip('Remove A'), findsNothing);
+    expect(find.byKey(const ValueKey('copedent-0-1')), findsNothing);
     await t.picture('tuning-guitar');
-    // The menu makes only the items that are in view.
-    final menu = t.widget<DropdownButton<String>>(
-      find.byType(DropdownButton<String>),
-    );
-    final steel = menu.items!.firstWhere(
-      (i) => (i.child as Text).data == 'Pedal steel guitar, E9',
-    );
-    menu.onChanged!(steel.value);
-    await t.until(() => find.byTooltip('Remove A').evaluate().isNotEmpty, 'the pedals of an E9');
+    await t.tap(find.byTooltip('Choose'));
+    await t.pump(const Duration(milliseconds: 500));
+    await t.ensureVisible(find.text('Pedal steel guitar, E9'));
+    await t.pump(const Duration(milliseconds: 300));
+    await t.tap(find.text('Pedal steel guitar, E9'));
+    await t.until(() => find.byKey(const ValueKey('copedent-0-1')).evaluate().isNotEmpty, 'the pedals of an E9');
     expect((cell(5, 0), cell(5, 1)), ('B3', '++C#'));
     await t.picture('tuning-steel');
     await t.answer(ok: false);
@@ -1258,15 +1255,36 @@ void main() {
     await t.tap(find.text('Pedal or Lever'));
     await t.pump(const Duration(milliseconds: 300));
     await t.enterText(find.byKey(const ValueKey('copedent-1-1')), 'F#');
-    await t.enterText(find.byType(TextField).last, 'Mine');
     await t.pump();
+    await t.tap(find.byTooltip('Up a semitone'));
+    await t.pump();
+    expect(cell(1, 1), '+3G');
+    await t.enterText(find.byKey(const ValueKey('combo-Instrument')), 'Mine');
+    await t.enterText(find.byKey(const ValueKey('copedent-2-1')), 'x');
+    await t.pump();
+    final problem = find.byKey(const ValueKey('copedent-problem'));
+    expect(problem, findsOneWidget);
+    await t.picture('copedent-problem');
+    await t.tap(find.byTooltip('Undo'));
+    await t.pump();
+    expect(cell(2, 1), '');
+    expect(problem, findsNothing);
     await t.picture('copedent-editor');
     await t.tap(find.text('Keep'));
     await t.until(() => find.byType(AlertDialog).evaluate().isEmpty, 'that it is kept');
     await t.choose(2710);
     await t.until(() => t.shows('Copedent Editor'), 'the editor again');
-    final kept = t.widget<DropdownButton<String>>(find.byType(DropdownButton<String>));
-    expect(kept.items!.map((i) => (i.child as Text).data), contains('Mine'));
+    await t.tap(find.byTooltip('Choose'));
+    await t.pump(const Duration(milliseconds: 500));
+    await t.ensureVisible(find.text('Mine'));
+    await t.pump(const Duration(milliseconds: 300));
+    await t.tap(find.text('Mine'));
+    await t.until(() => cell(1, 1) == '+3G', 'what was kept');
+    final forget = find.byTooltip('Take “Mine” off the list');
+    await t.tap(forget);
+    await t.pump();
+    expect(cell(1, 1), '+3G');
+    expect(forget, findsNothing);
     await t.answer(ok: false);
 
     // Make Staff Tablature, as the dialog has it

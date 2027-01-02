@@ -711,7 +711,8 @@ pub struct FormDto {
 pub struct FieldDto {
     /// 0 for text to read, 1 for a whole number, 2 for any number, 3 for text, 4 for a check
     /// box, 5 for a few choices, 6 for a menu of them, 7 for text of several
-    /// lines and 8 for a chart to change: see `Kind::Copedent`.
+    /// lines, 8 for a chart to change: see `Kind::Copedent`, and 9 for text or one of `options`. Of those, the
+    /// ones from `max` on are the user's own, and can go; if `min` is 1, there must be some text.
     pub kind: i32,
     pub label: String,
     pub after: String,
@@ -790,6 +791,15 @@ fn form_dto(form: Form) -> FormDto {
                 6
             }
             Kind::Copedent => 8,
+            Kind::Combo {
+                options: all,
+                own,
+                is_needed,
+            } => {
+                range = (is_needed as u8 as f64, (all.len() - own) as f64);
+                options = all;
+                9
+            }
         };
         FieldDto {
             kind,
@@ -1369,6 +1379,44 @@ pub fn editor_add_label(
         };
         e.add_text(mouse.drag(), text)
     })
+}
+
+/// A cell of a copedent, or if `cell` is null the string, some semitones higher. Null if that can't be.
+#[flutter_rust_bridge::frb(sync)]
+pub fn copedent_step(string: String, cell: Option<String>, by: i8) -> Option<String> {
+    use nightingale_core::copedent::{step, step_string};
+    match cell {
+        Some(cell) => step(&string, &cell, by),
+        None => step_string(&string, by),
+    }
+}
+
+/// What is wrong in a cell of a copedent, or anywhere if its row and column are 0
+#[derive(Debug, Clone)]
+pub struct CopedentProblemDto {
+    pub row: i32,
+    pub column: i32,
+    pub text: String,
+}
+
+/// All that is wrong in a copedent
+#[flutter_rust_bridge::frb(sync)]
+pub fn copedent_problems(chart: String) -> Vec<CopedentProblemDto> {
+    let all = nightingale_core::copedent::problems(&chart).into_iter();
+    all.map(|p| CopedentProblemDto {
+        row: p.row as i32,
+        column: p.column as i32,
+        text: p.text,
+    })
+    .collect()
+}
+
+/// Take a tuning of the user's own off the list. Says what is wrong, if it can't.
+#[flutter_rust_bridge::frb(sync)]
+pub fn forget_tuning(name: String) -> String {
+    nightingale_core::edit::editor::forget_tuning(&name)
+        .err()
+        .unwrap_or_default()
 }
 
 /// Enter a chord frame. See `chord_frame` for its text.

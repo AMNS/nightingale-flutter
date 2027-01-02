@@ -409,9 +409,10 @@ steps are the cheapest, and the most use while composing.
    - [x] The dialog for tunings: an instrument, its chart, letters or numbers, capo, rhythm, and whether
          notes keep pitches or frets. Double-clicking the clef opens it. The chart is a copedent
          (`src/copedent.rs`, `copedent_field.dart`): strings, pedals and levers can be changed, added and
-         removed. A lever that also stops halfway has a column for that
+         removed, with undo. What makes no sense is orange and says why at once. A lever that also stops halfway has
+         a column for that
    - [x] Tunings that the user makes are kept by name in the preferences, from that dialog or the Copedent
-         Editor in the Tab menu, and are among the instruments
+         Editor in the Tab menu, and are among the instruments. The list is a combo box, where they get their name
    - [x] Pedals and levers in MusicXML, which has nothing for them: an `other-direction` that isn't
          shown, with `TAB:` and the tuning's text. Other programs show the fret and pitch without them
 - [ ] Ornaments that OG doesn't have, on notation and tablature (`src/ornaments.rs`): modifiers with
