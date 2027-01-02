@@ -1,2 +1,5 @@
 #include "../../Flutter/Flutter-Debug.xcconfig"
 #include "Warnings.xcconfig"
+
+// What macos/build_rust.sh makes
+OTHER_LDFLAGS = $(inherited) -framework rust_lib_nightingale

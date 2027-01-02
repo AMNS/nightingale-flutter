@@ -19,16 +19,11 @@ dev_dependencies:
     sdk: flutter
   flutter_lints: ^2.0.0
 
+# The Mac has macos/build_rust.sh instead.
 flutter:
   plugin:
     platforms:
-      android:
-        ffiPlugin: true
-      ios:
-        ffiPlugin: true
       linux:
-        ffiPlugin: true
-      macos:
         ffiPlugin: true
       windows:
         ffiPlugin: true
