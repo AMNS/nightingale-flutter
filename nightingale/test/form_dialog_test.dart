@@ -1,6 +1,7 @@
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:nightingale/copedent_field.dart';
 import 'package:nightingale/form_dialog.dart';
 import 'package:nightingale/src/rust/api/editor.dart';
 
@@ -23,6 +24,19 @@ FieldDto _field(
   refreshes: refreshes,
 );
 
+/// Only "no" is wrong.
+class _Rules extends CopedentRules {
+  const _Rules();
+
+  @override
+  String? step(String string, String? cell, int by) => null;
+
+  @override
+  List<CopedentProblemDto> problems(String chart) => [
+    if (chart.contains('no')) const CopedentProblemDto(row: 1, column: 1, text: 'wrong'),
+  ];
+}
+
 void main() {
   List<String>? answers;
 
@@ -40,6 +54,7 @@ void main() {
               context,
               FormDto(title: 'Title', fields: fields, ok: 'Do It'),
               changed: changed,
+              rules: const _Rules(),
             ),
             child: const Text('open'),
           ),
@@ -154,55 +169,77 @@ void main() {
     addTearDown(tester.view.reset);
     const bass = '\nG2\nD2';
     List<FieldDto> fields(String chosen, String chart) => [
-      _field(FieldKind.menu, value: chosen, options: ['bass', 'steel', 'other'], refreshes: true),
+      _field(
+        FieldKind.combo,
+        label: 'Instrument',
+        value: chosen,
+        options: ['bass', 'steel', 'mine'],
+        min: 1,
+        max: 2,
+        refreshes: true,
+      ),
       _field(FieldKind.copedent, label: 'Strings', value: chart, refreshes: true),
     ];
     final asked = <int>[];
     await show(
       tester,
-      fields('0', bass),
+      fields('bass', bass),
       changed: (answers, changed) {
         asked.add(changed);
-        final now = changed == 0 ? fields('1', '\tA\nF#4\t\nD#4\t++F') : fields('2', answers[1]);
+        final now = changed == 0
+            ? fields(answers[0], '\tA\nF#4\t\nD#4\t++F')
+            : fields(answers[0] == 'steel' ? '' : answers[0], answers[1]);
         return FormDto(title: 'Title', fields: now, ok: 'Do It');
       },
     );
     Finder cell(int row, int column) => find.byKey(ValueKey('copedent-$row-$column'));
+    final name = find.byKey(const ValueKey('combo-Instrument'));
     String text(Finder cell) => tester.widget<TextField>(cell).controller!.text;
+    bool isReady() => tester.widget<TextButton>(find.widgetWithText(TextButton, 'Do It')).onPressed != null;
+    Future<void> choose(String what) async {
+      await tester.tap(find.byTooltip('Choose'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(what).last);
+      await tester.pumpAndSettle();
+    }
+
     expect((text(cell(1, 0)), text(cell(2, 0))), ('G2', 'D2'));
     expect(cell(1, 1), findsNothing);
-    await tester.tap(find.text('bass'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('steel').last);
-    await tester.pumpAndSettle();
-    expect((text(cell(0, 1)), text(cell(2, 1))), ('A', '++F'));
+    // Only one's own can go.
+    await choose('mine');
+    expect(find.byTooltip('Take “mine” off the list'), findsOneWidget);
+    await choose('steel');
+    expect(find.byIcon(Icons.delete_outline), findsNothing);
+    expect((text(name), text(cell(0, 1)), text(cell(2, 1))), ('steel', 'A', '++F'));
+    expect(asked, [0, 0]);
+    expect(isReady(), true);
 
-    // Another pedal gets the next letter, and typing leaves the rest as it is.
+    // Another pedal gets the next letter, and typing leaves the rest as it is. It is no such steel any more.
     await tester.tap(find.text('Pedal or Lever'));
     await tester.pumpAndSettle();
-    expect(text(cell(0, 2)), 'B');
+    expect((text(cell(0, 2)), text(name), isReady()), ('B', '', false));
+    // A name that is typed changes nothing else, and can't be that of a usual one.
+    final count = asked.length;
+    await tester.enterText(name, 'bass');
+    await tester.pumpAndSettle();
+    expect(isReady(), false);
+    expect(find.text('That is another one in the list'), findsOneWidget);
+    await tester.enterText(name, 'bass too');
+    await tester.pumpAndSettle();
+    expect((asked.length, isReady(), text(cell(2, 1))), (count, true, '++F'));
+
+    await tester.enterText(cell(1, 2), 'no');
+    await tester.pumpAndSettle();
+    expect(isReady(), false);
     await tester.enterText(cell(1, 2), '- -G');
     await tester.enterText(cell(0, 2), 'RKR/2');
     await tester.tap(find.text('String'));
     await tester.pumpAndSettle();
     await tester.enterText(cell(3, 0), 'B3');
     await tester.pumpAndSettle();
-    expect(find.text('other'), findsOneWidget);
 
-    // Both go again, but not the last string.
-    await tester.tap(find.byTooltip('Remove string 1'));
-    await tester.pumpAndSettle();
-    expect(text(cell(1, 0)), 'D#4');
-    await tester.tap(find.byTooltip('Remove A'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.byTooltip('Remove string 1'));
-    await tester.pumpAndSettle();
-    expect(find.byTooltip('Remove string 1'), findsNothing);
-    await tester.enterText(cell(1, 1), 'C#');
-    await tester.pump();
     await tester.tap(find.text('Do It'));
     await tester.pumpAndSettle();
-    expect(answers, ['2', '\tRKR/2\nB3\tC#']);
-    expect(asked.first, 0);
+    expect(answers, ['bass too', '\tA\tRKR/2\nF#4\t\t--G\nD#4\t++F\t\nB3\t\t']);
   });
 }

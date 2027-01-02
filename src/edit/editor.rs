@@ -19,6 +19,7 @@ mod info;
 mod lyrics;
 mod master;
 pub use master::Picture;
+pub use tab::forget_tuning;
 mod notes;
 mod preferences;
 mod quick;
