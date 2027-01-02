@@ -96,6 +96,8 @@
    - [x] On the Mac, Windows and Linux the player is on a page in the user's browser, which the app gives it and
          talks to over a WebSocket (`player_page.dart`). Only this computer can reach it. A sound file to find
          barlines in is read by Symphonia (`src/midi/sound_file.rs`)
+   - [x] They follow the playback speed, but for SoundCloud's, which can't, and can play a selection in a loop.
+         Not the instruments at the same time: that would lead to mixing
    - [ ] Later, maybe: that page in a window of the app, with a web view
 - [x] Copy and paste between windows, also between browsers and the desktop app (`src/edit/clip_text.rs`): the
       system's clipboard gets the pages that the music is on, as a small score in text, and what of them was
@@ -104,13 +106,14 @@
       browser, changes that weren't saved are offered when the page comes back, and Chrome and Edge save to the
       file that was opened. The desktop app keeps unsaved changes too, in its own folder (`drafts.dart`), and
       offers them after a crash
-- [ ] Cloud storage of one's own in browsers (#141): Dropbox and Google Drive (`web/cloud.js`, `cloud_dialogs.dart`).
+- [x] Cloud storage of one's own in browsers (#141): Dropbox and Google Drive (`web/cloud.js`, `cloud_dialogs.dart`).
       The page talks to them itself, without a server of ours. If a file has changed since it was opened, ours is
       saved beside it. `web/cloud.js` has the app's public keys. On the desktop, their folders
       are like any other
 - [x] Pedal lines (`draw_pedal.rs`): double-click the sign for down or up to have a line after `Ped.`, or a
       bracket, with a notch where the pedal changes. OG shows the signs. MusicXML has all three. They go on
       over as many systems as they have to
+- [x] Signs beside a note count in its width (`respace.rs`, `beside`), and slurs and lines go to the next page
 - [x] Each staff has its own dots at a repeat sign, also where the lines go through (`DrawRptBar`)
 - [x] New; Notelists open as scores to edit (`src/notelist/editable.rs`)
 - [x] MIDI keyboards: Step Record Insert and Merge, MIDI Thru (`src/edit/record.rs`,
