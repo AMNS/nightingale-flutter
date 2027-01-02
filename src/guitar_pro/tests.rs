@@ -77,6 +77,74 @@ fn versions_3_to_5() {
     }
 }
 
+/// Everything that the older versions have for notes, each on one of its own, written with PyGuitarPro
+#[test]
+fn techniques_of_versions_3_to_5() {
+    let files: [(u8, &[u8]); 3] = [
+        (3, include_bytes!("../../tests/guitar_pro/techniques.gp3")),
+        (4, include_bytes!("../../tests/guitar_pro/techniques.gp4")),
+        (5, include_bytes!("../../tests/guitar_pro/techniques.gp5")),
+    ];
+    for (version, file) in files {
+        let song = read(file).unwrap();
+        let track = &song.tracks[0];
+        let bars = track.staves[0].bars.iter();
+        let all: Vec<&Beat> = bars.flat_map(|b| &b.voices[0]).collect();
+        let (graces, beats): (Vec<&Beat>, Vec<&Beat>) = all.iter().partition(|b| b.is_grace);
+        assert_eq!(beats.len(), 16, "version {version}");
+        let note = |i: usize| &beats[i].notes[0];
+        let harmonic = |i: usize| note(i).harmonic.map(|h| (h.kind, h.up));
+        let is_new = version > 3;
+
+        assert_eq!((beats[0].hit, &*beats[0].text), (Some(Hit::Slap), "let it"));
+        assert!(beats[1].stroke.unwrap().goes_up);
+        assert!(beats[2].bar.iter().any(|p| p.1 < 0.0));
+        assert_eq!(beats[3].fade, Some(true));
+        assert_eq!(beats[3].is_rasgueado, is_new);
+
+        assert_eq!(graces.len(), 2);
+        assert!(graces[0].notes[0].hammer);
+        assert_eq!(graces[1].notes[0].bend.last(), Some(&(100.0, 4.0)));
+        assert_eq!(harmonic(6).unwrap().0, HarmonicKind::Natural);
+        assert_eq!(note(7).accent, is_new);
+
+        // A chord, and then another sound and tempo
+        assert_eq!(track.staves[0].chords[beats[8].chord.unwrap()].name, "Am");
+        assert_eq!(track.changes, [(2, 2.0, 30)]);
+        let tempo = &song.bars[2].tempos[0];
+        assert_eq!((tempo.at, tempo.tempo), (0.5, 120.0));
+        assert_eq!(song.bars[1].section, "Verse");
+        // The library leaves these out of version 3.
+        let key = if is_new { (2, true) } else { (0, false) };
+        assert_eq!((song.bars[2].key, song.bars[2].is_double), key);
+        if version < 4 {
+            assert!(note(9).slide.to_next);
+            continue;
+        }
+        assert_eq!(beats[1].pick_up, Some(false));
+        assert!(note(8).staccato && note(8).palm_mute && note(8).vibrato);
+        assert_eq!(beats[9].tremolo, 3);
+        assert!(note(10).trill && note(11).slide.out_down && note(12).slide.from_below);
+        assert_eq!(harmonic(7), Some((HarmonicKind::Pinch, 12.0)));
+        assert_eq!(harmonic(13), Some((HarmonicKind::Tapped, 12.0)));
+        assert_eq!(harmonic(14).unwrap().0, HarmonicKind::Artificial);
+        assert_eq!(
+            (note(15).left_finger, note(15).right_finger),
+            (Some(1), Some(2))
+        );
+        let sung: Vec<&str> = beats.iter().flat_map(|b| &b.lyrics).map(|l| &**l).collect();
+        assert_eq!(sung, ["Hel-", "lo", "", "big wide", "world"]);
+        if version == 5 {
+            assert_eq!(beats[15].ottava, 1);
+            assert_eq!(song.bars[1].targets, ["Fine"]);
+            assert_eq!(song.bars[3].jumps, ["D.C. al Fine"]);
+            assert_eq!(song.bars[1].swing, Swing::Eighths);
+        }
+        // All of it opens as a score.
+        assert!(to_musicxml(&song).contains("<words"));
+    }
+}
+
 /// It opens as notation with tablature that follows it.
 #[test]
 fn a_file_becomes_a_score() {
