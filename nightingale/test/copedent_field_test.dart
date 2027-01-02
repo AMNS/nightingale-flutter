@@ -136,6 +136,8 @@ void main() {
     final (string, pedal) = (find.byTooltip('Delete String 2'), find.byTooltip('Delete A'));
     expect(tester.getCenter(string).dy, moreOrLessEquals(tester.getCenter(cell(2, 0)).dy, epsilon: 2));
     expect(tester.getCenter(pedal).dx, moreOrLessEquals(tester.getCenter(cell(0, 1)).dx, epsilon: 2));
+    expect(tester.getCenter(string).dx, greaterThan(tester.getCenter(cell(2, 0)).dx));
+    expect(tester.getCenter(pedal).dy, greaterThan(tester.getCenter(cell(0, 1)).dy));
     expect(
       tester.getCenter(find.byTooltip('Add a String')).dy,
       greaterThan(tester.getCenter(cell(2, 0)).dy),

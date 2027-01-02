@@ -300,10 +300,10 @@ class _CopedentFieldState extends State<CopedentField> {
     ],
   );
 
-  /// Above each pedal, what deletes it
+  /// Under the name of each pedal, what deletes it
   Widget _deletePedals() => Row(
     children: [
-      const SizedBox(width: _smallWidth + _numberWidth + _cellWidth),
+      const SizedBox(width: _numberWidth + _cellWidth + _smallWidth),
       for (var i = 1; i < _cells[0].length; i++)
         SizedBox(
           width: _cellWidth,
@@ -333,6 +333,8 @@ class _CopedentFieldState extends State<CopedentField> {
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
+          SizedBox(width: _numberWidth, child: Text(row == 0 ? '' : '$row')),
+          row == 0 ? const SizedBox(width: _cellWidth) : _cell(row, 0),
           SizedBox(
             width: _smallWidth,
             // The last string has to stay.
@@ -340,8 +342,6 @@ class _CopedentFieldState extends State<CopedentField> {
                 ? _delete('String $row', () => _removeString(row))
                 : null,
           ),
-          SizedBox(width: _numberWidth, child: Text(row == 0 ? '' : '$row')),
-          row == 0 ? const SizedBox(width: _cellWidth) : _cell(row, 0),
           if (row == 0)
             cells
           else
@@ -378,10 +378,11 @@ class _CopedentFieldState extends State<CopedentField> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
+                _row(0),
                 if (_cells[0].length > 1) _deletePedals(),
-                for (var row = 0; row < _cells.length; row++) _row(row),
+                for (var row = 1; row < _cells.length; row++) _row(row),
                 Padding(
-                  padding: const EdgeInsets.only(left: _smallWidth + _numberWidth),
+                  padding: const EdgeInsets.only(left: _numberWidth),
                   child: SizedBox(
                     width: _cellWidth,
                     child: Center(child: _add('String', _addString)),
