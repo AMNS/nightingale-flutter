@@ -4,6 +4,7 @@ use super::editor::commands::code;
 use super::editor::Editor;
 use super::master::Master;
 use super::master_tests::{arrow, at, mouse};
+use super::select::Selected;
 use super::view_tests::some_editors;
 use crate::draw::helpers::count_staves;
 use crate::ngl::interpret::ObjData;
@@ -68,6 +69,17 @@ fn every_command_can_be_given() {
         if e.submit(904, &["0".into(), "1".into()]).is_ok() {
             offered(&e);
         }
+    }
+    // Two notes that are alike
+    let xml = include_bytes!("../../tests/musicxml_examples/guitar.musicxml");
+    let mut two = Editor::open_musicxml(xml).unwrap().0;
+    let syncs = two.score().walk();
+    let syncs = syncs.filter(|o| matches!(o.data, ObjData::Sync(_)));
+    let syncs: Vec<_> = syncs.map(|o| o.index).collect();
+    for pair in syncs.windows(2) {
+        let note = |sync| Selected::Note(super::NoteRef { sync, index: 0 });
+        two.set_selected(pair.iter().map(|s| note(*s)).collect());
+        can.extend(two.commands());
     }
     let (tab, selected) = super::tab_tests::with_a_fret_selected();
     assert!(selected);
