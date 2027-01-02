@@ -651,8 +651,23 @@ fn ornaments_open_where_they_are_drawn() {
     let four = super::record_tests::four_notes();
     let own = super::tab::make_tab(four.score(), 1, &guitar).unwrap();
     let linked = followed().score().clone();
+    // With a sharp, which a scoop is before
+    let mut sharp = four.score().clone();
+    let note = on_staff(&Editor::of(sharp.clone()), 1)[1].0;
+    let notes = super::clipboard::notes_mut(&mut sharp, note.sync).unwrap();
+    notes[note.index].accident = 4;
+    // Other notes are to stay where they are.
+    let [own, linked, sharp] = [own, linked, sharp].map(|mut s| {
+        crate::respace::set_automatic(&mut s, false);
+        s
+    });
     let codes = (MOD_FALL..=MOD_PREBEND_RELEASE).filter(|c| *c != MOD_WAVY);
-    for (score, staffn, is_linked) in [(&own, 1, false), (&linked, 1, true), (&linked, 3, true)] {
+    for (score, staffn, is_linked) in [
+        (&own, 1, false),
+        (&sharp, 1, false),
+        (&linked, 1, true),
+        (&linked, 3, true),
+    ] {
         for (code, data) in codes.clone().flat_map(|c| [(c, 0i8), (c, 2)]) {
             let what = format!("{code} {data} on {staffn}");
             let before = points(score);

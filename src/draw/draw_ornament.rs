@@ -50,6 +50,11 @@ pub(crate) fn extent(glyph: MusicGlyph) -> Option<[f32; 4]> {
     })
 }
 
+/// Whether it is to the left of the note, beyond its accidental
+pub(crate) fn is_before(code: u8) -> bool {
+    matches!(code, MOD_SCOOP | MOD_PLOP)
+}
+
 /// In spaces, how far one of these that is beside a note goes to the left of it, and to the right of where
 /// its head ends
 pub(crate) fn beside(m: &AModNr) -> Option<(f32, f32)> {

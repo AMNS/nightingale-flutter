@@ -1364,8 +1364,13 @@ pub(super) fn mark_rects(
                         let space = size / 4.0;
                         let x =
                             (m.xstd as f32 - crate::obj_types::XSTD_OFFSET as f32) * space / 8.0;
+                        let before = crate::draw::draw_ornament::is_before(m.mod_code) && !on_tab;
+                        let accidental = match before {
+                            true => crate::draw::draw_nrgr::left_of_head(n, ctx, space),
+                            false => 0.0,
+                        };
                         let at = crate::draw::draw_ornament::At {
-                            left: head.left + x,
+                            left: head.left + x - accidental,
                             right: head.right + x,
                             y: (head.top + head.bottom) / 2.0,
                             top: match on_tab {

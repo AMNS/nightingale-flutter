@@ -21,7 +21,7 @@ use crate::render::{Color, MusicRenderer};
 use crate::space_time::multibar_rest_length;
 use crate::utility::{acc_x_offset, std2d};
 
-use super::draw_ornament::{draw_mordent, draw_ornament, At};
+use super::draw_ornament::{draw_mordent, draw_ornament, is_before, At};
 use super::draw_tab::{draw_frets, draw_marks, draw_rhythm};
 use super::draw_technique::draw_techniques;
 use super::draw_utils::{
@@ -1555,10 +1555,7 @@ pub fn draw_modnrs(
                 at.left += 2.0 * lnspace;
             }
         }
-        if matches!(
-            code,
-            crate::ornaments::MOD_SCOOP | crate::ornaments::MOD_PLOP
-        ) {
+        if is_before(code) {
             at.left -= left_of_head(anote, note_ctx, lnspace);
         }
         if draw_ornament(modnr, &at, renderer) {
