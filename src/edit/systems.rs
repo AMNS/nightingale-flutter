@@ -11,7 +11,7 @@ use super::reformat::{
     pt2d, range, reformat, right, system_end, system_rect, title_margin, CantReformat, Layout,
     Reformat,
 };
-use super::{attached, barlines, insert_object, signs, spans, unlink, EditError};
+use super::{attached, barlines, grace, insert_object, signs, spans, unlink, EditError};
 use crate::basic_types::{Ddist, Link, NILINK};
 use crate::defs::{CLEF_TYPE, KEYSIG_TYPE, TIMESIG_TYPE};
 use crate::ngl::interpret::{InterpretedScore, ObjData};
@@ -365,6 +365,24 @@ fn drop_halves(score: &mut InterpretedScore) {
             if halved && (other.is_none() || other != before) {
                 attached::remove_slur(score, link);
             }
+        }
+    }
+
+    // Beams of grace notes aren't made in halves, but a barline can be put in one, and a system begin there.
+    for &link in &links {
+        let Some(ObjData::BeamSet(b)) = score.get(link).map(|o| &o.data) else {
+            continue;
+        };
+        let (voice, is_grace) = (b.voice, b.grace != 0);
+        let mut all = grace::grace_beams(score, voice).into_iter();
+        let Some((_, mut syncs)) = all.find(|found| is_grace && found.0 == link) else {
+            continue;
+        };
+        let before = syncs.len();
+        syncs.retain(|s| there.contains(s));
+        if syncs.len() < before {
+            grace::remove_beam(score, (link, syncs.clone()), voice);
+            grace::beam(score, &syncs, voice);
         }
     }
 
