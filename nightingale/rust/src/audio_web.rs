@@ -52,10 +52,18 @@ struct Output {
 
 #[derive(Default)]
 struct Audio {
+    /// The address of the instruments' sounds. They are large, so they aren't fetched until a score is shown.
+    sounds: Option<String>,
     worker: Option<Worker>,
-    /// Whether the instruments are here. The worker may still be reading them.
+    /// Whether the instruments are here, and the worker has read them
     fetched: bool,
+    /// How much of them is, in percent
+    percent: i32,
     problem: Option<String>,
+    /// To be played once they are here
+    waiting: Option<Sequence>,
+    /// Whether `fill` is called all the time
+    fills: bool,
     output: Option<Output>,
 }
 
@@ -69,10 +77,19 @@ fn text_of(error: JsValue) -> String {
 
 impl Audio {
     fn heard_from_worker(&mut self, data: JsValue) {
+        if let Some(percent) = data.as_f64() {
+            self.percent = percent as i32;
+            return;
+        }
         if let Some(text) = data.as_string() {
             match text.as_str() {
-                "fetched" => self.fetched = true,
+                "ready" => self.fetched = true,
                 _ => self.problem = Some(text),
+            }
+            if let Some(sequence) = self.waiting.take().filter(|_| self.fetched) {
+                if let Err(problem) = self.handle(Request::Play(sequence)) {
+                    self.problem = Some(problem);
+                }
             }
             return;
         }
@@ -85,24 +102,42 @@ impl Audio {
         self.fill();
     }
 
-    fn handle(&mut self, request: Request) -> Result<(), String> {
-        let Some(worker) = &self.worker else {
-            return Err("Nightingale can't play: it has no instruments.".into());
-        };
-        if let Some(problem) = &self.problem {
-            return Err(format!(
-                "Nightingale couldn't fetch its instruments: {problem}. Load the page again to \
-                 have it try again."
-            ));
-        }
-        if self.output.is_none() {
-            // Nothing to be silenced
-            if matches!(request, Request::Stop | Request::Feedback(None)) {
-                return Ok(());
+    /// Have the instruments fetched, if they aren't yet, or if that went wrong.
+    fn fetch(&mut self) -> Result<(), String> {
+        let sounds = self.sounds.as_ref();
+        let sounds = sounds.ok_or("Nightingale can't play: it has no instruments.")?;
+        if self.problem.take().is_some() {
+            if let Some(worker) = self.worker.take() {
+                worker.terminate();
             }
+            self.fetched = false;
+        }
+        if self.worker.is_none() {
+            self.percent = 0;
+            self.worker = Some(start_worker(sounds).map_err(text_of)?);
+        }
+        if !self.fills {
+            fill_always().map_err(text_of)?;
+            self.fills = true;
+        }
+        Ok(())
+    }
+
+    fn output(&mut self) -> Result<&mut Output, String> {
+        if self.output.is_none() {
             self.output = Some(Output::open()?);
         }
-        if let Some(output) = &mut self.output {
+        self.output.as_mut().ok_or_else(String::new)
+    }
+
+    /// Only when the instruments are here
+    fn handle(&mut self, request: Request) -> Result<(), String> {
+        // Nothing to be silenced
+        if self.output.is_none() && matches!(request, Request::Stop | Request::Feedback(None)) {
+            return Ok(());
+        }
+        self.output()?;
+        if let (Some(output), Some(worker)) = (&mut self.output, &self.worker) {
             output.handle(worker, request).map_err(text_of)?;
         }
         self.fill();
@@ -256,63 +291,119 @@ pub fn page_time() -> f64 {
 }
 
 fn start_worker(sounds: &str) -> Result<Worker, JsValue> {
-    let address = format!("sound_worker.js?sounds={sounds}");
+    // With the build in it, or a cache could have that of another one
+    let build = js_sys::Reflect::get(&js_sys::global(), &"nightingaleBuild".into());
+    let build = build.ok().and_then(|b| b.as_string()).unwrap_or_default();
+    let address = format!("sound_worker.js?v={build}&sounds={sounds}");
     let worker = Worker::new(&address)?;
     let heard = Closure::<dyn FnMut(MessageEvent)>::new(|e: MessageEvent| {
         AUDIO.with_borrow_mut(|a| a.heard_from_worker(e.data()));
     });
     worker.set_onmessage(Some(heard.as_ref().unchecked_ref()));
     let failed = Closure::<dyn FnMut()>::new(|| {
-        AUDIO.with_borrow_mut(|a| a.problem = Some("their part of the page failed".into()));
+        AUDIO.with_borrow_mut(|a| {
+            a.problem = Some("their part of the page failed".into());
+            a.waiting = None;
+        });
     });
     worker.set_onerror(Some(failed.as_ref().unchecked_ref()));
+    // For as long as the page is there
+    heard.forget();
+    failed.forget();
+    Ok(worker)
+}
+
+fn fill_always() -> Result<(), JsValue> {
     let timer = Closure::<dyn FnMut()>::new(|| AUDIO.with_borrow_mut(|a| a.fill()));
     if let Some(window) = web_sys::window() {
         let call = timer.as_ref().unchecked_ref();
         window.set_interval_with_callback_and_timeout_and_arguments_0(call, TIMER)?;
     }
-    // For as long as the page is there
-    heard.forget();
-    failed.forget();
     timer.forget();
-    Ok(worker)
+    Ok(())
 }
 
-/// Have the worker fetch the instruments' sounds, one of the app's assets.
+/// Where the instruments' sounds are, one of the app's assets
 pub fn load(path: PathBuf) {
-    let started = start_worker(&format!("assets/{}", path.display()));
-    AUDIO.with_borrow_mut(|a| match started {
-        Ok(worker) => a.worker = Some(worker),
-        Err(e) => a.problem = Some(text_of(e)),
-    });
+    AUDIO.with_borrow_mut(|a| a.sounds = Some(format!("assets/{}", path.display())));
 }
 
-/// Play this from the start, in place of what is being played.
+/// Have the instruments fetched before they are needed, unless the user wants to save data. If that goes wrong,
+/// playing tries again and says so.
+pub fn fetch_early() {
+    let of = |from: &JsValue, what: &str| js_sys::Reflect::get(from, &what.into()).ok();
+    let navigator = web_sys::window().map(|w| w.navigator());
+    let connection = navigator.and_then(|n| of(&n, "connection"));
+    let saves = connection
+        .filter(|c| c.is_object())
+        .and_then(|c| of(&c, "saveData"));
+    if saves.is_none_or(|s| !s.is_truthy()) {
+        let _ = AUDIO.with_borrow_mut(|a| a.fetch());
+    }
+}
+
+/// Play this from the start, in place of what is being played. If the instruments aren't here yet, it begins
+/// when they are.
 pub fn play(sequence: Sequence) -> Result<(), String> {
     AUDIO.with_borrow_mut(|a| {
-        if a.worker.is_some() && a.problem.is_none() && !a.fetched {
-            return Err(
-                "Nightingale is still fetching its instruments, which are 23 MB. Try \
-                        again in a moment."
-                    .into(),
-            );
+        a.fetch()?;
+        if a.fetched {
+            return a.handle(Request::Play(sequence));
         }
-        a.handle(Request::Play(sequence))
+        // A browser lets a page make sound only from right after a click on.
+        let _ = a.output()?.context.resume();
+        a.waiting = Some(sequence);
+        Ok(())
+    })
+}
+
+/// For what can't wait: whether the instruments are here. If not, they are being fetched.
+pub fn prepare() -> Result<(), String> {
+    AUDIO.with_borrow_mut(|a| {
+        a.fetch()?;
+        let later = "Nightingale is fetching its instruments. Try again in a moment.";
+        a.fetched.then_some(()).ok_or_else(|| later.into())
     })
 }
 
 pub fn request(request: Request) {
     AUDIO.with_borrow_mut(|a| {
+        if matches!(request, Request::Stop) {
+            a.waiting = None;
+        }
         // Notes that are entered before there are instruments would all be heard later.
         if a.fetched {
             let _ = a.handle(request);
+        } else if matches!(
+            request,
+            Request::Feedback(Some(_)) | Request::Thru(_, Some(_))
+        ) {
+            let _ = a.fetch();
         }
     });
 }
 
 /// Milliseconds since the start of what is being played, or `None` if nothing is.
 pub fn position() -> Option<u64> {
-    AUDIO.with_borrow(|a| a.output.as_ref()?.position())
+    AUDIO.with_borrow(|a| match a.waiting {
+        Some(_) => Some(0),
+        None => a.output.as_ref()?.position(),
+    })
+}
+
+/// How much of the instruments is here, in percent, if something waits for them
+pub fn waiting() -> Option<i32> {
+    AUDIO.with_borrow(|a| a.waiting.as_ref().map(|_| a.percent))
+}
+
+/// Why nothing is heard, if the instruments couldn't be fetched
+pub fn problem() -> Option<String> {
+    AUDIO.with_borrow(|a| {
+        let problem = a.problem.as_ref()?;
+        Some(format!(
+            "Nightingale couldn't fetch its instruments: {problem}. Play again to have it try again."
+        ))
+    })
 }
 
 /// When what was last played began to be heard, on the page's clock. It is only known once it

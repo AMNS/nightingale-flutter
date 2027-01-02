@@ -17,6 +17,10 @@ const WAVE: u32 = 0xEAA4;
 const SCOOP_WIDTH: f32 = 1.28;
 const PLOP_WIDTH: f32 = 1.17;
 const WAVE_WIDTH: f32 = 0.95;
+/// Between a note and what is beside it, in spaces
+const GAP: f32 = 0.2;
+/// Half the width of a bend's arrow
+const ARROW: f32 = 0.3;
 
 /// A notehead or fret
 pub(crate) struct At {
@@ -42,6 +46,29 @@ pub(crate) fn extent(glyph: MusicGlyph) -> Option<[f32; 4]> {
         DOIT..=0xE5D6 => [0.0, 0.36, width(DOIT), 0.04],
         FALL..=0xE5D9 => [0.0, 0.05, width(FALL), 0.35],
         WAVE => [0.04, 0.21, 0.27, -0.09],
+        _ => return None,
+    })
+}
+
+/// Whether it is to the left of the note, beyond its accidental
+pub(crate) fn is_before(code: u8) -> bool {
+    matches!(code, MOD_SCOOP | MOD_PLOP)
+}
+
+/// In spaces, how far one of these that is beside a note goes to the left of it, and to the right of where
+/// its head ends
+pub(crate) fn beside(m: &AModNr) -> Option<(f32, f32)> {
+    let wide = |glyph: u32| extent(MusicGlyph::Smufl(glyph)).map_or(0.0, |e| 4.0 * e[2]);
+    let further = m.data.clamp(0, 2) as u32;
+    Some(match m.mod_code {
+        MOD_FALL => (0.0, GAP + wide(FALL + further)),
+        MOD_DOIT => (0.0, GAP + wide(DOIT + further)),
+        MOD_SCOOP => (GAP + SCOOP_WIDTH, 0.0),
+        MOD_PLOP => (GAP + PLOP_WIDTH, 0.0),
+        code if is_bend(code) => {
+            let (x1, x2) = bend_ends(code);
+            (0.0, x2.unwrap_or(x1) + ARROW)
+        }
         _ => return None,
     })
 }
@@ -86,7 +113,7 @@ pub(crate) fn draw_mordent(
 
 /// Draw one, or say that it is something else.
 pub(crate) fn draw_ornament(m: &AModNr, at: &At, renderer: &mut dyn MusicRenderer) -> bool {
-    let gap = 0.2 * at.space;
+    let gap = GAP * at.space;
     let further = m.data.clamp(0, 2) as u32;
     let mut glyph = |x: f32, y: f32, code: u32| {
         renderer.music_char(x, y, MusicGlyph::smufl(code), 100.0);
@@ -108,6 +135,16 @@ pub(crate) fn draw_ornament(m: &AModNr, at: &At, renderer: &mut dyn MusicRendere
     true
 }
 
+/// How far to the right of a note the arrow of a bend is, and that back down if there is one, in spaces
+fn bend_ends(code: u8) -> (f32, Option<f32>) {
+    let up = match code {
+        MOD_PREBEND | MOD_PREBEND_RELEASE => 0.5,
+        _ => GAP + 1.2,
+    };
+    let is_released = matches!(code, MOD_BEND_RELEASE | MOD_PREBEND_RELEASE);
+    (up, is_released.then_some(up + 1.2))
+}
+
 /// An arrow that curves up, or goes straight up if the note is bent before it is played; how far
 /// it goes; and an arrow back down if it is let go
 fn draw_bend(code: u8, quarter_tones: i8, at: &At, renderer: &mut dyn MusicRenderer) {
@@ -115,8 +152,9 @@ fn draw_bend(code: u8, quarter_tones: i8, at: &At, renderer: &mut dyn MusicRende
     let space = at.space;
     let width = 0.12 * space;
     let before = matches!(code, MOD_PREBEND | MOD_PREBEND_RELEASE);
-    let x0 = at.right + if before { 0.5 } else { 0.2 } * space;
-    let x1 = if before { x0 } else { x0 + 1.2 * space };
+    let (up, down) = bend_ends(code);
+    let x1 = at.right + up * space;
+    let x0 = if before { x1 } else { at.right + GAP * space };
     let (y0, y1) = (at.y, at.top.min(at.y - 2.0 * space));
     // A quarter of an ellipse
     let point = |i: i32| {
@@ -132,13 +170,13 @@ fn draw_bend(code: u8, quarter_tones: i8, at: &At, renderer: &mut dyn MusicRende
         }
     }
     let mut head = |x: f32, y: f32, down: f32| {
-        for side in [-0.3, 0.3] {
+        for side in [-ARROW, ARROW] {
             renderer.line(x, y, x + side * space, y + down * space, width);
         }
     };
     head(x1, y1, 0.5);
-    if matches!(code, MOD_BEND_RELEASE | MOD_PREBEND_RELEASE) {
-        let x2 = x1 + 1.2 * space;
+    if let Some(down) = down {
+        let x2 = at.right + down * space;
         head(x2, y0, -0.5);
         let point = |i: i32| {
             let turn = std::f32::consts::FRAC_PI_2 * i as f32 / STEPS as f32;

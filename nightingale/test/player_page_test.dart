@@ -70,11 +70,21 @@ void main() {
     expect(now, inInclusiveRange(5000, 6500));
     await until(() => page.position > now + 20);
 
+    // At half the speed, half as far
+    page.setSpeed(50);
+    socket.add('{"at":5000,"plays":true,"speed":50,"problem":""}');
+    await until(() => page.speed == 50);
+    final since = Stopwatch()..start();
+    final from = page.position;
+    await until(() => since.elapsedMilliseconds > 200);
+    expect(page.position - from, inInclusiveRange(95, since.elapsedMilliseconds * 0.5 + 5));
+
     page.seek(-5);
     expect(page.position, lessThan(1000));
     page.pause();
-    await until(() => told.length == 3);
+    await until(() => told.length == 4);
     expect(told.skip(1), [
+      {'do': 'speed', 'percent': 50},
       {'do': 'seek', 'ms': 0.0},
       {'do': 'pause'},
     ]);

@@ -27,6 +27,7 @@ use crate::edit::notes::ottava_offset;
 use crate::edit::notes::voice_role;
 use crate::edit::texts::equated_beat;
 use crate::edit::{harmonics, tab, NoteRef};
+use crate::harp::{HarpPedals, PEDALS};
 use crate::midi::performance::is_transposed;
 use crate::midi::repeats::{self, Sign};
 use crate::ngl::interpret::{InterpretedScore, ObjData};
@@ -898,6 +899,15 @@ impl<'a> Exporter<'a> {
                 }
                 let words = text("words", normalize_chord_symbol(string)).attr("default-y", y);
                 Self::font(&self.graphic_font(g, GraphicType::GrChordSym), words)
+            }
+            _ if HarpPedals::parse(string).is_some() => {
+                let pedals = HarpPedals::parse(string)?;
+                above = Some(false);
+                let tuning = PEDALS.iter().zip(pedals.0).map(|(step, alter)| {
+                    let inside = [text("pedal-step", step), text("pedal-alter", alter)];
+                    el("pedal-tuning").with(inside)
+                });
+                el("harp-pedals").attr("default-y", y).with(tuning)
             }
             _ if kind(GraphicType::GrChordFrame) => {
                 let frame = self.frame(link)?;

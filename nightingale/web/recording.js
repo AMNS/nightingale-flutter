@@ -8,6 +8,9 @@ globalThis.nightingaleRecording = (() => {
   let at = 0;
   let since = 0;
   let plays = false;
+  // Times its own speed: what it is asked to play at, and does. SoundCloud only has its own.
+  let wantedSpeed = 1;
+  let speed = 1;
   let clicks = null;
   // Whether it is to play, if it does or not
   let wanted = false;
@@ -161,7 +164,11 @@ globalThis.nightingaleRecording = (() => {
       play: () => video.playVideo(),
       pause: () => video.pauseVideo(),
       seek: (ms) => video.seekTo(ms / 1000, true),
-      look: () => tell(video.getCurrentTime() * 1000, video.getPlayerState() === 1),
+      setSpeed: (to) => video.setPlaybackRate(to),
+      look: () => {
+        speed = video.getPlaybackRate();
+        tell(video.getCurrentTime() * 1000, video.getPlayerState() === 1);
+      },
     };
   }
 
@@ -173,11 +180,14 @@ globalThis.nightingaleRecording = (() => {
     video.on('timeupdate', (e) => tell(e.seconds * 1000, plays));
     video.on('pause', (e) => tell(e.seconds * 1000, false));
     video.on('seeked', (e) => tell(e.seconds * 1000, plays));
+    video.on('playbackratechange', (e) => { tell(e.seconds * 1000, plays); speed = e.playbackRate; });
     video.on('error', () => { problem = 'Vimeo can’t play this here.'; });
     return {
       play: () => video.play(),
       pause: () => video.pause(),
       seek: (ms) => video.setCurrentTime(ms / 1000),
+      // Not every owner allows it.
+      setSpeed: (to) => video.setPlaybackRate(to).catch(() => {}),
     };
   }
 
@@ -192,6 +202,7 @@ globalThis.nightingaleRecording = (() => {
       play: () => audio.play().catch((e) => { problem = e.message; }),
       pause: () => audio.pause(),
       seek: (ms) => { audio.currentTime = ms / 1000; },
+      setSpeed: (to) => { audio.playbackRate = speed = to; },
       look: () => tell(audio.currentTime * 1000, !audio.paused && !audio.ended),
     };
   }
@@ -216,6 +227,7 @@ globalThis.nightingaleRecording = (() => {
         // Another can have been asked for since.
         if (player === mine) {
           player = made;
+          player.setSpeed?.(wantedSpeed);
           if (wanted) this.play();
         } else {
           made.pause();
@@ -228,6 +240,7 @@ globalThis.nightingaleRecording = (() => {
       this.pause();
       player = null;
       problem = '';
+      speed = 1;
       tell(0, false);
     },
     play() {
@@ -252,10 +265,20 @@ globalThis.nightingaleRecording = (() => {
       player?.seek?.(Math.max(0, ms));
       tell(Math.max(0, ms), plays);
     },
+    /** Play at this many percent of its speed, if the player can. */
+    setSpeed(percent) {
+      wantedSpeed = percent / 100;
+      player?.setSpeed?.(wantedSpeed);
+    },
+    /** In percent, what it really plays at */
+    speed() {
+      player?.look?.();
+      return Math.round(speed * 100);
+    },
     /** Milliseconds from its beginning */
     position() {
       player?.look?.();
-      return plays ? at + performance.now() - since : at;
+      return plays ? at + (performance.now() - since) * speed : at;
     },
     isPlaying() { return plays; },
     /** What went wrong, or nothing */

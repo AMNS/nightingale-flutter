@@ -33,6 +33,10 @@ class PlayerPage {
   double _at = 0;
   final Stopwatch _since = Stopwatch();
   bool _plays = false;
+
+  /// In percent: what it is asked to play at, and does
+  int _wantedSpeed = 100;
+  int _speed = 100;
   String _problem = '';
 
   PlayerPage._(this._server, this._script, this._key, this.address);
@@ -59,7 +63,10 @@ class PlayerPage {
   bool get isPlaying => _plays;
 
   /// In milliseconds
-  double get position => _plays ? _at + _since.elapsedMicroseconds / 1000 : _at;
+  double get position =>
+      _plays ? _at + _since.elapsedMicroseconds / 1000 * _speed / 100 : _at;
+
+  int get speed => _speed;
 
   /// What went wrong, or empty
   String get problem => _problem;
@@ -69,6 +76,14 @@ class PlayerPage {
   void pause() => _tell({'do': 'pause'});
 
   void click() => _tell({'do': 'click'});
+
+  void setSpeed(int percent) {
+    if (percent == _wantedSpeed) return;
+    _wantedSpeed = percent;
+    _tellSpeed();
+  }
+
+  void _tellSpeed() => _tell({'do': 'speed', 'percent': _wantedSpeed});
 
   void seek(double ms) {
     final to = max(0.0, ms);
@@ -154,6 +169,7 @@ class PlayerPage {
       onError: (Object e) => debugPrint('[Nightingale] Player page: $e'),
     );
     _tell({'do': 'show', 'address': address});
+    if (_wantedSpeed != 100) _tellSpeed();
   }
 
   void _heard(String message) {
@@ -163,6 +179,7 @@ class PlayerPage {
     } on FormatException {
       return;
     }
+    if (said case {'speed': final num speed}) _speed = speed.round();
     if (said case {'at': final num at, 'plays': final bool plays}) {
       _isAt(at.toDouble(), plays);
     }
@@ -181,8 +198,8 @@ const String playerPageHtml = r'''
 <title>Nightingale: Recording</title>
 <style>
   :root { color-scheme: light dark; }
-  body { font: 16px system-ui, sans-serif; max-width: 640px; margin: 2em auto; padding: 0 1em; }
-  #player { height: 360px; margin-top: 1em; }
+  body { font: 15px system-ui, sans-serif; max-width: 640px; margin: 1em auto; padding: 0 1em; }
+  #player { height: 240px; margin-top: 1em; }
   button { font: inherit; padding: 0.6em 1.2em; }
 </style>
 </head>
@@ -199,7 +216,7 @@ const String playerPageHtml = r'''
   let before = '';
   function look() {
     const plays = recording.isPlaying();
-    const now = { at: recording.position(), plays, problem: recording.problem() };
+    const now = { at: recording.position(), plays, speed: recording.speed(), problem: recording.problem() };
     const text = JSON.stringify(now);
     if (plays || text !== before) tell(now);
     before = text;
@@ -210,6 +227,7 @@ const String playerPageHtml = r'''
     if (what.do === 'play') recording.play();
     if (what.do === 'pause') recording.pause();
     if (what.do === 'seek') recording.seek(what.ms);
+    if (what.do === 'speed') recording.setSpeed(what.percent);
     if (what.do === 'click') recording.click();
   };
   socket.onclose = () => {
@@ -217,6 +235,8 @@ const String playerPageHtml = r'''
     player.replaceChildren();
     begin.remove();
     say.textContent = 'Nightingale is done with this recording. You can close this page.';
+    // A window of its own can be closed from here, and a tab stays.
+    window.close();
   };
   begin.onclick = () => {
     recording.click();

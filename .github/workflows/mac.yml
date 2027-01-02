@@ -6,13 +6,8 @@ name: Mac
 on:
   push:
     tags: ['v*']
-  pull_request:
-    paths:
-      - .github/workflows/mac.yml
-      - Makefile
-      - nightingale/pubspec.yaml
-      - nightingale/macos/**
-      - nightingale/rust_builder/**
+    # Not for topic branches, which would only keep the Macs busy. By hand it can be run for one.
+    branches: [main]
   # The workflow "Release" asks for it with a tag, when it makes a draft by hand.
   workflow_dispatch:
     inputs:
@@ -22,7 +17,7 @@ on:
 
 # A new push makes the wait for what was there before useless.
 concurrency:
-  group: mac-${{ github.ref }}
+  group: mac-${{ inputs.tag || github.ref }}
   cancel-in-progress: true
 
 env:

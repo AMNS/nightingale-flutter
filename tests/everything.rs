@@ -63,7 +63,7 @@ fn drawing(e: &Editor) -> String {
 /// What to answer: as it is, then with each field one way and the other
 fn answers(form: &Form, thorough: bool) -> Vec<Vec<String>> {
     let asked = form.fields.iter();
-    let asked = asked.filter(|f| !matches!(f.kind, Kind::Note | Kind::Table));
+    let asked = asked.filter(|f| !matches!(f.kind, Kind::Note));
     let asked: Vec<_> = asked.collect();
     let usual: Vec<String> = asked.iter().map(|f| f.value.clone()).collect();
     let mut all = vec![usual.clone()];
@@ -86,7 +86,8 @@ fn answers(form: &Form, thorough: bool) -> Vec<Vec<String>> {
             Kind::Text | Kind::Lines => ["", "7", "C#m", "one two- three\nfour", "Ж", "x32010"]
                 .map(String::from)
                 .into(),
-            Kind::Note | Kind::Table => Vec::new(),
+            Kind::Combo { options, .. } => options.iter().take(12).cloned().collect(),
+            Kind::Note | Kind::Copedent => Vec::new(),
         };
         for other in others.into_iter().filter(|o| *o != field.value) {
             let mut new = usual.clone();

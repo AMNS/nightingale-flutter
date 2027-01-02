@@ -21,7 +21,7 @@ use crate::render::{Color, MusicRenderer};
 use crate::space_time::multibar_rest_length;
 use crate::utility::{acc_x_offset, std2d};
 
-use super::draw_ornament::{draw_mordent, draw_ornament, At};
+use super::draw_ornament::{draw_mordent, draw_ornament, is_before, At};
 use super::draw_tab::{draw_frets, draw_marks, draw_rhythm};
 use super::draw_technique::draw_techniques;
 use super::draw_utils::{
@@ -1471,6 +1471,20 @@ pub(super) fn draw_trill_accidental(
     renderer.music_char(x + 0.7 * space, y + down, MusicGlyph::smufl(glyph), percent);
 }
 
+/// How far its accidental goes to the left of a note's head. Its place is as in `draw_note`.
+pub(crate) fn left_of_head(note: &ANote, ctx: &Context, lnspace: f32) -> f32 {
+    /// What the parentheses of one that is a courtesy take up, in spaces
+    const PARENTHESIS: f32 = 0.9;
+    if note.accident == 0 {
+        return 0.0;
+    }
+    let more = if note.accident == AC_DBLFLAT { 2 } else { 0 };
+    let xmove = (note.xmove_acc as i16 + more).min(31);
+    let x = acc_x_offset(xmove, ctx.staff_height, ctx.staff_lines as i16);
+    let courtesy = (note.courtesy_acc != 0) as u8 as f32 * PARENTHESIS * lnspace;
+    (ddist_to_render(x) + courtesy) * size_of(note) / 100.0
+}
+
 /// Draw all modifiers (articulations, ornaments, etc.) for a note or rest.
 ///
 /// Port of DrawModNR() from DrawNRGR.cp lines 195-245.
@@ -1540,6 +1554,9 @@ pub fn draw_modnrs(
                 at.top = staff_top + (trill.ystdpit as f32 / 8.0 + 0.5) * lnspace;
                 at.left += 2.0 * lnspace;
             }
+        }
+        if is_before(code) {
+            at.left -= left_of_head(anote, note_ctx, lnspace);
         }
         if draw_ornament(modnr, &at, renderer) {
             continue;

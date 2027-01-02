@@ -210,11 +210,29 @@ fn is_it(note: &Look, before: &[Look], pattern: &Pattern) -> bool {
     }
 }
 
-/// The notes of these chords that are the pattern, if they are it
-fn matches(line: &[Chord], before: &mut Vec<Look>, pattern: &Pattern) -> bool {
+/// All that `is_it` needs to know of the notes before: how many there are, the last pitch and the last duration
+type Way = (usize, Option<i32>, Option<i32>);
+
+fn way(before: &[Look]) -> Way {
+    let pitch = before.iter().rev().find(|n| !n.rest).map(|n| n.num);
+    (before.len(), pitch, before.last().map(|n| n.duration))
+}
+
+/// Find the notes of these chords that are the pattern, if they are it. `in_vain` has the ways that were tried:
+/// with many chords there are far too many to go on from each of them again.
+fn matches(
+    line: &[Chord],
+    before: &mut Vec<Look>,
+    in_vain: &mut HashSet<Way>,
+    pattern: &Pattern,
+) -> bool {
     let Some(chord) = line.first() else {
         return true;
     };
+    let way = way(before);
+    if in_vain.contains(&way) {
+        return false;
+    }
     let among = match pattern.asked.chords {
         Chords::All => &chord[..],
         Chords::Top => &chord[chord.len() - 1..],
@@ -226,11 +244,12 @@ fn matches(line: &[Chord], before: &mut Vec<Look>, pattern: &Pattern) -> bool {
             continue;
         }
         before.push(*note);
-        if matches(&line[1..], before, pattern) {
+        if matches(&line[1..], before, in_vain, pattern) {
             return true;
         }
         before.pop();
     }
+    in_vain.insert(way);
     false
 }
 
@@ -249,7 +268,7 @@ fn places(score: &InterpretedScore, pattern: &Pattern) -> Vec<(usize, i8, Vec<No
     for (v, line) in lines(score, &pattern.asked, None) {
         for part in line.windows(pattern.notes.len()) {
             let mut notes = Vec::new();
-            if matches(part, &mut notes, pattern) {
+            if matches(part, &mut notes, &mut HashSet::new(), pattern) {
                 let place = order.get(&notes[0].at.sync).copied().unwrap_or(0);
                 found.push((place, v, notes.iter().map(|n| n.at).collect()));
             }
@@ -584,5 +603,37 @@ impl Editor {
             });
         };
         Ok(self.show_found(notes))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Sixty chords in which each note would do, but for the last one: there are 2^59 ways to get there.
+    #[test]
+    fn many_chords_are_soon_searched() {
+        let note = |num| Look {
+            at: NoteRef { sync: 1, index: 0 },
+            rest: false,
+            tied_l: false,
+            num,
+            duration: 480,
+        };
+        let line: Vec<Chord> = (0..60).map(|_| vec![note(60), note(64)]).collect();
+        let search = |last| {
+            let mut notes = vec![note(62); 60];
+            notes[59] = last;
+            let asked = Asked {
+                tolerance: 9,
+                keep_contour: false,
+                ..Asked::default()
+            };
+            let pattern = Pattern { notes, asked };
+            let mut found = Vec::new();
+            matches(&line, &mut found, &mut HashSet::new(), &pattern).then_some(found.len())
+        };
+        assert_eq!(search(note(62)), Some(60));
+        assert_eq!(search(note(100)), None);
     }
 }

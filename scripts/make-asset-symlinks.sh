@@ -55,6 +55,12 @@ for file in "$REPO_ROOT"/tests/tab_samples/*.ngl; do
   ln -sf "../../../tests/tab_samples/${name}" "$SCORES/${name}"
 done
 
+# Drums (2 files) — canonical location: tests/drum_samples/
+for file in "$REPO_ROOT"/tests/drum_samples/*.ngl; do
+  name="$(basename "$file")"
+  ln -sf "../../../tests/drum_samples/${name}" "$SCORES/${name}"
+done
+
 # Notelist examples (41 files) — canonical location: tests/notelist_examples/
 for name in \
     accidentals "BachEbSonata_20.2sizes" BachEbSonata_20 BachStAnne_63 \
@@ -73,4 +79,5 @@ done
 echo "Done. Symlinks in $SCORES"
 echo "  .ngl → tests/fixtures/            (49 files)"
 echo "  .ngl → tests/tab_samples/         (4 files)"
+echo "  .ngl → tests/drum_samples/        (2 files)"
 echo "  .nl  → tests/notelist_examples/   (41 files)"

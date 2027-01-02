@@ -5,7 +5,7 @@
 //! They are above the staff, whatever the notes are, and above the marks that are there. A staff of
 //! notation with linked tablature leaves them to that.
 
-use super::draw_nrgr::{get_modnr_info, size_of};
+use super::draw_nrgr::{get_modnr_info, left_of_head, size_of};
 use super::draw_tab::{mark_place, music_size, top_of};
 use super::helpers::d2r_sum3;
 use super::view::voice_color;
@@ -20,7 +20,6 @@ use crate::ornaments::*;
 use crate::render::text_width::text_width;
 use crate::render::types::{ddist_to_render, MusicGlyph, Point, TextFont};
 use crate::render::{Color, MusicRenderer};
-use crate::utility::acc_x_offset;
 
 /// SMuFL's `noteheadParenthesisLeft` and `noteheadParenthesisRight`
 const LEFT: u32 = 0xE0F5;
@@ -78,19 +77,9 @@ pub(crate) fn draw_technique(
         MOD_GHOST => {
             let size = size_of(note);
             let scale = size / 100.0;
-            // They are around the accidental, too. Its place is as in `draw_note`.
-            let accidental = match note.accident {
-                0 => 0.0,
-                _ => {
-                    let x = acc_x_offset(
-                        note.xmove_acc as i16,
-                        staff.staff_height,
-                        staff.staff_lines as i16,
-                    );
-                    ddist_to_render(x)
-                }
-            };
-            let from = left - (accidental + 0.75 * space) * scale;
+            // They are around the accidental, too.
+            let accidental = left_of_head(note, staff, space);
+            let from = left - accidental - 0.75 * space * scale;
             let to = left + (head + 0.2 * space) * scale;
             renderer.music_char(from, y, MusicGlyph::smufl(LEFT), size);
             renderer.music_char(to, y, MusicGlyph::smufl(RIGHT), size);

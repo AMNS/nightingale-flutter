@@ -96,6 +96,24 @@ class HairpinMark {
   });
 }
 
+/// What is under a place that can be past the edges of its page: the page there, and where on that. All of
+/// it is in points. If there is no other page, it is on its own.
+(int, Offset) pageUnder(
+  int page,
+  Offset at, {
+  required Size size,
+  required double gap,
+  required int columns,
+  required int count,
+}) {
+  final across = (at.dx / (size.width + gap)).floor();
+  final down = (at.dy / (size.height + gap)).floor();
+  final column = page % columns + across;
+  final other = page + down * columns + across;
+  if (column < 0 || column >= columns || other < 0 || other >= count) return (page, at);
+  return (other, at - Offset(across * (size.width + gap), down * (size.height + gap)));
+}
+
 /// One page of a score. Tells where on the page the mouse is, in points from the
 /// top left corner, whatever the zoom.
 class ScorePage extends StatefulWidget {

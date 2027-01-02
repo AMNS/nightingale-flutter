@@ -537,3 +537,36 @@ fn parts_are_combined_by_the_command() {
     }
     assert!(n > 0);
 }
+
+/// A voice that the score's table doesn't have, as after some undoing, doesn't become that of another staff.
+#[test]
+fn unknown_voices_stay_apart() {
+    let mut score = {
+        let file = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/tests/fixtures/wedding_01_mothers.ngl"
+        );
+        Editor::open(&std::fs::read(file).unwrap())
+            .unwrap()
+            .score()
+            .clone()
+    };
+    let staves = Master::of(&score).unwrap().staves();
+    let voice = staves + 1;
+    let first = score
+        .notes
+        .values_mut()
+        .flatten()
+        .find(|n| n.header.staffn == 1);
+    first.unwrap().voice = voice;
+    let mut master = Master::of(&score).unwrap();
+    master.selected = [2].into();
+    master.add_parts(1, 1).unwrap();
+    let new = master.apply();
+    let mut staff_of = std::collections::BTreeMap::new();
+    for n in new.notes.values().flatten() {
+        let staffn = *staff_of.entry(n.voice).or_insert(n.header.staffn);
+        assert_eq!(staffn, n.header.staffn, "voice {}", n.voice);
+    }
+    assert_eq!(staff_of.len() as i8, voice);
+}

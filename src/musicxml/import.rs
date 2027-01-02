@@ -27,6 +27,7 @@ use crate::edit::{
     barlines, beaming, clipboard, grace, marks, master, notes, ottavas, settings, slurs, spans,
     tab, texts, NewNote, NoteRef,
 };
+use crate::harp::{self, HarpPedals};
 use crate::midi::performance::set_transposed;
 use crate::midi::repeats;
 use crate::ngl::interpret::{InterpretedScore, ObjData, TextStyle};
@@ -172,6 +173,7 @@ enum MarkKind {
     Pedal(Option<PedalLook>),
     /// A MIDI program, from 1
     Patch(u8),
+    Harp(HarpPedals),
     /// Pedals and levers of a steel guitar: `A down, E up`
     Levers(String),
     /// A dotted or double line in a measure
@@ -964,6 +966,18 @@ impl Music {
                     Some(moves) => MarkKind::Levers(moves.to_owned()),
                     None => continue,
                 },
+                "harp-pedals" => {
+                    let mut pedals = HarpPedals::default();
+                    for one in t.all("pedal-tuning") {
+                        let step = one.text_of("pedal-step").unwrap_or_default().trim();
+                        let at = harp::PEDALS.iter().position(|p| step == p.to_string());
+                        let alter = parsed::<f32>(one.text_of("pedal-alter"));
+                        if let Some((at, alter)) = at.zip(alter) {
+                            pedals.0[at] = alter.round().clamp(-1.0, 1.0) as i8;
+                        }
+                    }
+                    MarkKind::Harp(pedals)
+                }
                 "wedge" => match t.get("type") {
                     Some("crescendo") => MarkKind::Wedge(Some(CRESC_DYNAM), number),
                     Some("diminuendo") => MarkKind::Wedge(Some(DIM_DYNAM), number),
@@ -2833,6 +2847,8 @@ impl Music {
                         done.map_err(|_| "instrument changes")
                     })
                 }
+                MarkKind::Harp(pedals) => harp::insert(score, sync, m.staffn, pedals, m.half_ln)
+                    .map_err(|_| "harp pedals"),
                 MarkKind::Levers(moves) => {
                     tab::add_moves(score, sync, m.staffn, moves).map_err(|_| "pedals and levers")
                 }

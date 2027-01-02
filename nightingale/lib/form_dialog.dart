@@ -4,9 +4,9 @@
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'copedent_field.dart';
 import 'dialog_keys.dart';
 import 'src/rust/api/editor.dart';
-import 'strings_table.dart';
 
 /// The kinds of fields: see [FieldDto.kind].
 abstract final class FieldKind {
@@ -21,8 +21,11 @@ abstract final class FieldKind {
   /// Text of several lines
   static const lines = 7;
 
-  /// A table to read
-  static const table = 8;
+  /// The chart of a steel guitar
+  static const copedent = 8;
+
+  /// Text, or one of the options
+  static const combo = 9;
 }
 
 /// The form with these answers after one of them has changed, if others depend on it. It asks
@@ -37,6 +40,7 @@ Future<List<String>?> askForm(
   List<String>? before,
   VoidCallback? onInfo,
   ChangedForm? changed,
+  CopedentRules rules = const CopedentRules(),
 }) {
   return showDialog<List<String>>(
     context: context,
@@ -45,6 +49,7 @@ Future<List<String>?> askForm(
       before: before,
       onInfo: onInfo,
       changed: changed,
+      rules: rules,
     ),
   );
 }
@@ -56,6 +61,7 @@ class FormDialog extends StatefulWidget {
   /// For an “Info…” button, if there is one
   final VoidCallback? onInfo;
   final ChangedForm? changed;
+  final CopedentRules rules;
 
   const FormDialog({
     super.key,
@@ -63,6 +69,7 @@ class FormDialog extends StatefulWidget {
     this.before,
     this.onInfo,
     this.changed,
+    this.rules = const CopedentRules(),
   });
 
   @override
@@ -80,8 +87,7 @@ class _FormDialogState extends State<FormDialog> {
   ];
 
   /// Whether it asks nothing
-  static bool _isRead(FieldDto field) =>
-      field.kind == FieldKind.note || field.kind == FieldKind.table;
+  static bool _isRead(FieldDto field) => field.kind == FieldKind.note;
 
   static List<FieldDto> _fieldsOf(FormDto form) => [
     for (final field in form.fields)
@@ -96,8 +102,22 @@ class _FormDialogState extends State<FormDialog> {
     super.dispose();
   }
 
+  /// Those of a combo box that always stay in its list
+  static Iterable<String> _usual(FieldDto field) => field.options.take(field.max.round());
+
+  /// What is wrong with the text in a combo box
+  String? _comboProblem(int i) {
+    final (field, value) = (_asked[i], _values[i].trim());
+    if (value.isEmpty && field.min > 0) return field.after;
+    // One that was chosen is what the form has now.
+    final isTaken = value != field.value && _usual(field).contains(value);
+    return isTaken ? 'That is another one in the list' : null;
+  }
+
   bool _isValid(int i) {
     final field = _asked[i];
+    if (field.kind == FieldKind.copedent) return widget.rules.problems(_values[i]).isEmpty;
+    if (field.kind == FieldKind.combo) return _comboProblem(i) == null;
     final value = switch (field.kind) {
       FieldKind.number => int.tryParse(_values[i])?.toDouble(),
       FieldKind.decimal => double.tryParse(_values[i]),
@@ -115,7 +135,13 @@ class _FormDialogState extends State<FormDialog> {
 
   void _set(int i, String value) {
     setState(() => _values[i] = value);
-    if (_asked[i].refreshes && _isValid(i)) _refresh(i);
+    // What is typed into a combo box is only a name, and a chart can be wrong for a while.
+    final asks = switch (_asked[i].kind) {
+      FieldKind.combo => false,
+      FieldKind.copedent => true,
+      _ => _isValid(i),
+    };
+    if (_asked[i].refreshes && asks) _refresh(i);
   }
 
   /// Have the other fields follow what field [i] has now.
@@ -177,6 +203,80 @@ class _FormDialogState extends State<FormDialog> {
           Text(
             'From ${_limit(field, field.min)} to ${_limit(field, field.max)}',
             style: TextStyle(color: Theme.of(context).colorScheme.error),
+          ),
+      ],
+    );
+  }
+
+  /// One of a combo box's options was chosen.
+  void _choose(int i, String value) {
+    _texts[i].text = value;
+    setState(() => _values[i] = value);
+    if (_asked[i].refreshes) _refresh(i);
+  }
+
+  /// Take one of the user's own off the list. What it has stays in the form, so that it can be kept after all.
+  void _forget(int i, String name) {
+    final chart = _asked.indexWhere((f) => f.kind == FieldKind.copedent);
+    final problem = forgetTuning(name: name);
+    if (problem.isNotEmpty) {
+      ScaffoldMessenger.maybeOf(context)?.showSnackBar(SnackBar(content: Text(problem)));
+    }
+    // The name isn't in the list now, so this only has the new list.
+    _refresh(chart < 0 ? i : chart);
+  }
+
+  Widget _combo(int i) {
+    final field = _asked[i];
+    final problem = _comboProblem(i);
+    final value = _values[i].trim();
+    final isOwn = field.options.skip(field.max.round()).contains(value);
+    return Row(
+      children: [
+        if (field.label.isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.only(right: 8),
+            child: Text(field.label),
+          ),
+        Flexible(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 340),
+            child: TextField(
+              key: ValueKey('combo-${field.label}'),
+              controller: _texts[i],
+              decoration: InputDecoration(
+                hintText: field.after,
+                helperText: problem,
+                helperStyle: TextStyle(color: warningColor(context)),
+                suffixIcon: PopupMenuButton<String>(
+                  icon: const Icon(Icons.arrow_drop_down),
+                  tooltip: 'Choose',
+                  onSelected: (chosen) => _choose(i, chosen),
+                  itemBuilder: (_) => [
+                    for (final option in field.options)
+                      PopupMenuItem(
+                        value: option,
+                        height: 40,
+                        child: Text(
+                          option,
+                          style: option == value
+                              ? const TextStyle(fontWeight: FontWeight.bold)
+                              : null,
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+              onChanged: (value) => _set(i, value),
+              onSubmitted: (_) => _done(),
+            ),
+          ),
+        ),
+        if (isOwn)
+          IconButton(
+            icon: Icon(Icons.delete_outline, color: Colors.red.shade700),
+            tooltip: 'Take “$value” off the list',
+            onPressed: () => _forget(i, value),
           ),
       ],
     );
@@ -247,6 +347,15 @@ class _FormDialogState extends State<FormDialog> {
             if (field.after.isNotEmpty) Text(field.after),
           ],
         );
+      case FieldKind.copedent:
+        return CopedentField(
+          label: field.label,
+          value: _values[i],
+          onChanged: (value) => _set(i, value),
+          rules: widget.rules,
+        );
+      case FieldKind.combo:
+        return _combo(i);
       default:
         return _typed(i);
     }
@@ -267,7 +376,8 @@ class _FormDialogState extends State<FormDialog> {
       child: AlertDialog(
         title: _form.title.isEmpty ? null : Text(_form.title),
         content: SizedBox(
-          width: 420,
+          // A chart can be as wide as there is room for.
+          width: _asked.any((f) => f.kind == FieldKind.copedent) ? 760 : 420,
           child: SingleChildScrollView(
             child: Column(
               mainAxisSize: MainAxisSize.min,
@@ -278,10 +388,6 @@ class _FormDialogState extends State<FormDialog> {
                     padding: const EdgeInsets.symmetric(vertical: 4),
                     child: switch (field.kind) {
                       FieldKind.note => Text(field.label),
-                      FieldKind.table => StringsTable(
-                        label: field.label,
-                        value: field.value,
-                      ),
                       _ => _field(next++),
                     },
                   ),

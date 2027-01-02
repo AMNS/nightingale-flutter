@@ -6,8 +6,9 @@ use crate::copedent;
 use crate::edit::form::{Answers, Form};
 use crate::edit::place::{self, NoteClick};
 use crate::edit::select::Selected;
-use crate::edit::{tab, NoteRef};
+use crate::edit::{tab, texts, NoteRef};
 use crate::follow;
+use crate::harp::{self, HarpPedals};
 use crate::ngl::interpret::InterpretedScore;
 use crate::tablature::{is_tab, tab_staves, tuning_at, tuning_on, Place, Rhythm, Tuning, TUNINGS};
 
@@ -22,6 +23,8 @@ pub mod code {
     /// Not in the menu: the arrow keys with the Option key
     pub const HIGHER: i32 = 2708;
     pub const LOWER: i32 = 2709;
+    pub const COPEDENT: i32 = 2710;
+    pub const HARP: i32 = 2711;
 }
 
 const RHYTHMS: [Rhythm; 3] = [Rhythm::Hidden, Rhythm::Below, Rhythm::Above];
@@ -33,7 +36,7 @@ impl Editor {
     }
 
     /// Which of these commands can be done now
-    pub(super) fn tab_commands(&self) -> [(i32, bool); 9] {
+    pub(super) fn tab_commands(&self) -> [(i32, bool); 11] {
         let is_made = is_tab(self.score(), self.tab_staff());
         let frets = !self.on_tab().is_empty();
         [
@@ -46,6 +49,8 @@ impl Editor {
             (code::PEDALS, self.pedals().is_some()),
             (code::HIGHER, frets),
             (code::LOWER, frets),
+            (code::COPEDENT, true),
+            (code::HARP, self.harp_note().is_some()),
         ]
     }
 
@@ -108,7 +113,7 @@ impl Editor {
     /// What Make Staff Tablature, Add Tablature Below and Tuning ask
     pub(super) fn tab_form(&self, code: i32) -> Form {
         let tuning = self.staff_for(code).1.unwrap_or_else(|| {
-            let mut usual = preset(0).unwrap_or_default();
+            let mut usual = preset(TUNINGS[0].0).unwrap_or_default();
             // A staff that isn't below one of notation has to show rhythm itself.
             if code == code::MAKE {
                 usual.rhythm = Rhythm::Below;
@@ -125,38 +130,37 @@ impl Editor {
     }
 
     fn form_of(&self, code: i32, asked: &AskedTuning) -> Form {
-        let (staffn, old) = self.staff_for(code);
+        let staffn = self.staff_for(code).0;
         let (title, ok) = match code {
+            code::COPEDENT => ("Copedent Editor".into(), "Keep"),
             code::ADD => (format!("Add Tablature Below Staff {staffn}"), "Add"),
             code::MAKE => (format!("Make Staff {staffn} Tablature"), "Make"),
             _ => (format!("Tuning of Staff {staffn}"), "OK"),
         };
-        let names = TUNINGS.iter().map(|t| t.0).chain(["Other"]);
+        let names: Vec<_> = instruments().into_iter().map(|t| t.0).collect();
+        let own = names.len() - TUNINGS.len();
         let rhythm = RHYTHMS.iter().position(|r| *r == asked.rhythm);
+        let is_needed = code == code::COPEDENT;
         let mut form = Form::new(title)
-            .menu(
-                "Instrument",
-                names.map(String::from).collect(),
-                asked.instrument,
-            )
+            .combo("Instrument", (names, own), &asked.name, is_needed)
+            .after(match is_needed {
+                true => "Name it to keep it",
+                false => "Name it to keep it in the list",
+            })
             .refreshes()
-            .text("Open strings, from the lowest", &asked.strings)
+            .copedent("Strings, pedals and levers", asked.chart.clone())
             .refreshes();
-        let tuning = asked.tuning(old.as_ref()).ok();
-        if let Some(tuning) = tuning.filter(|t| !t.changes.is_empty()) {
+        if code != code::COPEDENT {
             form = form
-                .table("Pedals and levers", copedent::chart(&tuning))
-                .note("+ and - are up and down a semitone, ++ and -- are two.");
+                .radio("Frets", &["numbers", "letters"], asked.letters as usize)
+                .number("Capo at fret", asked.capo as i32, 0, 23)
+                .after("0 is none")
+                .radio(
+                    "Rhythm",
+                    &["not shown", "below", "above"],
+                    rhythm.unwrap_or(0),
+                );
         }
-        form = form
-            .radio("Frets", &["numbers", "letters"], asked.letters as usize)
-            .number("Capo at fret", asked.capo as i32, 0, 23)
-            .after("0 is none")
-            .radio(
-                "Rhythm",
-                &["not shown", "below", "above"],
-                rhythm.unwrap_or(0),
-            );
         if code == code::TUNING {
             let keep = asked.keep_frets as usize;
             form = form.radio(
@@ -180,9 +184,10 @@ impl Editor {
 
     /// Make Staff Tablature, Add Tablature Below and Tuning
     pub(super) fn set_tab(&mut self, code: i32, asked: Answers) -> Result<Done, PasteProblem> {
-        let (staffn, old) = self.staff_for(code);
+        let staffn = self.staff_for(code).0;
         let asked = AskedTuning::read(code, asked, None);
-        let tuning = asked.tuning(old.as_ref()).map_err(PasteProblem::Alert)?;
+        let tuning = asked.tuning().map_err(PasteProblem::Alert)?;
+        asked.check_name().map_err(PasteProblem::Alert)?;
         let mut score = self.score();
         let smaller;
         if let Some(size) = self.smaller_for(code).filter(|_| asked.smaller) {
@@ -196,7 +201,23 @@ impl Editor {
             }
             _ => tab::make_tab(score, staffn, &tuning).map_err(|e| self.alert_of(e)),
         };
-        self.replace_all(new?)
+        let done = self.replace_all(new?)?;
+        asked.keep(&tuning).map_err(PasteProblem::Alert)?;
+        Ok(done)
+    }
+
+    /// Copedent Editor: a tuning for the list, and not for a staff
+    pub(super) fn set_copedent(&mut self, asked: Answers) -> Result<Done, PasteProblem> {
+        let asked = AskedTuning::read(code::COPEDENT, asked, None);
+        if asked.name.is_empty() {
+            return Err(PasteProblem::Alert("It needs a name to be kept.".into()));
+        }
+        let keep = || {
+            asked.check_name()?;
+            asked.keep(&asked.tuning()?)
+        };
+        keep().map_err(PasteProblem::Alert)?;
+        Ok(Done::default())
     }
 
     pub(super) fn unmake_tab(&mut self) -> Result<Done, PasteProblem> {
@@ -285,6 +306,60 @@ impl Editor {
         let down: Vec<u8> = all.filter(|_| asked.is_on()).collect();
         self.change_selected(|score| {
             tab::hold(score, sync, staffn, &down)?;
+            Ok(String::new())
+        })
+    }
+
+    // ── Harps ───────────────────────────────────────────────────
+
+    /// The sync and staff of the first note that is selected, for pedals from there on
+    fn harp_note(&self) -> Option<(Link, i8)> {
+        let all = self.selected_notes().into_iter();
+        let mut all = all.filter(|n| !crate::edit::grace::is_grace(self.score(), n.sync));
+        let first = all.next()?;
+        let note = crate::edit::note_at(self.score(), first).ok()?;
+        Some((first.sync, note.header.staffn))
+    }
+
+    /// The diagram that there is already at a sync, for the part of a staff
+    fn harp_diagram(&self, sync: Link, staffn: i8) -> Option<(Link, HarpPedals)> {
+        let part = crate::edit::clipboard::part_of(self.score(), staffn);
+        self.score().walk().find_map(|o| {
+            let (pedals, at, on) = harp::pedals_of(self.score(), o)?;
+            let is_it = at == sync && crate::edit::clipboard::part_of(self.score(), on) == part;
+            is_it.then_some((o.index, pedals))
+        })
+    }
+
+    pub(super) fn harp_form(&self) -> Option<Form> {
+        let (sync, staffn) = self.harp_note()?;
+        let (needed, change) = HarpPedals::for_notes(self.score(), sync, staffn);
+        let there = self.harp_diagram(sync, staffn);
+        let mut form = harp_fields(&there.map_or(needed, |t| t.1));
+        if there.is_none() {
+            form = form.note("This is what the notes need from here to the next diagram.");
+        }
+        if !change.is_empty() {
+            let letters: Vec<String> = change.iter().map(char::to_string).collect();
+            let letters = letters.join(", ");
+            form = form.note(format!(
+                "Before then these have to change: {letters}. There can be another diagram at that note."
+            ));
+        }
+        Some(form)
+    }
+
+    pub(super) fn set_harp(&mut self, mut asked: Answers) -> Result<Done, PasteProblem> {
+        let Some((sync, staffn)) = self.harp_note() else {
+            return Ok(Done::default());
+        };
+        let pedals = harp_answers(&mut asked);
+        let there = self.harp_diagram(sync, staffn).map(|t| t.0);
+        self.change_selected(|score| {
+            match there {
+                Some(link) => texts::set_text(score, link, &pedals.to_string())?,
+                None => harp::insert(score, sync, staffn, &pedals, None)?,
+            }
             Ok(String::new())
         })
     }
@@ -403,34 +478,49 @@ impl Editor {
 
 /// Where these are in the answers
 const INSTRUMENT: usize = 0;
-const STRINGS: usize = 1;
+const CHART: usize = 1;
 
-/// The tuning of a preset, or `None` for "Other"
-fn preset(which: usize) -> Option<Tuning> {
-    Tuning::parse(TUNINGS.get(which)?.1).ok()
+/// What the dialog has to choose from: the usual ones, and then the user's own
+fn instruments() -> Vec<(String, Tuning)> {
+    let usual = TUNINGS.iter().map(|t| (t.0.to_string(), t.1.to_string()));
+    let own = crate::prefs::with(|p| p.tunings.clone());
+    let all = usual.chain(own);
+    all.filter_map(|(name, text)| Some((name, Tuning::parse(&text).ok()?)))
+        .collect()
 }
 
-/// The tuning that a text of only strings says
-fn strings_of(text: &str) -> Result<Tuning, String> {
-    let tuning = Tuning::parse(&format!("TAB {}", text.replace(',', " ")))?;
-    match tuning.to_string() == format!("TAB {}", tuning.open_text()) {
-        true => Ok(tuning),
-        false => Err("Only open strings can be there, like E2 A2 D3 G3 B3 E4.".into()),
+/// The tuning of an instrument, if there is one of that name
+fn preset(name: &str) -> Option<Tuning> {
+    let mut all = instruments().into_iter();
+    Some(all.find(|t| t.0 == name)?.1)
+}
+
+fn is_usual(name: &str) -> bool {
+    TUNINGS.iter().any(|t| t.0 == name)
+}
+
+/// The instrument that has the strings, pedals and levers of a chart, if there is one
+fn instrument_of(chart: &str) -> Option<String> {
+    let new = copedent::read(chart).ok()?;
+    let is_it = |t: &Tuning| t.open_strings() == new.open_strings() && t.changes == new.changes;
+    Some(instruments().into_iter().find(|t| is_it(&t.1))?.0)
+}
+
+/// Take one of the user's own tunings off the list.
+pub fn forget_tuning(name: &str) -> Result<(), String> {
+    let mut prefs = crate::prefs::get();
+    match prefs.tunings.remove(name) {
+        Some(_) => crate::prefs::set(prefs),
+        None => Ok(()),
     }
-}
-
-/// Which of the presets has these open strings, or the place after them
-fn instrument_of(strings: &str) -> usize {
-    let open = strings_of(strings).unwrap_or_default();
-    let is_it = |i: &usize| preset(*i).is_some_and(|t| t.open_strings() == open.open_strings());
-    (0..TUNINGS.len()).find(is_it).unwrap_or(TUNINGS.len())
 }
 
 /// What the dialog for a tuning has in its fields
 struct AskedTuning {
-    /// In `TUNINGS`, or after them if it is another
-    instrument: usize,
-    strings: String,
+    /// Of one in `instruments`, or what the user calls it to have it there, or nothing
+    name: String,
+    /// See `copedent::chart`.
+    chart: String,
     letters: bool,
     capo: u8,
     rhythm: Rhythm,
@@ -442,10 +532,10 @@ struct AskedTuning {
 
 impl AskedTuning {
     fn of(tuning: &Tuning) -> Self {
-        let strings = tuning.open_text();
+        let chart = copedent::chart(tuning);
         Self {
-            instrument: instrument_of(&strings),
-            strings,
+            name: instrument_of(&chart).unwrap_or_default(),
+            chart,
             letters: tuning.letters,
             capo: tuning.capo(),
             rhythm: tuning.rhythm,
@@ -456,46 +546,103 @@ impl AskedTuning {
 
     /// The answers, if the one at `changed` is new
     fn read(code: i32, mut asked: Answers, changed: Option<usize>) -> Self {
+        let is_for_staff = code != code::COPEDENT;
         let mut new = Self {
-            instrument: asked.choice(),
-            strings: asked.text().to_string(),
-            letters: asked.choice() == 1,
-            capo: asked.number() as u8,
-            rhythm: RHYTHMS[asked.choice().min(2)],
+            name: asked.text().trim().to_string(),
+            chart: asked.text().to_string(),
+            letters: is_for_staff && asked.choice() == 1,
+            capo: if is_for_staff {
+                asked.number() as u8
+            } else {
+                0
+            },
+            rhythm: match is_for_staff {
+                true => RHYTHMS[asked.choice().min(2)],
+                false => Rhythm::Hidden,
+            },
             // Only one of these is asked.
             keep_frets: code == code::TUNING && asked.choice() == 1,
             smaller: code == code::ADD && asked.is_on(),
         };
         match changed {
             Some(INSTRUMENT) => {
-                if let Some(preset) = preset(new.instrument) {
-                    (new.strings, new.letters) = (preset.open_text(), preset.letters);
+                if let Some(preset) = preset(&new.name) {
+                    new.chart = copedent::chart(&preset);
+                    new.letters = preset.letters;
                     // That of a lute is above, if it is shown.
                     if new.rhythm != Rhythm::Hidden && preset.rhythm != Rhythm::Hidden {
                         new.rhythm = preset.rhythm;
                     }
                 }
             }
-            Some(STRINGS) => new.instrument = instrument_of(&new.strings),
+            // What the user calls it stays while it is being changed.
+            Some(CHART) if new.name.is_empty() || is_usual(&new.name) => {
+                new.name = instrument_of(&new.chart).unwrap_or_default();
+            }
             _ => {}
         }
         new
     }
 
-    /// The pedals and levers are those that the staff has already, or else its instrument's, as
-    /// long as the strings are the same.
-    fn tuning(&self, old: Option<&Tuning>) -> Result<Tuning, String> {
-        let mut tuning = strings_of(&self.strings)?;
-        let all = [old.cloned(), preset(self.instrument)]
-            .into_iter()
-            .flatten();
-        let mut same = all.filter(|t| t.open_strings() == tuning.open_strings());
-        tuning.changes = same.next().map_or(Vec::new(), |t| t.changes);
+    fn tuning(&self) -> Result<Tuning, String> {
+        let mut tuning = copedent::read(&self.chart)?;
         tuning.letters = self.letters;
         tuning.set_capo(self.capo);
         tuning.rhythm = self.rhythm;
         Ok(tuning)
     }
+
+    /// One of the usual ones can't be another under its name.
+    fn check_name(&self) -> Result<(), String> {
+        let is_changed = || {
+            let (usual, new) = (preset(&self.name), self.tuning().ok());
+            usual.zip(new).is_some_and(|(usual, new)| {
+                usual.open_strings() != new.open_strings() || usual.changes != new.changes
+            })
+        };
+        match is_usual(&self.name) && is_changed() {
+            true => Err(format!(
+                "{} is in the list already. Choose another name.",
+                self.name
+            )),
+            false => Ok(()),
+        }
+    }
+
+    /// Put it among the instruments under its name, if it isn't a usual one.
+    fn keep(&self, tuning: &Tuning) -> Result<(), String> {
+        if self.name.is_empty() || is_usual(&self.name) {
+            return Ok(());
+        }
+        // A capo is for a piece, and not for an instrument.
+        let mut tuning = tuning.clone();
+        tuning.set_capo(0);
+        tuning.rhythm = match tuning.letters {
+            // As the usual lutes have it
+            true => Rhythm::Above,
+            false => Rhythm::Hidden,
+        };
+        let text = tuning.to_string();
+        let mut prefs = crate::prefs::get();
+        match prefs.tunings.insert(self.name.clone(), text.clone()) {
+            Some(before) if before == text => Ok(()),
+            _ => crate::prefs::set(prefs),
+        }
+    }
+}
+
+/// One choice for each pedal
+pub(super) fn harp_fields(pedals: &HarpPedals) -> Form {
+    let mut form = Form::new("Harp Pedals");
+    for (pedal, alter) in harp::PEDALS.iter().zip(pedals.0) {
+        let positions = ["flat", "natural", "sharp"].map(String::from).to_vec();
+        form = form.menu(&pedal.to_string(), positions, (alter + 1) as usize);
+    }
+    form
+}
+
+pub(super) fn harp_answers(asked: &mut Answers) -> HarpPedals {
+    HarpPedals([(); 7].map(|_| asked.choice().min(2) as i8 - 1))
 }
 
 fn smaller_text(size: i16) -> String {

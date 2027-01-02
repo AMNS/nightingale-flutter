@@ -6,6 +6,7 @@
 
 use super::dynamics::Dynamics;
 use super::export::tied_dur;
+use super::feathers::Feathers;
 use super::glide::Glide;
 use super::graces::{Before, Graces};
 use super::ornaments::Ornaments;
@@ -437,7 +438,7 @@ fn slides(score: &InterpretedScore) -> HashMap<NoteRef, Slide> {
 }
 
 /// When each sync is, in ticks
-fn sync_times(score: &InterpretedScore) -> impl Iterator<Item = (Link, i64)> + '_ {
+pub(super) fn sync_times(score: &InterpretedScore) -> impl Iterator<Item = (Link, i64)> + '_ {
     let mut measure = 0;
     score.walk().filter_map(move |o| match &o.data {
         ObjData::Measure(m) => {
@@ -499,6 +500,7 @@ pub fn perform(
     let techniques = Techniques::of(score);
     let dynamics = Dynamics::of(score);
     let ornaments = Ornaments::of(score);
+    let feathers = Feathers::of(score);
 
     let mut graces = Graces::default();
     // One to play at a time, that is as long as this
@@ -548,18 +550,19 @@ pub fn perform(
                     graces.forget();
                     continue;
                 }
-                let start_ms = clock.milliseconds(start);
-                let offset = *offset.get_or_insert(start_ms);
                 let chord = score.notes.get(&obj.header.first_sub_obj);
                 let chord = chord.map_or(&[][..], |c| c);
-                let here = start_ms - offset;
+                let ms_of = |voice: i8| clock.milliseconds(feathers.played(voice, start));
+                let first = chord.iter().map(|n| ms_of(n.voice)).reduce(f64::min);
+                let start_ms = first.unwrap_or_else(|| clock.milliseconds(start));
+                let offset = *offset.get_or_insert(start_ms);
                 let at_beat = |note: &ANote, at: f64, each: f64| grace(note, start, at, each);
                 if is_silent {
                     // Those before a rest, such as the end of a trill
                     for rest in chord.iter().filter(|_| only.is_none()) {
                         play_graces(
                             rest.voice,
-                            here,
+                            ms_of(rest.voice) - offset,
                             0.0,
                             &mut graces,
                             &mut result.notes,
@@ -568,7 +571,12 @@ pub fn perform(
                     }
                     continue;
                 }
-                result.syncs.push(PlayedSync { start: here, sync });
+                // In order, even if one voice is ahead of the others
+                let before = result.syncs.last().map_or(0.0, |s| s.start);
+                result.syncs.push(PlayedSync {
+                    start: (start_ms - offset).max(before),
+                    sync,
+                });
                 // OG has a pedal go down before another goes up, so that on one note, that is
                 // the end of it.
                 waiting.sort_by_key(|c| c.1 == Control::Pedal(true));
@@ -605,9 +613,9 @@ pub fn perform(
                     };
                     let swell = dynamics.during(note, start, start + ticks);
                     let mut new = PlayedNote {
-                        start: here,
+                        start: ms_of(note.voice) - offset,
                         early: 0.0,
-                        end: clock.milliseconds(end) - offset,
+                        end: clock.milliseconds(feathers.played(note.voice, end)) - offset,
                         key: (key(score, note) as i16 + how.up).clamp(1, 127) as u8,
                         part: part_number(score, note.header.staffn),
                         glide: glide(score, note, slide.map_or(0, |s| s.semitones)),
@@ -626,6 +634,7 @@ pub fn perform(
                 for voice in voices {
                     let of_voice = together.iter().filter(|n| n.0.voice == voice);
                     let mut of_voice: Vec<_> = of_voice.copied().collect();
+                    let here = ms_of(voice) - offset;
                     if only.is_none() || !of_voice.is_empty() {
                         let length = of_voice.iter().map(|n| n.2.end - n.2.start);
                         let length = length.fold(0.0, f64::max);

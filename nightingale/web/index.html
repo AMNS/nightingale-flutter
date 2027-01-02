@@ -46,6 +46,8 @@
     // scripts/build-web.sh fills this in: which build this is, its small files, and how large the others are.
     // The large ones that change have the build in their addresses.
     const build = { id: '', files: [], large: {} };
+    // For the address of sound_worker.js: see audio_web.rs
+    window.nightingaleBuild = build.id;
     const loading = document.getElementById('loading');
     const bar = loading.querySelector('progress');
     const again = loading.querySelector('button');
@@ -127,7 +129,8 @@
       }
       for (const file of ['files.js', 'recording.js', 'cloud.js', 'flutter_bootstrap.js']) {
         const script = document.createElement('script');
-        script.src = file;
+        // A server can also have old ones for some minutes after a new build, but not at a new address.
+        script.src = `${file}?v=${build.id}`;
         // In this order
         script.async = false;
         document.body.append(script);

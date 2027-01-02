@@ -1,6 +1,8 @@
-//! Drawing chord frames, with the fretboards that SMuFL has. See `chord_frame`.
+//! Drawing chord frames, with the fretboards that SMuFL has, and the pedals of a harp. See `chord_frame` and
+//! `harp`.
 
 use crate::chord_frame::ChordFrame;
+use crate::harp::{HarpPedals, LEFT};
 use crate::render::types::{MusicGlyph, TextFont};
 use crate::render::MusicRenderer;
 
@@ -66,6 +68,29 @@ pub fn draw_chord_frame(
     }
 }
 
+/// SMuFL's pedals of a harp: up for a flat, in the middle, and down for a sharp. Then what is between the feet.
+const PEDAL: [u32; 3] = [0xE680, 0xE681, 0xE682];
+const FEET: u32 = 0xE683;
+/// How wide each of these is, and how high the last, where 1 is the size of the font
+const PEDAL_WIDTH: f32 = 0.25;
+const PEDAL_HEIGHT: f32 = 0.75;
+
+/// Draw the pedals of a harp, with their bottom left corner here. The sizes are as for a frame.
+pub fn draw_harp_pedals(
+    pedals: &HarpPedals,
+    (x, y): (f32, f32),
+    (size, percent): (f32, f32),
+    renderer: &mut dyn MusicRenderer,
+) {
+    let (left, right) = pedals.0.split_at(LEFT);
+    let sign = |alter: &i8| PEDAL[(alter + 1).clamp(0, 2) as usize];
+    let all = left.iter().map(sign).chain([FEET]);
+    for (i, code) in all.chain(right.iter().map(sign)).enumerate() {
+        let x = x + i as f32 * PEDAL_WIDTH * size;
+        renderer.music_char(x, y, MusicGlyph::smufl(code), percent);
+    }
+}
+
 /// How far one of these symbols goes to the left, up, to the right and down from its origin,
 /// where 1 is the size of the font. `None` for others.
 pub(crate) fn extent(glyph: MusicGlyph) -> Option<[f32; 4]> {
@@ -76,6 +101,8 @@ pub(crate) fn extent(glyph: MusicGlyph) -> Option<[f32; 4]> {
             Some([0.0, HEIGHT, width, 0.0])
         }
         MusicGlyph::Smufl(FINGER..=OPEN) => Some([CROSS; 4]),
+        // As high as the line between the feet, for a click on any of them
+        MusicGlyph::Smufl(0xE680..=FEET) => Some([0.0, PEDAL_HEIGHT, PEDAL_WIDTH, 0.0]),
         _ => None,
     }
 }

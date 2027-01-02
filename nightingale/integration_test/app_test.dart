@@ -26,12 +26,14 @@ import 'package:nightingale/main.dart';
 import 'package:nightingale/menus.dart';
 import 'package:nightingale/open_scores.dart';
 import 'package:nightingale/score_page.dart';
+import 'package:nightingale/recording_bar.dart';
 import 'package:nightingale/src/rust/api/editor.dart' show pretendKeyboard;
 import 'package:nightingale/src/rust/frb_generated.dart';
 import 'package:nightingale/system.dart';
 import 'package:nightingale/tool_palette.dart';
 
 import 'files.dart';
+import 'pretend_player.dart';
 
 const _window = ValueKey('window');
 
@@ -87,10 +89,7 @@ extension on WidgetTester {
 
   /// Choose from the menu bar. What the item said, for those that change.
   Future<String> choose(int code) async {
-    final menu = code >= Command.firstScore - 1 ? 7 : code ~/ 100;
-    await tap(find.byKey(ValueKey('menu-bar-$menu')));
-    await pump(const Duration(milliseconds: 300));
-    final item = find.byKey(ValueKey('menu-$code'));
+    final item = await _inMenu(code);
     final text = widget<Text>(
       find.descendant(of: item, matching: find.byType(Text)).first,
     ).data!;
@@ -101,15 +100,29 @@ extension on WidgetTester {
     return text;
   }
 
+  /// Open the menu that an item is in, and find it. On a slow computer the click can come while another menu is
+  /// still closing.
+  Future<Finder> _inMenu(int code) async {
+    final menu = code >= Command.firstScore - 1 ? 7 : code ~/ 100;
+    final item = find.byKey(ValueKey('menu-$code'));
+    for (var times = 0; times < 3; times++) {
+      await tap(find.byKey(ValueKey('menu-bar-$menu')));
+      for (var i = 0; i < 10; i++) {
+        await pump(const Duration(milliseconds: 100));
+        // It moves while it opens.
+        if (i > 1 && item.evaluate().isNotEmpty) return item;
+      }
+    }
+    fail('There is no $code');
+  }
+
   /// What a menu item says, without choosing it
   Future<String> read(int code) async {
-    final bar = find.byKey(ValueKey('menu-bar-${code ~/ 100}'));
-    await tap(bar);
-    await pump(const Duration(milliseconds: 300));
+    final item = await _inMenu(code);
     final text = widget<Text>(
       find
           .descendant(
-            of: find.byKey(ValueKey('menu-$code')),
+            of: item,
             matching: find.byType(Text),
           )
           .first,
@@ -127,11 +140,7 @@ extension on WidgetTester {
 
   /// Choose from the menu bar if it can be chosen now, and answer what it asks. Whether it was.
   Future<bool> give(int code, {bool ok = true}) async {
-    final bar = find.byKey(ValueKey('menu-bar-${code ~/ 100}'));
-    await tap(bar);
-    await pump(const Duration(milliseconds: 300));
-    final item = find.byKey(ValueKey('menu-$code'));
-    if (item.evaluate().isEmpty) fail('There is no $code');
+    final item = await _inMenu(code);
     if (widget<MenuItemButton>(item).onPressed == null) {
       await closeMenu();
       return false;
@@ -800,6 +809,107 @@ void main() {
     await t.until(() => !t.isPlaying, 'the end');
   }, skip: kIsWeb);
 
+  testWidgets('a recording is played along', (t) async {
+    final player = PretendPlayer();
+    pretendViewer = player.open;
+    addTearDown(() async {
+      pretendViewer = null;
+      await player.close();
+    });
+    await t.start();
+    await t.fourNotes();
+    Future<void> tap(Finder what) async {
+      await t.ensureVisible(what);
+      await t.pump();
+      await t.tap(what);
+      await t.pump(const Duration(milliseconds: 200));
+    }
+
+    RecordingBar bar() => t.widget<RecordingBar>(find.byType(RecordingBar));
+
+    await t.choose(Command.playWithRecording);
+    await t.until(() => find.byType(TextField).evaluate().isNotEmpty, 'a dialog');
+    await t.enterText(find.byType(TextField), 'https://example.com/four.mp3');
+    await t.pump();
+    await t.tap(find.text('OK'));
+    await t.until(() => player.address == 'https://example.com/four.mp3', 'its player');
+    await t.until(() => t.shows('It plays in the player’s window'), 'that it is ready');
+
+    // There are no barlines to go by, until some are marked while it plays.
+    await tap(find.text('Loop the selection'));
+    await t.answer();
+    expect(bar().loops, isFalse);
+    await tap(find.byTooltip('Play (space bar)'));
+    await t.until(() => bar().playing, 'that it plays');
+    await tap(find.text('Click at barlines'));
+    await tap(find.text('Barline (T)'));
+    await t.pump(const Duration(seconds: 2));
+    await t.sendKeyEvent(LogicalKeyboardKey.keyT);
+    await t.until(() => bar().recording.barlines.where((b) => b.at >= 0).length == 2, 'two barlines');
+    await t.picture('recording');
+
+    // What is selected, again and again
+    await t.sendKeyEvent(LogicalKeyboardKey.escape);
+    await t.until(() => !player.plays, 'that it stops');
+    await t.choose(Command.selectAll);
+    await t.pump(const Duration(milliseconds: 300));
+    await tap(find.text('Loop the selection'));
+    expect(bar().loops, isTrue);
+    await tap(find.byTooltip('Play (space bar)'));
+    final sought = player.sought;
+    await t.until(() => player.sought > sought + 1, 'that it is played again and again');
+    await tap(find.text('Loop the selection'));
+    await tap(find.byTooltip('Pause (space bar)'));
+
+    await tap(find.text('Speed 100%'));
+    await t.enterText(find.byType(TextField), '50');
+    await t.pump();
+    await t.tap(find.text('OK'));
+    await t.until(() => player.speed == 50, 'another speed');
+    await tap(find.text('Speed 50%'));
+    await t.enterText(find.byType(TextField), '100');
+    await t.pump();
+    await t.tap(find.text('OK'));
+    await t.pump(const Duration(milliseconds: 300));
+
+    // Barlines are chosen and moved.
+    await tap(find.byTooltip('The barline before'));
+    final at = bar().recording.barlines[bar().chosen].at;
+    await tap(find.text('+0.1 s'));
+    await t.until(() => bar().recording.barlines[bar().chosen].at == at + 100, 'that it moved');
+
+    // From the recording to the instruments and back
+    await t.choose(Command.playEntire);
+    await t.until(() => bar().playing, 'that it plays');
+    await tap(find.text('Instruments'));
+    await t.answer();
+    await t.until(() => !player.plays, 'that the recording stops');
+    await tap(find.text('Recording'));
+    await t.sendKeyEvent(LogicalKeyboardKey.escape);
+
+    // This is no sound.
+    writeText('$testFolder/four.txt', 'No sound');
+    await tap(find.text('Find Barlines…'));
+    await t.tap(find.text('Choose File…'));
+    await t.giveFile('$testFolder/four.txt');
+    await t.until(() => t.shows('OK'), 'what is wrong');
+    await t.answer();
+    player.problem = 'It is gone.';
+    await t.until(() => t.shows('It is gone.'), 'what the player says');
+    player.problem = '';
+    await t.answer();
+
+    // Put away, shown again and removed
+    await tap(find.text('Close'));
+    expect(find.byType(RecordingBar), findsNothing);
+    await t.choose(Command.playWithRecording);
+    await t.until(() => find.byType(RecordingBar).evaluate().isNotEmpty, 'it again');
+    expect(bar().recording.barlines.where((b) => b.at >= 0), hasLength(2));
+    await tap(find.text('Remove…'));
+    await t.tap(find.text('Remove').last);
+    await t.until(() => find.byType(RecordingBar).evaluate().isEmpty, 'that it is gone');
+  }, skip: kIsWeb);
+
   testWidgets('a MIDI keyboard is played', (t) async {
     await t.start();
     // One that isn't there
@@ -1120,20 +1230,63 @@ void main() {
     await t.tap(find.byKey(const ValueKey('menu-2701')));
     await t.until(() => t.shows('Instrument'), 'the dialog');
     await t.pump(const Duration(milliseconds: 300));
-    expect(t.shows('E2 A2 D3 G3 B3 E4'), isTrue);
-    expect(t.shows('Pedals and levers'), isFalse);
+    String cell(int row, int column) {
+      final found = find.byKey(ValueKey('copedent-$row-$column'));
+      return t.widget<TextField>(found).controller!.text;
+    }
+
+    expect((cell(1, 0), cell(6, 0)), ('E4', 'E2'));
+    expect(find.byKey(const ValueKey('copedent-0-1')), findsNothing);
     await t.picture('tuning-guitar');
-    // The menu makes only the items that are in view.
-    final menu = t.widget<DropdownButton<String>>(
-      find.byType(DropdownButton<String>),
-    );
-    final steel = menu.items!.firstWhere(
-      (i) => (i.child as Text).data == 'Pedal steel guitar, E9',
-    );
-    menu.onChanged!(steel.value);
-    await t.until(() => t.shows('5  B3'), 'the strings of an E9');
-    expect(t.shows('++'), isTrue);
+    await t.tap(find.byTooltip('Choose'));
+    await t.pump(const Duration(milliseconds: 500));
+    await t.ensureVisible(find.text('Pedal steel guitar, E9'));
+    await t.pump(const Duration(milliseconds: 300));
+    await t.tap(find.text('Pedal steel guitar, E9'));
+    await t.until(() => find.byKey(const ValueKey('copedent-0-1')).evaluate().isNotEmpty, 'the pedals of an E9');
+    expect((cell(5, 0), cell(5, 1)), ('B3', '++C#'));
     await t.picture('tuning-steel');
+    await t.answer(ok: false);
+
+    // One's own, which is among the instruments then
+    await t.choose(2710);
+    await t.until(() => t.shows('Copedent Editor'), 'the editor');
+    await t.ensureVisible(find.byTooltip('Add a Pedal or Lever'));
+    await t.tap(find.byTooltip('Add a Pedal or Lever'));
+    await t.pump(const Duration(milliseconds: 300));
+    await t.enterText(find.byKey(const ValueKey('copedent-1-1')), 'F#');
+    await t.pump();
+    await t.tap(find.byTooltip('Up a semitone'));
+    await t.pump();
+    expect(cell(1, 1), '+3G');
+    await t.enterText(find.byKey(const ValueKey('combo-Instrument')), 'Mine');
+    await t.enterText(find.byKey(const ValueKey('copedent-2-1')), 'x');
+    await t.pump();
+    final problem = find.byKey(const ValueKey('copedent-problem'));
+    expect(problem, findsOneWidget);
+    await t.picture('copedent-problem');
+    await t.tap(find.byTooltip('Undo'));
+    await t.pump();
+    expect(cell(2, 1), '');
+    expect(problem, findsNothing);
+    await t.picture('copedent-editor');
+    await t.tap(find.text('Keep'));
+    await t.until(() => find.byType(AlertDialog).evaluate().isEmpty, 'that it is kept');
+    await t.choose(2710);
+    await t.until(() => t.shows('Copedent Editor'), 'the editor again');
+    await t.tap(find.byTooltip('Choose'));
+    await t.pump(const Duration(milliseconds: 500));
+    await t.ensureVisible(find.text('Mine'));
+    await t.pump(const Duration(milliseconds: 300));
+    await t.tap(find.text('Mine'));
+    final pedal = find.byKey(const ValueKey('copedent-1-1'));
+    await t.until(() => pedal.evaluate().isNotEmpty, 'what was kept');
+    expect(cell(1, 1), '+3G');
+    final forget = find.byTooltip('Take “Mine” off the list');
+    await t.tap(forget);
+    await t.pump();
+    expect(cell(1, 1), '+3G');
+    expect(forget, findsNothing);
     await t.answer(ok: false);
 
     // Make Staff Tablature, as the dialog has it

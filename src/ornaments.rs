@@ -325,6 +325,75 @@ mod mordent_tests {
             .collect()
     }
 
+    /// Signs beside a note have room there: what is before it or after it moves, and back when they go.
+    #[test]
+    fn signs_beside_notes_have_room() {
+        use crate::edit::{marks, NoteRef};
+        use crate::ngl::interpret::ObjData;
+        let note = |alter: i8| {
+            format!(
+                "<note><pitch><step>G</step><alter>{alter}</alter><octave>4</octave></pitch><duration>1</duration>\
+                 <voice>1</voice><type>32nd</type></note>"
+            )
+        };
+        let notes: String = (0..16).map(|i| note((i == 6) as i8)).collect();
+        let xml = format!(
+            "<score-partwise><part-list><score-part id=\"P1\"><part-name/></score-part></part-list>\
+             <part id=\"P1\"><measure number=\"1\"><attributes><divisions>8</divisions><time><beats>2</beats>\
+             <beat-type>4</beat-type></time><clef><sign>G</sign><line>2</line></clef></attributes>{notes}\
+             </measure></part></score-partwise>"
+        );
+        let e = Editor::open_musicxml(xml.as_bytes()).unwrap().0;
+        // One measure alone would be stretched to fill its system.
+        let mut score = e.score().clone();
+        let measures = score
+            .walk()
+            .filter(|o| matches!(o.data, ObjData::Measure(_)));
+        let measures: Vec<_> = measures.map(|o| o.index).collect();
+        crate::respace::respace_to(&mut score, &measures[..1], 100);
+        let score = &score;
+        let syncs = score.walk().filter(|o| matches!(o.data, ObjData::Sync(_)));
+        let syncs: Vec<_> = syncs.map(|o| o.index).collect();
+        // How far it is from each note to the next, as a part of the whole
+        let gaps = |score: &InterpretedScore| -> Vec<f32> {
+            let xs: Vec<f32> = syncs
+                .iter()
+                .map(|s| score.get(*s).unwrap().header.xd as f32)
+                .collect();
+            xs.windows(2)
+                .map(|x| (x[1] - x[0]) / (xs[2] - xs[1]))
+                .collect()
+        };
+        let plain = gaps(score);
+        for (code, at, gap) in [
+            (MOD_FALL, 4, 4),
+            (MOD_DOIT, 4, 4),
+            (MOD_SCOOP, 4, 3),
+            (MOD_PLOP, 4, 3),
+            (MOD_BEND, 4, 4),
+            (MOD_BEND_RELEASE, 4, 4),
+            (MOD_PREBEND, 4, 4),
+        ] {
+            let mut score = score.clone();
+            let note = [NoteRef {
+                sync: syncs[at],
+                index: 0,
+            }];
+            marks::toggle(&mut score, &note, code, None).unwrap();
+            let new = gaps(&score);
+            assert!(
+                new[gap] > 1.2 * plain[gap],
+                "{code}: {} {}",
+                new[gap],
+                plain[gap]
+            );
+            assert!((new[9] - plain[9]).abs() < 0.1, "{code}");
+            marks::toggle(&mut score, &note, code, None).unwrap();
+            let again = gaps(&score);
+            assert!((again[gap] - plain[gap]).abs() < 0.1, "{code}");
+        }
+    }
+
     /// As long as `data` says, with the usual signs for the usual lengths
     #[test]
     fn mordents_have_any_length() {

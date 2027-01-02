@@ -8,6 +8,7 @@ pub mod align;
 
 pub mod dynamics;
 pub mod export;
+pub mod feathers;
 pub mod glide;
 pub mod graces;
 pub mod import;

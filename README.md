@@ -13,7 +13,9 @@
 > With tablature: [an étude by Carcassi](https://ngale.app/?score=carcassi_etude.ngl) for guitar ·
 > [Weiss's Tombeau](https://ngale.app/?score=weiss_tombeau.ngl) for Baroque lute ·
 > [a pavan by Milán](https://ngale.app/?score=milan_pavana.ngl) for Renaissance lute ·
-> [Spandex Sunrise](https://ngale.app/?score=spandex_sunrise.ngl) for big hair
+> [Spandex Sunrise](https://ngale.app/?score=spandex_sunrise.ngl) for big hair, and
+> [Slambang Sundown](https://ngale.app/?score=slambang_sundown.ngl) for its drummer
+> ([every drum of the kit](https://ngale.app/?score=drum_kit.ngl))
 >
 > The browser version is new and experimental. For everyday work,
 > [download the application](https://github.com/AMNS/nightingale-flutter/releases) for macOS,

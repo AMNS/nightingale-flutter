@@ -96,7 +96,10 @@
    - [x] On the Mac, Windows and Linux the player is on a page in the user's browser, which the app gives it and
          talks to over a WebSocket (`player_page.dart`). Only this computer can reach it. A sound file to find
          barlines in is read by Symphonia (`src/midi/sound_file.rs`)
-   - [ ] Later, maybe: that page in a window of the app, with a web view
+   - [x] They follow the playback speed, but for SoundCloud's, which can't, and can play a selection in a loop.
+         Not the instruments at the same time: that would lead to mixing
+   - [x] That page is a window of its own where there is Chrome, Edge or the like (`app_window.dart`), and else a
+         page in the user's browser. A web view would be a large dependency for each system
 - [x] Copy and paste between windows, also between browsers and the desktop app (`src/edit/clip_text.rs`): the
       system's clipboard gets the pages that the music is on, as a small score in text, and what of them was
       copied. OG had one clipboard for all its scores, and nothing for other programs
@@ -104,13 +107,14 @@
       browser, changes that weren't saved are offered when the page comes back, and Chrome and Edge save to the
       file that was opened. The desktop app keeps unsaved changes too, in its own folder (`drafts.dart`), and
       offers them after a crash
-- [ ] Cloud storage of one's own in browsers (#141): Dropbox and Google Drive (`web/cloud.js`, `cloud_dialogs.dart`).
+- [x] Cloud storage of one's own in browsers (#141): Dropbox and Google Drive (`web/cloud.js`, `cloud_dialogs.dart`).
       The page talks to them itself, without a server of ours. If a file has changed since it was opened, ours is
       saved beside it. `web/cloud.js` has the app's public keys. On the desktop, their folders
       are like any other
 - [x] Pedal lines (`draw_pedal.rs`): double-click the sign for down or up to have a line after `Ped.`, or a
       bracket, with a notch where the pedal changes. OG shows the signs. MusicXML has all three. They go on
       over as many systems as they have to
+- [x] Signs beside a note count in its width (`respace.rs`, `beside`), and slurs and lines go to the next page
 - [x] Each staff has its own dots at a repeat sign, also where the lines go through (`DrawRptBar`)
 - [x] New; Notelists open as scores to edit (`src/notelist/editable.rs`)
 - [x] MIDI keyboards: Step Record Insert and Merge, MIDI Thru (`src/edit/record.rs`,
@@ -403,10 +407,15 @@ steps are the cheapest, and the most use while composing.
          courses) and theorbo (14) are in the menu. MusicXML has `show-frets="letters"`, and there
          the staff has as many lines as courses, since each needs one for its tuning. Signs for
          rhythm are only where it changes and at the start of measures, as in a manuscript of Weiss
-   - [x] The dialog for tunings: an instrument, its open strings as text, letters or numbers, capo,
-         rhythm, and whether notes keep pitches or frets. Double-clicking the clef opens it. A steel
-         guitar has a table to read of its pedals and levers (`src/copedent.rs`, `Kind::Table`)
-   - [ ] Tunings that the user makes, with pedals and levers: the dialog for that is to be designed
+   - [x] The dialog for tunings: an instrument, its chart, letters or numbers, capo, rhythm, and whether
+         notes keep pitches or frets. Double-clicking the clef opens it. The chart is a copedent
+         (`src/copedent.rs`, `copedent_field.dart`): strings, pedals and levers can be changed, added and
+         removed, with undo. What makes no sense is orange and says why at once. A lever that also stops halfway has
+         a column for that
+   - [x] Tunings that the user makes are kept by name in the preferences, from that dialog or the Copedent
+         Editor in the Tab menu, and are among the instruments. The list is a combo box, where they get their name
+   - [x] Harp pedals (`src/harp.rs`), by analogy: Harp Pedals in the Tab menu puts a diagram at a note, filled in
+         from the notes of the part up to its next diagram, and says which pedals have to change before then
    - [x] Pedals and levers in MusicXML, which has nothing for them: an `other-direction` that isn't
          shown, with `TAB:` and the tuning's text. Other programs show the fret and pitch without them
 - [ ] Ornaments that OG doesn't have, on notation and tablature (`src/ornaments.rs`): modifiers with
@@ -451,7 +460,7 @@ steps are the cheapest, and the most use while composing.
       another voice or staff of the part. OG shows them solid
 - [x] Feathered beams: Feather Beam in the Groups menu goes from accelerando to ritardando to none. It is in
       `feather` of OG's beams, which OG reads and doesn't draw. MusicXML has them as `fan`. Not in
-      center beams, and playback is as if they weren't there
+      center beams. Notes get faster or slower as the beams show (`src/midi/feathers.rs`)
 - [ ] Nested tuplets, a tuplet inside another
 - [ ] Time signatures above the staff, once per bracket, and large time signatures, per layout
 - [x] Unpitched percussion notation (`src/drums.rs`)

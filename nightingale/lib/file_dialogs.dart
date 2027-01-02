@@ -14,6 +14,9 @@ import 'src/rust/api/files.dart';
 /// which tests can't use.
 bool typedPaths = false;
 
+/// What tests have instead of another program that shows something
+void Function(String address)? pretendViewer;
+
 /// How many files have been opened in a browser
 int _opened = 0;
 
@@ -213,6 +216,7 @@ Future<void> openInViewer(String rawPath) async {
     isWeb: kIsWeb,
     isWindows: isWindows,
   );
+  if (pretendViewer case final instead?) return instead(path);
   if (kIsWeb) return openTab(address: path);
   final isWebOrMail = _webOrMailRe.hasMatch(path);
   final (program, arguments) = Platform.isMacOS

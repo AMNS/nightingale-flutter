@@ -53,7 +53,7 @@ const HIGHEST_FRET: i16 = 24;
 const WORD: &str = "TAB";
 
 /// What the dialog has to choose from
-pub const TUNINGS: [(&str, &str); 16] = [
+pub const TUNINGS: [(&str, &str); 17] = [
     ("Guitar", "TAB E2 A2 D3 G3 B3 E4"),
     ("Guitar, drop D", "TAB D2 A2 D3 G3 B3 E4"),
     ("Guitar, DADGAD", "TAB D2 A2 D3 G3 A3 D4"),
@@ -81,6 +81,12 @@ pub const TUNINGS: [(&str, &str); 16] = [
     (
         "Pedal steel guitar, E9",
         "TAB B2 D3 E3 F#3 G#3 B3 E4 G#4 D#4 F#4 A=5+2,10+2 B=3+1,6+1 C=4+2,5+2 E=4-1,8-1 F=4+1,8+1",
+    ),
+    (
+        // Geoff Chirgwin's, after Buddy Emmons's. RKR stops halfway.
+        "Pedal steel guitar, E9, 5 levers",
+        "TAB B2 D3 E3 F#3 G#3 B3 E4 G#4 D#4 F#4 LKL=4+1,8+1 LKV=5-1,10-1 LKR=4-1,8-1 A=5+2,10+2 \
+         B=3+1,6+1 C=4+2,5+2 RKL=1+2,2+1,7+2 RKR/2=2-1,6-2,9-1 RKR=2-2,6-2,9-1",
     ),
     (
         "Pedal steel guitar, C6",
@@ -114,9 +120,13 @@ pub struct Change {
     alters: Vec<(u8, i8)>,
 }
 
-/// Whether a pedal or lever can be called this: anything that the texts can say
-fn is_name(name: &str) -> bool {
-    !name.is_empty() && !name.contains(|c: char| c.is_whitespace() || c == ',' || c == '=')
+/// Whether a pedal or lever can be called this: anything that the texts can say, and files can hold
+pub(crate) fn is_name(name: &str) -> bool {
+    let can_be = |c: char| {
+        let is_sign = c.is_whitespace() || c == ',' || c == '=';
+        !is_sign && crate::draw::draw_utils::utf8_char_to_mac_roman(c).is_some()
+    };
+    !name.is_empty() && name.chars().all(can_be)
 }
 
 impl Change {
@@ -196,6 +206,18 @@ pub struct Place {
 }
 
 impl Tuning {
+    /// With these strings, from the lowest, and what pedals and levers do to them
+    pub fn new(strings: Vec<u8>, changes: Vec<Change>) -> Result<Self, String> {
+        match strings.len() {
+            1..=MOST_STRINGS => Ok(Self {
+                strings,
+                changes,
+                ..Self::default()
+            }),
+            _ => Err(format!("There can be from 1 to {MOST_STRINGS} strings.")),
+        }
+    }
+
     /// Read a text like `TAB E2 A2 D3 G3 B3 E4`, or say what is wrong with it.
     pub fn parse(text: &str) -> Result<Self, String> {
         let mut words = text.split_whitespace();
@@ -259,12 +281,6 @@ impl Tuning {
     pub fn changes_text(&self) -> Option<String> {
         let all = self.changes.iter().map(Change::to_string);
         (!self.changes.is_empty()).then(|| all.collect::<Vec<_>>().join(" "))
-    }
-
-    /// The open strings, as the text has them
-    pub fn open_text(&self) -> String {
-        let all: Vec<_> = self.strings.iter().map(|s| note_name(*s)).collect();
-        all.join(" ")
     }
 
     pub fn held(&self) -> &[u8] {

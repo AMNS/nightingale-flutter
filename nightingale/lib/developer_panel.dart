@@ -125,6 +125,9 @@ const List<SampleScore> samples = [
   SampleScore(title: 'Tablature: Milán, Pavana II', file: 'milan_pavana.ngl', format: 'ngl'),
   SampleScore(title: 'Tablature: Weiss, Tombeau', file: 'weiss_tombeau.ngl', format: 'ngl'),
   SampleScore(title: 'Tablature: Spandex Sunrise', file: 'spandex_sunrise.ngl', format: 'ngl'),
+  // ── Drums ──
+  SampleScore(title: 'Drums: Slambang Sundown', file: 'slambang_sundown.ngl', format: 'ngl'),
+  SampleScore(title: 'Drums: every drum of the kit', file: 'drum_kit.ngl', format: 'ngl'),
   // ── Notelist examples (classical/modern repertoire) ──
   SampleScore(title: 'Bach: Eb Sonata', file: 'BachEbSonata_20.nl', format: 'nl'),
   SampleScore(title: 'Bach: St. Anne', file: 'BachStAnne_63.nl', format: 'nl'),

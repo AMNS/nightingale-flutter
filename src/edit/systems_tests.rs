@@ -396,3 +396,54 @@ fn the_insertion_point_stays_in_the_score() {
         }
     }
 }
+
+/// A beam of grace notes whose end goes with a system is one of those that are left.
+#[test]
+fn a_cleared_system_takes_its_grace_notes_out_of_beams() {
+    use super::place::PagePoint;
+    let file = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/tests/fixtures/beamed_grace_notes.ngl"
+    );
+    let mut e = super::editor::Editor::open(&std::fs::read(file).unwrap()).unwrap();
+    // A barline after the first of five grace notes that have a beam
+    let in_it = PagePoint {
+        page: 0,
+        x: 141.5,
+        y: 106.0,
+    };
+    let barline = crate::ui::tools::TOOLS
+        .iter()
+        .find(|t| t.name == "Two-way repeat");
+    let mouse = super::editor::MouseDrag {
+        down: in_it,
+        pitch_y: 106.0,
+        up: in_it,
+        accident: 0,
+        extend: false,
+        add: false,
+    };
+    e.click(barline.unwrap(), mouse).unwrap();
+    let bars = |e: &super::editor::Editor| -> Vec<Link> {
+        let all = e.score().walk();
+        all.filter(|o| matches!(o.data, ObjData::Measure(_)))
+            .map(|o| o.index)
+            .collect()
+    };
+    let second = bars(&e)[1];
+    let after = e.score().walk().skip_while(|o| o.index != second).skip(1);
+    let note = after.map(|o| o.index).next().unwrap();
+    let note = super::select::Selected::Note(super::NoteRef {
+        sync: note,
+        index: 0,
+    });
+    e.set_selected(vec![note]);
+    for code in [522, 311] {
+        e.command(code, true).unwrap();
+        assert_eq!(
+            super::clipboard_tests::faults(e.score()),
+            Vec::<String>::new(),
+            "{code}"
+        );
+    }
+}

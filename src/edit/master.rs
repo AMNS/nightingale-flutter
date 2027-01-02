@@ -95,6 +95,7 @@ impl Master {
         if new.score.master_page_list().is_empty() {
             add_master_page(&mut new.score);
         }
+        know_voices(&mut new.score);
         let list = new.score.master_page_list();
         let system = list.iter().find_map(|o| match &o.data {
             ObjData::System(s) => Some(s.system_rect),
@@ -1342,6 +1343,36 @@ pub fn set_name(to: &mut [u8], name: &str) {
     }
 }
 
+/// Put voices that notes have in `voiceTab`, if they aren't there: undoing what came before the first note of a
+/// voice can take them out. `renumber_voices` would leave them as they are, and another voice could get that number.
+fn know_voices(score: &mut InterpretedScore) {
+    let notes = score.notes.values().chain(score.grnotes.values()).flatten();
+    let staff_of: BTreeMap<i8, i8> = notes.map(|n| (n.voice, n.header.staffn)).collect();
+    let part_of = |staffn: i8| {
+        let mut parts = score.part_infos.iter().enumerate().skip(1);
+        parts.find(|(_, p)| inside(staffn, p.first_staff, p.last_staff))
+    };
+    let parts: Vec<(usize, u8)> = staff_of
+        .iter()
+        .filter_map(|(&v, &staffn)| Some((usize::try_from(v).ok()?, part_of(staffn)?.0 as u8)))
+        .collect();
+    let raw = score.score_header_raw.as_mut();
+    let Some(table) = raw.and_then(|h| h.get_mut(VOICE_TAB..VOICE_TAB + 2 * (MAX_VOICES + 1)))
+    else {
+        return;
+    };
+    for (v, part) in parts {
+        if !(1..=MAX_VOICES).contains(&v) || table[2 * v] > 0 {
+            continue;
+        }
+        let in_part = (1..=MAX_VOICES).filter(|u| table[2 * u] == part);
+        let last = in_part.map(|u| table[2 * u + 1] & 0x1F).max();
+        let number = last.unwrap_or(0) + 1;
+        table[2 * v] = part;
+        table[2 * v + 1] = SINGLE << 5 | number & 0x1F;
+    }
+}
+
 /// The voices that are used, by `voiceTab`, given new numbers in the order that `change`
 /// returns them in.
 fn renumber_voices(
@@ -1353,7 +1384,7 @@ fn renumber_voices(
     let Some(table) = table else { return };
     let used = (1..=MAX_VOICES)
         .map(|v| (v, [table[2 * v], table[2 * v + 1]]))
-        .take_while(|(_, e)| e[0] > 0);
+        .filter(|(_, e)| e[0] > 0);
     let new = change(used.collect());
     table[2..].fill(0);
     let mut map = [0i8; 128];

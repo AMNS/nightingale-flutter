@@ -383,7 +383,7 @@ fn pages_of(open: Option<&Editor>) -> EditorPagesDto {
 
 /// Use a tool: `x` and `y` are where the mouse went down, `pitch_y` its height when
 /// last moved without the Shift key, and `accidental` from `drag_accidental`, or 0.
-/// `up_x` and `up_y` are where it came up.
+/// `up_page`, `up_x` and `up_y` are where it came up. Only slurs and lines can go to another page.
 /// For selecting, `extend` is whether the Shift key was down at first, and `add` the
 /// Command key.
 pub fn editor_click(
@@ -393,6 +393,7 @@ pub fn editor_click(
     y: f64,
     pitch_y: f64,
     accidental: i32,
+    up_page: i32,
     up_x: f64,
     up_y: f64,
     extend: bool,
@@ -404,7 +405,7 @@ pub fn editor_click(
             down: point(page, x, y),
             pitch_y: pitch_y as f32,
             accident: accidental as u8,
-            up: point(page, up_x, up_y),
+            up: point(up_page, up_x, up_y),
             extend,
             add,
         };
@@ -710,7 +711,8 @@ pub struct FormDto {
 pub struct FieldDto {
     /// 0 for text to read, 1 for a whole number, 2 for any number, 3 for text, 4 for a check
     /// box, 5 for a few choices, 6 for a menu of them, 7 for text of several
-    /// lines and 8 for a table to read: see `Kind::Table`.
+    /// lines, 8 for a chart to change: see `Kind::Copedent`, and 9 for text or one of `options`. Of those, the
+    /// ones from `max` on are the user's own, and can go; if `min` is 1, there must be some text.
     pub kind: i32,
     pub label: String,
     pub after: String,
@@ -788,7 +790,16 @@ fn form_dto(form: Form) -> FormDto {
                 options = all;
                 6
             }
-            Kind::Table => 8,
+            Kind::Copedent => 8,
+            Kind::Combo {
+                options: all,
+                own,
+                is_needed,
+            } => {
+                range = (is_needed as u8 as f64, (all.len() - own) as f64);
+                options = all;
+                9
+            }
         };
         FieldDto {
             kind,
@@ -1370,6 +1381,44 @@ pub fn editor_add_label(
     })
 }
 
+/// A cell of a copedent, or if `cell` is null the string, some semitones higher. Null if that can't be.
+#[flutter_rust_bridge::frb(sync)]
+pub fn copedent_step(string: String, cell: Option<String>, by: i8) -> Option<String> {
+    use nightingale_core::copedent::{step, step_string};
+    match cell {
+        Some(cell) => step(&string, &cell, by),
+        None => step_string(&string, by),
+    }
+}
+
+/// What is wrong in a cell of a copedent, or anywhere if its row and column are 0
+#[derive(Debug, Clone)]
+pub struct CopedentProblemDto {
+    pub row: i32,
+    pub column: i32,
+    pub text: String,
+}
+
+/// All that is wrong in a copedent
+#[flutter_rust_bridge::frb(sync)]
+pub fn copedent_problems(chart: String) -> Vec<CopedentProblemDto> {
+    let all = nightingale_core::copedent::problems(&chart).into_iter();
+    all.map(|p| CopedentProblemDto {
+        row: p.row as i32,
+        column: p.column as i32,
+        text: p.text,
+    })
+    .collect()
+}
+
+/// Take a tuning of the user's own off the list. Says what is wrong, if it can't.
+#[flutter_rust_bridge::frb(sync)]
+pub fn forget_tuning(name: String) -> String {
+    nightingale_core::edit::editor::forget_tuning(&name)
+        .err()
+        .unwrap_or_default()
+}
+
 /// Enter a chord frame. See `chord_frame` for its text.
 pub fn editor_add_chord_frame(mouse: MouseDto, text: String) -> EditorStateDto {
     act(|e| e.add_chord_frame(mouse.drag(), &text))
@@ -1492,6 +1541,12 @@ pub fn editor_silence() {
 #[flutter_rust_bridge::frb(sync)]
 pub fn load_sounds(folder: String) {
     audio::load(Path::new(&folder).join(nightingale_core::midi::synth::FILE));
+}
+
+/// In a browser, have the instruments fetched and read before anything is played.
+#[flutter_rust_bridge::frb(sync)]
+pub fn fetch_sounds() {
+    audio::fetch_early();
 }
 
 /// Notes that are played together.
@@ -1839,6 +1894,18 @@ pub fn play_position() -> i32 {
     audio::position().map_or(-1, |ms| ms as i32)
 }
 
+/// In a browser, how much of the instruments is there, in percent, if playing has to wait for them. Otherwise -1.
+#[flutter_rust_bridge::frb(sync)]
+pub fn sounds_awaited() -> i32 {
+    audio::waiting().unwrap_or(-1)
+}
+
+/// Why they aren't heard, or empty
+#[flutter_rust_bridge::frb(sync)]
+pub fn sounds_problem() -> String {
+    audio::problem().unwrap_or_default()
+}
+
 /// Stop playing, and end all notes.
 #[flutter_rust_bridge::frb(sync)]
 pub fn stop_playing() {
@@ -1999,7 +2066,9 @@ pub fn editor_take_start() -> String {
     TAKE_IS_HEARD.with(|h| h.set(!heard.notes.is_empty()));
     let mut began = keyboard::now();
     if !heard.notes.is_empty() {
-        if let Err(alert) = audio::play(Sequence::of(&heard)) {
+        // The notes that are played go by when it is heard, so it can't wait.
+        let ready = audio::prepare();
+        if let Err(alert) = ready.and_then(|_| audio::play(Sequence::of(&heard))) {
             if let Some(e) = editor().as_mut() {
                 e.cancel_take();
             }

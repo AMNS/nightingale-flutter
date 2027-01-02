@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'dialog_keys.dart';
 import 'src/rust/api/editor.dart';
+import 'system.dart';
 
 /// Minutes, seconds and hundredths
 String timeText(double ms) {
@@ -37,12 +38,20 @@ class RecordingBar extends StatelessWidget {
 
   /// Whether the recording is heard, or else the instruments
   final bool hearsRecording;
+
+  /// In percent
+  final int speed;
+
+  /// Whether what was selected is played again and again
+  final bool loops;
   final bool clicks;
 
   /// While the barlines are being found
   final bool busy;
   final VoidCallback onPlay;
   final ValueChanged<bool> onHears;
+  final VoidCallback onSpeed;
+  final ValueChanged<bool> onLoops;
 
   /// The next barline is now.
   final VoidCallback onTap;
@@ -64,10 +73,14 @@ class RecordingBar extends StatelessWidget {
     required this.chosen,
     required this.playing,
     required this.hearsRecording,
+    required this.speed,
+    required this.loops,
     required this.clicks,
     required this.busy,
     required this.onPlay,
     required this.onHears,
+    required this.onSpeed,
+    required this.onLoops,
     required this.onTap,
     required this.onChosen,
     required this.onNudge,
@@ -98,15 +111,14 @@ class RecordingBar extends StatelessWidget {
     onPressed: onPressed,
   );
 
+  /// The one that is chosen, if any
+  BarlineDto? get _chosen => chosen < 0 ? null : recording.barlines.elementAtOrNull(chosen);
+
   Widget _controls(BuildContext context) {
     final all = recording.barlines;
-    final now = chosen >= 0 && chosen < all.length ? all[chosen] : null;
-    final marked = all.where((b) => b.at >= 0).length;
-    final unsure = [
-      for (final (i, b) in all.indexed)
-        if (b.unsure) i,
-    ];
-    final canMove = now != null && now.at >= 0;
+    final hasOneSpeed =
+        hearsRecording &&
+        RegExp(r'^https://([^/]*\.)?soundcloud\.com/').hasMatch(recording.address);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       mainAxisSize: MainAxisSize.min,
@@ -137,7 +149,7 @@ class RecordingBar extends StatelessWidget {
             SizedBox(
               width: 190,
               child: Text(
-                '${barlineName(all, chosen)}\n${timeText(now?.at ?? -1)}',
+                '${barlineName(all, chosen)}\n${timeText(_chosen?.at ?? -1)}',
                 textAlign: TextAlign.center,
               ),
             ),
@@ -146,72 +158,103 @@ class RecordingBar extends StatelessWidget {
               'The next barline',
               chosen + 1 < all.length ? () => onChosen(chosen + 1) : null,
             ),
-            for (final (by, text) in const [
-              (-100.0, '−0.1 s'),
-              (-20.0, '−0.02'),
-              (20.0, '+0.02'),
-              (100.0, '+0.1 s'),
-            ])
-              TextButton(
-                onPressed: canMove ? () => onNudge(by) : null,
-                child: Text(text),
-              ),
-          ],
-        ),
-        Wrap(
-          crossAxisAlignment: WrapCrossAlignment.center,
-          spacing: 8,
-          children: [
             Tooltip(
-              message: 'While it plays: mark the next barline. The T key does, too.',
-              child: FilledButton.tonal(
-                onPressed: playing && hearsRecording ? onTap : null,
-                child: const Text('Barline (T)'),
+              message: hasOneSpeed ? 'SoundCloud’s player has only one speed.' : 'Playback speed',
+              child: TextButton(
+                onPressed: hasOneSpeed ? null : onSpeed,
+                child: Text('Speed ${hasOneSpeed ? 100 : speed}%'),
               ),
             ),
-            OutlinedButton(
-              onPressed: busy ? null : onFind,
-              child: Text(busy ? 'Finding…' : 'Find Barlines…'),
-            ),
-            _check('Click at barlines', clicks, onClicks),
-            if (recording.hasRepeats)
-              _check(
-                'Without repeats',
-                recording.withoutRepeats,
-                onWithoutRepeats,
-              ),
-            TextButton(onPressed: onChange, child: const Text('Change…')),
-            TextButton(onPressed: onRemove, child: const Text('Remove…')),
+            _check('Loop the selection', loops, onLoops),
             TextButton(onPressed: onClose, child: const Text('Close')),
           ],
         ),
-        Text(
-          marked < all.length
-              ? '$marked of ${all.length} barlines are marked.'
-              : 'All ${all.length} barlines are marked. They are saved with the score.',
-          style: Theme.of(context).textTheme.bodySmall,
-        ),
-        if (unsure.isNotEmpty)
-          Wrap(
-            crossAxisAlignment: WrapCrossAlignment.center,
-            children: [
-              Text(
-                'Least sure of measure',
-                style: Theme.of(context).textTheme.bodySmall,
-              ),
-              for (final i in unsure.take(12))
-                TextButton(
-                  style: TextButton.styleFrom(
-                    visualDensity: VisualDensity.compact,
-                    minimumSize: const Size(32, 24),
-                  ),
-                  onPressed: () => onChosen(i),
-                  child: Text('${all[i].measure}'),
-                ),
-            ],
-          ),
+        if (isSmallScreen(context))
+          ExpansionTile(
+            title: const Text('Mark Barlines'),
+            dense: true,
+            tilePadding: const EdgeInsets.symmetric(horizontal: 8),
+            expandedCrossAxisAlignment: CrossAxisAlignment.start,
+            children: _marking(context),
+          )
+        else
+          ..._marking(context),
       ],
     );
+  }
+
+  /// What is for the barlines and the recording itself, not for listening
+  List<Widget> _marking(BuildContext context) {
+    final all = recording.barlines;
+    final marked = all.where((b) => b.at >= 0).length;
+    final canMove = (_chosen?.at ?? -1) >= 0;
+    final unsure = [
+      for (final (i, b) in all.indexed)
+        if (b.unsure) i,
+    ];
+    return [
+      Wrap(
+        crossAxisAlignment: WrapCrossAlignment.center,
+        spacing: 8,
+        children: [
+          Tooltip(
+            message: 'While it plays: mark the next barline. The T key does, too.',
+            child: FilledButton.tonal(
+              onPressed: playing && hearsRecording ? onTap : null,
+              child: const Text('Barline (T)'),
+            ),
+          ),
+          for (final (by, text) in const [
+            (-100.0, '−0.1 s'),
+            (-20.0, '−0.02'),
+            (20.0, '+0.02'),
+            (100.0, '+0.1 s'),
+          ])
+            TextButton(
+              onPressed: canMove ? () => onNudge(by) : null,
+              child: Text(text),
+            ),
+          OutlinedButton(
+            onPressed: busy ? null : onFind,
+            child: Text(busy ? 'Finding…' : 'Find Barlines…'),
+          ),
+          _check('Click at barlines', clicks, onClicks),
+          if (recording.hasRepeats)
+            _check(
+              'Without repeats',
+              recording.withoutRepeats,
+              onWithoutRepeats,
+            ),
+          TextButton(onPressed: onChange, child: const Text('Change…')),
+          TextButton(onPressed: onRemove, child: const Text('Remove…')),
+        ],
+      ),
+      Text(
+        marked < all.length
+            ? '$marked of ${all.length} barlines are marked.'
+            : 'All ${all.length} barlines are marked. They are saved with the score.',
+        style: Theme.of(context).textTheme.bodySmall,
+      ),
+      if (unsure.isNotEmpty)
+        Wrap(
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            Text(
+              'Least sure of measure',
+              style: Theme.of(context).textTheme.bodySmall,
+            ),
+            for (final i in unsure.take(12))
+              TextButton(
+                style: TextButton.styleFrom(
+                  visualDensity: VisualDensity.compact,
+                  minimumSize: const Size(32, 24),
+                ),
+                onPressed: () => onChosen(i),
+                child: Text('${all[i].measure}'),
+              ),
+          ],
+        ),
+    ];
   }
 
   @override

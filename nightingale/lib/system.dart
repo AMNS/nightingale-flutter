@@ -3,6 +3,7 @@ import 'dart:io' show File, Platform;
 import 'package:flutter/foundation.dart'
     show TargetPlatform, defaultTargetPlatform, kIsWeb;
 import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart' show BuildContext, MediaQuery;
 
 import 'src/rust/api/files.dart';
 
@@ -12,6 +13,10 @@ final bool isMacApp = !kIsWeb && Platform.isMacOS;
 /// Whether menu commands have the Command key, and not Control.
 final bool usesCommandKey =
     isMacApp || (kIsWeb && defaultTargetPlatform == TargetPlatform.macOS);
+
+/// Whether this is about the size of a phone
+bool isSmallScreen(BuildContext context) =>
+    MediaQuery.sizeOf(context).shortestSide < 600;
 
 /// The contents of a file. In a browser it is one that was chosen, or made here.
 Future<Uint8List> readFile(String path) async {

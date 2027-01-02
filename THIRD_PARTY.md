@@ -33,6 +33,7 @@ editions (CC0 1.0), whose notes they have:
   manuscript (British Library, Add. MS 30387), but for bar 9, which isn't there
 
 Their other strings and frets are ours. `spandex_sunrise.ngl` was written for Nightingale, and is CC0 too.
+So are `slambang_sundown` and `drum_kit` in `tests/drum_samples/`.
 
 ## Only for tests
 

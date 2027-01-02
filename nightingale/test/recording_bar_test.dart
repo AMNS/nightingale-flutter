@@ -51,10 +51,14 @@ void main() {
             chosen: chosen,
             playing: playing,
             hearsRecording: hears,
+            speed: 50,
+            loops: false,
             clicks: false,
             busy: false,
             onPlay: () => done.add('play'),
             onHears: (recording) => done.add('hears $recording'),
+            onSpeed: () => done.add('speed'),
+            onLoops: (on) => done.add('loops $on'),
             onTap: () => done.add('tap'),
             onChosen: (i) => done.add('chosen $i'),
             onNudge: (by) => done.add('nudge $by'),
@@ -68,12 +72,21 @@ void main() {
         ),
       );
       await tester.pumpWidget(bar(chosen: 1, playing: true));
+      if (width < 600) {
+        // There is not much room on a phone, and marking isn't what it is mostly for.
+        expect(find.text('Find Barlines…'), findsNothing);
+        await tester.tap(find.text('Mark Barlines'));
+        await tester.pumpAndSettle();
+      }
       expect(find.textContaining('Measure 2 of 2'), findsOneWidget);
       expect(find.textContaining('0:06.31'), findsOneWidget);
       expect(find.text('3 of 4 barlines are marked.'), findsOneWidget);
       for (final what in [
         find.byTooltip('Pause (space bar)'),
         find.text('Instruments'),
+        // Not for SoundCloud
+        find.text('Speed 100%'),
+        find.text('Loop the selection'),
         find.text('Barline (T)'),
         find.byTooltip('The next barline'),
         find.text('−0.1 s'),
@@ -87,7 +100,7 @@ void main() {
         await tester.tap(what);
       }
       expect(done, [
-        'play', 'hears false', 'tap', 'chosen 2', 'nudge -100.0', 'clicks true', 'without true', 'find', 'change', 'remove', 'close', //
+        'play', 'hears false', 'loops true', 'tap', 'chosen 2', 'nudge -100.0', 'clicks true', 'without true', 'find', 'change', 'remove', 'close', //
       ]);
       // Nothing can be tapped while it is silent, and what isn't marked can't be moved.
       done.clear();
@@ -98,6 +111,8 @@ void main() {
       await tester.pumpWidget(bar(chosen: 3, playing: true, hears: false));
       await tester.tap(find.text('Barline (T)'));
       expect(done, isEmpty);
+      await tester.tap(find.text('Speed 50%'));
+      expect(done, ['speed']);
     });
   }
 

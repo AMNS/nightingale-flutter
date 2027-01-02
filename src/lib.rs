@@ -38,6 +38,7 @@ pub mod edit;
 pub mod files;
 pub mod follow;
 pub mod guitar_pro;
+pub mod harp;
 pub mod layout;
 pub mod limits;
 pub mod meter;

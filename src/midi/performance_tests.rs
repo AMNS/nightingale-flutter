@@ -949,3 +949,72 @@ fn what_is_slid_to_is_not_struck() {
         assert!(yes > 2.0 * no, "{} {yes} {no}", n.key);
     }
 }
+
+/// Under a feathered beam of three, the first note is four times as long as the last, or the other way
+/// round. All are as long as they are written, and another voice doesn't change.
+#[test]
+fn feathered_beams_get_faster_or_slower() {
+    let note = |voice: u8, i: usize, fan: &str| {
+        let beam = [
+            "begin", "continue", "continue", "continue", "continue", "end",
+        ][i];
+        let fan = if i == 0 { fan } else { "" };
+        let octave = 6 - voice;
+        format!(
+            "<note><pitch><step>G</step><octave>{octave}</octave></pitch><duration>1</duration><voice>{voice}</voice>\
+             <type>32nd</type><beam number=\"1\"{fan}>{beam}</beam><beam number=\"2\">{beam}</beam>\
+             <beam number=\"3\">{beam}</beam></note>"
+        )
+    };
+    let played = |fan: &str| {
+        let first: String = (0..6).map(|i| note(1, i, fan)).collect();
+        let second: String = (0..6).map(|i| note(2, i, "")).collect();
+        let xml = format!(
+            "<score-partwise><part-list><score-part id=\"P1\"><part-name/></score-part></part-list>\
+             <part id=\"P1\"><measure number=\"1\"><attributes><divisions>8</divisions><time><beats>3</beats>\
+             <beat-type>16</beat-type></time></attributes>{first}<backup><duration>6</duration></backup>{second}\
+             </measure></part></score-partwise>"
+        );
+        let mut e = Editor::open_musicxml(xml.as_bytes()).unwrap().0;
+        let all = e.perform(PlayWhat::Entire);
+        assert!(all.syncs.windows(2).all(|s| s[0].start <= s[1].start));
+        let of = |key: u8| -> Vec<(f64, f64)> {
+            let ours = all.notes.iter().filter(|n| n.key == key);
+            ours.map(|n| (n.start, n.end - n.start)).collect()
+        };
+        let (fanned, even) = (of(79), of(67));
+        // From the middle on it is the same as it was from there.
+        e.select_played(all.syncs[3].sync, false);
+        let rest = e.perform(PlayWhat::FromSelection);
+        let rest: Vec<f64> = rest
+            .notes
+            .iter()
+            .filter(|n| n.key == 79)
+            .map(|n| n.start)
+            .collect();
+        assert_eq!(rest.len(), 3);
+        for (i, start) in rest.iter().enumerate() {
+            let before = fanned[i + 3].0 - fanned[3].0;
+            assert!((start - rest[0] - before).abs() < 2.5, "{fan} {i}");
+        }
+        (fanned, even)
+    };
+    // 32nds at 100 quarters a minute
+    let each = 75.0;
+    let (plain, _) = played("");
+    assert!(plain
+        .iter()
+        .enumerate()
+        .all(|(i, n)| (n.0 - each * i as f64).abs() < 0.01));
+    for (fan, ratio) in [(" fan=\"accel\"", 4.0), (" fan=\"rit\"", 0.25)] {
+        let (fanned, even) = played(fan);
+        assert_eq!(even, plain);
+        let begin = |i: usize| fanned.get(i).map_or(6.0 * each, |n| n.0);
+        let lengths: Vec<f64> = (0..6).map(|i| begin(i + 1) - begin(i)).collect();
+        assert_eq!(fanned[0].0, 0.0);
+        let now = lengths[0] / lengths[5];
+        assert!((now / ratio - 1.0).abs() < 0.1, "{fan}: {lengths:?}");
+        let changes = lengths.windows(2).map(|l| (l[0] - l[1]) * (ratio - 1.0));
+        assert!(changes.clone().all(|c| c > 0.0), "{fan}: {lengths:?}");
+    }
+}
