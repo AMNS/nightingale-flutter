@@ -1821,9 +1821,13 @@ impl<'a> Exporter<'a> {
                 }
                 // 1 is for only the middle one of five.
                 let lines = if c.show_lines == 1 { 1 } else { c.staff_lines };
-                if lines != 5 && c.staff_lines > 0 {
-                    let details = el("staff-details").attr("number", i + 1);
-                    new.push(details.with([text("staff-lines", lines)]));
+                let lines = (lines != 5 && c.staff_lines > 0).then(|| text("staff-lines", lines));
+                let space = |c: &Context| c.staff_height as f32 / (c.staff_lines - 1).max(1) as f32;
+                let size = 100.0 * space(c) / (self.staff_height as f32 / 4.0);
+                let size = ((size - 100.0).abs() > 4.0).then(|| text("staff-size", tidy(size)));
+                let details = [lines, size].into_iter().flatten().collect::<Vec<_>>();
+                if !details.is_empty() {
+                    new.push(el("staff-details").attr("number", i + 1).with(details));
                 }
             }
             new = new.with(self.transpose(part));

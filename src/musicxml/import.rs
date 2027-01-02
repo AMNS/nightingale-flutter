@@ -303,6 +303,8 @@ struct Page {
     distance: Option<f32>,
     /// Staves whose number of lines is given, and whether they have just one, all the time
     one_line: BTreeMap<i8, bool>,
+    /// Staves that are smaller or larger than others, in percent
+    sizes: BTreeMap<i8, f32>,
 }
 
 impl Page {
@@ -676,6 +678,12 @@ impl Music {
                 }
                 if of_staff.1.is_none() {
                     of_staff.1 = tab_tuning(details);
+                }
+            }
+            let size = parsed::<f32>(details.text_of("staff-size"));
+            if let Some(size) = size.filter(|s| (10.0..400.0).contains(s) && at.bar == 0) {
+                for staffn in staves_of(details) {
+                    self.page.sizes.insert(staffn, size);
                 }
             }
             if let Some(lines) = parsed::<i32>(details.text_of("staff-lines")) {
@@ -2174,6 +2182,13 @@ impl Music {
                     false => n,
                 };
                 new.set_places(tops.into_iter().map(squeeze).collect(), squeeze(height));
+                for (staffn, percent) in &self.page.sizes {
+                    let own = near(*points as f32 * percent / 100.0);
+                    if own != size {
+                        new.selected = [*staffn].into();
+                        new.set_selected_size(own as i16);
+                    }
+                }
                 return Some(new.apply());
             }
         }

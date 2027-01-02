@@ -61,6 +61,25 @@ pub(crate) fn music_size(ctx: &ContextState) -> f32 {
     }
 }
 
+/// That on one staff. OG has one size on its screen, and sizes of staves in PostScript
+/// (`nonstdStfSizes`).
+pub(crate) fn music_size_on(ctx: &ContextState, staffn: i8) -> f32 {
+    match ctx
+        .get(staffn)
+        .filter(|_| ctx.mixed_sizes && ctx.tuning(staffn).is_none())
+    {
+        Some(staff) => 4.0 * space(staff),
+        None => music_size(ctx),
+    }
+}
+
+/// Draw signs in the size of a staff from here on, if staves have different ones.
+pub(super) fn use_size_of(ctx: &ContextState, staffn: i8, renderer: &mut dyn MusicRenderer) {
+    if ctx.mixed_sizes {
+        renderer.set_music_size(music_size_on(ctx, staffn));
+    }
+}
+
 /// Whether a beam, slur or the like isn't drawn, since it is on tablature: beams and tuplets if
 /// that has no rhythm or they go to another staff, beams of a lute, and octave signs always.
 pub(super) fn is_left_out(obj: &InterpretedObject, ctx: &ContextState) -> bool {

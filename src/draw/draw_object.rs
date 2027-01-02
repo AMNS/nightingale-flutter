@@ -18,7 +18,7 @@ use crate::render::types::{ddist_to_render, BarLineType, MusicGlyph, Point, Text
 use crate::render::MusicRenderer;
 
 use super::draw_chord_frame::{draw_chord_frame, draw_harp_pedals};
-use super::draw_tab::{draw_tab_clef, music_size};
+use super::draw_tab::{draw_tab_clef, music_size, music_size_on, use_size_of};
 use super::draw_utils::{clef_glyph, clef_halfline_position, get_ks_y_offset};
 use super::helpers::{d2r_sum, d2r_sum3, lnspace_for_staff, TieEndpoint};
 
@@ -815,6 +815,7 @@ pub fn draw_clef(
             if let Some(clef_ctx) = ctx.get(aclef.header.staffn) {
                 // Check visibility
                 if clef_ctx.visible && aclef.header.visible {
+                    use_size_of(ctx, aclef.header.staffn, renderer);
                     // Clef type from header.sub_type
                     let clef_type = aclef.header.sub_type;
 
@@ -884,6 +885,7 @@ pub fn draw_keysig(
                     continue;
                 }
 
+                use_size_of(ctx, akeysig.header.staffn, renderer);
                 // X origin: staff_left + object xd + subobj xd
                 let origin_x = if ks_ctx.measure_left > 0 {
                     ks_ctx.measure_left
@@ -972,6 +974,7 @@ pub fn draw_timesig(
             if let Some(timesig_ctx) = ctx.get(atimesig.header.staffn) {
                 // Check visibility
                 if timesig_ctx.visible && atimesig.header.visible {
+                    use_size_of(ctx, atimesig.header.staffn, renderer);
                     // X position: for initial timesigs (before first Measure), use staff_left;
                     // for mid-score timesigs, use measure_left.
                     let origin_x = if timesig_ctx.measure_left > 0 {
@@ -1984,6 +1987,7 @@ pub fn draw_dynamic(
             let x = ddist_wide_to_render(xd);
             let y = ddist_wide_to_render(yd);
 
+            use_size_of(ctx, adynamic.header.staffn, renderer);
             let size_pct = if adynamic.small != 0 { 75.0 } else { 100.0 };
             let space = lnspace_ddist as f32 / 16.0 * size_pct / 100.0;
             let x = x + fit(glyph_cp).right * space;
@@ -2178,7 +2182,7 @@ fn draw_gr_draw(
     let x1 = ddist_wide_to_render(xd2);
     let y1 = ddist_wide_to_render(yd2);
 
-    let space = music_size(ctx) / 4.0;
+    let space = music_size_on(ctx, staffn) / 4.0;
     if crosses_system(score, gfx.first_obj, gfx.last_obj) {
         // As far as the barline, and half as far up or down. `draw_line_end` draws the rest.
         let x1 = ddist_to_render(staff_ctx.staff_right) - 0.3 * ddist_to_render(line_space);
@@ -2305,9 +2309,10 @@ pub fn draw_graphic(
 
     // Determine which staff context to use
     // NB: staffn can be 0 for page-relative graphics; use staff 1 as fallback
-    let Some((_, staff_ctx)) = shown_staff(ctx, gfx.ext_header.staffn) else {
+    let Some((staffn, staff_ctx)) = shown_staff(ctx, gfx.ext_header.staffn) else {
         return;
     };
+    use_size_of(ctx, staffn, renderer);
 
     // Compute X/Y position.
     // Two cases based on whether firstObj is a PAGE (page-relative) or not.
@@ -2807,6 +2812,7 @@ pub fn draw_tempo(
     let Some((staffn, staff_ctx)) = shown_staff(ctx, tempo.ext_header.staffn) else {
         return;
     };
+    use_size_of(ctx, staffn, renderer);
 
     // Compute position — same two-case logic as draw_graphic.
     // Page-relative TEMPOs (firstObj is PAGE): absolute page coordinates.
@@ -3258,6 +3264,7 @@ pub fn draw_ottava(
     let Some((staffn, staff_ctx)) = shown_staff(ctx, ottava.ext_header.staffn) else {
         return;
     };
+    use_size_of(ctx, staffn, renderer);
 
     // Compute lineSpace (DDIST)
     let ln_space = space_of(staff_ctx);

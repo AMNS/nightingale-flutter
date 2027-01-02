@@ -51,6 +51,7 @@ pub fn draw_tuplet(
         None => return,
     };
 
+    super::draw_tab::use_size_of(ctx, tup.ext_header.staffn, renderer);
     let tab = super::draw_tab::Stems::of(score, ctx, tup.ext_header.staffn, tup.voice);
     let (staff_height, line_space) = match tab {
         Some(stems) => ((64.0 * stems.space) as i16, (16.0 * stems.space) as i16),

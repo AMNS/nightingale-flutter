@@ -10,7 +10,7 @@ use super::notes::{calc_play_dur, fix_sync_voice};
 use super::{find_insert_pt, grace, insert_object, spans, EditError};
 use crate::accidentals::keep_pitches_in_key;
 use crate::basic_types::{Ddist, KsInfo, Link, NILINK};
-use crate::context::get_context_at;
+use crate::context::{get_context_at, main_staff};
 use crate::defs::{CLEF_TYPE, KEYSIG_TYPE, SPACER_TYPE, TIMESIG_TYPE, WHOLEMR_L_DUR};
 use crate::meter;
 use crate::ngl::interpret::{InterpretedObject, InterpretedScore, ObjData};
@@ -164,7 +164,7 @@ pub fn insert_clef(
             let any_other = others.any(|c| c.header.staffn != staffn && c.header.visible);
             if !was_visible && !any_other {
                 // FixInitialxds, in this system only
-                let height = get_context_at(score, link, 1).staff_height;
+                let height = get_context_at(score, link, main_staff(score)).staff_height;
                 let after = right_of(score, link);
                 let width = stdist_to_ddist(clef_width_right(false) as f32, height);
                 widen_openings(score, after, after, width);
@@ -786,7 +786,7 @@ pub fn insert_time_sig(
         }
         if !was_visible {
             // FixInitialxds, in this system only
-            let height = get_context_at(score, link, 1).staff_height;
+            let height = get_context_at(score, link, main_staff(score)).staff_height;
             let width = timesig_width_right(numerator as u8, denominator as u8);
             let after = right_of(score, link);
             widen_openings(score, after, after, stdist_to_ddist(width as f32, height));
@@ -866,7 +866,7 @@ pub(crate) fn divide_beats(score: &mut InterpretedScore, link: Link, on: &[i8], 
     }
     let wider = widest(score) - was;
     if opening(score, |d| matches!(d, ObjData::TimeSig(_))) == Some(link) {
-        let height = get_context_at(score, link, 1).staff_height;
+        let height = get_context_at(score, link, main_staff(score)).staff_height;
         let after = right_of(score, link);
         let mut shift = stdist_to_ddist(wider as f32, height);
         let first = {
@@ -1191,7 +1191,7 @@ fn is_key(had: &[(i8, Sign)]) -> bool {
 /// sign on these staves. Returns whether it is now hidden on all.
 fn hide_opening(score: &mut InterpretedScore, link: Link, on: &[i8]) -> bool {
     let key = score.get(link).map_or(NILINK, |o| o.header.first_sub_obj);
-    let height = get_context_at(score, link, 1).staff_height;
+    let height = get_context_at(score, link, main_staff(score)).staff_height;
     let mut width = 0;
     let mut shown = false;
     match score.get(link).map(|o| &o.data) {

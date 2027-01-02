@@ -10,7 +10,7 @@ use super::reformat::{self, fix_measure_widths, is_measure, is_page, is_system, 
 use super::settings::change_headers;
 use super::{set_n_entries, EditError};
 use crate::basic_types::{Ddist, KsInfo, Link, Rect, NILINK};
-use crate::defs::HEADER_TYPE;
+use crate::defs::{HEADER_TYPE, WHOLEMR_L_DUR};
 use crate::doc_types::{DocumentHeader, ScoreHeader};
 use crate::ngl::interpret::{InterpretedObject, InterpretedScore, ObjData};
 use crate::obj_types::{AConnect, ConnLevel, ConnectType, PartInfo};
@@ -803,6 +803,39 @@ impl Master {
         let _ = change_headers(&mut self.score, |_, h| h.srastral = size);
         self.moved();
         true
+    }
+
+    /// Give only the selected staves another size (<https://github.com/AMNS/Nightingale/issues/52>).
+    /// Those below them move as much as they grow or shrink. Tablature stays as large as it is.
+    pub fn set_selected_size(&mut self, size: i16) {
+        let size = STAFF_SIZES[size.clamp(0, 8) as usize] as i32 * 16;
+        let tabs = crate::tablature::tab_staves(&self.score);
+        for staffn in self.selected.clone() {
+            let all = self.score.staffs.values().flatten();
+            let staff = { all }.find(|s| s.staffn == staffn);
+            let Some(staff) = staff.filter(|_| !tabs.iter().any(|t| t.0 == staffn)) else {
+                continue;
+            };
+            let old = staff.staff_height as i32;
+            let new = size * (staff.staff_lines as i32 - 1).max(1) / 4;
+            let ratio = new as f64 / old as f64;
+            scale_notation(&mut self.score, ratio, |s| s == staffn);
+            // Rests in the middle of a measure stay there.
+            let rest_width = old as f64 / 4.0;
+            let notes = self.score.notes.values_mut().flatten();
+            for n in notes.filter(|n| n.header.staffn == staffn && n.rest) {
+                if n.header.sub_type <= WHOLEMR_L_DUR {
+                    let middle = n.xd as f64 / ratio + rest_width / 2.0;
+                    n.xd = (middle - ratio * rest_width / 2.0).round() as Ddist;
+                }
+            }
+            for top in self.tops.iter_mut().skip(staffn as usize) {
+                *top += new - old;
+            }
+            self.height += new - old;
+        }
+        self.changed = true;
+        self.moved();
     }
 
     /// Tops of the staves in a system, from its top, and the system's height, in DDIST
@@ -1612,7 +1645,8 @@ fn insert_part(score: &mut InterpretedScore, after: i8, n: i8, staff_height: i32
 /// `SetStaffSize`: make all that depends on the size of staves larger or smaller. OG leaves
 /// fractions out, so that notes move up a little with every change.
 fn scale_staves(score: &mut InterpretedScore, ratio: f64) {
-    let scale = |d: &mut Ddist| *d = (*d as f64 * ratio).round() as Ddist;
+    scale_notation(score, ratio, |_| true);
+    let scale = |d: &mut Ddist| *d = scaled(*d, ratio);
     macro_rules! scale_all {
         ($map:ident: $($field:ident),*) => {
             for s in score.$map.values_mut().flatten() {
@@ -1620,32 +1654,44 @@ fn scale_staves(score: &mut InterpretedScore, ratio: f64) {
             }
         };
     }
+    scale_all!(connects: xd);
+    for m in score.measures.values_mut().flatten() {
+        scale(&mut m.meas_size_rect.right);
+    }
+    // What is placed on a page isn't affected.
+    for o in &mut score.objects {
+        if !matches!(o.data, ObjData::Graphic(_) | ObjData::Tempo(_)) {
+            scale(&mut o.header.xd);
+        }
+    }
+}
+
+fn scaled(d: Ddist, ratio: f64) -> Ddist {
+    (d as f64 * ratio).round() as Ddist
+}
+
+/// Scale what is on some staves, but not how far apart things are along them.
+fn scale_notation(score: &mut InterpretedScore, ratio: f64, on: impl Fn(i8) -> bool) {
+    let scale = |d: &mut Ddist| *d = scaled(*d, ratio);
+    macro_rules! scale_all {
+        ($map:ident: $($field:ident),*) => {
+            for s in score.$map.values_mut().flatten().filter(|s| on(s.header.staffn)) {
+                $(scale(&mut s.$field);)*
+            }
+        };
+    }
     scale_all!(notes: xd, yd, ystem);
     scale_all!(grnotes: xd, yd, ystem);
-    scale_all!(connects: xd);
     scale_all!(clefs: xd, yd);
     scale_all!(keysigs: xd);
     scale_all!(timesigs: xd);
     scale_all!(dynamics: xd, yd, endxd, endyd);
-    scale_all!(staffs: staff_height, note_head_width, frac_beam_width);
-    for s in score.staffs.values_mut().flatten() {
+    for s in score.staffs.values_mut().flatten().filter(|s| on(s.staffn)) {
+        scale(&mut s.staff_height);
+        scale(&mut s.note_head_width);
+        scale(&mut s.frac_beam_width);
         s.font_size = staff_to_font_size(s.staff_height);
     }
-    for m in score.measures.values_mut().flatten() {
-        scale(&mut m.meas_size_rect.right);
-    }
-    for s in score.slurs.values_mut().flatten() {
-        for p in [
-            &mut s.seg.knot,
-            &mut s.seg.c0,
-            &mut s.seg.c1,
-            &mut s.end_knot,
-        ] {
-            scale(&mut p.h);
-            scale(&mut p.v);
-        }
-    }
-    // What is placed on a page isn't affected.
     let pages: Vec<Link> = score
         .objects
         .iter()
@@ -1653,21 +1699,20 @@ fn scale_staves(score: &mut InterpretedScore, ratio: f64) {
         .map(|o| o.index)
         .collect();
     for o in &mut score.objects {
-        let on_page = matches!(&o.data, ObjData::Graphic(g) if pages.contains(&g.first_obj));
-        if on_page {
-            continue;
-        }
-        scale(&mut o.header.xd);
         match &mut o.data {
-            ObjData::Graphic(g) => {
+            ObjData::Graphic(g) if on(g.ext_header.staffn) && !pages.contains(&g.first_obj) => {
+                scale(&mut o.header.xd);
                 scale(&mut o.header.yd);
                 if g.graphic_type == crate::obj_types::GraphicType::GrDraw as i8 {
                     scale(&mut g.info);
                     scale(&mut g.info2);
                 }
             }
-            ObjData::Tempo(_) => scale(&mut o.header.yd),
-            ObjData::Tuplet(t) => {
+            ObjData::Tempo(t) if on(t.ext_header.staffn) => {
+                scale(&mut o.header.xd);
+                scale(&mut o.header.yd);
+            }
+            ObjData::Tuplet(t) if on(t.ext_header.staffn) => {
                 for d in [
                     &mut t.xd_first,
                     &mut t.yd_first,
@@ -1675,6 +1720,20 @@ fn scale_staves(score: &mut InterpretedScore, ratio: f64) {
                     &mut t.yd_last,
                 ] {
                     scale(d);
+                }
+            }
+            ObjData::Slur(s) if on(s.ext_header.staffn) => {
+                let key = o.header.first_sub_obj;
+                for s in score.slurs.get_mut(&key).into_iter().flatten() {
+                    for p in [
+                        &mut s.seg.knot,
+                        &mut s.seg.c0,
+                        &mut s.seg.c1,
+                        &mut s.end_knot,
+                    ] {
+                        scale(&mut p.h);
+                        scale(&mut p.v);
+                    }
                 }
             }
             _ => {}

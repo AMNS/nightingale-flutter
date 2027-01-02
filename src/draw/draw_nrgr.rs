@@ -24,7 +24,7 @@ use crate::tremolo_pairs;
 use crate::utility::{acc_x_offset, std2d};
 
 use super::draw_ornament::{draw_mordent, draw_ornament, is_before, At};
-use super::draw_tab::{draw_frets, draw_marks, draw_rhythm};
+use super::draw_tab::{draw_frets, draw_marks, draw_rhythm, use_size_of};
 use super::draw_technique::draw_techniques;
 use super::draw_utils::{
     accidental_glyph, flag_glyph, notehead_glyph, resolve_rest_l_dur, rest_glyph_for_duration,
@@ -100,6 +100,7 @@ pub fn draw_sync(
             let (rests, notes): (Vec<_>, Vec<_>) =
                 anote_list.iter().filter(here).partition(|n| n.rest);
             if let Some(staff) = ctx.get(*staffn).filter(|c| c.visible) {
+                use_size_of(ctx, *staffn, renderer);
                 draw_frets(score, obj, ctx, (staff, tuning), (&notes, 1.0), renderer);
                 let all = [notes, rests].concat();
                 draw_rhythm(score, obj, ctx, staff, &all, renderer);
@@ -117,6 +118,7 @@ pub fn draw_sync(
             if let Some(note_ctx) = ctx.get(anote.header.staffn) {
                 // Check if note is visible
                 if note_ctx.visible && anote.header.visible {
+                    use_size_of(ctx, anote.header.staffn, renderer);
                     let color = voice_color(score, &ctx.view, anote.voice);
                     if color != Color::BLACK {
                         renderer.set_color(color);
@@ -836,6 +838,7 @@ pub fn draw_grsync(
             let here = |n: &&ANote| n.header.staffn == *staffn;
             let notes: Vec<_> = grnote_list.iter().filter(here).collect();
             if let Some(staff) = ctx.get(*staffn).filter(|c| c.visible) {
+                use_size_of(ctx, *staffn, renderer);
                 draw_frets(score, obj, ctx, (staff, tuning), (&notes, 0.7), renderer);
             }
         }
@@ -847,6 +850,7 @@ pub fn draw_grsync(
                 if !note_ctx.visible || !grnote.header.visible {
                     continue;
                 }
+                use_size_of(ctx, grnote.header.staffn, renderer);
                 let color = voice_color(score, &ctx.view, grnote.voice);
                 if color != Color::BLACK {
                     renderer.set_color(color);

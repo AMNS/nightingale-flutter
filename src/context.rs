@@ -21,9 +21,41 @@
 use crate::basic_types::{KsInfo, Link, Rect};
 use crate::defs::*;
 use crate::ngl::interpret::{InterpretedObject, InterpretedScore, ObjData};
-use crate::obj_types::{Context, SHOW_ALL_LINES};
+use crate::obj_types::{AStaff, Context, SHOW_ALL_LINES};
 use crate::tablature::{tab_staves, Holds, Tuning};
 use std::sync::Arc;
+
+/// `LNSPACE`, in DDIST
+fn line_space(staff: &Context) -> i16 {
+    staff.staff_height / (staff.staff_lines as i16 - 1).max(1)
+}
+
+/// The staff that the spacing of the music goes by: the first, or the largest if they have different
+/// sizes, so that there is room for its notes
+pub fn main_staff(score: &InterpretedScore) -> i8 {
+    let staves = score.walk().find_map(|o| match o.data {
+        ObjData::Staff(_) => score.staffs.get(&o.header.first_sub_obj),
+        _ => None,
+    });
+    let space = |s: &AStaff| s.staff_height / (s.staff_lines as i16 - 1).max(1);
+    let staves = staves.map_or(&[][..], |s| s);
+    let Some(first) = staves.iter().find(|s| s.staffn == 1) else {
+        return 1;
+    };
+    if staves.iter().all(|s| space(s) <= space(first)) {
+        return 1;
+    }
+    // Lines of tablature are further apart.
+    let tabs = tab_staves(score);
+    let is_tab = |s: &&AStaff| tabs.iter().any(|t| t.0 == s.staffn);
+    if is_tab(&first) {
+        return 1;
+    }
+    let others = staves.iter().filter(|s| !is_tab(s));
+    others
+        .max_by_key(|s| (space(s), -s.staffn))
+        .map_or(1, |s| s.staffn)
+}
 
 /// ContextState: holds context for all staves at a specific point in the score.
 ///
@@ -40,6 +72,8 @@ pub struct ContextState {
     pub tabs: Vec<(i8, Tuning)>,
     /// Where these go down and up
     holds: Arc<Holds>,
+    /// Whether staves that aren't tablature have different sizes, so that the music font has too
+    pub mixed_sizes: bool,
 }
 
 impl ContextState {
@@ -67,6 +101,7 @@ impl ContextState {
             view: Default::default(),
             tabs: Vec::new(),
             holds: Arc::default(),
+            mixed_sizes: false,
         }
     }
 
@@ -107,6 +142,14 @@ impl ContextState {
     /// The tuning of a staff, if it is one of tablature
     pub fn tuning(&self, staffn: i8) -> Option<&Tuning> {
         self.tabs.iter().find(|t| t.0 == staffn).map(|t| &t.1)
+    }
+
+    fn has_mixed_sizes(&self) -> bool {
+        let of = |staffn: i8| Some(line_space(self.get(staffn)?));
+        let staves = (1..=self.num_staves as i8).filter(|s| self.tuning(*s).is_none());
+        let mut spaces = staves.filter_map(of).filter(|s| *s > 0);
+        let first = spaces.next();
+        first.is_some_and(|first| spaces.any(|s| (s - first).abs() > first / 20))
     }
 
     /// Get the number of staves in this context.
@@ -211,6 +254,7 @@ impl ContextState {
                         }
                     }
                 }
+                self.mixed_sizes = self.has_mixed_sizes();
             }
 
             ObjData::Measure(_measure) => {

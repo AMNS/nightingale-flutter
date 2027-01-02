@@ -275,7 +275,9 @@ New:
 - [x] Fermatas over rests in extracted parts (#153): such a measure isn't in a multibar rest
 - [x] Tempo equations, quarter = quarter (#47): "q", "q." and so on after the "=". They set no speed
       in playback, and OG shows only their words
-- [ ] Staves of two sizes (#52)
+- [x] Staves of two sizes (#52): Staff Size in the Master Page can be for the selected staves only. Signs are drawn in
+      the size of their staff (`draw_tab::use_size_of`), spacing goes by the largest (`context::main_staff`), and
+      MusicXML has it as `staff-size`. Tablature keeps its size
 - [x] Hiding an accidental, for unisons of two voices (#45): QuickChange. It is hidden only as long as it is the same one
       (a modifier, `src/noteheads.rs`)
 - [x] A line that goes on from a text, *rit. - - -* (#49): Line from Text to Note in the Notes/Rests menu, for a
@@ -496,7 +498,6 @@ steps are the cheapest, and the most use while composing.
       left out of spacing (`:403`, `:450`), which goes with #46
 - [ ] Combine Parts in the master page too (`Menu.cp:1278`, `:1335`, behind `NOTYET`)
 - [ ] Asking whether to fill empty measures when a MIDI file is opened (`MIDIFOpen.cp:2313`, behind `NOTYET`)
-- [ ] Spacing with nonstandard staff sizes (`SpaceTime.cp:411`, behind `NOTYET_FIXDRAWBUG`)
 
 Sources for these are OG's own unfinished code. Its history has the code removed behind `NOTYET`
 in commit `efdada2` (2012-06-25), which includes the old slur code (`NewSlur.cp` and

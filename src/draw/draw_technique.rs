@@ -6,7 +6,7 @@
 //! notation with linked tablature leaves them to that.
 
 use super::draw_nrgr::{get_modnr_info, left_of_head, size_of};
-use super::draw_tab::{mark_place, music_size, top_of};
+use super::draw_tab::{mark_place, music_size, music_size_on, top_of, use_size_of};
 use super::helpers::d2r_sum3;
 use super::view::voice_color;
 use crate::basic_types::{Link, NILINK};
@@ -67,7 +67,8 @@ pub(crate) fn draw_technique(
         return false;
     }
     let tuning = ctx.tuning(staffn);
-    let space = music_size(ctx) / 4.0;
+    use_size_of(ctx, staffn, renderer);
+    let space = music_size_on(ctx, staffn) / 4.0;
     let head = 1.125 * space;
     let left = d2r_sum3(staff.measure_left, obj.header.xd, note.xd);
     let left = left + (m.xstd as f32 - 16.0) * space / 8.0;
