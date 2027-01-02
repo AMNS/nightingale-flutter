@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'dialog_keys.dart';
 import 'src/rust/api/editor.dart';
+import 'together.dart';
 
 /// Minutes, seconds and hundredths
 String timeText(double ms) {
@@ -35,14 +36,21 @@ class RecordingBar extends StatelessWidget {
   final int chosen;
   final bool playing;
 
-  /// Whether the recording is heard, or else the instruments
-  final bool hearsRecording;
+  final Hears hears;
+
+  /// In percent
+  final int speed;
+
+  /// Whether what was selected is played again and again
+  final bool loops;
   final bool clicks;
 
   /// While the barlines are being found
   final bool busy;
   final VoidCallback onPlay;
-  final ValueChanged<bool> onHears;
+  final ValueChanged<Hears> onHears;
+  final VoidCallback onSpeed;
+  final ValueChanged<bool> onLoops;
 
   /// The next barline is now.
   final VoidCallback onTap;
@@ -63,11 +71,15 @@ class RecordingBar extends StatelessWidget {
     required this.player,
     required this.chosen,
     required this.playing,
-    required this.hearsRecording,
+    required this.hears,
+    required this.speed,
+    required this.loops,
     required this.clicks,
     required this.busy,
     required this.onPlay,
     required this.onHears,
+    required this.onSpeed,
+    required this.onLoops,
     required this.onTap,
     required this.onChosen,
     required this.onNudge,
@@ -106,6 +118,9 @@ class RecordingBar extends StatelessWidget {
       for (final (i, b) in all.indexed)
         if (b.unsure) i,
     ];
+    final hasOneSpeed =
+        hears != Hears.instruments &&
+        RegExp(r'^https://([^/]*\.)?soundcloud\.com/').hasMatch(recording.address);
     final canMove = now != null && now.at >= 0;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -119,14 +134,20 @@ class RecordingBar extends StatelessWidget {
               playing ? 'Pause (space bar)' : 'Play (space bar)',
               onPlay,
             ),
-            SegmentedButton<bool>(
+            SegmentedButton<Hears>(
               showSelectedIcon: false,
               style: const ButtonStyle(visualDensity: VisualDensity.compact),
-              segments: const [
-                ButtonSegment(value: true, label: Text('Recording')),
-                ButtonSegment(value: false, label: Text('Instruments')),
+              segments: [
+                const ButtonSegment(value: Hears.recording, label: Text('Recording')),
+                // They go by the barlines.
+                ButtonSegment(
+                  value: Hears.both,
+                  label: const Text('Both'),
+                  enabled: marked > 1,
+                ),
+                const ButtonSegment(value: Hears.instruments, label: Text('Instruments')),
               ],
-              selected: {hearsRecording},
+              selected: {hears},
               onSelectionChanged: (now) => onHears(now.first),
             ),
             _icon(
@@ -165,7 +186,7 @@ class RecordingBar extends StatelessWidget {
             Tooltip(
               message: 'While it plays: mark the next barline. The T key does, too.',
               child: FilledButton.tonal(
-                onPressed: playing && hearsRecording ? onTap : null,
+                onPressed: playing && hears != Hears.instruments ? onTap : null,
                 child: const Text('Barline (T)'),
               ),
             ),
@@ -173,6 +194,14 @@ class RecordingBar extends StatelessWidget {
               onPressed: busy ? null : onFind,
               child: Text(busy ? 'Finding…' : 'Find Barlines…'),
             ),
+            Tooltip(
+              message: hasOneSpeed ? 'SoundCloud’s player has only one speed.' : 'Playback speed',
+              child: TextButton(
+                onPressed: hasOneSpeed ? null : onSpeed,
+                child: Text('Speed ${hasOneSpeed ? 100 : speed}%'),
+              ),
+            ),
+            _check('Loop the selection', loops, onLoops),
             _check('Click at barlines', clicks, onClicks),
             if (recording.hasRepeats)
               _check(

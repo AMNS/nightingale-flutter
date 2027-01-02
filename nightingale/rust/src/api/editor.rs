@@ -1761,6 +1761,17 @@ pub fn recording_range(what: i32) -> RangeDto {
     }
 }
 
+/// Have the instruments play along with the recording, from `ms` in it on, at this many percent of its speed.
+/// `play_position` is then counted from there. Returns the text of an alert, or empty.
+pub fn recording_play_along(ms: f64, percent: i32) -> String {
+    let all = live().as_ref().map(|l| l.along_from(ms));
+    let all = all.unwrap_or_default().at_speed(percent);
+    match all.notes.is_empty() {
+        true => String::new(),
+        false => audio::play(Sequence::of(&all)).err().unwrap_or_default(),
+    }
+}
+
 /// When these notes, the `link` of a `PlayedDto`, are first heard in the recording, or -1
 #[flutter_rust_bridge::frb(sync)]
 pub fn recording_at(link: i32) -> f64 {

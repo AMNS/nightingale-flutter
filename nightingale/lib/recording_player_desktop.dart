@@ -15,6 +15,7 @@ Future<PlayerPage>? _making;
 PlayerPage? _page;
 String _address = '';
 String _problem = '';
+int _speed = 100;
 
 /// The player for an address. There can be one at a time.
 Widget recordingPlayer(String address) =>
@@ -25,6 +26,15 @@ void playRecording() => _page?.play();
 void pauseRecording() => _page?.pause();
 
 void seekRecording(double ms) => _page?.seek(ms);
+
+/// In percent. SoundCloud's player has only one.
+void setRecordingSpeed(int percent) {
+  _speed = percent;
+  _page?.setSpeed(percent);
+}
+
+/// What it really plays at
+int recordingSpeed() => _page?.speed ?? 100;
 
 void closeRecordingPlayer() {
   final making = _making;
@@ -59,7 +69,7 @@ Future<void> _show(String address) async {
       final making = _making ??= PlayerPage.begin(address, script);
       final page = await making;
       if (_making != making) return;
-      _page = page;
+      _page = page..setSpeed(_speed);
     }
     final page = await _making;
     if (page != null && page.state.value == PlayerPageState.closed) {

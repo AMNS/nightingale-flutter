@@ -22,6 +22,12 @@ external void _pause();
 @JS('nightingaleRecording.seek')
 external void _seek(double ms);
 
+@JS('nightingaleRecording.setSpeed')
+external void _setSpeed(int percent);
+
+@JS('nightingaleRecording.speed')
+external int _speed();
+
 @JS('nightingaleRecording.position')
 external double _position();
 
@@ -49,6 +55,12 @@ void playRecording() => _play();
 void pauseRecording() => _pause();
 
 void seekRecording(double ms) => _seek(ms);
+
+/// In percent. SoundCloud's player has only one.
+void setRecordingSpeed(int percent) => _setSpeed(percent);
+
+/// What it really plays at
+int recordingSpeed() => _speed();
 
 void closeRecordingPlayer() => _close();
 

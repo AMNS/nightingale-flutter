@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:nightingale/recording_bar.dart';
 import 'package:nightingale/src/rust/api/editor.dart';
+import 'package:nightingale/together.dart';
 
 void main() {
   BarlineDto bar(int measure, double at, {int time = 1, bool unsure = false}) =>
@@ -35,7 +36,7 @@ void main() {
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.reset);
       final done = <String>[];
-      Widget bar({required int chosen, required bool playing, bool hears = true}) => MaterialApp(
+      Widget bar({required int chosen, required bool playing, Hears hears = Hears.recording}) => MaterialApp(
         home: Scaffold(
           body: RecordingBar(
             recording: RecordingDto(
@@ -50,11 +51,15 @@ void main() {
             player: const Placeholder(),
             chosen: chosen,
             playing: playing,
-            hearsRecording: hears,
+            hears: hears,
+            speed: 50,
+            loops: false,
             clicks: false,
             busy: false,
             onPlay: () => done.add('play'),
-            onHears: (recording) => done.add('hears $recording'),
+            onHears: (what) => done.add('hears ${what.name}'),
+            onSpeed: () => done.add('speed'),
+            onLoops: (on) => done.add('loops $on'),
             onTap: () => done.add('tap'),
             onChosen: (i) => done.add('chosen $i'),
             onNudge: (by) => done.add('nudge $by'),
@@ -73,7 +78,10 @@ void main() {
       expect(find.text('3 of 4 barlines are marked.'), findsOneWidget);
       for (final what in [
         find.byTooltip('Pause (space bar)'),
-        find.text('Instruments'),
+        find.text('Both'),
+        // Not for SoundCloud
+        find.text('Speed 100%'),
+        find.text('Loop the selection'),
         find.text('Barline (T)'),
         find.byTooltip('The next barline'),
         find.text('−0.1 s'),
@@ -87,7 +95,7 @@ void main() {
         await tester.tap(what);
       }
       expect(done, [
-        'play', 'hears false', 'tap', 'chosen 2', 'nudge -100.0', 'clicks true', 'without true', 'find', 'change', 'remove', 'close', //
+        'play', 'hears both', 'loops true', 'tap', 'chosen 2', 'nudge -100.0', 'clicks true', 'without true', 'find', 'change', 'remove', 'close', //
       ]);
       // Nothing can be tapped while it is silent, and what isn't marked can't be moved.
       done.clear();
@@ -95,9 +103,11 @@ void main() {
       await tester.tap(find.text('Barline (T)'));
       await tester.tap(find.text('+0.02'));
       // Nor while it is the instruments that are heard
-      await tester.pumpWidget(bar(chosen: 3, playing: true, hears: false));
+      await tester.pumpWidget(bar(chosen: 3, playing: true, hears: Hears.instruments));
       await tester.tap(find.text('Barline (T)'));
       expect(done, isEmpty);
+      await tester.tap(find.text('Speed 50%'));
+      expect(done, ['speed']);
     });
   }
 

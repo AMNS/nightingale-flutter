@@ -191,6 +191,24 @@ impl Live {
         Some(self.along.as_ref()?.in_recording(ms))
     }
 
+    /// What our instruments play along with the recording from `ms` in it on
+    pub fn along_from(&self, ms: f64) -> Performance {
+        let Some(along) = &self.along else {
+            return Performance::default();
+        };
+        let mut all = along.retimed(&self.performance);
+        all.notes.retain(|n| n.start >= ms);
+        for n in &mut all.notes {
+            n.start -= ms;
+            n.end -= ms;
+        }
+        // Their sounds and pedals, as they are by then
+        for c in &mut all.controls {
+            c.start = (c.start - ms).max(0.0);
+        }
+        all
+    }
+
     /// When these notes are first heard in the recording
     pub fn at_sync(&self, sync: Link) -> Option<f64> {
         let mut syncs = self.performance.syncs.iter();

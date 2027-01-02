@@ -4,7 +4,7 @@
 //! What is kept is the recording's address and these points, as text at the end of the score's file: see
 //! `Recording::parse` and `ngl::reader::RECORDING`. There is no sound in it.
 
-use super::performance::Performance;
+use super::performance::{Performance, PlayedControl, PlayedNote};
 use crate::basic_types::Link;
 use crate::ngl::interpret::{InterpretedScore, ObjData};
 use std::collections::HashMap;
@@ -183,7 +183,8 @@ impl Recording {
         if pieces.is_empty() {
             pieces.extend(marked.first().map(one));
         }
-        (!pieces.is_empty()).then_some(Along(pieces))
+        let ends = marked.last().is_some_and(|m| m.0 + 1 == bars.len());
+        (!pieces.is_empty()).then_some(Along { pieces, ends })
     }
 }
 
@@ -250,27 +251,67 @@ struct Piece {
 
 /// How the time of a score goes with that of a recording
 #[derive(Debug, Clone, PartialEq)]
-pub struct Along(Vec<Piece>);
+pub struct Along {
+    pieces: Vec<Piece>,
+    /// Whether the end of the score is the last of them
+    ends: bool,
+}
 
 impl Along {
     /// When in the score's own time the recording is at `ms`. Before the first barline that is marked, and
     /// after the last one, it goes on as fast as next to it.
     pub fn in_score(&self, ms: f64) -> f64 {
-        let i = self.0.partition_point(|p| p.recording.0 <= ms);
-        let p = self.0[i.saturating_sub(1)];
+        let i = self.pieces.partition_point(|p| p.recording.0 <= ms);
+        let p = self.pieces[i.saturating_sub(1)];
         between(ms, p.recording, p.score)
     }
 
     /// The other way round. What the recording is without is where it goes on after that.
     pub fn in_recording(&self, ms: f64) -> f64 {
-        let i = self
-            .0
-            .partition_point(|p| p.score.0 <= ms)
-            .saturating_sub(1);
-        let (p, next) = (self.0[i], self.0.get(i + 1));
+        let (p, next) = self.piece(ms);
         match next {
             Some(next) if ms >= p.score.1 => next.recording.0,
             _ => between(ms, p.score, p.recording),
+        }
+    }
+
+    /// The one that a time of the score is in, or after, and the next
+    fn piece(&self, ms: f64) -> (Piece, Option<&Piece>) {
+        let i = self.pieces.partition_point(|p| p.score.0 <= ms);
+        let i = i.saturating_sub(1);
+        (self.pieces[i], self.pieces.get(i + 1))
+    }
+
+    /// The notes of the score, when the recording has them. Those of repeats that it is without are left out.
+    pub fn retimed(&self, performance: &Performance) -> Performance {
+        let note = |n: &PlayedNote| {
+            let (p, next) = self.piece(n.start);
+            let is_left_out = n.start >= p.score.1 && (next.is_some() || self.ends);
+            // To the end of what is played there, if it goes on elsewhere after that
+            let goes_on = next.is_none_or(|next| next.score.0 == p.score.1);
+            let end = match goes_on {
+                true => self.in_recording(n.end),
+                false => between(n.end.min(p.score.1), p.score, p.recording),
+            };
+            let speed = (p.recording.1 - p.recording.0) / (p.score.1 - p.score.0).max(0.001);
+            (!is_left_out).then(|| PlayedNote {
+                start: between(n.start, p.score, p.recording),
+                end,
+                early: n.early * speed,
+                ..*n
+            })
+        };
+        Performance {
+            notes: performance.notes.iter().filter_map(note).collect(),
+            controls: performance
+                .controls
+                .iter()
+                .map(|c| PlayedControl {
+                    start: self.in_recording(c.start),
+                    ..*c
+                })
+                .collect(),
+            syncs: Vec::new(),
         }
     }
 }
