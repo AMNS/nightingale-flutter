@@ -89,9 +89,7 @@ impl Editor {
             let end = crate::edit::end_meas_search(&score, measure);
             let syncs = crate::edit::reformat::range(&score, measure, end).into_iter();
             let rests = syncs.flat_map(|sync| {
-                let notes = place::notes_of(&score, sync)
-                    .iter()
-                    .enumerate();
+                let notes = place::notes_of(&score, sync).iter().enumerate();
                 let ours =
                     notes.filter(|(_, n)| n.header.staffn == staffn && repeat_measures::can_be(n));
                 ours.map(|(index, _)| NoteRef { sync, index })
