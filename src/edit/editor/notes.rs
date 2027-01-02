@@ -4,6 +4,7 @@
 use super::{Done, Editor, PasteProblem};
 use crate::basic_types::Link;
 use crate::edit::clarify::{self, Clarified};
+use crate::edit::cue;
 use crate::edit::form::{Answers, Form};
 use crate::edit::multivoice::{self, Notation};
 use crate::edit::select::Selected;
@@ -66,6 +67,16 @@ impl Editor {
         let notes = self.selected_notes();
         self.change_selected(|score| {
             repeat_measures::toggle(score, &notes);
+            Ok(String::new())
+        })
+    }
+
+    /// Make the selected notes small with all that goes with them, or normal if they are all small.
+    pub(super) fn toggle_cue_size(&mut self) -> Result<Done, PasteProblem> {
+        let notes = self.selected_notes();
+        let small = !cue::are_small(self.score(), &notes);
+        self.change_selected(|score| {
+            cue::set_size(score, &notes, small);
             Ok(String::new())
         })
     }

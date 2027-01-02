@@ -89,6 +89,7 @@ pub mod code {
     pub const REALIGN: i32 = 518;
     pub const MULTIBAR_RESTS: i32 = 606;
     pub const REPEAT_MEASURE: i32 = 630;
+    pub const CUE_SIZE: i32 = 631;
     pub const TRANSPOSE_KEY: i32 = 611;
     pub const MULTIVOICE: i32 = 620;
     pub const FANCY_TUPLET: i32 = 1107;
@@ -202,6 +203,7 @@ impl Editor {
             (code::REALIGN, !self.selected.is_empty()),
             (code::MULTIBAR_RESTS, self.has_long_rest()),
             (code::REPEAT_MEASURE, self.has_measure_rest()),
+            (code::CUE_SIZE, notes),
             (code::TRANSPOSE_KEY, self.is_before_first()),
             (code::MULTIVOICE, notes),
             (code::FANCY_TUPLET, self.fancy_tuplet().is_some()),
@@ -451,6 +453,7 @@ impl Editor {
             code::FLIP_FRACTIONAL_BEAM => self.flip_fractional_beams(),
             code::FEATHER_BEAM => self.feather_beams(),
             code::REPEAT_MEASURE => self.toggle_repeat_measures(),
+            code::CUE_SIZE => self.toggle_cue_size(),
             code::OCTAVE_SIGN => self.remove_octave_signs(),
             _ => Ok(Done::default()),
         }
@@ -1216,6 +1219,7 @@ mod tests {
             (code::FLIP_FRACTIONAL_BEAM, "Flip Fractional Beam"),
             (code::FEATHER_BEAM, "Feather Beam"),
             (code::REPEAT_MEASURE, "Repeat-Measure Sign"),
+            (code::CUE_SIZE, "Cue Size"),
             (code::TREMOLO_BETWEEN, "Tremolo Between Notes…"),
             (code::OCTAVE_SIGN, "Create Octave Sign…"),
         ] {

@@ -15,6 +15,7 @@ pub mod clarify;
 pub mod clip_text;
 pub mod clipboard;
 pub mod cross_system;
+mod cue;
 pub mod drag;
 pub mod durations;
 pub mod editor;
