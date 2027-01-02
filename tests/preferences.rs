@@ -167,6 +167,7 @@ fn preferences_are_kept_and_used() {
     assert_eq!(std::fs::read(dir.join("score.ngl.bkp")).unwrap(), b"one");
 
     palette();
+    own_tunings();
     let usual = prefs::usual_place().unwrap();
     assert!(usual.is_absolute() && usual.ends_with("preferences.toml"));
 
@@ -202,4 +203,58 @@ fn palette() {
     tools::swap_tools(5, 1).unwrap();
     assert_eq!(codes(), usual);
     assert!(prefs::get().palette.order.is_empty());
+}
+
+/// The user's own tunings are kept by name, are among the instruments, and go when they have no name any more.
+fn own_tunings() {
+    use nightingale_core::edit::form::Form;
+    use nightingale_core::edit::form::Kind::Menu;
+    use nightingale_core::tablature::TUNINGS;
+    const COPEDENT: i32 = 2710;
+    let mut e = open("01_me_and_lucy");
+    let instruments = |form: &Form| match &form.fields[0].kind {
+        Menu(all) => all[TUNINGS.len()..].to_vec(),
+        _ => Vec::new(),
+    };
+    let form = |e: &Editor| e.form(COPEDENT).unwrap();
+    assert_eq!(instruments(&form(&e)), ["Other"]);
+    // Something that Nightingale hasn't got, and its name last
+    let chart = "\tP1\tLKL\nE4\t++F#\t\nB3\t\t-Bb";
+    let other = TUNINGS.len().to_string();
+    let keep = |e: &mut Editor, name: &str| {
+        let answers = [&*other, chart, "0", name].map(String::from);
+        e.submit(COPEDENT, &answers).map(|_| ())
+    };
+    for (name, why) in [("", "needs a name"), ("Banjo", "in the list already")] {
+        let refused = keep(&mut e, name).unwrap_err();
+        assert!(format!("{refused:?}").contains(why), "{refused:?}");
+    }
+    keep(&mut e, "My steel").unwrap();
+    keep(&mut e, "Another").unwrap();
+    assert!(!e.is_changed(), "that is not about the score");
+    assert_eq!(instruments(&form(&e)), ["Another", "My steel", "Other"]);
+    let kept = prefs::get().tunings;
+    assert_eq!(kept["My steel"], "TAB B3 E4 P1=1+2 LKL=2-1");
+    // Choosing it fills in its chart and its name.
+    let choose = |e: &Editor, which: usize| {
+        let mut answers = form(e).answers();
+        answers[0] = (TUNINGS.len() + which).to_string();
+        e.changed_form(COPEDENT, &answers, 0).unwrap().answers()
+    };
+    let mut answers = choose(&e, 1);
+    assert_eq!(answers[1], chart.replace("-Bb", "-A#"));
+    assert_eq!(answers[3], "My steel");
+    // It is changed under its name.
+    answers[1] = answers[1].replace("++F#", "+F");
+    let now = e.changed_form(COPEDENT, &answers, 1).unwrap().answers();
+    assert_eq!(
+        (&*now[0], &*now[3]),
+        (&*(TUNINGS.len() + 2).to_string(), "My steel")
+    );
+    e.submit(COPEDENT, &now).unwrap();
+    assert_eq!(prefs::get().tunings["My steel"], "TAB B3 E4 P1=1+1 LKL=2-1");
+    let mut answers = choose(&e, 0);
+    answers[3].clear();
+    e.submit(COPEDENT, &answers).unwrap();
+    assert_eq!(instruments(&form(&e)), ["My steel", "Other"]);
 }

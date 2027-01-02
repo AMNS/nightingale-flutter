@@ -406,10 +406,12 @@ steps are the cheapest, and the most use while composing.
          courses) and theorbo (14) are in the menu. MusicXML has `show-frets="letters"`, and there
          the staff has as many lines as courses, since each needs one for its tuning. Signs for
          rhythm are only where it changes and at the start of measures, as in a manuscript of Weiss
-   - [x] The dialog for tunings: an instrument, its open strings as text, letters or numbers, capo,
-         rhythm, and whether notes keep pitches or frets. Double-clicking the clef opens it. A steel
-         guitar has a table to read of its pedals and levers (`src/copedent.rs`, `Kind::Table`)
-   - [ ] Tunings that the user makes, with pedals and levers: the dialog for that is to be designed
+   - [x] The dialog for tunings: an instrument, its chart, letters or numbers, capo, rhythm, and whether
+         notes keep pitches or frets. Double-clicking the clef opens it. The chart is a copedent
+         (`src/copedent.rs`, `copedent_field.dart`): strings, pedals and levers can be changed, added and
+         removed. A lever that also stops halfway has a column for that
+   - [x] Tunings that the user makes are kept by name in the preferences, from that dialog or the Copedent
+         Editor in the Tab menu, and are among the instruments
    - [x] Pedals and levers in MusicXML, which has nothing for them: an `other-direction` that isn't
          shown, with `TAB:` and the tuning's text. Other programs show the fret and pitch without them
 - [ ] Ornaments that OG doesn't have, on notation and tablature (`src/ornaments.rs`): modifiers with

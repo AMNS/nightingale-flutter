@@ -4,9 +4,9 @@
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'copedent_field.dart';
 import 'dialog_keys.dart';
 import 'src/rust/api/editor.dart';
-import 'strings_table.dart';
 
 /// The kinds of fields: see [FieldDto.kind].
 abstract final class FieldKind {
@@ -21,8 +21,8 @@ abstract final class FieldKind {
   /// Text of several lines
   static const lines = 7;
 
-  /// A table to read
-  static const table = 8;
+  /// The chart of a steel guitar
+  static const copedent = 8;
 }
 
 /// The form with these answers after one of them has changed, if others depend on it. It asks
@@ -80,8 +80,7 @@ class _FormDialogState extends State<FormDialog> {
   ];
 
   /// Whether it asks nothing
-  static bool _isRead(FieldDto field) =>
-      field.kind == FieldKind.note || field.kind == FieldKind.table;
+  static bool _isRead(FieldDto field) => field.kind == FieldKind.note;
 
   static List<FieldDto> _fieldsOf(FormDto form) => [
     for (final field in form.fields)
@@ -247,6 +246,12 @@ class _FormDialogState extends State<FormDialog> {
             if (field.after.isNotEmpty) Text(field.after),
           ],
         );
+      case FieldKind.copedent:
+        return CopedentField(
+          label: field.label,
+          value: _values[i],
+          onChanged: (value) => _set(i, value),
+        );
       default:
         return _typed(i);
     }
@@ -267,7 +272,8 @@ class _FormDialogState extends State<FormDialog> {
       child: AlertDialog(
         title: _form.title.isEmpty ? null : Text(_form.title),
         content: SizedBox(
-          width: 420,
+          // A chart can be as wide as there is room for.
+          width: _asked.any((f) => f.kind == FieldKind.copedent) ? 760 : 420,
           child: SingleChildScrollView(
             child: Column(
               mainAxisSize: MainAxisSize.min,
@@ -278,10 +284,6 @@ class _FormDialogState extends State<FormDialog> {
                     padding: const EdgeInsets.symmetric(vertical: 4),
                     child: switch (field.kind) {
                       FieldKind.note => Text(field.label),
-                      FieldKind.table => StringsTable(
-                        label: field.label,
-                        value: field.value,
-                      ),
                       _ => _field(next++),
                     },
                   ),

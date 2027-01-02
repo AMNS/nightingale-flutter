@@ -148,35 +148,61 @@ void main() {
     expect(answers, ['1', '1.5', '1', 'a']);
   });
 
-  testWidgets('a table follows what is chosen', (tester) async {
-    List<FieldDto> fields(String chosen, String table) => [
-      _field(FieldKind.menu, value: chosen, options: ['bass', 'steel'], refreshes: true),
-      _field(FieldKind.table, label: 'Pedals', value: table),
+  testWidgets('a copedent is changed, and follows what is chosen', (tester) async {
+    tester.view.physicalSize = const Size(1000, 800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    const bass = '\nG2\nD2';
+    List<FieldDto> fields(String chosen, String chart) => [
+      _field(FieldKind.menu, value: chosen, options: ['bass', 'steel', 'other'], refreshes: true),
+      _field(FieldKind.copedent, label: 'Strings', value: chart, refreshes: true),
     ];
-    const bass = '\tP\n1  G2\t+\n2  D2\t';
-    final asked = <(List<String>, int)>[];
+    final asked = <int>[];
     await show(
       tester,
       fields('0', bass),
       changed: (answers, changed) {
-        asked.add((List.of(answers), changed));
-        const table = '\tA\n1  F#4\t\n2  D#4\t++';
-        return FormDto(title: 'Title', fields: fields('1', table), ok: 'Do It');
+        asked.add(changed);
+        final now = changed == 0 ? fields('1', '\tA\nF#4\t\nD#4\t++F') : fields('2', answers[1]);
+        return FormDto(title: 'Title', fields: now, ok: 'Do It');
       },
     );
-    expect(find.text('1  G2'), findsOneWidget);
-    expect(find.byType(TextField), findsNothing);
+    Finder cell(int row, int column) => find.byKey(ValueKey('copedent-$row-$column'));
+    String text(Finder cell) => tester.widget<TextField>(cell).controller!.text;
+    expect((text(cell(1, 0)), text(cell(2, 0))), ('G2', 'D2'));
+    expect(cell(1, 1), findsNothing);
     await tester.tap(find.text('bass'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('steel').last);
     await tester.pumpAndSettle();
-    expect(asked.single.$1, ['1']);
-    expect(asked.single.$2, 0);
-    expect(find.text('1  F#4'), findsOneWidget);
-    expect(find.text('++'), findsOneWidget);
-    expect(find.byType(TextField), findsNothing);
+    expect((text(cell(0, 1)), text(cell(2, 1))), ('A', '++F'));
+
+    // Another pedal gets the next letter, and typing leaves the rest as it is.
+    await tester.tap(find.text('Pedal or Lever'));
+    await tester.pumpAndSettle();
+    expect(text(cell(0, 2)), 'B');
+    await tester.enterText(cell(1, 2), '- -G');
+    await tester.enterText(cell(0, 2), 'RKR/2');
+    await tester.tap(find.text('String'));
+    await tester.pumpAndSettle();
+    await tester.enterText(cell(3, 0), 'B3');
+    await tester.pumpAndSettle();
+    expect(find.text('other'), findsOneWidget);
+
+    // Both go again, but not the last string.
+    await tester.tap(find.byTooltip('Remove string 1'));
+    await tester.pumpAndSettle();
+    expect(text(cell(1, 0)), 'D#4');
+    await tester.tap(find.byTooltip('Remove A'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Remove string 1'));
+    await tester.pumpAndSettle();
+    expect(find.byTooltip('Remove string 1'), findsNothing);
+    await tester.enterText(cell(1, 1), 'C#');
+    await tester.pump();
     await tester.tap(find.text('Do It'));
     await tester.pumpAndSettle();
-    expect(answers, ['1']);
+    expect(answers, ['2', '\tRKR/2\nB3\tC#']);
+    expect(asked.first, 0);
   });
 }

@@ -43,9 +43,8 @@ pub enum Kind {
     Radio(Vec<String>),
     /// One of many, in a menu.
     Menu(Vec<String>),
-    /// A table to read. The value is its lines, with tabs between
-    /// the cells. The first line has the names of the columns, and each begins with its row's.
-    Table,
+    /// The chart of a steel guitar, to change: see `copedent::chart`
+    Copedent,
 }
 
 impl Form {
@@ -106,8 +105,8 @@ impl Form {
         self.with(label, Kind::Menu(options), chosen.to_string())
     }
 
-    pub fn table(self, label: &str, value: String) -> Self {
-        self.with(label, Kind::Table, value)
+    pub fn copedent(self, label: &str, value: String) -> Self {
+        self.with(label, Kind::Copedent, value)
     }
 
     /// Have others depend on the last field.
@@ -128,10 +127,7 @@ impl Form {
 
     /// The answers if nothing is changed.
     pub fn answers(&self) -> Vec<String> {
-        let asked = self
-            .fields
-            .iter()
-            .filter(|f| !matches!(f.kind, Kind::Note | Kind::Table));
+        let asked = self.fields.iter().filter(|f| !matches!(f.kind, Kind::Note));
         asked.map(|f| f.value.clone()).collect()
     }
 }

@@ -244,7 +244,7 @@ impl Editor {
             take::MERGE_TRANSCRIBE => Some(self.transcribe_form()),
             take::METRONOME => Some(self.metronome_form()),
             OPEN_SYMBOL => self.symbol_form(),
-            tab::MAKE | tab::ADD | tab::TUNING => Some(self.tab_form(code)),
+            tab::MAKE | tab::ADD | tab::TUNING | tab::COPEDENT => Some(self.tab_form(code)),
             tab::FRET => self.fret_form(),
             tab::PEDALS => self.pedals_form(),
             code::PATCH => Some(self.patch_form()),
@@ -292,7 +292,7 @@ impl Editor {
     /// depend on it. The answers are those of the form as it was.
     pub fn changed_form(&self, code: i32, answers: &[String], changed: usize) -> Option<Form> {
         match code {
-            tab::MAKE | tab::ADD | tab::TUNING => {
+            tab::MAKE | tab::ADD | tab::TUNING | tab::COPEDENT => {
                 Some(self.changed_tab_form(code, Answers::new(answers), changed))
             }
             OPEN_SYMBOL => self.changed_symbol_form(Answers::new(answers), changed),
@@ -318,6 +318,7 @@ impl Editor {
             take::METRONOME => self.set_metronome(asked),
             OPEN_SYMBOL => self.set_symbol(asked),
             tab::MAKE | tab::ADD | tab::TUNING => self.set_tab(code, asked),
+            tab::COPEDENT => self.set_copedent(asked),
             tab::FRET => self.set_fret(asked),
             tab::PEDALS => self.set_pedals(asked),
             code::PATCH => self.set_patch(asked.number()),

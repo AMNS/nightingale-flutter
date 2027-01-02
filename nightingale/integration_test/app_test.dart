@@ -1230,8 +1230,13 @@ void main() {
     await t.tap(find.byKey(const ValueKey('menu-2701')));
     await t.until(() => t.shows('Instrument'), 'the dialog');
     await t.pump(const Duration(milliseconds: 300));
-    expect(t.shows('E2 A2 D3 G3 B3 E4'), isTrue);
-    expect(t.shows('Pedals and levers'), isFalse);
+    String cell(int row, int column) {
+      final found = find.byKey(ValueKey('copedent-$row-$column'));
+      return t.widget<TextField>(found).controller!.text;
+    }
+
+    expect((cell(1, 0), cell(6, 0)), ('E4', 'E2'));
+    expect(find.byTooltip('Remove A'), findsNothing);
     await t.picture('tuning-guitar');
     // The menu makes only the items that are in view.
     final menu = t.widget<DropdownButton<String>>(
@@ -1241,9 +1246,27 @@ void main() {
       (i) => (i.child as Text).data == 'Pedal steel guitar, E9',
     );
     menu.onChanged!(steel.value);
-    await t.until(() => t.shows('5  B3'), 'the strings of an E9');
-    expect(t.shows('++'), isTrue);
+    await t.until(() => find.byTooltip('Remove A').evaluate().isNotEmpty, 'the pedals of an E9');
+    expect((cell(5, 0), cell(5, 1)), ('B3', '++C#'));
     await t.picture('tuning-steel');
+    await t.answer(ok: false);
+
+    // One's own, which is among the instruments then
+    await t.choose(2710);
+    await t.until(() => t.shows('Copedent Editor'), 'the editor');
+    await t.ensureVisible(find.text('Pedal or Lever'));
+    await t.tap(find.text('Pedal or Lever'));
+    await t.pump(const Duration(milliseconds: 300));
+    await t.enterText(find.byKey(const ValueKey('copedent-1-1')), 'F#');
+    await t.enterText(find.byType(TextField).last, 'Mine');
+    await t.pump();
+    await t.picture('copedent-editor');
+    await t.tap(find.text('Keep'));
+    await t.until(() => find.byType(AlertDialog).evaluate().isEmpty, 'that it is kept');
+    await t.choose(2710);
+    await t.until(() => t.shows('Copedent Editor'), 'the editor again');
+    final kept = t.widget<DropdownButton<String>>(find.byType(DropdownButton<String>));
+    expect(kept.items!.map((i) => (i.child as Text).data), contains('Mine'));
     await t.answer(ok: false);
 
     // Make Staff Tablature, as the dialog has it

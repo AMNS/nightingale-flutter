@@ -225,7 +225,7 @@ fn frets_can_stay_in_another_tuning() {
         let mut e = selected_tab();
         let (before, was) = (shown(e.score()), pitches(&e));
         let mut answers = tuning_answers(&e, 2705, "Guitar, half step down", ["0", "1"]);
-        *answers.last_mut().unwrap() = keep.into();
+        answers[5] = keep.into();
         e.submit(2705, &answers).unwrap();
         let down: Vec<_> = was.iter().map(|p| p - 1).collect();
         match keep {

@@ -711,7 +711,7 @@ pub struct FormDto {
 pub struct FieldDto {
     /// 0 for text to read, 1 for a whole number, 2 for any number, 3 for text, 4 for a check
     /// box, 5 for a few choices, 6 for a menu of them, 7 for text of several
-    /// lines and 8 for a table to read: see `Kind::Table`.
+    /// lines and 8 for a chart to change: see `Kind::Copedent`.
     pub kind: i32,
     pub label: String,
     pub after: String,
@@ -789,7 +789,7 @@ fn form_dto(form: Form) -> FormDto {
                 options = all;
                 6
             }
-            Kind::Table => 8,
+            Kind::Copedent => 8,
         };
         FieldDto {
             kind,

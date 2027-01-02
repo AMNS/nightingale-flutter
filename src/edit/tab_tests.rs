@@ -427,84 +427,123 @@ pub(super) fn set_tuning(e: &mut Editor, code: i32, instrument: &str, rest: [&st
     submit(e, code, &strs(&answers)).unwrap();
 }
 
-/// The dialog for tunings: an instrument fills in its strings, other strings are another
-/// instrument, and what is typed stays.
+/// A chart as the dialog has it, of only strings, from the lowest
+fn chart(strings: &str) -> String {
+    let all: Vec<&str> = strings.split(' ').rev().collect();
+    format!("\n{}", all.join("\n"))
+}
+
+/// The dialog for tunings: an instrument fills in its chart, another chart is another instrument, and what is
+/// typed stays.
 #[test]
 fn the_tuning_dialog_follows_what_is_chosen() {
     let mut e = guitar().0;
     let rect = on_staff(&e, 2)[0].1;
     click_on(&mut e, rect);
-    let chart = |answers: &[String], which: usize| {
-        let form = e.changed_form(2705, answers, which).unwrap();
-        let mut all = form.fields.into_iter();
-        all.find(|f| f.kind == super::form::Kind::Table)
-            .map(|f| f.value)
-    };
     let other = crate::tablature::TUNINGS.len().to_string();
     let e9 = "Pedal steel guitar, E9";
     let steel = tuning_answers(&e, 2705, e9, ["2", "1"]);
-    let strings = "B2 D3 E3 F#3 G#3 B3 E4 G#4 D#4 F#4";
-    assert_eq!(steel, [&*place(e9), strings, "0", "2", "1", "0"]);
-    assert!(chart(&steel, 0)
-        .unwrap()
-        .contains("\n5  B3\t++\t\t++\t\t\n"));
-    // Other strings are another instrument, without pedals, also while they make no sense.
+    let e9_chart = crate::copedent::chart(
+        &Tuning::parse(
+            crate::tablature::TUNINGS
+                .iter()
+                .find(|t| t.0 == e9)
+                .unwrap()
+                .1,
+        )
+        .unwrap(),
+    );
+    assert!(e9_chart.contains("\nB3\t++C#\t\t++C#\t\t\n"));
+    assert_eq!(steel, [&*place(e9), &*e9_chart, "0", "2", "1", "0", ""]);
+    // Another chart is another instrument, also while it makes no sense.
     let mut typed = steel.clone();
-    for text in ["B2 D3 E3 F", "B2 D3 E3 F3", ""] {
-        typed[1] = text.into();
+    for (from, to) in [
+        ("B3\t++C#", "B3\t+"),
+        ("B3\t++C#", "B3\tx"),
+        ("D#4", "D"),
+        ("\tA", "\t"),
+    ] {
+        typed[1] = e9_chart.replacen(from, to, 1);
         let now = changed(&e, 2705, &strs(&typed), 1);
-        assert_eq!((&*now[0], &*now[1]), (&*other, text));
+        assert_eq!((&*now[0], &now[1]), (&*other, &typed[1]));
         assert_eq!(now[2..], steel[2..], "the rest stays");
-        assert_eq!(chart(&typed, 1), None);
     }
-    // Typing those of a preset is choosing it, however they are written.
-    for text in ["E1 A1 D2 G2", "e1, a1, d2, g2", " E1  A1 D2 F##2"] {
-        typed[1] = text.into();
-        let bass = if text.contains("##") {
-            &other
-        } else {
-            &place("Bass")
-        };
-        assert_eq!(&changed(&e, 2705, &strs(&typed), 1)[0], bass, "{text}");
+    // Typing that of a preset is choosing it, however it is written.
+    typed[1] = e9_chart.replace("++C#", "+2").replace("-D#", "eb");
+    assert_eq!(changed(&e, 2705, &strs(&typed), 1)[0], place(e9));
+    for (strings, name) in [
+        ("E1 A1 D2 G2", "Bass"),
+        ("e1 a1 d2 g2", "Bass"),
+        ("Eb2 Ab2 Db3 Gb3 Bb3 Eb4", "Guitar, half step down"),
+    ] {
+        typed[1] = chart(strings);
+        let now = changed(&e, 2705, &strs(&typed), 1);
+        assert_eq!((&now[0], &now[1]), (&place(name), &typed[1]), "{strings}");
     }
-    typed[1] = "Eb2 Ab2 Db3 Gb3 Bb3 Eb4".into();
-    let down = place("Guitar, half step down");
-    assert_eq!(changed(&e, 2705, &strs(&typed), 1)[0], down);
-    // Other strings can be chosen before they are typed.
+    // Another can be chosen before it is typed.
     let mut free = tuning_answers(&e, 2705, "Guitar", ["0", "0"]);
     free[0] = other;
     assert_eq!(changed(&e, 2705, &strs(&free), 0), free);
-    // Only strings can be typed there.
-    for more in [" A=5+2", " capo 2", " letters", " X", " H2"] {
-        let mut wrong = free.clone();
-        wrong[1] += more;
-        let mut e = Editor::of(e.score().clone());
-        let rect = on_staff(&e, 2)[0].1;
-        click_on(&mut e, rect);
-        assert!(submit(&mut e, 2705, &strs(&wrong)).is_err(), "{more}");
-    }
     // A lute has letters, and its rhythm above if it is shown.
     for (rhythm, then) in [("0", "0"), ("1", "2")] {
         free[0] = place("Renaissance lute");
         free[4] = rhythm.into();
         let lute = changed(&e, 2705, &strs(&free), 0);
-        assert_eq!(lute[1..5], ["G2 C3 F3 A3 D4 G4", "1", "0", then]);
+        assert_eq!(lute[1..5], [&*chart("G2 C3 F3 A3 D4 G4"), "1", "0", then]);
     }
 }
 
-/// A staff keeps pedals that its instrument doesn't usually have, as long as it has its strings.
+/// Pedals are changed in the chart, and notes keep theirs by name.
+#[test]
+fn a_copedent_is_changed() {
+    let mut e = guitar().0;
+    let rect = on_staff(&e, 2)[0].1;
+    click_on(&mut e, rect);
+    set_tuning(&mut e, 2705, "Pedal steel guitar, E9", ["0", "0"]);
+    click_on(&mut e, rect);
+    let mut answers = e.form(2705).unwrap().answers();
+    // Pedal A only on the 5th string, and another lever
+    answers[1] = answers[1]
+        .replacen("\tE\tF\n", "\tE\tF\tRKL\n", 1)
+        .replace("F#4\t\t\t\t\t", "F#4\t\t\t\t\t\tG#")
+        .replace("B2\t++C#", "B2\t");
+    submit(&mut e, 2705, &strs(&answers)).unwrap();
+    let now = tab_staves(e.score())[0].1.to_string();
+    assert!(now.contains(" A=5+2 B=3+1,6+1 "), "{now}");
+    assert!(now.ends_with(" RKL=1+2"), "{now}");
+    // What makes no sense is refused, and nothing is different.
+    click_on(&mut e, rect);
+    for (from, to, why) in [("G#3", "x", "String 6"), ("\tB", "\tA", "two pedals")] {
+        let mut wrong = answers.clone();
+        wrong[1] = wrong[1].replacen(from, to, 1);
+        let refused = submit(&mut e, 2705, &strs(&wrong)).unwrap_err();
+        assert!(format!("{refused:?}").contains(why), "{refused:?}");
+    }
+    assert_eq!(tab_staves(e.score())[0].1.to_string(), now);
+}
+
+/// A staff keeps the pedals that it has, until another instrument is chosen.
 #[test]
 fn the_dialog_keeps_pedals() {
     let mut e = guitar().0;
     let strings = "TAB B2 D3 E3 F#3 G#3 B3 E4 G#4 D#4 F#4";
     let own = Tuning::parse(&format!("{strings} P1=5+1")).unwrap();
     e = Editor::of(make_tab(e.score(), 2, &own).unwrap());
-    for (name, pedals) in [("Pedal steel guitar, E9", 1), ("Guitar", 0)] {
+    let pedals = |e: &Editor| {
+        let now = tab_staves(e.score())[0].1.clone();
+        (now.capo(), now.changes.len())
+    };
+    let rect = on_staff(&e, 2)[0].1;
+    click_on(&mut e, rect);
+    let mut answers = e.form(2705).unwrap().answers();
+    answers[3] = "3".into();
+    submit(&mut e, 2705, &strs(&answers)).unwrap();
+    assert_eq!(pedals(&e), (3, 1));
+    for (name, count) in [("Pedal steel guitar, E9", 5), ("Guitar", 0)] {
         let rect = on_staff(&e, 2)[0].1;
         click_on(&mut e, rect);
         set_tuning(&mut e, 2705, name, ["3", "2"]);
-        let now = tab_staves(e.score())[0].1.clone();
-        assert_eq!((now.capo(), now.changes.len()), (3, pedals));
+        assert_eq!(pedals(&e), (3, count));
     }
 }
 
@@ -772,16 +811,16 @@ fn staves_are_made_tablature_and_back() {
     let mut e = Editor::open_musicxml(xml).unwrap().0;
     let before = drawn(e.score()).len();
     let other = crate::tablature::TUNINGS.len().to_string();
-    for wrong in ["E2 X", ""] {
-        assert!(submit(&mut e, 2701, &[&other, wrong, "0", "0", "0"]).is_err());
+    for wrong in [&*chart("E2 X"), ""] {
+        assert!(submit(&mut e, 2701, &[&other, wrong, "0", "0", "0", ""]).is_err());
     }
     let strings = "E1 A1 D2 G2 C3 F3";
-    submit(&mut e, 2701, &[&other, strings, "0", "2", "2"]).unwrap();
+    submit(&mut e, 2701, &[&other, &chart(strings), "0", "2", "2", ""]).unwrap();
     let text = tab_staves(e.score())[0].1.to_string();
     assert_eq!(text, "TAB E1 A1 D2 G2 C3 F3 capo 2 rhythm above");
     // The dialog starts with what there is.
     let answers = e.form(2705).unwrap().answers();
-    assert_eq!(answers, [&*other, strings, "0", "2", "2", "0"]);
+    assert_eq!(answers[1..], [&*chart(strings), "0", "2", "2", "0", ""]);
     assert!(!e.commands().contains(&2703));
     e.command(2702, false).unwrap();
     assert!(tab_staves(e.score()).is_empty());

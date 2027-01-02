@@ -59,7 +59,7 @@ impl Random {
     /// Mostly what a form suggests
     fn answers(&mut self, form: &Form) -> Vec<String> {
         let asked = form.fields.iter();
-        let asked = asked.filter(|f| !matches!(f.kind, Kind::Note | Kind::Table));
+        let asked = asked.filter(|f| !matches!(f.kind, Kind::Note));
         let mut answer = |f: &super::form::Field| {
             if !self.one_in(3) {
                 return f.value.clone();
@@ -77,7 +77,7 @@ impl Random {
                 }
                 Kind::Check => self.up_to(2).to_string(),
                 Kind::Radio(all) | Kind::Menu(all) => self.up_to(all.len()).to_string(),
-                Kind::Text | Kind::Lines | Kind::Note | Kind::Table => f.value.clone(),
+                Kind::Text | Kind::Lines | Kind::Note | Kind::Copedent => f.value.clone(),
             }
         };
         asked.map(&mut answer).collect()

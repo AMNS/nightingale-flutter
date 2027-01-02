@@ -90,7 +90,7 @@ pub struct BarMenu {
 
 /// A menu that OG doesn't have, with its commands and their keys, which take the
 /// Shift key too. Empty names are for separators.
-const TAB: [(i32, &str, Option<char>); 8] = [
+const TAB: [(i32, &str, Option<char>); 10] = [
     (2701, "Make Staff Tablature…", Some('M')),
     (2702, "Make Staff Notation", Some('N')),
     (2703, "Add Tablature Below…", Some('A')),
@@ -99,6 +99,8 @@ const TAB: [(i32, &str, Option<char>); 8] = [
     (2705, "Tuning…", None),
     (2706, "Fret and String…", Some('F')),
     (2707, "Pedals and Levers…", Some('L')),
+    (2700, "", None),
+    (2710, "Copedent Editor…", None),
 ];
 
 fn tab_menu() -> BarMenu {

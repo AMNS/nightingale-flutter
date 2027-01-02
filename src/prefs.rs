@@ -266,6 +266,8 @@ pub struct Preferences {
     /// The MIDI Map of each score that has one, by their paths. OG has this in the score's
     /// resource fork.
     pub midi_maps: BTreeMap<String, String>,
+    /// The user's own tunings for tablature, by their names
+    pub tunings: BTreeMap<String, String>,
 }
 
 impl Default for Preferences {
@@ -287,6 +289,7 @@ impl Default for Preferences {
             recording: Recording::default(),
             palette: Palette::default(),
             midi_maps: BTreeMap::new(),
+            tunings: BTreeMap::new(),
         }
     }
 }
