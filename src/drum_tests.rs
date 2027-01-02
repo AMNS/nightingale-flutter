@@ -500,3 +500,27 @@ fn midi_files_with_drums_are_written_as_drums() {
     let rests = |n: &usize| place::notes_of(&score, syncs(&score)[*n])[0].rest;
     assert_eq!((0..4).filter(rests).count(), 0);
 }
+
+/// The samples to try in other programs (#214) have each drum of the kit, and the same ones in each format.
+#[test]
+fn the_samples_are_the_same_in_every_format() {
+    let read = |name: &str| {
+        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/drum_samples/");
+        std::fs::read(format!("{path}{name}")).unwrap()
+    };
+    let sorted = |e: &Editor| {
+        let notes = play(e.score());
+        let mut keys: Vec<u8> = notes.iter().map(|n| n.key).collect();
+        keys.sort_unstable();
+        keys
+    };
+    for (name, count) in [("drum_kit", 102), ("slambang_sundown", 385)] {
+        let ngl = Editor::open(&read(&format!("{name}.ngl"))).unwrap();
+        let keys = sorted(&ngl);
+        assert_eq!(keys.len(), count, "{name}");
+        let xml = read(&format!("{name}.musicxml"));
+        assert_eq!(sorted(&Editor::open_musicxml(&xml).unwrap().0), keys);
+        let gp = read(&format!("{name}.gp"));
+        assert_eq!(sorted(&Editor::open_guitar_pro(&gp).unwrap().0), keys);
+    }
+}
