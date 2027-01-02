@@ -81,9 +81,9 @@ jobs:
           name: Nightingale-web
           path: nightingale/build/web
 
-      # By hand it is for trying it oneself, and every push has done this already.
+      # Every push does this, so what is released or put there by hand has been tried already.
       - name: Try it in Chrome
-        if: github.event_name != 'workflow_dispatch'
+        if: github.event_name == 'push'
         run: PATH="$CHROMEWEBDRIVER:$PATH" timeout 900 scripts/test-web.sh
 
       - name: Publish it

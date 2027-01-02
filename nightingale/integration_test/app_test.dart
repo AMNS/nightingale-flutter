@@ -87,10 +87,7 @@ extension on WidgetTester {
 
   /// Choose from the menu bar. What the item said, for those that change.
   Future<String> choose(int code) async {
-    final menu = code >= Command.firstScore - 1 ? 7 : code ~/ 100;
-    await tap(find.byKey(ValueKey('menu-bar-$menu')));
-    await pump(const Duration(milliseconds: 300));
-    final item = find.byKey(ValueKey('menu-$code'));
+    final item = await _inMenu(code);
     final text = widget<Text>(
       find.descendant(of: item, matching: find.byType(Text)).first,
     ).data!;
@@ -101,15 +98,29 @@ extension on WidgetTester {
     return text;
   }
 
+  /// Open the menu that an item is in, and find it. On a slow computer the click can come while another menu is
+  /// still closing.
+  Future<Finder> _inMenu(int code) async {
+    final menu = code >= Command.firstScore - 1 ? 7 : code ~/ 100;
+    final item = find.byKey(ValueKey('menu-$code'));
+    for (var times = 0; times < 3; times++) {
+      await tap(find.byKey(ValueKey('menu-bar-$menu')));
+      for (var i = 0; i < 10; i++) {
+        await pump(const Duration(milliseconds: 100));
+        // It moves while it opens.
+        if (i > 1 && item.evaluate().isNotEmpty) return item;
+      }
+    }
+    fail('There is no $code');
+  }
+
   /// What a menu item says, without choosing it
   Future<String> read(int code) async {
-    final bar = find.byKey(ValueKey('menu-bar-${code ~/ 100}'));
-    await tap(bar);
-    await pump(const Duration(milliseconds: 300));
+    final item = await _inMenu(code);
     final text = widget<Text>(
       find
           .descendant(
-            of: find.byKey(ValueKey('menu-$code')),
+            of: item,
             matching: find.byType(Text),
           )
           .first,
@@ -127,11 +138,7 @@ extension on WidgetTester {
 
   /// Choose from the menu bar if it can be chosen now, and answer what it asks. Whether it was.
   Future<bool> give(int code, {bool ok = true}) async {
-    final bar = find.byKey(ValueKey('menu-bar-${code ~/ 100}'));
-    await tap(bar);
-    await pump(const Duration(milliseconds: 300));
-    final item = find.byKey(ValueKey('menu-$code'));
-    if (item.evaluate().isEmpty) fail('There is no $code');
+    final item = await _inMenu(code);
     if (widget<MenuItemButton>(item).onPressed == null) {
       await closeMenu();
       return false;
