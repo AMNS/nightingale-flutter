@@ -472,7 +472,10 @@ steps are the cheapest, and the most use while composing.
 - [x] Feathered beams: Feather Beam in the Groups menu goes from accelerando to ritardando to none. It is in
       `feather` of OG's beams, which OG reads and doesn't draw. MusicXML has them as `fan`. Not in
       center beams. Notes get faster or slower as the beams show (`src/midi/feathers.rs`)
-- [ ] Nested tuplets, a tuplet inside another
+- [x] Nested tuplets, a tuplet inside another: Fancy Tuplet is offered for some of a tuplet's notes, and for notes
+      with whole tuplets among them. Two deep. The one inside comes after the other in the score and is marked in bits
+      that OG doesn't use (`Tuplet::NESTED`); OG has its notes, and those after it, at other times. MusicXML has both.
+      Notelists and Guitar Pro files have no place for them
 - [ ] Time signatures above the staff, once per bracket, and large time signatures, per layout
 - [x] Unpitched percussion notation (`src/drums.rs`)
 - [x] Additive meters, such as 3+2+2 (`src/meter.rs`): asked for by double-clicking a time signature, read

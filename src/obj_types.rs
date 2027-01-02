@@ -1063,6 +1063,16 @@ pub struct Tuplet {
     pub yd_last: Ddist,
 }
 
+impl Tuplet {
+    /// `filler`, which OG doesn't use, of a tuplet inside another. That one is before it. OG takes its
+    /// notes to be in this one alone, and those after it too, so it has them at other times.
+    pub const NESTED: u8 = 5;
+
+    pub fn is_nested(&self) -> bool {
+        self.filler == Self::NESTED
+    }
+}
+
 // =============================================================================
 // Type 19: GRSYNC (Grace note sync, with AGRNOTE subobject)
 // =============================================================================

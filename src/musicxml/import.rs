@@ -23,6 +23,7 @@ use crate::edit::marks::HairpinEnd;
 use crate::edit::master::{Master, STAFF_SIZES};
 use crate::edit::signs;
 use crate::edit::texts::{style, NewEnding, NewTempo, NewText, TextPlace};
+use crate::edit::tuplets::{self, gcd, Fancy};
 use crate::edit::{
     barlines, beaming, clipboard, grace, marks, master, notes, ottavas, settings, slurs, spans,
     tab, texts, NewNote, NoteRef,
@@ -98,6 +99,8 @@ struct TupletStart {
     num_vis: bool,
     denom_vis: bool,
     above: Option<bool>,
+    /// How many in the time of how many, if it says so itself
+    ratio: Option<(u8, u8)>,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -148,6 +151,11 @@ struct Note {
     ratio: Option<(u8, u8)>,
     tuplet_starts: Option<TupletStart>,
     tuplet_stops: bool,
+    /// One inside that
+    inner_starts: Option<TupletStart>,
+    inner_stops: bool,
+    /// Which of those it is in, and its numbers
+    inner: Option<(usize, Fancy)>,
     in_tuplet: bool,
     /// By level
     beams: Vec<String>,
@@ -334,6 +342,7 @@ impl Music {
         new.write_plays();
         new.give_accidentals(&root);
         new.number_voices();
+        new.find_inner_tuplets();
         new.join_tuplets();
         new.fill_gaps();
         for n in new.notes.iter().filter(|n| !n.grace) {
@@ -1453,6 +1462,77 @@ impl Music {
         chords
     }
 
+    /// Find tuplets that are inside another, and have their notes say only how long they are in
+    /// that.
+    fn find_inner_tuplets(&mut self) {
+        let mut number = 0;
+        for (_, chords) in self.chords() {
+            let all: Vec<&Vec<usize>> = chords.values().collect();
+            let any =
+                |ids: &[usize], is: fn(&Note) -> bool| ids.iter().any(|i| is(&self.notes[*i]));
+            // From the start of one around others to its end, and the same for those in it
+            let mut runs = Vec::new();
+            let (mut outer, mut inner) = (None, None);
+            let mut inside = Vec::new();
+            for (i, ids) in all.iter().enumerate() {
+                if any(ids, |n| n.tuplet_starts.is_some()) {
+                    (outer, inner) = (Some(i), None);
+                    inside.clear();
+                }
+                if any(ids, |n| n.inner_starts.is_some()) && outer.is_some() {
+                    inner = Some(i);
+                }
+                if any(ids, |n| n.inner_stops) {
+                    inside.extend(inner.take().filter(|a| *a < i).map(|a| (a, i)));
+                }
+                if any(ids, |n| n.tuplet_stops) {
+                    if let Some(a) = outer.take().filter(|_| !inside.is_empty()) {
+                        runs.push((a, i, std::mem::take(&mut inside)));
+                    }
+                }
+            }
+            let mut found = Vec::new();
+            for (a, b, inside) in runs {
+                let start = all[a].iter().find_map(|i| self.notes[*i].tuplet_starts);
+                let free = (a..=b).find(|i| !inside.iter().any(|(a, b)| (a..=b).contains(&i)));
+                let free = free.and_then(|i| self.notes[all[i][0]].ratio);
+                let Some(ratio) = start.and_then(|s| s.ratio).or(free) else {
+                    continue;
+                };
+                for (from, to) in inside.into_iter().filter(|i| *i != (a, b)) {
+                    let start = all[from].iter().find_map(|i| self.notes[*i].inner_starts);
+                    // What the notes are in both, without that of the one around
+                    let both = self.notes[all[from][0]].ratio.map(|(num, denom)| {
+                        let (a, b) = (num as i32 * ratio.1 as i32, denom as i32 * ratio.0 as i32);
+                        let by = gcd(a, b).max(1);
+                        ((a / by).min(255) as u8, (b / by).min(255) as u8)
+                    });
+                    let Some((start, own)) = start.and_then(|s| Some((s, s.ratio.or(both)?)))
+                    else {
+                        continue;
+                    };
+                    let ids: Vec<usize> =
+                        all[from..=to].iter().copied().flatten().copied().collect();
+                    found.push((ids, ratio, start, own));
+                }
+            }
+            for (ids, ratio, start, own) in found {
+                let how = Fancy {
+                    num: own.0,
+                    denom: own.1,
+                    num_vis: start.num_vis,
+                    denom_vis: start.denom_vis,
+                    bracket: start.bracket,
+                };
+                number += 1;
+                for i in ids {
+                    let n = &mut self.notes[i];
+                    (n.ratio, n.inner) = (Some(ratio), Some((number, how)));
+                }
+            }
+        }
+    }
+
     /// Which notes are in a tuplet together. Not all programs say where each begins and ends.
     fn join_tuplets(&mut self) {
         for (_, chords) in self.chords() {
@@ -1508,6 +1588,7 @@ impl Music {
                     num_vis: true,
                     denom_vis: false,
                     above: None,
+                    ratio: None,
                 };
                 first.tuplet_starts.get_or_insert(usual);
             }
@@ -2404,6 +2485,7 @@ impl Music {
         self.set_roles(score, &places, &refs);
         self.add_beams(score, &places, &refs);
         self.place_tuplets(score, &refs);
+        self.add_inner_tuplets(score, &refs);
         self.add_slurs(score, &refs, &mut lose);
         for (n, at) in self.notes.iter().zip(&refs).filter(|(n, _)| n.strokes > 0) {
             let Some(at) = *at else { continue };
@@ -2770,6 +2852,27 @@ impl Music {
                     false => bottom + 15 * space / 8,
                 };
                 (t.yd_first, t.yd_last) = (y, y);
+            }
+        }
+    }
+
+    /// The notes are where they belong, as the file says when each is.
+    fn add_inner_tuplets(&self, score: &mut InterpretedScore, refs: &[Option<NoteRef>]) {
+        let mut all: BTreeMap<usize, (Fancy, i8, Vec<Link>)> = BTreeMap::new();
+        for (n, at) in self.notes.iter().zip(refs) {
+            let (Some((number, how)), Some(at)) = (n.inner, *at) else {
+                continue;
+            };
+            let note = crate::edit::place::notes_of(score, at.sync).get(at.index);
+            let voice = note.map_or(NOONE, |n| n.voice);
+            let (_, _, syncs) = all.entry(number).or_insert((how, voice, Vec::new()));
+            if !syncs.contains(&at.sync) {
+                syncs.push(at.sync);
+            }
+        }
+        for (how, voice, syncs) in all.into_values() {
+            if tuplets::put_inside(score, &syncs, voice, how) {
+                crate::time_stamps::fix_time_stamps(score, syncs[0]);
             }
         }
     }
@@ -3383,19 +3486,31 @@ fn read_notations(note: &mut Note, xml: &El) {
                 note.glissandi
                     .push((is_start, number, look.unwrap_or(usual)));
             }
-            // One in another is part of it here.
-            "tuplet" if e.get("number").unwrap_or("1") == "1" => match e.get("type") {
+            "tuplet" => match e.get("type") {
                 Some("start") => {
+                    let number = |name| {
+                        let own = e.first(name);
+                        parsed::<u8>(own.and_then(|o| o.text_of("tuplet-number")))
+                            .filter(|n| *n > 0)
+                    };
                     let show = e.get("show-number").unwrap_or("actual");
                     let bracket = e.get("bracket").map(|b| b == "yes");
-                    note.tuplet_starts = Some(TupletStart {
+                    let start = Some(TupletStart {
                         bracket: bracket.unwrap_or(note.beams.is_empty()),
                         num_vis: show != "none",
                         denom_vis: show == "both",
                         above: e.get("placement").map(|p| p == "above"),
+                        ratio: number("tuplet-actual").zip(number("tuplet-normal")),
                     });
+                    match e.get("number").unwrap_or("1") {
+                        "1" => note.tuplet_starts = start,
+                        _ => note.inner_starts = start,
+                    }
                 }
-                Some("stop") => note.tuplet_stops = true,
+                Some("stop") => match e.get("number").unwrap_or("1") {
+                    "1" => note.tuplet_stops = true,
+                    _ => note.inner_stops = true,
+                },
                 _ => {}
             },
             "fermata" => note.mods.push((10, 0)),

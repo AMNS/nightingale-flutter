@@ -320,10 +320,10 @@ impl Editor {
     }
 
     /// `FTupletCheck`: what a tuplet of the notes selected would be, if it would be the same in
-    /// each voice.
+    /// each voice. Here it can also be around whole tuplets or inside one.
     pub(super) fn fancy_tuplet(&self) -> Option<Fancy> {
         let voices = self.selected_syncs(false);
-        if self.has_tupled() || voices.is_empty() {
+        if voices.is_empty() {
             return None;
         }
         let score = self.score();

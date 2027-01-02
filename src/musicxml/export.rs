@@ -26,6 +26,7 @@ use crate::edit::barlines::{is_fake, kind_of, BAR_DASHED, BAR_DOTTED};
 use crate::edit::notes::ottava_offset;
 use crate::edit::notes::voice_role;
 use crate::edit::texts::equated_beat;
+use crate::edit::tuplets::gcd;
 use crate::edit::{harmonics, tab, NoteRef};
 use crate::harp::{HarpPedals, PEDALS};
 use crate::midi::performance::is_transposed;
@@ -145,6 +146,8 @@ struct TupletRole {
     bracket: bool,
     num_vis: bool,
     denom_vis: bool,
+    /// Which it is of two, if one is inside another: that is 2.
+    number: Option<u8>,
 }
 
 struct Part<'a> {
@@ -163,7 +166,8 @@ struct Exporter<'a> {
     bars: Vec<Bar>,
     /// The bar and time of each object that has them
     places: HashMap<Link, (usize, i32)>,
-    tuplets: HashMap<(Link, i8), TupletRole>,
+    /// From the outside inwards
+    tuplets: HashMap<(Link, i8), Vec<TupletRole>>,
     /// `<beam>`s of a chord
     beams: HashMap<(Link, i8), Vec<El>>,
     /// `<slur>`s of a chord
@@ -232,14 +236,6 @@ fn first_staff_beside(score: &InterpretedScore, staffn: i8) -> i8 {
     part.map_or(1, |p| p.first_staff)
 }
 
-fn gcd(a: i32, b: i32) -> i32 {
-    if b == 0 {
-        a.abs()
-    } else {
-        gcd(b, a % b)
-    }
-}
-
 impl<'a> Exporter<'a> {
     fn new(score: &'a InterpretedScore) -> Self {
         let staves = score.staffs.values().flatten();
@@ -273,6 +269,12 @@ impl<'a> Exporter<'a> {
     }
 
     fn find_tuplets(&mut self) {
+        let inner = self
+            .score
+            .walk()
+            .filter(|o| matches!(&o.data, ObjData::Tuplet(t) if t.is_nested()));
+        let outer = inner.filter_map(|o| crate::edit::tuplets::around(self.score, o.index));
+        let outer: HashSet<Link> = outer.collect();
         for obj in self.score.walk() {
             let ObjData::Tuplet(t) = &obj.data else {
                 continue;
@@ -281,8 +283,14 @@ impl<'a> Exporter<'a> {
                 continue;
             }
             // The shortest note is 15 ticks.
-            let num = t.acc_num as i32;
-            let needed = num / gcd(num, 15 * t.acc_denom as i32);
+            let (num, denom) = match crate::edit::tuplets::around(self.score, obj.index) {
+                Some(outer) => {
+                    let (a, b) = crate::edit::tuplets::ratio(self.score, outer);
+                    (a * t.acc_num as i32, b * t.acc_denom as i32)
+                }
+                None => (t.acc_num as i32, t.acc_denom as i32),
+            };
+            let needed = num / gcd(num, 15 * denom);
             self.scale *= needed / gcd(needed, self.scale);
             let subs = self.score.tuplets.get(&obj.header.first_sub_obj);
             let subs = subs.map_or(&[][..], |s| s);
@@ -295,10 +303,25 @@ impl<'a> Exporter<'a> {
                     bracket: t.brack_vis != 0,
                     num_vis: t.num_vis != 0,
                     denom_vis: t.denom_vis != 0,
+                    number: match t.is_nested() {
+                        true => Some(2),
+                        false => outer.contains(&obj.index).then_some(1),
+                    },
                 };
-                self.tuplets.insert((sub.tp_sync, t.voice), role);
+                let all = self.tuplets.entry((sub.tp_sync, t.voice)).or_default();
+                all.push(role);
             }
         }
+    }
+
+    fn tuplets_of(&self, key: &(Link, i8)) -> &[TupletRole] {
+        self.tuplets.get(key).map_or(&[], |t| t)
+    }
+
+    /// That of tuplets inside each other
+    fn ratio(tuplets: &[TupletRole]) -> (i32, i32) {
+        let each = tuplets.iter().map(|t| (t.num as i32, t.denom as i32));
+        each.fold((1, 1), |(a, b), (num, denom)| (a * num, b * denom))
     }
 
     /// How long a note lasts. `None` for a whole-measure rest.
@@ -311,8 +334,8 @@ impl<'a> Exporter<'a> {
             return Some(note.play_dur.max(0) as i32 * self.scale);
         }
         let dur = simple_l_dur(l_dur, note.ndots) * self.scale;
-        let tuplet = self.tuplets.get(&(sync, note.voice));
-        Some(tuplet.map_or(dur, |t| dur * t.denom as i32 / t.num as i32))
+        let (num, denom) = Self::ratio(self.tuplets_of(&(sync, note.voice)));
+        Some(dur * denom / num)
     }
 
     fn notes_of(&self, link: Link) -> &'a [ANote] {
@@ -2114,7 +2137,11 @@ impl<'a> Exporter<'a> {
         clef_at: &dyn Fn(i8, i32) -> i8,
     ) -> Vec<El> {
         let key = (chord.sync, chord.voice);
-        let tuplet = self.tuplets.get(&key).filter(|_| !chord.grace);
+        let tuplets = if chord.grace {
+            &[]
+        } else {
+            self.tuplets_of(&key)
+        };
         // All but one have stems of no length.
         let main = chord.notes.iter().find(|n| n.ystem != n.yd);
         let up = main.map(|n| n.ystem < n.yd);
@@ -2184,7 +2211,8 @@ impl<'a> Exporter<'a> {
                 new.push(accidental);
             }
             let doubled = if pair.is_some() { 2 } else { 1 };
-            let ratio = tuplet.map(|t| (t.num as i32 * doubled, t.denom as i32));
+            let ratio = (!tuplets.is_empty()).then(|| Self::ratio(tuplets));
+            let ratio = ratio.map(|(num, denom)| (num * doubled, denom));
             if let Some((num, denom)) = ratio.or(pair.map(|_| (2, 1))) {
                 new.push(
                     el("time-modification")
@@ -2221,7 +2249,7 @@ impl<'a> Exporter<'a> {
                 // MusicXML has no more levels than that.
                 new = new.with(beams.take(8).cloned());
             }
-            let notations = self.notations(chord, i, tuplet);
+            let notations = self.notations(chord, i, tuplets);
             if !notations.is_empty() {
                 new.push(notations);
             }
@@ -2316,7 +2344,7 @@ impl<'a> Exporter<'a> {
         new.with([text("octave", (4 + place.div_euclid(7)).clamp(0, 9))])
     }
 
-    fn notations(&self, chord: &Chord, i: usize, tuplet: Option<&TupletRole>) -> El {
+    fn notations(&self, chord: &Chord, i: usize, tuplets: &[TupletRole]) -> El {
         let note = chord.notes[i];
         let mut new = el("notations");
         for (tied, what) in [(note.tied_l, "stop"), (note.tied_r, "start")] {
@@ -2327,19 +2355,33 @@ impl<'a> Exporter<'a> {
         let key = (chord.sync, chord.voice);
         if i == 0 {
             new = new.with(self.slurs.get(&key).into_iter().flatten().cloned());
-            if let Some(t) = tuplet {
+            for t in tuplets {
+                let tuplet = |what| {
+                    let new = el("tuplet").attr("type", what);
+                    match t.number {
+                        Some(number) => new.attr("number", number),
+                        None => new,
+                    }
+                };
                 if t.starts {
                     let show = match (t.num_vis, t.denom_vis) {
                         (false, _) => "none",
                         (_, true) => "both",
                         _ => "actual",
                     };
-                    let start = el("tuplet").attr("type", "start");
+                    let start = tuplet("start");
                     let start = start.attr("bracket", if t.bracket { "yes" } else { "no" });
-                    new.push(start.attr("show-number", show));
+                    let start = start.attr("show-number", show);
+                    // The notes say only how long they are in both.
+                    let own = [("tuplet-actual", t.num), ("tuplet-normal", t.denom)];
+                    let own = own.map(|(name, n)| el(name).with([text("tuplet-number", n)]));
+                    new.push(match t.number {
+                        Some(_) => start.with(own),
+                        None => start,
+                    });
                 }
                 if t.ends {
-                    new.push(el("tuplet").attr("type", "stop"));
+                    new.push(tuplet("stop"));
                 }
             }
         }

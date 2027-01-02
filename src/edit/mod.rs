@@ -501,7 +501,16 @@ fn apply_to(score: &mut InterpretedScore, op: EditOp) -> Result<Option<NoteRef>,
                     }
                     _ => false,
                 };
-                let found: Vec<Link> = score.walk().filter(has_any).map(|o| o.index).collect();
+                let mut found: Vec<Link> = score.walk().filter(has_any).map(|o| o.index).collect();
+                // Only the one inside another if all are in that
+                let inner = found.iter().find(|t| {
+                    let inside = spans::members(score, **t);
+                    tuplets::around(score, **t).is_some()
+                        && syncs.iter().all(|s| inside.contains(s))
+                });
+                if let Some(&inner) = inner {
+                    found = vec![inner];
+                }
                 for tuplet in found {
                     tuplets::unmake(score, tuplet)?;
                 }
@@ -875,7 +884,7 @@ fn insert_sync(
     note.in_ottava = around.ottava.is_some() && !new.rest;
     score.notes.insert(key, vec![note]);
     if let Some(tuplet) = around.tuplet {
-        spans::remove_tuplet(score, tuplet, true);
+        spans::remove_tuplets(score, tuplet, true);
     }
     let removed = around.beam.and_then(|b| spans::remove_beam(score, b));
     barlines::note_entered(score, link);
@@ -926,7 +935,7 @@ fn add_note_to_sync(
         note.in_tuplet = n.in_tuplet;
         note.play_dur = n.play_dur;
     } else if let Some(tuplet) = around.tuplet {
-        spans::remove_tuplet(score, tuplet, true);
+        spans::remove_tuplets(score, tuplet, true);
     }
     let list = score.notes.entry(key).or_default();
     list.push(note);
@@ -1049,7 +1058,7 @@ fn remove_note(score: &mut InterpretedScore, at: NoteRef) -> Result<(), EditErro
         del_note_fix_accs(score, at.sync, staffn, pos, note.accident);
     }
     if let Some(tuplet) = around.tuplet.filter(|_| note.in_tuplet && !voice_stays) {
-        spans::remove_tuplet(score, tuplet, false);
+        spans::remove_tuplets(score, tuplet, false);
     }
     if let Some(ottava) = around.ottava.filter(|_| !staff_stays) {
         spans::remove_from_ottava(score, ottava, at.sync);

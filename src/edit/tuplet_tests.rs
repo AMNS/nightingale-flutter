@@ -114,3 +114,103 @@ fn notes_count(score: &InterpretedScore) -> usize {
         .map(|o| score.notes[&o.header.first_sub_obj].len())
         .sum()
 }
+
+/// A tuplet can be inside another: three eighths in the time of two, in place of the second of three
+/// quarters in the time of two.
+#[test]
+fn a_tuplet_inside_another() {
+    use super::editor::Editor;
+    use super::select::Selected;
+    let note = |kind: &str, ticks: i32| {
+        format!(
+            "<note><pitch><step>C</step><octave>5</octave></pitch><duration>{ticks}</duration><voice>1</voice>\
+             <type>{kind}</type></note>"
+        )
+    };
+    let notes = note("quarter", 2)
+        + &note("eighth", 1).repeat(3)
+        + &note("quarter", 2)
+        + &note("eighth", 1);
+    let xml = format!(
+        "<score-partwise><part-list><score-part id=\"P1\"><part-name>A</part-name></score-part></part-list>\
+         <part id=\"P1\"><measure number=\"1\"><attributes><divisions>2</divisions><time><beats>4</beats>\
+         <beat-type>4</beat-type></time></attributes>{notes}</measure></part></score-partwise>"
+    );
+    let mut e = Editor::open_musicxml(xml.as_bytes()).unwrap().0;
+    let syncs = |e: &Editor| -> Vec<(Link, i32)> {
+        let all = e.score().walk();
+        let all = all.filter_map(|o| match &o.data {
+            ObjData::Sync(s) => Some((o.index, s.time_stamp as i32)),
+            _ => None,
+        });
+        all.collect()
+    };
+    let times = |e: &Editor| syncs(e).iter().map(|s| s.1).collect::<Vec<i32>>();
+    let choose = |e: &mut Editor, which: std::ops::Range<usize>| {
+        let all = syncs(e);
+        let notes = all[which].iter().map(|s| NoteRef {
+            sync: s.0,
+            index: 0,
+        });
+        e.set_selected(notes.map(Selected::Note).collect());
+    };
+    let levels = |e: &Editor| {
+        let all = e.score().walk();
+        let all = all.filter_map(|o| match &o.data {
+            ObjData::Tuplet(t) => Some((t.acc_num, t.acc_denom, t.is_nested())),
+            _ => None,
+        });
+        all.collect::<Vec<_>>()
+    };
+    let fancy = |e: &mut Editor| {
+        let code = super::editor::commands::code::FANCY_TUPLET;
+        let answers = e.form(code).unwrap().answers();
+        e.submit(code, &answers).unwrap();
+    };
+    let nested = vec![0, 320, 427, 533, 640, 960];
+    let near = |a: Vec<i32>| a.len() == 6 && a.iter().zip(&nested).all(|(a, b)| (a - b).abs() <= 2);
+
+    // First the one inside, and then the one around it
+    choose(&mut e, 1..4);
+    fancy(&mut e);
+    assert_eq!(times(&e), [0, 480, 640, 800, 960, 1440]);
+    choose(&mut e, 0..5);
+    fancy(&mut e);
+    assert_eq!(levels(&e), [(3, 2, false), (3, 2, true)]);
+    assert!(near(times(&e)), "{:?}", times(&e));
+
+    // It is so in files,
+    let again = Editor::open(&e.to_bytes().unwrap()).unwrap();
+    assert_eq!(levels(&again), levels(&e));
+    assert!(near(times(&again)));
+    let xml = e.to_musicxml("");
+    assert!(xml.contains("<actual-notes>9</actual-notes>"), "{xml}");
+    let again = Editor::open_musicxml(xml.as_bytes()).unwrap().0;
+    assert_eq!(levels(&again), levels(&e));
+    assert!(near(times(&again)), "{:?}", times(&again));
+
+    // and either can go first.
+    choose(&mut e, 2..3);
+    e.tuple_selection().unwrap();
+    assert_eq!(levels(&e), [(3, 2, false)]);
+    assert_eq!(times(&e), [0, 320, 480, 640, 800, 1120]);
+    choose(&mut e, 1..4);
+    fancy(&mut e);
+    assert_eq!(levels(&e), [(3, 2, false), (3, 2, true)]);
+    assert!(near(times(&e)), "{:?}", times(&e));
+    choose(&mut e, 0..1);
+    e.tuple_selection().unwrap();
+    assert_eq!(levels(&e), [(3, 2, false)]);
+    assert_eq!(times(&e), [0, 480, 640, 800, 960, 1440]);
+
+    // A note less ends both.
+    choose(&mut e, 0..5);
+    fancy(&mut e);
+    choose(&mut e, 2..3);
+    e.delete_selection().unwrap();
+    assert_eq!(levels(&e), []);
+    let any = syncs(&e)
+        .iter()
+        .any(|s| super::place::notes_of(e.score(), s.0)[0].in_tuplet);
+    assert!(!any);
+}
