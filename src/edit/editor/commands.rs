@@ -65,6 +65,7 @@ pub mod code {
     pub const FLIP_FRACTIONAL_BEAM: i32 = 1104;
     pub const FEATHER_BEAM: i32 = 1130;
     pub const TREMOLO_BETWEEN: i32 = 1131;
+    pub const STEMLETS: i32 = 1132;
     pub const LOOK_AT: i32 = 708;
     pub const ALL_VOICES: i32 = 709;
     pub const DURATION_PROBLEMS: i32 = 710;
@@ -88,6 +89,7 @@ pub mod code {
     pub const CLARIFY_RHYTHM: i32 = 604;
     pub const REALIGN: i32 = 518;
     pub const MULTIBAR_RESTS: i32 = 606;
+    pub const END_WITH_MUSIC: i32 = 530;
     pub const REPEAT_MEASURE: i32 = 630;
     pub const CUE_SIZE: i32 = 631;
     pub const TRANSPOSE_KEY: i32 = 611;
@@ -204,6 +206,7 @@ impl Editor {
             (code::MULTIBAR_RESTS, self.has_long_rest()),
             (code::REPEAT_MEASURE, self.has_measure_rest()),
             (code::CUE_SIZE, notes),
+            (code::END_WITH_MUSIC, true),
             (code::TRANSPOSE_KEY, self.is_before_first()),
             (code::MULTIVOICE, notes),
             (code::FANCY_TUPLET, self.fancy_tuplet().is_some()),
@@ -224,6 +227,7 @@ impl Editor {
             (code::BREAK_BEAM, beamed),
             (code::FLIP_FRACTIONAL_BEAM, beamed),
             (code::FEATHER_BEAM, beamed),
+            (code::STEMLETS, beamed),
             (code::TREMOLO_BETWEEN, self.two_for_tremolo().is_some()),
             (
                 code::OCTAVE_SIGN,
@@ -452,8 +456,10 @@ impl Editor {
             code::BREAK_BEAM => self.break_beams(),
             code::FLIP_FRACTIONAL_BEAM => self.flip_fractional_beams(),
             code::FEATHER_BEAM => self.feather_beams(),
+            code::STEMLETS => self.toggle_stemlets(),
             code::REPEAT_MEASURE => self.toggle_repeat_measures(),
             code::CUE_SIZE => self.toggle_cue_size(),
+            code::END_WITH_MUSIC => self.toggle_short(),
             code::OCTAVE_SIGN => self.remove_octave_signs(),
             _ => Ok(Done::default()),
         }
@@ -929,6 +935,16 @@ impl Editor {
         })
     }
 
+    fn toggle_stemlets(&mut self) -> Result<Done, PasteProblem> {
+        let all = self.selected_syncs(false);
+        self.change_selected(|score| {
+            for (voice, syncs) in all {
+                beaming::toggle_stemlets(score, &syncs, voice);
+            }
+            Ok(String::new())
+        })
+    }
+
     /// The two notes or chords that are selected, if they are all there is, and can have a tremolo between them
     fn two_for_tremolo(&self) -> Option<([Link; 2], i8)> {
         let all = self.selected_syncs(false);
@@ -1218,8 +1234,10 @@ mod tests {
             (code::BREAK_BEAM, "Break Beam Before"),
             (code::FLIP_FRACTIONAL_BEAM, "Flip Fractional Beam"),
             (code::FEATHER_BEAM, "Feather Beam"),
+            (code::STEMLETS, "Stemlets on Rests"),
             (code::REPEAT_MEASURE, "Repeat-Measure Sign"),
             (code::CUE_SIZE, "Cue Size"),
+            (code::END_WITH_MUSIC, "End Staves with the Music"),
             (code::TREMOLO_BETWEEN, "Tremolo Between Notes…"),
             (code::OCTAVE_SIGN, "Create Octave Sign…"),
         ] {

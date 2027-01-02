@@ -1664,6 +1664,24 @@ impl Editor {
         })
     }
 
+    /// Let the staves of the systems with anything selected end with their music, or at the
+    /// margin if they all end with it. Justify Systems fills them again.
+    fn toggle_short(&mut self) -> Result<Done, PasteProblem> {
+        let Some(systems) = self.selected_systems() else {
+            return Ok(Done::default());
+        };
+        let short = !systems.iter().all(|&s| respace::is_short(self.score(), s));
+        self.change_selected(|score| {
+            for &system in &systems {
+                if short {
+                    respace::relax(score, system);
+                }
+                respace::set_short(score, system, short);
+            }
+            Ok(String::new())
+        })
+    }
+
     /// `GetMSpaceRange`: the measures with anything selected, by system, and the narrowest
     /// and widest of their spacings, in percent of normal.
     fn selected_measures(&self) -> Option<(BySystem, (i16, i16))> {
@@ -2208,9 +2226,6 @@ impl Editor {
             EditError::NoFret => "That can't be played on that string.".into(),
             EditError::StringTaken => {
                 "There is another note of the chord on that string already.".into()
-            }
-            EditError::DurationInTuplet => {
-                "You can't Set notated Duration of notes in tuplets.".into()
             }
             EditError::PartOfTuplet => {
                 "To halve or double durations in a tuplet, you must first select all the notes of \

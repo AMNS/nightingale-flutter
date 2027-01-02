@@ -590,7 +590,8 @@ fn set_heights(score: &mut InterpretedScore, staves: i8) {
     }
     for o in &mut score.objects {
         if let ObjData::System(s) = &mut o.data {
-            s.system_rect.bottom = s.system_rect.top + bottom as Ddist;
+            // Too high for a page, but no reason to stop
+            s.system_rect.bottom = s.system_rect.top.saturating_add(bottom as Ddist);
         }
     }
     let raw = score.score_header_raw.as_mut();

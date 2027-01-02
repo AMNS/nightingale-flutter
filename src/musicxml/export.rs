@@ -15,7 +15,7 @@ use crate::basic_types::{Ddist, KsInfo, Link, NILINK};
 use crate::chord_frame::ChordFrame;
 use crate::context::ContextState;
 use crate::defs::*;
-use crate::draw::draw_beam::FEATHER_LEFT;
+use crate::draw::draw_beam::{is_feathered, FEATHER_LEFT};
 use crate::draw::draw_object::{
     ending_label, is_sonata_font, normalize_chord_symbol, resolve_graphic_font, resolve_tempo_font,
 };
@@ -34,7 +34,7 @@ use crate::ngl::interpret::{InterpretedScore, ObjData};
 use crate::ngl::reader::mac_roman_to_string;
 use crate::obj_types::{
     ANote, ArpeggioType, ConnectType, Context, Graphic, GraphicType, HeadShape, PartInfo,
-    RptEndType, Tempo,
+    RptEndType, Tempo, SUBITO_AFTER, SUBITO_BEFORE,
 };
 use crate::objects::VoiceRole;
 use crate::ornaments::*;
@@ -645,7 +645,19 @@ impl<'a> Exporter<'a> {
                             add(end, staffn, true, mark(of("stop"), None));
                         } else if let Some(name) = dynamic(kind) {
                             let new = el("dynamics").attr("default-y", y).with([name]);
-                            add(start, staffn, false, mark(new, above));
+                            let mut types = vec![new];
+                            let subito = || text("words", "sub.").attr("font-style", "italic");
+                            match sub.d_mod_code {
+                                SUBITO_BEFORE => types.insert(0, subito()),
+                                SUBITO_AFTER => types.push(subito()),
+                                _ => {}
+                            }
+                            let new = Kind::Direction {
+                                types,
+                                above,
+                                sound: None,
+                            };
+                            add(start, staffn, false, new);
                         }
                     }
                 }
@@ -1123,7 +1135,7 @@ impl<'a> Exporter<'a> {
                         _ => "forward hook",
                     };
                     let mut beam = text("beam", value).attr("number", level);
-                    if value == "begin" && b.feather != 0 {
+                    if value == "begin" && is_feathered(b) {
                         let is_left = b.feather == FEATHER_LEFT;
                         beam = beam.attr("fan", if is_left { "accel" } else { "rit" });
                     }

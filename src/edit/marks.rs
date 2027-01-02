@@ -47,7 +47,7 @@ pub fn insert_dynamic(
     x: Ddist,
     half_ln: i16,
     end: Option<HairpinEnd>,
-) -> Result<(), EditError> {
+) -> Result<Link, EditError> {
     super::sync_key(score, sync)?;
     let ctx = get_context_at(score, sync, staffn);
     let left = score.sys_rel_xd(sync) as Ddist;
@@ -108,7 +108,7 @@ pub fn insert_dynamic(
     if kind < FIRSTHAIRPIN_DYNAM as i8 && kind != ctx.dynamic_type {
         carry_dynamic(score, (sync, NILINK), staffn, kind);
     }
-    Ok(())
+    Ok(link)
 }
 
 /// Make a dynamic mark another one.

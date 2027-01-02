@@ -32,7 +32,9 @@ use crate::midi::performance::set_transposed;
 use crate::midi::repeats;
 use crate::ngl::interpret::{InterpretedScore, ObjData, TextStyle};
 use crate::notelist::parser::{Notelist, NotelistRecord};
-use crate::obj_types::{ArpeggioType, ConnectType, GraphicType, HeadShape};
+use crate::obj_types::{
+    ArpeggioType, ConnectType, GraphicType, HeadShape, SUBITO_AFTER, SUBITO_BEFORE,
+};
 use crate::objects::VoiceRole;
 use crate::ornaments::*;
 use crate::pitch_utils::{clef_middle_c_half_ln, pitch_to_midi, qd2half_ln};
@@ -170,7 +172,8 @@ enum MarkKind {
     Frame(Option<ChordFrame>),
     Text(GraphicType, String, Look),
     Tempo(NewTempo),
-    Dynamic(u8),
+    /// Its type, and where *subito* is
+    Dynamic(u8, u8),
     /// A hairpin of a kind of dynamic, or its end
     Wedge(Option<u8>, String),
     /// An octave sign of a type, or its end
@@ -974,7 +977,25 @@ impl Music {
             let half_ln = shown.and_then(|w| half_line(w));
             self.add_mark(&at, staff, half_ln, above, MarkKind::Tempo(tempo));
         }
+        // "sub. p" and "p sub." are one marking each.
+        let is_dynamic = |t: &&El| t.is("dynamics");
+        let is_subito = |t: &&El| {
+            t.is("words")
+                && matches!(
+                    t.text().trim(),
+                    "sub." | "sub" | "subito" | "Sub." | "Subito"
+                )
+        };
+        let place = |is: &dyn Fn(&&El) -> bool| types.iter().position(is);
+        let subito = match (place(&is_subito), place(&is_dynamic)) {
+            (Some(word), Some(sign)) if word < sign => SUBITO_BEFORE,
+            (Some(_), Some(_)) => SUBITO_AFTER,
+            _ => 0,
+        };
         for t in types {
+            if subito != 0 && is_subito(&t) {
+                continue;
+            }
             let number = t.get("number").unwrap_or("1").to_owned();
             let half_ln = half_line(t);
             let first = self.marks.len();
@@ -998,7 +1019,7 @@ impl Music {
                 "dynamics" => {
                     for d in t.inside() {
                         let kind = match dynamic_type(d) {
-                            Some(kind) => MarkKind::Dynamic(kind),
+                            Some(kind) => MarkKind::Dynamic(kind, subito),
                             None => {
                                 let name = if d.is("other-dynamics") {
                                     d.text()
@@ -1574,13 +1595,11 @@ impl Music {
     /// them after it.
     fn words_after_dynamics(&mut self) {
         let ends = self.marks.iter().filter_map(|m| {
-            let MarkKind::Dynamic(kind) = m.kind else {
+            let MarkKind::Dynamic(kind, _) = m.kind else {
                 return None;
             };
             let glyph = crate::draw::draw_object::dynamic_type_to_smufl(kind as i8)?;
-            // The font is as large as a staff is high.
-            let (ch, ..) = *crate::music_font::as_sonata(glyph).first()?;
-            let width = crate::music_font::char_width(ch);
+            let width = crate::draw::draw_object::dynamic_width(glyph) / 4.0;
             Some((
                 (m.bar, m.time, m.staffn),
                 m.half_ln,
@@ -2826,8 +2845,15 @@ impl Music {
                 end.map(|(_, o)| (o.bar, o.time))
             };
             let done = match &m.kind {
-                MarkKind::Dynamic(kind) => {
-                    marks::insert_dynamic(score, sync, m.staffn, *kind as i8, x, place(false), None)
+                MarkKind::Dynamic(kind, subito) => {
+                    let place = place(false);
+                    marks::insert_dynamic(score, sync, m.staffn, *kind as i8, x, place, None)
+                        .map(|link| {
+                            let key = score.get(link).map_or(NILINK, |o| o.header.first_sub_obj);
+                            for d in score.dynamics.get_mut(&key).into_iter().flatten() {
+                                d.d_mod_code = *subito;
+                            }
+                        })
                         .map_err(|_| "dynamics")
                 }
                 MarkKind::Wedge(Some(kind), number) => {

@@ -541,7 +541,7 @@ fn antikink(score: &mut InterpretedScore, slur: Link, old_length: i32) {
 }
 
 /// `InitAntikink` and `Antikink`: make slurs that `change` makes shorter flatter too.
-pub(super) fn keep_slurs_flat(
+pub(crate) fn keep_slurs_flat(
     score: &mut InterpretedScore,
     change: impl FnOnce(&mut InterpretedScore),
 ) {

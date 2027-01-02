@@ -47,6 +47,7 @@ enum Quick {
     BarType,
     DynamicVisible,
     DynamicSize,
+    DynamicSubito,
     ClefVisible,
     KeyVisible,
     TimeVisible,
@@ -251,6 +252,7 @@ impl Editor {
             &[
                 ("visibility", Quick::DynamicVisible),
                 ("size", Quick::DynamicSize),
+                ("subito", Quick::DynamicSubito),
             ],
         );
         let visible = "visibility";
@@ -355,6 +357,7 @@ impl Editor {
                     )
             }
             Quick::Size | Quick::DynamicSize => form.radio("to", &SIZES, 0),
+            Quick::DynamicSubito => form.radio("to", &["none", "before", "after"], 0),
             Quick::StemLength => number(form, 14, 0, 127).after("qtr-spaces"),
             Quick::Accidental => form.radio("to", &["normal", "in ()", "hidden"], 0),
             Quick::SlurShape => form.note("to default"),
@@ -714,13 +717,17 @@ fn apply(
                 }
             }
         }
-        Quick::DynamicVisible | Quick::DynamicSize => {
+        Quick::DynamicVisible | Quick::DynamicSize | Quick::DynamicSubito => {
             let value = asked.choice();
             for &link in &c.dynamics {
                 let key = key(score, link);
                 for d in score.dynamics.get_mut(&key).into_iter().flatten() {
                     match what {
                         Quick::DynamicVisible => d.header.visible = value == 0,
+                        Quick::DynamicSubito => {
+                            d.d_mod_code = value as u8;
+                            d.header.sub_type = 0;
+                        }
                         _ => d.small = value as u8,
                     }
                 }

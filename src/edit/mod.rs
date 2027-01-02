@@ -5,8 +5,7 @@
 //! rests and time stamps, and respace the measure. OG does not limit how much a
 //! measure holds, and neither does this.
 //!
-//! Not handled yet: other durations for notes in tuplets. Those edits are refused,
-//! leaving the score as it was. Undo keeps a snapshot of the whole score before each change.
+//! Undo keeps a snapshot of the whole score before each change.
 
 pub mod attached;
 pub mod barlines;
@@ -271,8 +270,6 @@ pub enum EditError {
     CantSharpen,
     /// A MIDI note number would be out of range.
     PitchRange,
-    /// Notes of tuplets can't be set to a duration.
-    DurationInTuplet,
     /// Only all of a tuplet can be halved or doubled.
     PartOfTuplet,
     /// A duration can't be halved.
@@ -1005,9 +1002,6 @@ fn set_note_duration(
     let note = note_at(score, at)?.clone();
     let (voice, staffn) = (note.voice, note.header.staffn);
     let only_dots = note.header.sub_type == l_dur;
-    if note.in_tuplet && !only_dots {
-        return Err(EditError::DurationInTuplet);
-    }
     // Dots don't change a beam.
     let beam = if only_dots {
         None

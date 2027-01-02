@@ -1598,6 +1598,12 @@ pub fn reformat(
     let end = system_end(score, end);
     let first_in_score = system_number(score, start) == 1;
 
+    let last_system = |score: &InterpretedScore| {
+        let systems = score.walk().filter(|o| is_system(&o.data));
+        systems.last().map(|o| o.index)
+    };
+    let was_short = last_system(score).is_some_and(|s| crate::respace::is_short(score, s));
+
     let mut start = start;
     if how.systems {
         let truncated = &mut result.truncated;
@@ -1663,6 +1669,9 @@ pub fn reformat(
             }
         }
     });
+    if let Some(system) = last_system(score).filter(|_| was_short) {
+        crate::respace::set_short(score, system, true);
+    }
     let there: HashSet<Link> = score.walk().map(|o| o.index).collect();
     for slur in std::mem::take(&mut result.truncated.shaped) {
         if there.contains(&slur) {

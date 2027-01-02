@@ -250,12 +250,17 @@ Engraving:
 
 Also asked for over the years:
 - [ ] Grace notes at the end of a tuplet are better outside its bracket, and don't change its slope
-- [ ] Stemlets on rests under beams: OG has a setting (`config.drawStemlets`), but only for its screen
+- [x] Stemlets on rests under beams: Stemlets on Rests in the Groups menu, for the beams of the selected notes. OG has a
+      setting (`config.drawStemlets`), but only for its screen. MusicXML has nothing for them
+- [x] *Subito* as part of a dynamic, before or after it (OG's unused `DYNMOD_SUBITO_PRE` and `POST`): in QuickChange
 - [x] Tremolos between two notes (`src/tremolo_pairs.rs`): Tremolo Between Notes in the Groups menu, for two notes that
       are as long as each other. They look twice as long (`doubleDur`, which OG has and doesn't draw), play by turns,
       and are so in MusicXML. Not yet on linked tablature
 - [ ] Triangles in chord symbols, which OG didn't always print
-- [ ] A cue command that makes heads, stems, beams and dynamics small at once
+- [x] A cue command that makes heads, stems, beams and dynamics small at once: Cue Size in the Notes/Rests menu
+      (`src/edit/cue.rs`)
+- [x] The last system only as long as its music (OG's issue 127): End Staves with the Music in the Score menu. Such
+      staves follow the music when it changes, and Justify Systems makes them fill the page again
 - [ ] Spacing by dragging on a timeline over the music
 - [ ] Fewer dialogs for changing things: Get Info, QuickChange, Change Note/Rest Appearance and the ones
       that double-clicking opens overlap. Consider one for all
@@ -470,7 +475,8 @@ steps are the cheapest, and the most use while composing.
       from MusicXML and written there, and Beam by Beat follows them. The groups are in two fields of
       OG's time signatures that it doesn't use, so there it is 7/8. Up to 12 beats. Notelists have only
       the sum
-- [ ] New durations for notes in tuplets (refused today, `src/edit/mod.rs`)
+- [x] New durations for notes in tuplets: a note keeps the tuplet's proportion, and the tuplet can be incomplete, as
+      a measure can
 - [x] Repeat-measure signs (`src/repeat_measures.rs`): Repeat-Measure Sign in the Notes/Rests menu, for whole-measure
       rests. They play the measure before again, unless playing starts at them, and are in MusicXML. OG shows the rest.
       Signs for two or four measures aren't there. For slashes, there is the chord slash tool
@@ -479,7 +485,7 @@ steps are the cheapest, and the most use while composing.
 - [x] Text in a circle, as well as a box (`ENCL_CIRCLE`, which OG has behind `NOTYET`): in the Text dialog, and for a
       style such as that of rehearsal marks in Define Text Styles
 - [x] Dotted and dashed barlines, by QuickChange (`barlines.rs`, `kind_of`). OG shows them as single ones
-- [ ] Subito as a dynamic modifier (`DYNMOD_SUBITO_PRE` in `NObjTypes.h:498`, behind `NOTYET`)
+- [x] Subito as a dynamic modifier (`DYNMOD_SUBITO_PRE` in `NObjTypes.h:498`, behind `NOTYET`)
 - [ ] Grace notes: accidental position on a downstem chord, and a chord's room for grace notes
       to the right of its stem (`SpaceTime.cp:167`, `:341`, behind `NOTYET`)
 - [ ] Spacing for spacer objects (`SpaceHighLevel.cp:718`, `:825`) and for voices a user wants

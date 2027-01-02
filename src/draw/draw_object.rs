@@ -12,7 +12,7 @@ use crate::context::{get_context_at, ContextState};
 use crate::edit::cross_system::crosses_system;
 use crate::music_font::{fit, numerals};
 use crate::ngl::interpret::{InterpretedObject, InterpretedScore};
-use crate::obj_types::{Context, PartInfo};
+use crate::obj_types::{Context, PartInfo, SUBITO_AFTER, SUBITO_BEFORE};
 use crate::render::text_width::text_width;
 use crate::render::types::{ddist_to_render, BarLineType, MusicGlyph, Point, TextFont};
 use crate::render::MusicRenderer;
@@ -1988,8 +1988,24 @@ pub fn draw_dynamic(
             let space = lnspace_ddist as f32 / 16.0 * size_pct / 100.0;
             let x = x + fit(glyph_cp).right * space;
             renderer.music_char(x, y, MusicGlyph::smufl(glyph_cp), size_pct);
+
+            let font = TextFont::new("Times", 2.5 * space).italic(true);
+            let left = match adynamic.d_mod_code {
+                SUBITO_BEFORE => x - text_width("sub. ", &font),
+                SUBITO_AFTER => x + (dynamic_width(glyph_cp) + 0.5) * space,
+                _ => continue,
+            };
+            renderer.text_string(left, y, "sub.", &font);
         }
     }
+}
+
+/// How wide the sign of a dynamic is, in line spaces
+pub(crate) fn dynamic_width(glyph: u32) -> f32 {
+    // The font is as large as a staff is high.
+    let sonata = crate::music_font::as_sonata(glyph);
+    let first = sonata.first().map(|c| crate::music_font::char_width(c.0));
+    4.0 * first.unwrap_or(0.5)
 }
 
 /// Draw an arpeggio or non-arpeggio sign.

@@ -116,7 +116,7 @@ mod tests {
             (small, second.ystem - second.yd, thin.unwrap(), dynamic)
         };
         let before = look(&e);
-        let mut choose = |e: &mut Editor, which: &[usize]| {
+        let choose = |e: &mut Editor, which: &[usize]| {
             let note = |i: &usize| {
                 Selected::Note(NoteRef {
                     sync: all[*i],

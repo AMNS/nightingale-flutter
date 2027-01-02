@@ -6,7 +6,7 @@
 
 use super::performance::sync_times;
 use crate::basic_types::Link;
-use crate::draw::draw_beam::FEATHER_LEFT;
+use crate::draw::draw_beam::{is_feathered, FEATHER_LEFT};
 use crate::edit::place::notes_of;
 use crate::edit::spans::{members, other_half};
 use crate::ngl::interpret::{InterpretedScore, ObjData};
@@ -26,7 +26,7 @@ impl Feathers {
         }
         let beams = score.walk().filter_map(|o| match &o.data {
             // The second half of one on two systems is with the first.
-            ObjData::BeamSet(b) if b.feather != 0 && b.grace == 0 => {
+            ObjData::BeamSet(b) if is_feathered(b) && b.grace == 0 => {
                 (b.cross_system == 0 || b.first_system != 0).then_some((o.index, b))
             }
             _ => None,

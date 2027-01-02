@@ -699,3 +699,32 @@ fn middle_voices_and_gaps() {
     // The rest of a quarter
     assert!(!drawn.contains(&format!("{}", 0xE4E5)), "{drawn}");
 }
+
+/// "sub. p" is one dynamic, and is so in the file of the score too.
+#[test]
+fn subito_is_part_of_a_dynamic() {
+    let note = "<note><pitch><step>C</step><octave>5</octave></pitch><duration>480</duration><voice>1</voice><type>quarter</type></note>";
+    let words = "<direction-type><words>sub.</words></direction-type>";
+    let p = "<direction-type><dynamics><p/></dynamics></direction-type>";
+    let xml = one_part(&format!(
+        "<direction>{words}{p}</direction>{note}<direction>{p}{words}</direction>{note}<direction>{p}</direction>{note}{note}"
+    ));
+    let subito = |e: &Editor| {
+        let all = e
+            .score()
+            .walk()
+            .filter(|o| matches!(o.data, ObjData::Dynamic(_)));
+        let all = all.map(|o| e.score().dynamics[&o.header.first_sub_obj][0].d_mod_code);
+        all.collect::<Vec<_>>()
+    };
+    let (e, _) = open(&xml);
+    assert_eq!(subito(&e), [1, 2, 0]);
+    assert!(!e
+        .score()
+        .walk()
+        .any(|o| matches!(o.data, ObjData::Graphic(_))));
+    let (again, _) = open(&export_musicxml(e.score()));
+    assert_eq!(subito(&again), [1, 2, 0]);
+    let again = Editor::open(&e.to_bytes().unwrap()).unwrap();
+    assert_eq!(subito(&again), [1, 2, 0]);
+}
