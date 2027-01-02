@@ -119,9 +119,13 @@
       // first time that it has this build, have it ask whether each is still the same.
       const key = `nightingale-build ${new URL('.', document.baseURI).pathname}`;
       try {
-        if (build.id && localStorage.getItem(key) !== build.id) {
+        const had = localStorage.getItem(key);
+        if (build.id && had !== build.id) {
           const fresh = async (file) => (await fetch(file, { cache: 'no-cache' })).blob();
-          await Promise.all(build.files.map(fresh));
+          // Fonts and the drawing engine too, if there was another build. They seldom change, and then
+          // this takes only a question for each.
+          const kept = large.map(([file]) => file).filter((file) => /^(assets|canvaskit)/.test(file));
+          await Promise.all([...build.files, ...(had ? kept : [])].map(fresh));
           localStorage.setItem(key, build.id);
         }
       } catch (e) {

@@ -430,17 +430,7 @@ fn reconstruct_score_header_from_interpreted(score: &InterpretedScore) -> ScoreH
     }
 }
 
-/// NGL file writer
-///
-/// TODO: This is a foundational implementation. Full implementation requires:
-/// - LINK → file index conversion for all object/subobject references
-/// - Endian conversion for all multi-byte fields
-/// - String pool serialization
-/// - Object/subobject packing (inverse of unpack_*.rs modules)
-/// - HEAP header generation with correct obj_size values
-/// - Variable-length object sizing
-///
-/// Current status: SKELETON ONLY - not yet functional
+/// Writes N105 files, those of Nightingale 5
 #[derive(Debug, Default)]
 pub struct NglWriter;
 
