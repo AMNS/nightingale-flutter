@@ -1251,8 +1251,8 @@ void main() {
     // One's own, which is among the instruments then
     await t.choose(2710);
     await t.until(() => t.shows('Copedent Editor'), 'the editor');
-    await t.ensureVisible(find.text('Pedal or Lever'));
-    await t.tap(find.text('Pedal or Lever'));
+    await t.ensureVisible(find.byTooltip('Add a Pedal or Lever'));
+    await t.tap(find.byTooltip('Add a Pedal or Lever'));
     await t.pump(const Duration(milliseconds: 300));
     await t.enterText(find.byKey(const ValueKey('copedent-1-1')), 'F#');
     await t.pump();
