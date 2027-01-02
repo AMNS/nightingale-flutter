@@ -44,7 +44,7 @@ jobs:
         working-directory: ${{ matrix.device == 'windows' && 'D:\n\nightingale' || 'nightingale' }}
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
 
       - name: Go to a shorter path
         if: matrix.device == 'windows'
@@ -108,13 +108,13 @@ jobs:
           if ($app.HasExited) { throw "It stopped with code $($app.ExitCode)" }
           Stop-Process $app
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: matrix.device == 'windows' && !cancelled()
         with:
           name: Picture-windows
           path: ${{ runner.temp }}/windows.png
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: Nightingale-${{ matrix.device }}
           path: ${{ runner.temp }}/packed/*
@@ -134,9 +134,9 @@ jobs:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
 
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           pattern: Nightingale-*
           path: packed
