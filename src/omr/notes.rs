@@ -143,7 +143,8 @@ pub fn staff_of(view: &View, system: &System, f: &Found) -> Option<usize> {
             let y = s.y_at(f.x) - (k * step.signum()) as f32 * s.space / 2.0;
             let black =
                 |x: f32| (-1..=1).any(|d| view.ink.get(x as i32, y.round() as i32 + d) > 0.3);
-            // Its ends are beside the head.
+            // Its ends are beside the head, if it goes through that.
+            let wide = if k == step.abs() { wide } else { 4.0 };
             all += 2;
             there += black(f.x - wide) as i32 + black(f.x + wide) as i32;
             k += 2;
@@ -450,8 +451,9 @@ pub fn events(view: &View, system: &System, symbols: &[(Found, usize)]) -> Vec<E
             Symbol::Rest64 => 64,
             _ => continue,
         };
-        // Nothing far from a staff is one.
-        if step_at(&system.staves[*staff], f.x, f.y).abs() > 12 {
+        // Nothing far from a staff is one. A sign for a down-bow looks like a half rest.
+        let most = if value < 4 { 7 } else { 12 };
+        if step_at(&system.staves[*staff], f.x, f.y).abs() > most {
             continue;
         }
         let dots = symbols.iter().filter(|(d, _)| {

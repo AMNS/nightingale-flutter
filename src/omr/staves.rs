@@ -221,6 +221,9 @@ fn extend(ink: &Ink, staff: &mut Staff) {
         let (mut x, mut y) = staff.middle[if way < 0.0 { 0 } else { staff.middle.len() - 1 }];
         let (mut missing, mut since) = (0.0, 0.0);
         let mut new = Vec::new();
+        let mut end = (x, y);
+        // What comes after a gap belongs to it only if there are just lines. It can be a brace.
+        let mut after_gap = false;
         while x > 0.0 && x < ink.width as f32 && missing < 1.5 * space {
             let (black, at) = best(x, y);
             if black.0 > enough {
@@ -228,18 +231,27 @@ fn extend(ink: &Ink, staff: &mut Staff) {
                 y += 0.1 * (at - y);
                 missing = 0.0;
                 since += 1.0;
-                if since > 2.0 * space {
+                after_gap &= [-1.5, -0.5, 0.5, 1.5]
+                    .iter()
+                    .any(|k| ink.get(x as i32, (y + k * space) as i32) > 0.3);
+                if !after_gap {
+                    end = (x, y);
+                }
+                if since > 2.0 * space && !after_gap {
                     new.push((x, y));
                     since = 0.0;
                 }
             } else {
                 missing += 1.0;
+                after_gap |= missing > 1.0;
             }
             x += way;
         }
-        let end = x - way * missing;
-        if (end - new.last().map_or(end - way * space, |p: &(f32, f32)| p.0)).abs() > 1.0 {
-            new.push((end, y));
+        if new
+            .last()
+            .is_none_or(|p: &(f32, f32)| (p.0 - end.0).abs() > 1.0)
+        {
+            new.push(end);
         }
         if way < 0.0 {
             new.reverse();

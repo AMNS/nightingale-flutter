@@ -44,6 +44,12 @@ pub struct At<T> {
 pub fn clefs(system: &System, symbols: &[(Found, usize)]) -> Vec<At<Clef>> {
     let clefs = symbols.iter().filter_map(|(f, staff)| {
         let step = step_at(&system.staves[*staff], f.x, f.y);
+        // Nearly all are at the start. Another one should be clear to see.
+        let starts = f.x < system.staves[*staff].left() + 5.0 * SPACE;
+        let most = if f.what == Symbol::ClefPerc { 1 } else { 5 };
+        if step.abs() > most || !starts && f.sure < 0.6 {
+            return None;
+        }
         let (sign, line) = match f.what {
             Symbol::ClefG => ('G', if step <= -4 { 1 } else { 2 }),
             Symbol::ClefF => ('F', if step <= 0 { 3 } else { 4 }),

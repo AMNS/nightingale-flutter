@@ -232,7 +232,10 @@ fn barlines(view: &View, system: &System) -> Vec<Barline> {
     };
     let groups = groups.into_iter().filter(|g| {
         let (from, to) = (g[0], g[g.len() - 1]);
-        beside(from - 3.0) < 0.3 && beside(to + 3.0) < 0.3
+        // A repeat sign has dots there.
+        let most = |dotted: bool| if dotted { 0.7 } else { 0.3 };
+        let (left, right) = (dots(from - 1.6 * SPACE, from), dots(to, to + 1.6 * SPACE));
+        beside(from - 3.0) < most(left) && beside(to + 3.0) < most(right)
     });
     let made = groups.map(|group| {
         // How wide each of its lines is
