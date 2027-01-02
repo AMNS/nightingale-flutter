@@ -11,6 +11,7 @@ use crate::edit::transpose_key::{self, Also};
 use crate::edit::tuplets::{self, Fancy};
 use crate::edit::{barlines, note_at, MarkRef, NoteRef};
 use crate::ngl::interpret::ObjData;
+use crate::repeat_measures;
 use crate::time_stamps::measure_of;
 use std::collections::BTreeSet;
 
@@ -52,6 +53,21 @@ impl Editor {
         let notes = self.selected_notes();
         let mut notes = notes.iter().filter_map(|&n| note_at(self.score(), n).ok());
         notes.any(multivoice::can_last_measures)
+    }
+
+    pub(super) fn has_measure_rest(&self) -> bool {
+        let notes = self.selected_notes();
+        let mut notes = notes.iter().filter_map(|&n| note_at(self.score(), n).ok());
+        notes.any(repeat_measures::can_be)
+    }
+
+    /// Have the whole-measure rests that are selected say to play the measure before again, or not.
+    pub(super) fn toggle_repeat_measures(&mut self) -> Result<Done, PasteProblem> {
+        let notes = self.selected_notes();
+        self.change_selected(|score| {
+            repeat_measures::toggle(score, &notes);
+            Ok(String::new())
+        })
     }
 
     /// `SetMBRestDialog`

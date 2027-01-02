@@ -471,6 +471,9 @@ steps are the cheapest, and the most use while composing.
       OG's time signatures that it doesn't use, so there it is 7/8. Up to 12 beats. Notelists have only
       the sum
 - [ ] New durations for notes in tuplets (refused today, `src/edit/mod.rs`)
+- [x] Repeat-measure signs (`src/repeat_measures.rs`): Repeat-Measure Sign in the Notes/Rests menu, for whole-measure
+      rests. They play the measure before again, unless playing starts at them, and are in MusicXML. OG shows the rest.
+      Signs for two or four measures aren't there. For slashes, there is the chord slash tool
 - [ ] D.C., D.S. and segno as objects of their own: OG has the types, but doesn't draw them either
       (`DrawRptBar`). The double heavy barline (`BAR_HEAVYDBL`)
 - [x] Text in a circle, as well as a box (`ENCL_CIRCLE`, which OG has behind `NOTYET`): in the Text dialog, and for a

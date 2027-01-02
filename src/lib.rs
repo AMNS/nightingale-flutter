@@ -55,6 +55,7 @@ pub mod ornaments;
 pub mod pitch_utils;
 pub mod prefs;
 pub mod render;
+mod repeat_measures;
 pub mod respace;
 pub(crate) mod smufl;
 pub mod space_time;

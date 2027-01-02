@@ -18,6 +18,7 @@ use crate::ornaments::{
 use crate::pitch_utils::clef_middle_c_half_ln;
 use crate::render::types::{ddist_to_render, ddist_wide_to_render, MusicGlyph};
 use crate::render::{Color, MusicRenderer};
+use crate::repeat_measures;
 use crate::space_time::multibar_rest_length;
 use crate::tremolo_pairs;
 use crate::utility::{acc_x_offset, std2d};
@@ -191,6 +192,13 @@ pub fn draw_sync(
                             renderer.set_color(Color::BLACK);
                         }
                         continue;
+                    } else if repeat_measures::is_sign(score, anote) {
+                        // In the middle of the staff, where the middle of the rest would be
+                        let lines = (note_ctx.staff_lines as f32 - 1.0) / 2.0;
+                        let y = ddist_to_render(note_ctx.staff_top) + lines * lnspace;
+                        let x = note_x + (1.125 - repeat_measures::WIDTH) / 2.0 * lnspace;
+                        let sign = MusicGlyph::smufl(repeat_measures::SIGN);
+                        renderer.music_char(x, y, sign, size_of(anote));
                     } else if anote.head_shape != HeadShape::NoVis as u8 {
                         // === RESTS ===
                         // Those that are invisible can still have modifiers (DrawNRGR.cp:1445).

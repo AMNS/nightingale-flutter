@@ -1514,6 +1514,13 @@ impl<'a> Exporter<'a> {
         groups
     }
 
+    /// Whether a staff has the sign that says to play the measure before again
+    fn is_repeat(&self, bar: &Bar, staffn: i8) -> bool {
+        let notes = bar.objects.iter().flat_map(|o| self.notes_of(o.0));
+        let mut ours = notes.filter(|n| n.header.staffn == staffn);
+        ours.any(|n| crate::repeat_measures::is_sign(self.score, n))
+    }
+
     fn part(&self, part: &Part) -> El {
         let mut new = el("part").attr("id", &part.id);
         let voices = self.voices(part);
@@ -1533,7 +1540,20 @@ impl<'a> Exporter<'a> {
             let now: Vec<Context> = (part.first..=part.last)
                 .filter_map(|s| bar.contexts.get(s as usize - 1).cloned())
                 .collect();
-            let attributes = self.attributes(part, bar, was.as_deref(), &now);
+            let mut attributes = self.attributes(part, bar, was.as_deref(), &now);
+            for staffn in part.first..=part.last {
+                let is_on = self.is_repeat(bar, staffn);
+                let was_on = i > 0 && self.is_repeat(&self.bars[i - 1], staffn);
+                if is_on == was_on {
+                    continue;
+                }
+                let repeat = match is_on {
+                    true => text("measure-repeat", 1).attr("type", "start"),
+                    false => text("measure-repeat", "").attr("type", "stop"),
+                };
+                let style = el("measure-style").attr("number", staffn - part.first + 1);
+                attributes.push(style.with([repeat]));
+            }
             if !attributes.is_empty() {
                 measure.push(attributes);
             }

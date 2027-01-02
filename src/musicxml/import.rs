@@ -470,6 +470,8 @@ impl Music {
         };
         let mut nominal = 4 * QUARTER as i32;
         let mut style = 0i32;
+        // Staves on which measures are like the one before
+        let mut repeating: BTreeSet<i8> = BTreeSet::new();
         for (i, measure) in xml.all("measure").enumerate() {
             if self.bars.len() <= i {
                 self.bars.push(Bar {
@@ -499,6 +501,24 @@ impl Music {
                         let multiple = e.all("measure-style");
                         let multiple = multiple.filter_map(|m| parsed(m.text_of("multiple-rest")));
                         style = multiple.last().unwrap_or(style);
+                        for m in e.all("measure-style") {
+                            let Some(repeat) = m.first("measure-repeat") else {
+                                continue;
+                            };
+                            let (first, staves) = (self.parts[part].first, self.parts[part].staves);
+                            let only = parsed::<i8>(m.get("number")).map(|n| first + n - 1);
+                            let ours =
+                                (first..first + staves).filter(|s| only.is_none_or(|o| o == *s));
+                            // Two measures again, or four, are written out.
+                            let one = repeat.text().trim() == "1";
+                            let starts = repeat.get("type") == Some("start") && one;
+                            for staffn in ours {
+                                repeating.remove(&staffn);
+                                if starts {
+                                    repeating.insert(staffn);
+                                }
+                            }
+                        }
                     }
                     "direction" => self.read_direction(&at, e),
                     "harmony" => self.read_harmony(&at, e),
@@ -536,10 +556,33 @@ impl Music {
                     _ => {}
                 }
             }
+            for &staffn in &repeating {
+                self.repeat_measure(&at, staffn);
+            }
             let bar = &mut self.bars[i];
             bar.len = bar.len.max(at.longest.round() as i32);
             bar.nominal = nominal;
         }
+    }
+
+    /// What the file has here is what is to be played again. We have a rest that says so.
+    fn repeat_measure(&mut self, at: &Reading, staffn: i8) {
+        let last = self.notes.iter().rev().find(|n| n.staffn == staffn);
+        let voice = last.map_or_else(|| staffn.to_string(), |n| n.xml_voice.clone());
+        self.notes.retain(|n| (n.bar, n.staffn) != (at.bar, staffn));
+        self.notes.push(Note {
+            bar: at.bar,
+            dur: at.longest.round() as i32,
+            staffn,
+            part: at.part,
+            xml_voice: voice,
+            rest: true,
+            whole: true,
+            l_dur: WHOLE_L_DUR,
+            head: HeadShape::NormalVis as u8,
+            character: Some(crate::repeat_measures::SIGN),
+            ..Note::default()
+        });
     }
 
     /// Returns how long measures are now, if that is new.
@@ -2354,7 +2397,7 @@ impl Music {
                     lose("pedals and levers");
                 }
             }
-            if n.character.is_some() && !n.rest {
+            if n.character.is_some() && (!n.rest || n.whole) {
                 crate::noteheads::set_character(score, at, n.character);
             }
             for &(code, data) in &n.mods {

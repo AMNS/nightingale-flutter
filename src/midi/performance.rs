@@ -15,11 +15,13 @@ use super::techniques::{Techniques, MUTED};
 use super::tempi::Tempi;
 use crate::basic_types::Link;
 use crate::duration::code_to_l_dur;
+use crate::edit::barlines::is_fake;
 use crate::edit::slurs::next_in_voice;
 use crate::edit::NoteRef;
 use crate::ngl::interpret::{InterpretedScore, ObjData};
 use crate::obj_types::{ANote, Graphic, GraphicType, PartInfo};
 use crate::ornaments::{MOD_GHOST, MOD_PALM_MUTE};
+use crate::repeat_measures::{self, Played};
 use std::collections::{HashMap, HashSet};
 
 /// `config.defaultTempoMM`, in quarter notes per minute.
@@ -501,6 +503,7 @@ pub fn perform(
     let dynamics = Dynamics::of(score);
     let ornaments = Ornaments::of(score);
     let feathers = Feathers::of(score);
+    let mut so_far = Played::default();
 
     let mut graces = Graces::default();
     // One to play at a time, that is as long as this
@@ -523,7 +526,12 @@ pub fn perform(
     for obj in score.walk() {
         started |= obj.index == from;
         match &obj.data {
-            ObjData::Measure(m) => measure = m.l_time_stamp.max(0) as i64,
+            ObjData::Measure(m) => {
+                measure = m.l_time_stamp.max(0) as i64;
+                if !is_fake(score, obj.index) {
+                    so_far.measure(obj.index, clock.milliseconds(measure));
+                }
+            }
             ObjData::Graphic(g) if g.ext_header.staffn > 0 => {
                 // Patches are in effect before where it starts too.
                 let control = Control::of(g);
@@ -546,7 +554,19 @@ pub fn perform(
                     })
                     .peekable();
                 let is_silent = notes.peek().is_none();
-                if !started || is_silent && (offset.is_none() || graces.is_empty()) {
+                let signs = score
+                    .notes
+                    .get(&obj.header.first_sub_obj)
+                    .into_iter()
+                    .flatten();
+                let signs = signs.filter(|n| {
+                    repeat_measures::is_sign(score, n)
+                        && only.is_none()
+                        && !muted.as_ref().is_some_and(|m| m.contains(&n.header.staffn))
+                });
+                let signs: Vec<i8> = signs.map(|n| n.voice).collect();
+                let has_nothing = is_silent && signs.is_empty();
+                if !started || has_nothing && (offset.is_none() || graces.is_empty()) {
                     graces.forget();
                     continue;
                 }
@@ -557,7 +577,16 @@ pub fn perform(
                 let start_ms = first.unwrap_or_else(|| clock.milliseconds(start));
                 let offset = *offset.get_or_insert(start_ms);
                 let at_beat = |note: &ANote, at: f64, each: f64| grace(note, start, at, each);
+                for voice in &signs {
+                    so_far.again(*voice, &mut result.notes);
+                }
                 if is_silent {
+                    if !signs.is_empty() {
+                        result.syncs.push(PlayedSync {
+                            start: start_ms - offset,
+                            sync,
+                        });
+                    }
                     // Those before a rest, such as the end of a trill
                     for rest in chord.iter().filter(|_| only.is_none()) {
                         play_graces(
@@ -568,6 +597,7 @@ pub fn perform(
                             &mut result.notes,
                             &at_beat,
                         );
+                        so_far.note(rest.voice, result.notes.len());
                     }
                     continue;
                 }
@@ -647,6 +677,7 @@ pub fn perform(
                     let first = result.notes.len();
                     result.notes.extend(ornaments.play(score, sync, of_voice));
                     graces.played(voice, here, first..result.notes.len());
+                    so_far.note(voice, result.notes.len());
                 }
             }
             ObjData::GrSync(_) if has_graces => {
