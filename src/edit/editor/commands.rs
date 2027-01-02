@@ -207,7 +207,10 @@ impl Editor {
             (code::CLARIFY_RHYTHM, notes),
             (code::REALIGN, !self.selected.is_empty()),
             (code::MULTIBAR_RESTS, self.has_long_rest()),
-            (code::REPEAT_MEASURE, self.has_measure_rest()),
+            (
+                code::REPEAT_MEASURE,
+                self.has_measure_rest() || self.empty_place().is_some(),
+            ),
             (code::CUE_SIZE, notes),
             (code::JUMP, notes),
             (code::LINE_AFTER_TEXT, self.text_and_note().is_some()),

@@ -190,4 +190,71 @@ mod tests {
         e.command(COMMAND, false).unwrap();
         assert_eq!((signs(&e), played(&e)), (0, plain.to_vec()));
     }
+
+    /// A sign is for the staff that it is on.
+    #[test]
+    fn on_one_of_two_staves() {
+        let note = |step: &str, staff: i32| {
+            format!(
+                "<note><pitch><step>{step}</step><octave>4</octave></pitch><duration>4</duration>\
+                 <voice>{staff}</voice><type>whole</type><staff>{staff}</staff></note>"
+            )
+        };
+        let back = "<backup><duration>4</duration></backup>";
+        let one = note("C", 1) + back + &note("E", 2);
+        let xml = format!(
+            "<score-partwise version=\"4.0\"><part-list><score-part id=\"P1\"><part-name>A</part-name>\
+             </score-part></part-list><part id=\"P1\"><measure number=\"1\"><attributes><divisions>1</divisions>\
+             <time><beats>4</beats><beat-type>4</beat-type></time><staves>2</staves></attributes>{one}</measure>\
+             <measure number=\"2\">{}</measure><measure number=\"3\"/></part></score-partwise>",
+            note("G", 1)
+        );
+        let keys = |e: &Editor| {
+            let mut all: Vec<(u8, i64)> = e
+                .perform(PlayWhat::Entire)
+                .notes
+                .iter()
+                .map(|n| (n.key, n.start as i64))
+                .collect();
+            all.sort();
+            all.iter().map(|k| k.0).collect::<Vec<_>>()
+        };
+        let all_signs = |e: &Editor| {
+            let syncs = e.score().walk().map(|o| o.index);
+            let notes = syncs.flat_map(|s| notes_of(e.score(), s).iter());
+            notes.filter(|n| is_sign(e.score(), n)).count()
+        };
+        let mut e = Editor::open_musicxml(xml.as_bytes()).unwrap().0;
+        // Without what the import filled in
+        let filled = |e: &Editor| {
+            let syncs = e.score().walk().map(|o| o.index);
+            let all = syncs.flat_map(|sync| {
+                (0..notes_of(e.score(), sync).len()).map(move |index| NoteRef { sync, index })
+            });
+            all.filter(|n| can_be(note_at(e.score(), *n).unwrap()))
+                .collect::<Vec<_>>()
+        };
+        let rests = filled(&e);
+        if !rests.is_empty() {
+            e.set_selected(rests.into_iter().map(Selected::Note).collect());
+            e.delete_selection().unwrap();
+        }
+        assert_eq!(keys(&e), [60, 64, 67]);
+        // The insertion point is on the lower staff of the second measure, where there is nothing.
+        let second = e
+            .score()
+            .walk()
+            .filter(|o| matches!(o.data, ObjData::Sync(_)))
+            .nth(1)
+            .unwrap()
+            .index;
+        e.put_caret(second, 2);
+        assert!(e.commands().contains(&COMMAND));
+        e.command(COMMAND, false).unwrap();
+        assert_eq!((all_signs(&e), filled(&e).len()), (1, 1));
+        assert_eq!(keys(&e), [60, 64, 64, 67]);
+        // With a note there, it can't be one.
+        e.put_caret(second, 1);
+        assert!(!e.commands().contains(&COMMAND));
+    }
 }
