@@ -1,0 +1,65 @@
+---
+source: tests/ngl_all.rs
+expression: summary
+---
+=== COMMAND COUNTS ===
+BarLine: 20
+Beam: 130
+BeginPage: 1
+EndPage: 1
+LedgerLine: 16
+Line: 14
+MusicChar: 480
+NoteStem: 330
+SetColor: 4
+SetMusicSize: 10
+SetWidths: 1
+Staff: 10
+TextString: 8
+TOTAL: 1025
+
+=== STAVES ===
+y=114.0 x=[83.0..567.0] lines=5 spacing=4.00
+y=178.0 x=[36.0..567.0] lines=5 spacing=4.00
+y=242.0 x=[36.0..567.0] lines=5 spacing=4.00
+y=306.0 x=[36.0..567.0] lines=5 spacing=4.00
+y=370.0 x=[36.0..567.0] lines=5 spacing=4.00
+y=434.0 x=[36.0..567.0] lines=5 spacing=4.00
+y=498.0 x=[36.0..567.0] lines=5 spacing=4.00
+y=562.0 x=[36.0..567.0] lines=5 spacing=4.00
+y=626.0 x=[36.0..567.0] lines=5 spacing=4.00
+y=690.0 x=[36.0..567.0] lines=5 spacing=4.00
+
+=== BARLINES: 20 total ===
+
+=== BEAMS: 130 total ===
+
+=== STEMS: 330 total ===
+
+=== GLYPHS ===
+Smufl(57449): 10
+Smufl(57476): 4
+Smufl(57479): 1
+Smufl(57480): 1
+Smufl(57507): 4
+Smufl(57508): 268
+Smufl(57512): 1
+Smufl(57513): 47
+Smufl(57563): 35
+Smufl(57589): 2
+Smufl(57590): 2
+Smufl(57813): 1
+Smufl(57920): 9
+Smufl(57921): 15
+Smufl(58528): 55
+Smufl(58540): 7
+Smufl(58560): 1
+Smufl(58597): 1
+Smufl(58598): 3
+Smufl(58656): 1
+Smufl(58658): 2
+Smufl(58669): 1
+Smufl(58671): 2
+Smufl(58672): 1
+Smufl(59523): 4
+Smufl(59526): 2
