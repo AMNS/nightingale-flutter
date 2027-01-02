@@ -25,6 +25,10 @@ toml = "1"
 # To read .mxl files
 miniz_oxide = "0.8"
 rustysynth-ext = { version = "1.5", features = ["sf3"] }
+# To read scanned or printed scores: PDF files and pictures
+hayro = { version = "0.10", default-features = false }
+png = "0.18"
+zune-jpeg = "0.5"
 # Which pitches sound in a recording, to find the barlines of a score in it
 rustfft = { version = "6.4.1", default-features = false }
 

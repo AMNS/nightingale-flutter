@@ -51,6 +51,7 @@ pub mod notelist;
 pub mod obj_types;
 pub mod objects;
 pub mod og_render;
+pub mod omr;
 pub mod ornaments;
 pub mod pitch_utils;
 pub mod prefs;
