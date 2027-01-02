@@ -82,6 +82,19 @@ pub fn play(sequence: Sequence) -> Result<(), String> {
     answer.recv().map_err(|_| failed())?
 }
 
+/// As in audio_web.rs. Here the instruments are always there.
+pub fn prepare() -> Result<(), String> {
+    Ok(())
+}
+
+pub fn waiting() -> Option<i32> {
+    None
+}
+
+pub fn problem() -> Option<String> {
+    None
+}
+
 pub fn request(request: Request) {
     with_audio(|a| {
         if matches!(request, Request::Stop) {

@@ -294,6 +294,11 @@ class _ScoreBrowserState extends State<ScoreBrowser> {
     return all.map((code, c) => MapEntry(code, guarded(c)));
   }
 
+  /// As in the original, but so that a page fits on a phone
+  double _firstZoom(double pageWidth) => isSmallScreen(context)
+      ? MediaQuery.sizeOf(context).width / (pageWidth + 20)
+      : 1.5;
+
   void _zoom(double scale) => setState(() => _front?.zoom = scale);
 
   /// The menus as they are now, with the open scores at the end of View: `AddWindowList`
@@ -573,17 +578,18 @@ class _ScoreBrowserState extends State<ScoreBrowser> {
       // There can be something to say about a score that did open.
       if (opened.alert.isNotEmpty) problem = opened.alert;
       if (editorFront() != before) {
+        if (!mounted) return;
+        final pages = editorPages();
         final score = OpenScore(
           id: editorFront(),
-          pages: editorPages(),
+          pages: pages,
           title: title,
           path: isOwn ? path : null,
           notelist: isNotelist ? path : null,
           readOnly: readOnly,
           sample: sample,
-          zoom: _front?.zoom ?? 1.5,
+          zoom: _front?.zoom ?? _firstZoom(pages.width),
         )..unsaved = opened.unsaved;
-        if (!mounted) return;
         setState(() {
           final at = instead == null ? -1 : _scores.indexOf(instead);
           if (at < 0) {

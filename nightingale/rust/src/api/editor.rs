@@ -1839,6 +1839,18 @@ pub fn play_position() -> i32 {
     audio::position().map_or(-1, |ms| ms as i32)
 }
 
+/// In a browser, how much of the instruments is there, in percent, if playing has to wait for them. Otherwise -1.
+#[flutter_rust_bridge::frb(sync)]
+pub fn sounds_awaited() -> i32 {
+    audio::waiting().unwrap_or(-1)
+}
+
+/// Why they aren't heard, or empty
+#[flutter_rust_bridge::frb(sync)]
+pub fn sounds_problem() -> String {
+    audio::problem().unwrap_or_default()
+}
+
 /// Stop playing, and end all notes.
 #[flutter_rust_bridge::frb(sync)]
 pub fn stop_playing() {
@@ -1999,7 +2011,9 @@ pub fn editor_take_start() -> String {
     TAKE_IS_HEARD.with(|h| h.set(!heard.notes.is_empty()));
     let mut began = keyboard::now();
     if !heard.notes.is_empty() {
-        if let Err(alert) = audio::play(Sequence::of(&heard)) {
+        // The notes that are played go by when it is heard, so it can't wait.
+        let ready = audio::prepare();
+        if let Err(alert) = ready.and_then(|_| audio::play(Sequence::of(&heard))) {
             if let Some(e) = editor().as_mut() {
                 e.cancel_take();
             }

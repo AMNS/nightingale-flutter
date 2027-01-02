@@ -289,7 +289,7 @@ class ScoreEditorState extends State<ScoreEditor> {
   }
 
   void _showOrHidePalette() {
-    setState(() => _paletteShown = !_paletteShown);
+    setState(() => _showsPalette = !_paletteShown);
     _tellCommands();
     _focus.requestFocus();
   }
@@ -338,7 +338,10 @@ class ScoreEditorState extends State<ScoreEditor> {
 
   /// The style of the last text. It is this score's, so it is not kept for others.
   TextStyleDto? _textStyle;
-  static bool _paletteShown = true;
+  static bool? _showsPalette;
+
+  /// On a phone it would cover the score, so there it has to be asked for.
+  bool get _paletteShown => _showsPalette ??= !isSmallScreen(context);
   static bool _barline = true;
   static bool _alwaysBarline = false;
   static ReformatChoice _reformat = const ReformatChoice();
@@ -362,6 +365,9 @@ class ScoreEditorState extends State<ScoreEditor> {
   /// When and where the button went down last, to know a double click
   (DateTime, int, Offset)? _lastDown;
   _Playing? _playing;
+
+  /// How much of the instruments is there, in percent, while playing waits for them, or -1
+  int _soundsAwaited = -1;
 
   /// The recording that is played along, and what of the score is heard in it
   RecordingDto? _recording;
@@ -602,8 +608,14 @@ class ScoreEditorState extends State<ScoreEditor> {
   void _followPlaying() {
     final playing = _playing;
     if (playing == null) return _followRecording();
+    final awaited = soundsAwaited();
+    if (awaited != _soundsAwaited) setState(() => _soundsAwaited = awaited);
     final time = playPosition();
-    if (time < 0) return _stop();
+    if (time < 0) {
+      _stop();
+      _tellIfWrong(soundsProblem());
+      return;
+    }
     _showPlayed(playing, time.toDouble());
   }
 
@@ -643,7 +655,10 @@ class ScoreEditorState extends State<ScoreEditor> {
     } else {
       stopPlaying();
       if (along == null) _stopClock();
-      setState(() => _playing = null);
+      setState(() {
+        _playing = null;
+        _soundsAwaited = -1;
+      });
     }
     if (!select || playing.now < 0) return;
     _act(
@@ -2493,6 +2508,17 @@ class ScoreEditorState extends State<ScoreEditor> {
           : Stack(
               children: [
                 Positioned.fill(child: score),
+                // A phone has no keys to stop it with. The bar of a recording has its own button.
+                if (_playing != null && _recording == null && isSmallScreen(context))
+                  Positioned(
+                    right: 24,
+                    bottom: 44,
+                    child: FloatingActionButton(
+                      tooltip: 'Stop',
+                      onPressed: () => _stop(select: true),
+                      child: const Icon(Icons.stop),
+                    ),
+                  ),
                 if (_paletteShown && _state.mode == 0)
                   Positioned.fill(
                     child: FloatingPalette(
@@ -2534,6 +2560,8 @@ class ScoreEditorState extends State<ScoreEditor> {
         TextSpan(
           text: percent == 100 ? before : '$before   $percent%',
           children: [
+            if (_soundsAwaited >= 0)
+              TextSpan(text: '   Fetching the instruments… $_soundsAwaited%'),
             if (after.isNotEmpty)
               TextSpan(
                 text: '   $after',
