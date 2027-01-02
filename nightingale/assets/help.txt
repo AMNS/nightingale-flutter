@@ -33,9 +33,9 @@ These are not in the original Nightingale. There is more about each in the topic
 
 More notation:
 
-• Notes/Rests menu: ‘Repeat-Measure Sign’ for whole-measure rests, ‘Cue Size’, ‘Line from Text to Note’ for “rit. - - -”, and ‘Segno, Coda, D.C., D.S…’.
+• Notes/Rests menu: ‘Repeat-Measure Sign’ for the staff where the insertion point is, if the measure is empty there, or for whole-measure rests that are selected, ‘Cue Size’, ‘Line from Text to Note’ for “rit. - - -”, and ‘Segno, Coda, D.C., D.S…’.
 
-• Groups menu: ‘Feather Beam’, ‘Stemlets on Rests’, and ‘Tremolo Between Notes’. ‘Fancy Tuplet’ also makes a tuplet of some of the notes of another, or one around others.
+• Groups menu: ‘Feather Beam’, ‘Stemlets on Rests’, and ‘Tremolo Between Notes’, which you can also make with the palette’s tremolo tool: drag from one note to the next. A tuplet can be inside another: select some of its notes and choose ‘Create Tuplet’ again, or select notes with whole tuplets among them. ‘Fancy Tuplet’ does the same, and asks for the numbers.
 
 • Score menu: ‘End Staves with the Music’, for a last system that is shorter than the others. ‘Justify Systems’ makes it as wide as the page again.
 

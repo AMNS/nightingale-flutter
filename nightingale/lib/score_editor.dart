@@ -1910,7 +1910,14 @@ class ScoreEditorState extends State<ScoreEditor> with _Plays {
       if (slashes == null) return;
       _slashes = slashes;
       await _act(
-        () => editorAddTremolo(page: page, x: x, y: y, slashes: slashes),
+        () => editorAddTremolo(
+          page: page,
+          x: x,
+          y: y,
+          toX: drag.at.dx,
+          toY: drag.at.dy,
+          slashes: slashes,
+        ),
       );
     } else {
       if (!_alwaysBarline) {
@@ -2372,6 +2379,8 @@ class ScoreEditorState extends State<ScoreEditor> with _Plays {
     final (from, to) = (drag.down, drag.at);
     if (drag.tool == threaderTool) return List.of(drag.path);
     if (drag.tool == lineTool && (to - from).distance >= 2) return [from, to];
+    // To the next note, for a tremolo between the two
+    if (drag.tool == tremoloTool && (to.dx - from.dx).abs() >= 6) return [from, to];
     if (drag.tool == endingTool && (to.dx - from.dx).abs() >= 2) {
       // Two staff spaces up, at the usual size.
       final top = from.dy - 12;

@@ -203,6 +203,30 @@ fn a_tuplet_inside_another() {
     assert_eq!(levels(&e), [(3, 2, false)]);
     assert_eq!(times(&e), [0, 480, 640, 800, 960, 1440]);
 
+    // Create Tuplet does the same, without asking,
+    choose(&mut e, 0..5);
+    assert!(!e.would_untuple());
+    e.tuple_selection().unwrap();
+    assert_eq!(levels(&e), [(3, 2, false), (3, 2, true)]);
+    // and for all of one, whichever it is, it is Remove Tuplet.
+    choose(&mut e, 1..4);
+    assert!(e.would_untuple());
+    e.tuple_selection().unwrap();
+    assert_eq!(levels(&e), [(3, 2, false)]);
+    choose(&mut e, 1..4);
+    assert!(!e.would_untuple());
+    e.tuple_selection().unwrap();
+    assert_eq!(levels(&e), [(3, 2, false), (3, 2, true)]);
+    choose(&mut e, 0..5);
+    assert!(e.would_untuple());
+    e.tuple_selection().unwrap();
+    assert_eq!(levels(&e), []);
+    choose(&mut e, 1..4);
+    e.tuple_selection().unwrap();
+    // Two notes of one take it apart, as before.
+    choose(&mut e, 1..3);
+    assert!(e.would_untuple());
+
     // A note less ends both.
     choose(&mut e, 0..5);
     fancy(&mut e);

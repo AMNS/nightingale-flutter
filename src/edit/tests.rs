@@ -1185,7 +1185,7 @@ mod mouse {
         // Nothing there, and slashes.
         let nowhere = PagePoint { y: 5000.0, ..head };
         assert_eq!(editor.click(dot, click(nowhere)), Ok(None));
-        assert_eq!(editor.add_tremolo(head, 3), Ok(Some(0)));
+        assert_eq!(editor.add_tremolo(head, head, 3), Ok(Some(0)));
         let first = note_at(editor.score(), notes[0]).unwrap().first_mod;
         assert_eq!(editor.score().modnrs[&first][0].mod_code, 26);
     }

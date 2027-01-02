@@ -322,7 +322,7 @@ pub struct Fancy {
 /// `GetTupleNum`, and the usual denominator: what a tuplet of these notes would be, or
 /// `None` if they can't be one.
 pub fn usual(score: &InterpretedScore, syncs: &[Link], voice: i8) -> Option<Fancy> {
-    if syncs.len() < 2 {
+    if syncs.len() < 2 || !is_all(score, syncs, voice) {
         return None;
     }
     let durations = parts(score, syncs, voice, &nest(score, syncs, voice)?)?;
@@ -334,6 +334,17 @@ pub fn usual(score: &InterpretedScore, syncs: &[Link], voice: i8) -> Option<Fanc
         num_vis: true,
         denom_vis: false,
         bracket: needs_bracket(score, syncs, voice),
+    })
+}
+
+/// Whether nothing else of the voice is between the first and the last of these
+fn is_all(score: &InterpretedScore, syncs: &[Link], voice: i8) -> bool {
+    let measure = syncs.first().and_then(|s| measure_of(score, *s));
+    measure.is_some_and(|measure| {
+        let times = voice_times(score, measure, voice);
+        times
+            .windows(syncs.len())
+            .any(|w| w.iter().map(|t| t.0).eq(syncs.iter().copied()))
     })
 }
 
