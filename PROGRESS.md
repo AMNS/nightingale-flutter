@@ -509,10 +509,6 @@ in commit `efdada2` (2012-06-25), which includes the old slur code (`NewSlur.cp`
 `OhioSlurs.cp`), and 31 `NOTYET` blocks in 18 files are still in the tree. Read those before
 designing a feature from scratch.
 
-### Later: Swift Package Manager on the Mac
-- [ ] Flutter warns that the plugin `rust_lib_nightingale` (`nightingale/rust_builder/macos`) has only a
-      podspec, and will refuse that in a future version. It needs a `Package.swift`
-
 ### Later: other languages
 - [x] A build for browsers, to try out: `make web`. `.github/workflows/web.yml` puts it in the branch
       `web-preview`. Files are in memory (`src/files.rs`): opening asks for one, and saving downloads it.

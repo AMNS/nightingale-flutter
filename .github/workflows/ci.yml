@@ -22,7 +22,7 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
 
       # Not "stable": a new version can have lints that the code doesn't pass yet.
       - name: Install Rust
@@ -67,7 +67,7 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
 
       # Not "stable": a new version can have lints that the code doesn't pass yet.
       - name: Install Rust
@@ -88,7 +88,7 @@ jobs:
 
       - name: Upload test output
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: visual-test-output
           path: test-output/
@@ -106,7 +106,7 @@ jobs:
       ALL_SCORES: 1
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
 
       - name: Install Rust
         uses: dtolnay/rust-toolchain@master
@@ -129,7 +129,7 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
 
       - name: Install Rust
         uses: dtolnay/rust-toolchain@master
@@ -158,7 +158,7 @@ jobs:
           scripts/coverage-summary.sh "Rust" coverage/rust.info
 
       - name: Upload what the tests run
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: coverage-rust
           path: coverage/
@@ -173,7 +173,7 @@ jobs:
         working-directory: nightingale
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
 
       - name: Install Linux build dependencies
         run: |
@@ -193,7 +193,7 @@ jobs:
         uses: dtolnay/rust-toolchain@stable
 
       - name: Cache Cargo registry + build
-        uses: actions/cache@v4
+        uses: actions/cache@v5
         with:
           path: |
             ~/.cargo/registry
@@ -209,7 +209,7 @@ jobs:
           cache: true
 
       - name: Cache Flutter pub packages
-        uses: actions/cache@v4
+        uses: actions/cache@v5
         with:
           path: ~/.pub-cache
           key: ${{ runner.os }}-pub-${{ hashFiles('nightingale/pubspec.lock') }}
@@ -220,7 +220,7 @@ jobs:
 
       - name: Cache flutter_rust_bridge_codegen
         id: frb-tool
-        uses: actions/cache@v4
+        uses: actions/cache@v5
         with:
           path: ~/.cargo/bin/flutter_rust_bridge_codegen
           key: ${{ runner.os }}-frb-codegen-2.11.1
@@ -231,7 +231,7 @@ jobs:
 
       - name: Cache FRB generated files
         id: bindings
-        uses: actions/cache@v4
+        uses: actions/cache@v5
         with:
           path: |
             nightingale/lib/src/rust
@@ -259,7 +259,7 @@ jobs:
         run: ../scripts/coverage-summary.sh "Flutter" coverage/widgets.info coverage/app.info
 
       - name: Upload what the tests run
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: coverage-flutter
           path: nightingale/coverage/*.info
@@ -267,7 +267,7 @@ jobs:
 
       - name: Upload pictures of the app
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: app-pictures
           path: nightingale/build/pictures/
@@ -290,9 +290,9 @@ jobs:
       contents: write
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
 
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           pattern: coverage-*
           path: measured
