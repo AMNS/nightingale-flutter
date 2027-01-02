@@ -833,7 +833,7 @@ void main() {
     await t.pump();
     await t.tap(find.text('OK'));
     await t.until(() => player.address == 'https://example.com/four.mp3', 'its player');
-    await t.until(() => t.shows('It plays in your browser'), 'that it is ready');
+    await t.until(() => t.shows('It plays in the player’s window'), 'that it is ready');
 
     // There are no barlines to go by, until some are marked while it plays.
     await tap(find.text('Loop the selection'));

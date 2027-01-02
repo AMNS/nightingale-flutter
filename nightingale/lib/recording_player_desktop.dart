@@ -4,11 +4,12 @@ import 'dart:typed_data';
 import 'package:flutter/services.dart' show rootBundle;
 import 'package:material_ui/material_ui.dart';
 
-import 'file_dialogs.dart';
+import 'app_window.dart';
 import 'player_page.dart';
 import 'src/rust/api/editor.dart';
 
-// As in recording_player_web.dart, but the player is on a page in the user's browser.
+// As in recording_player_web.dart, but the player is on a page that the user's browser shows, as a window of its
+// own where it can.
 
 /// The page, while it is being made too. There can be one at a time.
 Future<PlayerPage>? _making;
@@ -70,12 +71,12 @@ Future<void> _show(String address) async {
     }
     final page = await _making;
     if (page != null && page.state.value == PlayerPageState.closed) {
-      await openInViewer(page.url);
+      await openInWindow(page.url);
     }
   } catch (e) {
     debugPrint('[Nightingale] No player: $e');
     _making = null;
-    _problem = 'The player can’t be opened in your browser.';
+    _problem = 'The player can’t be opened. It needs a browser.';
   }
 }
 
@@ -107,9 +108,9 @@ class _PlayerPanelState extends State<_PlayerPanel> {
     crossAxisAlignment: CrossAxisAlignment.start,
     children: [
       Text(switch (state) {
-        PlayerPageState.closed => 'The recording is played on a page in your browser.',
-        PlayerPageState.open => 'In your browser, click “Let Nightingale play”. Then come back here.',
-        PlayerPageState.ready => 'It plays in your browser. Leave that page open.',
+        PlayerPageState.closed => 'The recording is played in a window of its own, or in your browser.',
+        PlayerPageState.open => 'In the player’s window, click “Let Nightingale play”. Then come back here.',
+        PlayerPageState.ready => 'It plays in the player’s window. Leave that open.',
       }),
       if (state == PlayerPageState.closed)
         TextButton(onPressed: _open, child: const Text('Open the Player')),

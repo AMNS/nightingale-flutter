@@ -98,7 +98,8 @@
          barlines in is read by Symphonia (`src/midi/sound_file.rs`)
    - [x] They follow the playback speed, but for SoundCloud's, which can't, and can play a selection in a loop.
          Not the instruments at the same time: that would lead to mixing
-   - [ ] Later, maybe: that page in a window of the app, with a web view
+   - [x] That page is a window of its own where there is Chrome, Edge or the like (`app_window.dart`), and else a
+         page in the user's browser. A web view would be a large dependency for each system
 - [x] Copy and paste between windows, also between browsers and the desktop app (`src/edit/clip_text.rs`): the
       system's clipboard gets the pages that the music is on, as a small score in text, and what of them was
       copied. OG had one clipboard for all its scores, and nothing for other programs

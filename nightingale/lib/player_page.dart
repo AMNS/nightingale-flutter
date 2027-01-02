@@ -198,8 +198,8 @@ const String playerPageHtml = r'''
 <title>Nightingale: Recording</title>
 <style>
   :root { color-scheme: light dark; }
-  body { font: 16px system-ui, sans-serif; max-width: 640px; margin: 2em auto; padding: 0 1em; }
-  #player { height: 360px; margin-top: 1em; }
+  body { font: 15px system-ui, sans-serif; max-width: 640px; margin: 1em auto; padding: 0 1em; }
+  #player { height: 240px; margin-top: 1em; }
   button { font: inherit; padding: 0.6em 1.2em; }
 </style>
 </head>
@@ -235,6 +235,8 @@ const String playerPageHtml = r'''
     player.replaceChildren();
     begin.remove();
     say.textContent = 'Nightingale is done with this recording. You can close this page.';
+    // A window of its own can be closed from here, and a tab stays.
+    window.close();
   };
   begin.onclick = () => {
     recording.click();
