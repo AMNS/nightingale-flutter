@@ -3,6 +3,7 @@
 use super::super::file;
 use super::*;
 use crate::edit::editor::Editor;
+use crate::edit::reformat::{reformat, Reformat};
 
 /// One part of 480 divisions with these measures, and what comes before it
 fn score(before: &str, measures: &[&str]) -> String {
@@ -722,4 +723,53 @@ fn newer_signs() {
     }
     assert_eq!(xml.matches("<trill-mark/>").count(), 2);
     assert_eq!(xml.matches("<accidental-mark>flat<").count(), 1);
+}
+
+/// Dotted and dashed barlines stay so when the file is saved, and when measures go to other systems.
+#[test]
+fn barlines_that_are_dotted_or_dashed() {
+    use crate::edit::barlines::kind_of;
+    let bar = |style: &str| {
+        let line = format!("<barline location=\"right\"><bar-style>{style}</bar-style></barline>");
+        time(4, 4) + &note("") + &note("") + &note("") + &note("") + &line
+    };
+    let all = ["dotted", "dashed", "light-light", "regular", "dotted"].map(bar);
+    let all: Vec<&str> = all.iter().map(String::as_str).collect();
+    let xml = score("", &all);
+    let (e, _) = Editor::open_musicxml(xml.as_bytes()).unwrap();
+    let kinds = |e: &Editor| -> Vec<i8> {
+        let bars = e.score().walk().filter_map(|o| match &o.data {
+            ObjData::Measure(_) => e.score().measures[&o.header.first_sub_obj].first(),
+            _ => None,
+        });
+        bars.skip(1).map(kind_of).collect()
+    };
+    assert_eq!(kinds(&e), [8, 9, 2, 1, 8]);
+    has(
+        &through(&xml),
+        &[
+            "<bar-style>dotted",
+            "<bar-style>dashed",
+            "<bar-style>light-light",
+        ],
+    );
+    // Two measures to a system: the line at its end, and the unseen one that begins the next
+    let mut score = e.score().clone();
+    let bars = || {
+        e.score()
+            .walk()
+            .filter(|o| matches!(o.data, ObjData::Measure(_)))
+    };
+    let (first, last) = (bars().next().unwrap().index, bars().last().unwrap().index);
+    let how = Reformat {
+        systems: true,
+        measures: Some(2),
+        exactly: true,
+        anew: true,
+        justify: false,
+        systems_per_page: None,
+        title_margin: 0,
+    };
+    reformat(&mut score, first, last, &how).unwrap();
+    assert_eq!(kinds(&Editor::of(score)), [8, 9, 9, 2, 1, 1, 8]);
 }

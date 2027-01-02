@@ -16,7 +16,7 @@ use crate::duration::simple_l_dur;
 use crate::ngl::interpret::{InterpretedScore, ObjData};
 use crate::obj_types::{ANoteTuple, ExtObjHeader, Sync, Tuplet};
 use crate::space_time::stdist_to_ddist;
-use crate::time_stamps::{end_meas_search, measure_of, object_times};
+use crate::time_stamps::{end_meas_search, measure_of, object_times, tuplets_at};
 use std::collections::{HashMap, HashSet};
 
 /// `STD_TUPLET_MARGIN_ABOVE` and `STD_TUPLET_MARGIN_BELOW`, in STDIST.
@@ -66,19 +66,240 @@ fn usual_denominator(num: i32) -> i32 {
     denom
 }
 
-fn gcd(a: i32, b: i32) -> i32 {
+pub(crate) fn gcd(a: i32, b: i32) -> i32 {
     if b == 0 {
-        a
+        a.abs()
     } else {
         gcd(b, a % b)
     }
 }
 
-/// Written duration of a voice's note or chord, without any tuplet.
-fn written(score: &InterpretedScore, sync: Link, voice: i8) -> Option<i32> {
+/// How long a voice's note or chord is, without one tuplet or without any
+fn without(score: &InterpretedScore, sync: Link, voice: i8, but: Without) -> Option<i32> {
     let note = main_note(score, sync, voice)?;
     let l_dur = note.header.sub_type;
-    (l_dur > 0).then(|| simple_l_dur(l_dur, note.ndots))
+    let written = (l_dur > 0).then(|| simple_l_dur(l_dur, note.ndots))?;
+    let Without::One(but) = but else {
+        return Some(written);
+    };
+    let all = tuplets_at(score, sync, voice).into_iter();
+    let all = all.filter(|t| note.in_tuplet && Some(*t) != but);
+    let (num, denom) = all.fold((1, 1), |(num, denom), t| {
+        let (a, b) = ratio(score, t);
+        (num * a, denom * b)
+    });
+    Some(written * denom / num)
+}
+
+enum Without {
+    All,
+    One(Option<Link>),
+}
+
+/// How many in the time of how many
+pub(crate) fn ratio(score: &InterpretedScore, tuplet: Link) -> (i32, i32) {
+    match score.get(tuplet).map(|o| &o.data) {
+        Some(ObjData::Tuplet(t)) => (t.acc_num.max(1) as i32, t.acc_denom as i32),
+        _ => (1, 1),
+    }
+}
+
+/// Tuplets that a new one would be around, or the one that it would be in
+#[derive(Default)]
+struct Nest {
+    inside: Vec<Link>,
+    around: Option<Link>,
+}
+
+/// What a tuplet of these would have to do with those there are, or `None` if it can't be one: only
+/// whole tuplets can be in another, and only two deep.
+fn nest(score: &InterpretedScore, syncs: &[Link], voice: i8) -> Option<Nest> {
+    let mut nest = Nest::default();
+    for (link, is_nested, inside) in all_of(score, voice) {
+        let common = inside.iter().filter(|s| syncs.contains(s)).count();
+        if common == 0 {
+            continue;
+        }
+        if is_nested {
+            return None;
+        } else if common == inside.len() && common < syncs.len() {
+            nest.inside.push(link);
+        } else if common == syncs.len() && common < inside.len() {
+            nest.around = Some(link);
+        } else {
+            return None;
+        }
+    }
+    Some(nest)
+}
+
+/// The tuplets of a voice, whether they are in another, and their syncs
+fn all_of(
+    score: &InterpretedScore,
+    voice: i8,
+) -> impl Iterator<Item = (Link, bool, Vec<Link>)> + '_ {
+    score.walk().filter_map(move |o| match &o.data {
+        ObjData::Tuplet(t) if t.voice == voice => {
+            Some((o.index, t.is_nested(), members(score, o.index)))
+        }
+        _ => None,
+    })
+}
+
+/// How long the parts of a new tuplet are, without one around it. A tuplet in it is one part.
+fn parts(score: &InterpretedScore, syncs: &[Link], voice: i8, nest: &Nest) -> Option<Vec<i32>> {
+    let inner: Vec<Vec<Link>> = nest.inside.iter().map(|t| members(score, *t)).collect();
+    let mut parts = Vec::new();
+    for &sync in syncs {
+        let written = without(score, sync, voice, Without::All)?;
+        match inner.iter().position(|syncs| syncs.contains(&sync)) {
+            Some(i) if inner[i][0] == sync => {
+                let all = inner[i]
+                    .iter()
+                    .map(|s| without(score, *s, voice, Without::All));
+                let all: i32 = all.sum::<Option<_>>()?;
+                let (num, denom) = ratio(score, nest.inside[i]);
+                parts.push(all * denom / num);
+            }
+            Some(_) => {}
+            None => parts.push(written),
+        }
+    }
+    Some(parts)
+}
+
+/// Take a tuplet out of the score, and gives those of its syncs that are in no other.
+pub(super) fn take_out(score: &mut InterpretedScore, tuplet: Link) -> Vec<Link> {
+    let syncs = members(score, tuplet);
+    let Some((voice, key)) = score.get(tuplet).and_then(|o| match &o.data {
+        ObjData::Tuplet(t) => Some((t.voice, o.header.first_sub_obj)),
+        _ => None,
+    }) else {
+        return Vec::new();
+    };
+    let others: Vec<_> = all_of(score, voice).filter(|t| t.0 != tuplet).collect();
+    let was_inside = is_nested(score, tuplet);
+    unlink(score, tuplet);
+    score.tuplets.remove(&key);
+    for (link, _, inside) in &others {
+        // What was in it isn't in another any more.
+        if !was_inside && inside.iter().any(|s| syncs.contains(s)) {
+            set_nested(score, *link, false);
+        }
+    }
+    let covered = |s: &Link| others.iter().any(|t| t.2.contains(s));
+    syncs.into_iter().filter(|s| !covered(s)).collect()
+}
+
+fn is_nested(score: &InterpretedScore, tuplet: Link) -> bool {
+    matches!(score.get(tuplet).map(|o| &o.data), Some(ObjData::Tuplet(t)) if t.is_nested())
+}
+
+fn set_nested(score: &mut InterpretedScore, tuplet: Link, nested: bool) {
+    if let Some(ObjData::Tuplet(t)) = score.get_mut(tuplet).map(|o| &mut o.data) {
+        t.filler = if nested { Tuplet::NESTED } else { 0 };
+    }
+}
+
+/// The tuplet around one that is inside another
+pub(crate) fn around(score: &InterpretedScore, tuplet: Link) -> Option<Link> {
+    let first = *members(score, tuplet).first()?;
+    let Some(ObjData::Tuplet(t)) = score.get(tuplet).map(|o| &o.data) else {
+        return None;
+    };
+    let outer = *tuplets_at(score, first, t.voice).last()?;
+    (outer != tuplet).then_some(outer)
+}
+
+/// Move the numbers of a tuplet away from those of one in it.
+fn make_room(score: &mut InterpretedScore, outer: Link) {
+    /// In STDIST
+    const MORE: f32 = 14.0;
+    let Some(&first) = members(score, outer).first() else {
+        return;
+    };
+    let staffn = match score.get(outer).map(|o| &o.data) {
+        Some(ObjData::Tuplet(t)) => t.ext_header.staffn,
+        _ => return,
+    };
+    let height = get_context_at(score, first, staffn).staff_height;
+    if let Some(ObjData::Tuplet(t)) = score.get_mut(outer).map(|o| &mut o.data) {
+        let more = stdist_to_ddist(MORE, height);
+        let more = if t.yd_first > height / 2 { more } else { -more };
+        t.yd_first += more;
+        t.yd_last += more;
+    }
+}
+
+/// Put a tuplet into the score as it is, over notes that are as far apart as they are in it. Those in
+/// `nest` are around it or in it from then on.
+fn put(
+    score: &mut InterpretedScore,
+    syncs: &[Link],
+    voice: i8,
+    how: Fancy,
+    nest: &Nest,
+) -> Option<Link> {
+    let (staffn, yd) = {
+        let note = main_note(score, syncs[0], voice)?;
+        let staffn = note.header.staffn;
+        let height = get_context_at(score, syncs[0], staffn).staff_height;
+        (staffn, usual_height(note.yd, height))
+    };
+    let key = score.tuplets.keys().max().map_or(1, |k| k + 1);
+    let new = insert_object(score, syncs[0], TUPLET_TYPE, key, syncs.len(), |header| {
+        ObjData::Tuplet(Tuplet {
+            header,
+            ext_header: ExtObjHeader { staffn },
+            acc_num: how.num,
+            acc_denom: how.denom,
+            voice,
+            num_vis: how.num_vis as u8,
+            denom_vis: how.denom_vis as u8,
+            brack_vis: how.bracket as u8,
+            small: 0,
+            filler: 0,
+            acnxd: 0,
+            acnyd: 0,
+            xd_first: 0,
+            yd_first: yd,
+            xd_last: 0,
+            yd_last: yd,
+        })
+    });
+    let subs = syncs.iter().map(|&tp_sync| ANoteTuple {
+        next: NILINK,
+        tp_sync,
+    });
+    score.tuplets.insert(key, subs.collect());
+    for &sync in syncs {
+        for_voice(score, sync, voice, |n| n.in_tuplet = true);
+    }
+    for &inner in &nest.inside {
+        set_nested(score, inner, true);
+        if members(score, inner).first() == syncs.first() {
+            // The one around comes first.
+            relink(score, inner, syncs[0]);
+        }
+    }
+    if let Some(outer) = nest.around {
+        set_nested(score, new, true);
+        make_room(score, outer);
+    } else if !nest.inside.is_empty() {
+        make_room(score, new);
+    }
+    Some(new)
+}
+
+/// Put a tuplet inside the one that is around these notes, where they have the right times already.
+pub(crate) fn put_inside(
+    score: &mut InterpretedScore,
+    syncs: &[Link],
+    voice: i8,
+    how: Fancy,
+) -> bool {
+    let nest = nest(score, syncs, voice).filter(|n| n.around.is_some());
+    nest.is_some_and(|nest| put(score, syncs, voice, how, &nest).is_some())
 }
 
 /// The syncs of a voice in a measure, in order, with the times they begin.
@@ -101,11 +322,10 @@ pub struct Fancy {
 /// `GetTupleNum`, and the usual denominator: what a tuplet of these notes would be, or
 /// `None` if they can't be one.
 pub fn usual(score: &InterpretedScore, syncs: &[Link], voice: i8) -> Option<Fancy> {
-    if syncs.len() < 2 {
+    if syncs.len() < 2 || !is_all(score, syncs, voice) {
         return None;
     }
-    let durations = syncs.iter().map(|&s| written(score, s, voice));
-    let durations: Vec<i32> = durations.collect::<Option<_>>()?;
+    let durations = parts(score, syncs, voice, &nest(score, syncs, voice)?)?;
     let unit = durations.iter().copied().fold(0, gcd).max(1);
     let num: i32 = durations.iter().map(|d| d / unit).sum();
     Some(Fancy {
@@ -114,6 +334,17 @@ pub fn usual(score: &InterpretedScore, syncs: &[Link], voice: i8) -> Option<Fanc
         num_vis: true,
         denom_vis: false,
         bracket: needs_bracket(score, syncs, voice),
+    })
+}
+
+/// Whether nothing else of the voice is between the first and the last of these
+fn is_all(score: &InterpretedScore, syncs: &[Link], voice: i8) -> bool {
+    let measure = syncs.first().and_then(|s| measure_of(score, *s));
+    measure.is_some_and(|measure| {
+        let times = voice_times(score, measure, voice);
+        times
+            .windows(syncs.len())
+            .any(|w| w.iter().map(|t| t.0).eq(syncs.iter().copied()))
     })
 }
 
@@ -149,15 +380,14 @@ pub fn make_as(
     }
 
     // GetTupleNum
-    let mut durations = Vec::new();
-    for &(sync, _) in inside {
-        if voice_notes(score, sync, voice).iter().any(|n| n.in_tuplet) {
-            return Err(EditError::NoTuplet);
-        }
-        durations.push(written(score, sync, voice).ok_or(EditError::NoTuplet)?);
-    }
-    let unit = durations.iter().copied().fold(0, gcd).max(1);
-    let num: i32 = durations.iter().map(|d| d / unit).sum();
+    let nest = nest(score, syncs, voice).ok_or(EditError::NoTuplet)?;
+    let parts = parts(score, syncs, voice, &nest).ok_or(EditError::NoTuplet)?;
+    let unit = parts.iter().copied().fold(0, gcd).max(1);
+    let num: i32 = parts.iter().map(|d| d / unit).sum();
+    // As they are now
+    let now = |&(sync, _): &(Link, i32)| without(score, sync, voice, Without::One(None));
+    let durations: Option<Vec<i32>> = inside.iter().map(now).collect();
+    let durations = durations.ok_or(EditError::NoTuplet)?;
     let (num, denom) = match fancy {
         Some(f) => (f.num as i32, f.denom as i32),
         None => (num, usual_denominator(num)),
@@ -192,44 +422,17 @@ pub fn make_as(
 
     // CreateTUPLET
     let bracket = fancy.map_or_else(|| needs_bracket(score, syncs, voice), |f| f.bracket);
-    let (staffn, yd) = {
-        let note = main_note(score, syncs[0], voice).ok_or(EditError::NoTuplet)?;
-        let staffn = note.header.staffn;
-        let height = get_context_at(score, syncs[0], staffn).staff_height;
-        (staffn, usual_height(note.yd, height))
+    let how = Fancy {
+        num: num as u8,
+        denom: denom as u8,
+        num_vis: fancy.is_none_or(|f| f.num_vis),
+        denom_vis: fancy.is_some_and(|f| f.denom_vis),
+        bracket,
     };
-    let key = score.tuplets.keys().max().map_or(1, |k| k + 1);
-    insert_object(score, syncs[0], TUPLET_TYPE, key, n, |header| {
-        ObjData::Tuplet(Tuplet {
-            header,
-            ext_header: ExtObjHeader { staffn },
-            acc_num: num as u8,
-            acc_denom: denom as u8,
-            voice,
-            num_vis: fancy.is_none_or(|f| f.num_vis) as u8,
-            denom_vis: fancy.is_some_and(|f| f.denom_vis) as u8,
-            brack_vis: bracket as u8,
-            small: 0,
-            filler: 0,
-            acnxd: 0,
-            acnyd: 0,
-            xd_first: 0,
-            yd_first: yd,
-            xd_last: 0,
-            yd_last: yd,
-        })
-    });
-    let subs = syncs.iter().map(|&tp_sync| ANoteTuple {
-        next: NILINK,
-        tp_sync,
-    });
-    score.tuplets.insert(key, subs.collect());
+    put(score, syncs, voice, how, &nest).ok_or(EditError::NoTuplet)?;
     for (&sync, &dur) in syncs.iter().zip(&durations) {
         let played = dur * denom / num * super::notes::LEGATO_PCT / 100;
-        for_voice(score, sync, voice, |n| {
-            n.in_tuplet = true;
-            n.play_dur = played as i16;
-        });
+        for_voice(score, sync, voice, |n| n.play_dur = played as i16);
     }
     super::finish(score, syncs[0]);
     Ok(syncs[0])
@@ -268,7 +471,8 @@ pub fn unmake(score: &mut InterpretedScore, tuplet: Link) -> Result<Link, EditEr
     let mut durations = Vec::new();
     for &(sync, _) in &times[i..=j] {
         new_times.push((sync, time));
-        let dur = written(score, sync, voice).ok_or(EditError::NoTuplet)?;
+        let dur = without(score, sync, voice, Without::One(Some(tuplet)));
+        let dur = dur.ok_or(EditError::NoTuplet)?;
         durations.push(dur);
         time += dur;
     }
@@ -281,14 +485,12 @@ pub fn unmake(score: &mut InterpretedScore, tuplet: Link) -> Result<Link, EditEr
 
     // As they are with the tuplet
     let (line, _) = object_times(score, measure);
-    let key = score.get(tuplet).map_or(NILINK, |o| o.header.first_sub_obj);
-    unlink(score, tuplet);
-    score.tuplets.remove(&key);
+    let free = take_out(score, tuplet);
     let n = durations.len();
     let moved = retime(score, measure, line, voice, &new_times);
-    for (&sync, &dur) in moved[..n].iter().zip(&durations) {
+    for ((&sync, &dur), old) in moved[..n].iter().zip(&durations).zip(&syncs) {
         for_voice(score, sync, voice, |n| {
-            n.in_tuplet = false;
+            n.in_tuplet &= !free.contains(old);
             n.play_dur = dur as i16;
         });
     }

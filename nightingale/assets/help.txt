@@ -15,8 +15,82 @@ This is the help of the original Nightingale, much of it by Donald Byrd and Davi
 
 • Chord frames are made by clicking strings and frets, or typing them, such as x32010, not chosen from a font. Nightingale 5 and 6 show that text in their place, and frames made there show as a letter here.
 
+To look for something, type it in the field above the list of topics, or press Command-F (Control-F on other systems) first.
+
 # Palette Quick Reference
 @palette
+
+# What Is New in This Version
+These are not in the original Nightingale. There is more about each in the topics after this one.
+
+• Tablature for guitar, bass, banjo, pedal steel, lute and others, in the Tab menu.
+
+• Playing along with a recording, from YouTube, Vimeo, SoundCloud or the address of a sound file.
+
+• Notation for drums, which plays the right ones.
+
+• MusicXML and Guitar Pro files are opened and exported in the File menu.
+
+• In the browser, scores can be kept in Dropbox, in Google Drive, or in the browser itself.
+
+More notation:
+
+• Notes/Rests menu: ‘Repeat-Measure Sign’ for the staff where the insertion point is, if the measure is empty there, or for whole-measure rests that are selected, ‘Cue Size’, ‘Line from Text to Note’ for “rit. - - -”, and ‘Segno, Coda, D.C., D.S…’.
+
+• Groups menu: ‘Feather Beam’, ‘Stemlets on Rests’, and ‘Tremolo Between Notes’, which you can also make with the palette’s tremolo tool: drag from one note to the next. A tuplet can be inside another: select some of its notes and choose ‘Create Tuplet’ again, or select notes with whole tuplets among them. ‘Fancy Tuplet’ does the same, and asks for the numbers.
+
+• Score menu: ‘End Staves with the Music’, for a last system that is shorter than the others. ‘Justify Systems’ makes it as wide as the page again.
+
+• QuickChange: dashed and dotted barlines, hidden accidentals, “sub.” before or after a dynamic, and any notehead of the music font.
+
+• Text and rehearsal marks can have a circle around them: choose it when you enter the text, or double-click the text or mark later.
+
+• Staff Size in the Master Page can be for the selected staves only, such as a small staff for a soloist over a piano part.
+
+The original Nightingale is meant to open scores that have these. Where it has no sign for something, it shows the nearest that it has, such as a rest for a repeated measure.
+
+# Tablature
+• ‘Make Staff Tablature’ in the Tab menu turns a staff into tablature. ‘Add Tablature Below’ adds a staff of it that follows the one above: change the notes there, and the frets follow. ‘Unlink Tablature’ ends that.
+
+• To enter a note, choose its duration and click on a string. Type numbers to change the fret of a selected note. With the Option key, or Alt, the up and down arrows move it to another string, and it sounds the same. ‘Fret and String’ asks for both.
+
+• Hammer-ons, pull-offs, slides, bends and other signs are in the same places as for other notes: slurs with a letter, lines from note to note, and the modifiers.
+
+• ‘Tuning’ has the tunings of many instruments, with the capo and how the rhythm is shown.
+
+Pedal steel: the same dialog is a copedent, with the strings from top to bottom and a column for each pedal and lever. A cell says what it does to the string: ++ is a whole tone higher, or type the note. What can’t be is orange, and says why. A name of your own over that of the instrument keeps the tuning for other scores. ‘Copedent Editor’ makes one without a staff. ‘Pedals and Levers’ says which are down at the selected note.
+
+Harp: ‘Harp Pedals’ puts a diagram at the selected note, filled in from the notes that follow.
+
+# Drums
+• Give the staff a percussion clef, and its part MIDI channel 10 (‘Instrument’ in the Master Page menu). Each line and space is a drum then, and its notehead says which: an X on the space over the staff is a closed hi-hat, for example.
+
+• Notes that you enter sound like others in the same place with the same head. If there are none, they are what is usually written there. Choose the head first, or change it with QuickChange.
+
+• The sample “Every drum of the kit” shows where each is.
+
+# Playing with a Recording
+• ‘Play with Recording’ in the Play/Rec menu asks for an address on YouTube, Vimeo or SoundCloud, or that of a sound file. Nightingale doesn’t copy the recording: that site’s own player plays it, and the cursor follows in the score.
+
+• Nightingale has to know where the barlines are. ‘Find Barlines’ compares the score with the same recording in a file, such as an MP3, on your own computer. Nothing is sent anywhere. Or tap them: press T at every barline while it plays. Any barline can be moved afterwards.
+
+• The switch goes between the recording and the instruments. The speed can be changed, but not on SoundCloud, and the selection can be looped.
+
+• The address and the barlines are saved with the score.
+
+# Files from Other Programs
+• ‘Open MusicXML or Guitar Pro File’ in the File menu. If something couldn’t be read, a message says what.
+
+• ‘Export MusicXML File’ is for most other music programs, and ‘Export Guitar Pro File’ for Guitar Pro 7 and later.
+
+• Recordings and some notation, such as stemlets, have no place in these files. Save the score in Nightingale’s own format too.
+
+# In the Browser
+• Scores can be saved as files, in the browser itself, or in your Dropbox or Google Drive. They go straight from your browser to your own account. Google asks you to sign in again after an hour.
+
+• What the browser keeps is only on this device, and goes if you clear the browser’s data for this site. Save what matters as a file too.
+
+• Changes that weren’t saved are offered when you come back.
 
 # Tips
 Dear fellow Nightingale user,

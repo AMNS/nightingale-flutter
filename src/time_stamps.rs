@@ -62,18 +62,39 @@ pub fn calc_note_l_dur(score: &InterpretedScore, note: &ANote, sync: Link) -> i3
         simple_l_dur(l_dur, note.ndots)
     };
     if note.in_tuplet {
-        // LVSearch: the nearest Tuplet to the left in this voice.
-        let mut cur = sync;
-        while let Some(obj) = score.get(cur) {
-            if let ObjData::Tuplet(t) = &obj.data {
-                if t.voice == note.voice && t.acc_num != 0 {
-                    return dur * t.acc_denom as i32 / t.acc_num as i32;
-                }
-            }
-            cur = obj.header.left;
-        }
+        let ratios = tuplets_at(score, sync, note.voice);
+        let ratios = ratios.iter().filter_map(|t| match &score.get(*t)?.data {
+            ObjData::Tuplet(t) => Some((t.acc_num as i32, t.acc_denom as i32)),
+            _ => None,
+        });
+        let (num, denom) = ratios.fold((1, 1), |(a, b), (num, denom)| (a * num, b * denom));
+        return dur * denom / num;
     }
     dur
+}
+
+/// The tuplet that a sync of a voice is in, and those that this is in, outwards
+pub(crate) fn tuplets_at(score: &InterpretedScore, sync: Link, voice: i8) -> Vec<Link> {
+    let mut found = Vec::new();
+    // LVSearch: the nearest Tuplet to the left in this voice, but for those inside another, which
+    // can be over by then.
+    let mut cur = sync;
+    while let Some(obj) = score.get(cur) {
+        if let ObjData::Tuplet(t) = &obj.data {
+            if t.voice == voice && t.acc_num != 0 {
+                let subs = score.tuplets.get(&obj.header.first_sub_obj);
+                let mut subs = subs.into_iter().flatten();
+                if !t.is_nested() || subs.any(|s| s.tp_sync == sync) {
+                    found.push(cur);
+                }
+                if !t.is_nested() {
+                    break;
+                }
+            }
+        }
+        cur = obj.header.left;
+    }
+    found
 }
 
 /// `EndMeasSearch`: the object that ends the measure containing `start`.

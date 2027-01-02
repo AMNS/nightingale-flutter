@@ -203,44 +203,6 @@ pub fn pack_object_n105(obj: &InterpretedObject, link_map: &LinkMap) -> Vec<u8> 
 // Type-specific packers: CORE TYPES (0, 4, 5, 6, 7, 2)
 // =============================================================================
 //
-// PHASE 3 STATUS: Type-specific byte layouts implemented
-//
-// Each pack_*_n105 function now contains the complete on-disk binary layout for its
-// object type, with byte offsets and field sizes documented from NObjTypesN105.h.
-//
-// Current Implementation Status:
-// - All buffer sizes correct (52, 52, 38, 56, 34 bytes respectively)
-// - OBJECTHEADER_5 serialization working (bytes 0-31)
-// - LINK backpatching placeholders in place (converted to file indices via link_map)
-// - Field offset calculations verified against OG struct definitions
-// - mac68k padding accounted for (e.g., MEASURE at byte 33)
-//
-// CRITICAL TODO - Next Steps for Full Integration:
-//
-// 1. EXTEND InterpretedObject TO CARRY TYPE-SPECIFIC DATA
-//    Current limitation: InterpretedObject only has (header, index, data: ObjData).
-//    ObjData enum contains variants but the inner data types (Page, System, Sync, etc.)
-//    are defined in obj_types.rs and not exposed here.
-//
-//    Solution: One of:
-//    a) Add type-specific fields to InterpretedObject (verbose, duplicates data)
-//    b) Make ObjData enum variants public and create accessors (better)
-//    c) Create a trait that exposes common fields for each type (most Rusty)
-//
-// 2. POPULATE ACTUAL FIELD VALUES IN EACH PACKER
-//    Currently all type-specific fields use placeholder values (0):
-//    - PAGE: lPage, rPage, sheetNum, headerStrOffset, footerStrOffset
-//    - SYSTEM: lSystem, rSystem, pageL, systemNum, systemRect, sysDescPtr
-//    - STAFF: lStaff, rStaff, systemL
-//    - MEASURE: lMeasure, rMeasure, systemL, staffL, fakeMeas, spacePercent,
-//               measureBBox, lTimeStamp
-//    - SYNC: timeStamp
-//
-// 3. HANDLE CROSS-REFERENCES FOR COMPLEX TYPES
-//    Some object types (SLUR, GRAPHIC, TEMPO, DYNAMIC, ENDING, RPTEND) have
-//    multiple LINK fields that need backpatching. The LinkMap architecture
-//    supports this but each type needs to identify and convert its LINK fields.
-//
 // Reference: OG NObjTypesN105.h lines 98-223 (core type definitions)
 // Architecture: Based on OG HeapFileIO.cp WriteObjHeap (lines 143-313)
 

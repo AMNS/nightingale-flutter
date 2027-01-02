@@ -671,7 +671,10 @@ pub fn pack_adynamic_n105(dynamic: &ADynamic, link_map: &SubobjLinkMap) -> Vec<u
     let file_index = link_map.convert(dynamic.header.next);
     buf[0..2].copy_from_slice(&file_index.to_be_bytes());
     buf[2] = dynamic.header.staffn as u8;
-    buf[3] = dynamic.header.sub_type as u8;
+    buf[3] = match dynamic.d_mod_code {
+        0 => dynamic.header.sub_type as u8,
+        subito => subito,
+    };
 
     // Byte 4: selected:1|visible:1|soft:1|mouthWidth:5
     let mut b4: u8 = 0;

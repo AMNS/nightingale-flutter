@@ -114,6 +114,24 @@ pub fn fill_empty(
     first: Link,
     last: Link,
 ) -> Result<Filled, EditError> {
+    fill(score, first, last, None)
+}
+
+/// The same for only one staff in a measure
+pub(crate) fn fill_staff(
+    score: &mut InterpretedScore,
+    measure: Link,
+    staffn: i8,
+) -> Result<Filled, EditError> {
+    fill(score, measure, measure, Some(staffn))
+}
+
+fn fill(
+    score: &mut InterpretedScore,
+    first: Link,
+    last: Link,
+    only: Option<i8>,
+) -> Result<Filled, EditError> {
     let mut filled = Filled::default();
     let all: Vec<Link> = measures(score).into_iter().map(|m| m.0).collect();
     let from = all.iter().position(|&m| m == first).unwrap_or(0);
@@ -125,7 +143,7 @@ pub fn fill_empty(
         let is_sync = |l: &Link| matches!(score.get(*l).map(|o| &o.data), Some(ObjData::Sync(_)));
         let syncs: Vec<Link> = inside.into_iter().filter(is_sync).collect();
         let mut sync = syncs.first().copied();
-        for staffn in 1..=staves {
+        for staffn in (1..=staves).filter(|s| only.is_none_or(|o| o == *s)) {
             // IsRangeEmpty. The staff's own voice has its number.
             let key = |l: &Link| score.get(*l).map_or(NILINK, |o| o.header.first_sub_obj);
             let notes = || syncs.iter().flat_map(|l| score.get_notes(key(l)));

@@ -324,7 +324,7 @@ fn note(score: &InterpretedScore, at: NoteRef, n: &ANote, grace: bool, out: &mut
     if let Some(mods) = mods {
         let mods = mods
             .iter()
-            .filter(|m| !crate::noteheads::is_head(m.mod_code));
+            .filter(|m| !crate::noteheads::is_look(m.mod_code));
         let mods = mods.map(|m| match m.data {
             0 => m.mod_code.to_string(),
             data => format!("{}:{data}", m.mod_code),

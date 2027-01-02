@@ -319,7 +319,11 @@ impl Editor {
         Some(
             self.look_fields(form, now)
                 .check("Treat Style as Lyric", now.lyric)
-                .radio("Enclosure", &["None", "Box"], (now.enclosure == 1) as usize),
+                .radio(
+                    "Enclosure",
+                    &["None", "Box", "Circle"],
+                    now.enclosure.min(2) as usize,
+                ),
         )
     }
 

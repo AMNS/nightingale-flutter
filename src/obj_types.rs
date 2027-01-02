@@ -669,9 +669,14 @@ pub struct ADynamic {
     pub yd: Ddist,            // Position offset from staff top
     pub endxd: Ddist,         // Position offset from lastSyncL for hairpins
     pub endyd: Ddist,         // Position offset from staff top for hairpins
-    pub d_mod_code: u8,       // Code for modifier (see enum below) (unused)
+    pub d_mod_code: u8,       // Code for modifier: SUBITO_BEFORE and so on. Unused in OG
     pub cross_staff: u8,      // 0=normal, 1=also affects staff above, 2=also staff below
 }
+
+/// `DYNMOD_SUBITO_PRE` and `DYNMOD_SUBITO_POST`. N105 files have no place for them, so they are
+/// in the subobject's type, which isn't used for anything there.
+pub const SUBITO_BEFORE: u8 = 1;
+pub const SUBITO_AFTER: u8 = 2;
 
 /// Dynamic object (Type 13)
 /// Source: NObjTypes.h lines 456-463
@@ -1056,6 +1061,16 @@ pub struct Tuplet {
     pub yd_first: Ddist,
     pub xd_last: Ddist,
     pub yd_last: Ddist,
+}
+
+impl Tuplet {
+    /// `filler`, which OG doesn't use, of a tuplet inside another. That one is before it. OG takes its
+    /// notes to be in this one alone, and those after it too, so it has them at other times.
+    pub const NESTED: u8 = 5;
+
+    pub fn is_nested(&self) -> bool {
+        self.filler == Self::NESTED
+    }
 }
 
 // =============================================================================

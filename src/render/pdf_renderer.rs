@@ -699,12 +699,13 @@ impl MusicRenderer for PdfRenderer {
                 self.content.line_to(self.tx(x2), self.ty(bottom_y));
                 self.content.stroke();
             }
-            BarLineType::Dotted => {
+            BarLineType::Dotted | BarLineType::Dashed => {
                 // Dotted barline: dashed vertical line
                 // Reference: DrawObject.cp DrawPSMEAS() — PSM_DOTTED
-                let dash = line_space * 0.4 * self.state.scale_x;
+                let scale = line_space * self.state.scale_x;
                 self.content.set_line_width(blw);
-                self.content.set_dash_pattern([dash, dash], 0.0);
+                self.content
+                    .set_dash_pattern(bar_type.dashes().map(|d| d * scale), 0.0);
                 self.content.move_to(self.tx(x), self.ty(top_y));
                 self.content.line_to(self.tx(x), self.ty(bottom_y));
                 self.content.stroke();

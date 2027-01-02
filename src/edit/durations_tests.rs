@@ -157,7 +157,7 @@ fn removing_gaps_leaves_none() {
 }
 
 #[test]
-fn tuplets_are_set_whole_or_not_at_all() {
+fn tuplets_are_halved_whole_or_not_at_all() {
     let (mut part, mut whole) = (0, 0);
     for (name, score) in some_opened() {
         for o in score.walk() {
@@ -170,8 +170,12 @@ fn tuplets_are_set_whole_or_not_at_all() {
                 ..HOW
             };
             let all = ByVoice::from([(t.voice, syncs.clone())]);
-            let result = set(&mut score.clone(), all.clone(), &to);
-            assert_eq!(result, Err(EditError::DurationInTuplet), "{name}");
+            let first = ByVoice::from([(t.voice, syncs[..1].to_vec())]);
+            let mut new = score.clone();
+            set(&mut new, first, &to).unwrap();
+            check(&name, &score, &mut new);
+            let note = &main_note(&new, syncs[0], t.voice).unwrap();
+            assert!(note.in_tuplet && note.header.sub_type == 4, "{name}");
             let some = ByVoice::from([(t.voice, syncs[1..].to_vec())]);
             let result = set(&mut score.clone(), some, &HOW);
             assert_eq!(result, Err(EditError::PartOfTuplet), "{name}");

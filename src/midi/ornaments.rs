@@ -14,6 +14,8 @@ use crate::ornaments::{
     mordent_waves, trill_accidental, MOD_INV_MORDENT, MOD_INV_TURN, MOD_LONG_INVMORDENT,
     MOD_MORDENT, MOD_TREMOLO1, MOD_TREMOLO6, MOD_TRILL,
 };
+use crate::time_stamps::calc_note_l_dur;
+use crate::tremolo_pairs;
 use std::collections::HashMap;
 
 const MOD_TURN: u8 = 19;
@@ -186,6 +188,14 @@ impl Ornaments {
                 let apart = ARPEGGIO.min((played.end - played.start) / (2 * count) as f64);
                 played.start += below as f64 * apart;
             }
+            if let Some(pair) = tremolo_pairs::of_note(score, sync, note) {
+                let apart = (QUARTER >> pair.strokes).max(FASTEST);
+                // Most notes end a little before the next one, and `ticks` is until then.
+                let each = (played.end - played.start) * apart as f64 / ticks.max(1) as f64;
+                let count = 2 * (calc_note_l_dur(score, note, sync) as i64 / apart).max(1);
+                result.extend(alternating(played, each, count, sync == pair.second));
+                continue;
+            }
             let chord: Vec<u8> = chord.flat_map(|(_, c)| c).copied().collect();
             let mods = score.modnrs.get(&note.first_mod).into_iter().flatten();
             let waves = mods.clone().find_map(|m| mordent_waves(m.mod_code, m.data));
@@ -214,6 +224,23 @@ impl Ornaments {
         }
         result
     }
+}
+
+/// What one of the two notes of a tremolo plays: every other of the short notes that go on for as long as both
+fn alternating(note: PlayedNote, each: f64, count: i64, is_second: bool) -> Vec<PlayedNote> {
+    let start = match is_second {
+        true => note.start - each * (count / 2) as f64,
+        false => note.start,
+    };
+    let ours = (0..count).filter(|i| (i % 2 == 1) == is_second);
+    let all = ours.map(|i| PlayedNote {
+        start: start + each * i as f64,
+        end: start + each * (i + 1) as f64,
+        glide: Glide::default(),
+        swell: Swell::default(),
+        ..note
+    });
+    all.collect()
 }
 
 /// How many semitones it is from a note to those above and below it, in a key with this many sharps,

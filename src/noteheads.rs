@@ -4,10 +4,10 @@
 
 use crate::basic_types::NILINK;
 use crate::defs::{HALF_L_DUR, WHOLE_L_DUR};
-use crate::edit::clipboard::notes_mut;
 use crate::edit::{marks, note_at, NoteRef};
 use crate::ngl::interpret::InterpretedScore;
 use crate::obj_types::{ANote, HeadShape};
+use crate::tremolo_pairs::MOD_PAIR;
 
 /// Those that have names in MusicXML, and so in our menu
 #[derive(Debug)]
@@ -100,31 +100,33 @@ pub(crate) fn character(score: &InterpretedScore, note: &ANote) -> Option<u32> {
     Some(FIRST_CODE + (m.mod_code - MOD_HEAD) as u32 * 256 + m.data as u8 as u32)
 }
 
+/// The code of a modifier that hides an accidental, as for the second note of a unison. `data` has which one: when
+/// the note gets another, that is seen.
+const MOD_HIDES_ACCIDENTAL: u8 = 127;
+
+/// Modifiers that aren't signs of their own, but say how the note looks
+pub(crate) fn is_look(mod_code: u8) -> bool {
+    is_head(mod_code) || matches!(mod_code, MOD_HIDES_ACCIDENTAL | MOD_PAIR)
+}
+
+pub(crate) fn hides_accidental(score: &InterpretedScore, note: &ANote) -> bool {
+    let mods = score.modnrs.get(&note.first_mod);
+    let mut mods = mods
+        .filter(|_| note.first_mod != NILINK)
+        .into_iter()
+        .flatten();
+    mods.any(|m| m.mod_code == MOD_HIDES_ACCIDENTAL && m.data == note.accident as i8)
+}
+
+pub(crate) fn hide_accidental(score: &mut InterpretedScore, at: NoteRef, hide: bool) {
+    let accident = note_at(score, at).map_or(0, |n| n.accident as i8);
+    let new = (hide && accident > 0).then_some((MOD_HIDES_ACCIDENTAL, accident));
+    marks::set_look(score, at, |code| code == MOD_HIDES_ACCIDENTAL, new);
+}
+
 /// Give a note a character for its head, or none of its own.
 pub(crate) fn set_character(score: &mut InterpretedScore, at: NoteRef, to: Option<u32>) {
-    let Ok(first) = note_at(score, at).map(|n| n.first_mod) else {
-        return;
-    };
-    if let Some(mods) = score.modnrs.get_mut(&first).filter(|_| first != NILINK) {
-        mods.retain(|m| !is_head(m.mod_code));
-        if mods.is_empty() {
-            score.modnrs.remove(&first);
-            let note = notes_mut(score, at.sync).and_then(|n| n.get_mut(at.index));
-            if let Some(n) = note {
-                n.first_mod = NILINK;
-            }
-        }
-    }
-    let Some((code, data)) = to.and_then(to_modifier) else {
-        return;
-    };
-    if marks::add_with_data(score, at, code, data).is_ok() {
-        let first = note_at(score, at).map_or(NILINK, |n| n.first_mod);
-        let mods = score.modnrs.get_mut(&first).into_iter().flatten();
-        for m in mods.filter(|m| is_head(m.mod_code)) {
-            m.visible = false;
-        }
-    }
+    marks::set_look(score, at, is_head, to.and_then(to_modifier));
 }
 
 /// The character that a dialog was given, `None` for nothing, or why it won't do
@@ -146,6 +148,7 @@ pub(crate) fn asked(text: &str) -> Result<Option<u32>, String> {
 mod tests {
     use super::*;
     use crate::draw::draw_utils::notehead_glyph;
+    use crate::edit::clipboard::notes_mut;
     use crate::edit::editor::Editor;
     use crate::edit::place::notes_of;
 
@@ -228,6 +231,30 @@ mod tests {
             _ => None,
         });
         all.collect()
+    }
+
+    /// It is hidden until the note gets another one, also once saved.
+    #[test]
+    fn hidden_accidentals() {
+        let sharp = "<pitch><step>F</step><alter>1</alter>";
+        let notes = note("F4", false, "<accidental>sharp</accidental>");
+        let e = open(&notes.replace("<pitch><step>F</step>", sharp));
+        let mut score = e.score().clone();
+        let at = refs(&score)[0];
+        let is_drawn = |s: &InterpretedScore| glyphs(s).contains(&0xE262);
+        assert!(is_drawn(&score));
+        hide_accidental(&mut score, at, true);
+        assert!(!is_drawn(&score) && note_at(&score, at).unwrap().accident == 4);
+        score.heaps_raw = None;
+        let saved = Editor::open(&Editor::of(score.clone()).to_bytes().unwrap()).unwrap();
+        assert!(!is_drawn(saved.score()));
+        assert!(!saved.to_musicxml("").contains("<accidental>"));
+        let natural = |n: &mut ANote| n.accident = 3;
+        natural(&mut notes_mut(&mut score, at.sync).unwrap()[at.index]);
+        assert!(glyphs(&score).contains(&0xE261));
+        natural(&mut notes_mut(&mut score, at.sync).unwrap()[at.index]);
+        hide_accidental(&mut score, at, false);
+        assert_eq!(note_at(&score, at).unwrap().first_mod, NILINK);
     }
 
     /// Any character, which is kept in a file and in MusicXML, and sounds as the note did

@@ -43,9 +43,9 @@ pub struct SetDuration {
     pub played: Option<i32>,
 }
 
-/// Whether any of the notes is in a tuplet, and whether any tuplet is there only in part.
-fn tuplets_there(score: &InterpretedScore, voices: &ByVoice) -> (bool, bool) {
-    let (mut any, mut part) = (false, false);
+/// Whether any tuplet is there only in part
+fn part_of_tuplet(score: &InterpretedScore, voices: &ByVoice) -> bool {
+    let mut part = false;
     for obj in score.walk() {
         let ObjData::Tuplet(t) = &obj.data else {
             continue;
@@ -55,10 +55,9 @@ fn tuplets_there(score: &InterpretedScore, voices: &ByVoice) -> (bool, bool) {
         };
         let inside = members(score, obj.index);
         let n = inside.iter().filter(|s| syncs.contains(s)).count();
-        any |= n > 0;
         part |= n > 0 && n < inside.len();
     }
-    (any, part)
+    part
 }
 
 /// `NMSetDuration`. Notes have to be taken out of their beams for this. Returns where the
@@ -69,13 +68,10 @@ pub fn set(
     how: &SetDuration,
 ) -> Result<ByVoice, EditError> {
     if let Some(new) = how.written {
-        let (any, part) = tuplets_there(score, &voices);
-        match new {
-            NewDuration::To(..) if any => return Err(EditError::DurationInTuplet),
-            NewDuration::Halve | NewDuration::Double if part => {
-                return Err(EditError::PartOfTuplet)
-            }
-            _ => {}
+        // OG refuses a given duration in all tuplets. Here the note is in the same proportion as
+        // the others, and the tuplet may be too long or too short, as a measure may.
+        if !matches!(new, NewDuration::To(..)) && part_of_tuplet(score, &voices) {
+            return Err(EditError::PartOfTuplet);
         }
         for (&voice, syncs) in &voices {
             spans::unbeam_notes(score, syncs, voice)?;

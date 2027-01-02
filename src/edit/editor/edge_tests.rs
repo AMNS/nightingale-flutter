@@ -50,7 +50,6 @@ fn every_problem_is_told() {
         KeyByDiminishedSecond,
         CantSharpen,
         PitchRange,
-        DurationInTuplet,
         PartOfTuplet,
         ShortestAlready,
         LongestAlready,

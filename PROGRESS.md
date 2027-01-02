@@ -233,28 +233,37 @@ Wrong here too:
       less with what people did in the sample scores
 - [ ] A septuplet of 16ths takes 476 ticks, not 480 (#149). Files of OG's have such times
 
-To try here:
-- [ ] A whole rest put in a second voice (#126); Paste Merge into a new system (#178); a text pasted
-      with its Space object (#147); unisons and the other side of the stem (#64); too much space
-      where a system starts (#183); measures changing width when respaced (#164); the repeat
-      measure symbol (#133); where one is after the Master Page (#81); notes that swap voices,
-      played (#159); selected notes on top of each other (#107)
+Tried here (`src/edit/issue_tests.rs`):
+- [x] Wrong here too, and mended: a whole rest put in a second voice after the first note, which made the measure too
+      long (#126); notes at the same height in a chord, which were on top of each other (#64); measures respaced
+      together, which all got the first one's spacing (#164); where one is after the Master Page (#81)
+- [x] Right here: Paste Merge into a new system (#178), the dots of repeat signs (#133), which aren't from the font,
+      and, by reading the code only, a text pasted with its Space object (#147)
+- [x] Can't happen here: selected notes on top of each other, which aren't inverted twice (#107), and notes that swap
+      voices, which depended on the synthesizer (#159). Too much space where a system starts (#183) has OG's remedy:
+      Respace with a clef or key signature selected
 
 Engraving:
 - [x] Tremolo slashes too near noteheads and flags (#56): new ones lengthen the stem and go below
       the flags. Beamed notes, and stems laid out again later (a pitch drag, a flip), are not covered
-- [ ] Octave signs' length and height (#88); widths of multibar rests (#148);
-      courtesy accidentals too far or too near (#169); Space
-      objects that add more than their width (#61)
+- [x] Octave signs' length (#88) and courtesy accidentals (#169) look right here, also above ledger lines
+- [ ] Widths of multibar rests (#148): Don thought of 14 and 3 quarter-spaces instead of the 12 and 2 of OG, by eye.
+      Ours are OG's. Space objects that add more than their width (#61)
 - [ ] Two voices far apart on a staff don't need room for each other (#46)
 
 Also asked for over the years:
-- [ ] Grace notes at the end of a tuplet are better outside its bracket, and don't change its slope
-- [ ] Stemlets on rests under beams: OG has a setting (`config.drawStemlets`), but only for its screen
-- [ ] Tremolos between two notes, with note heads of the whole duration; a whole note's head to
-      choose in Get Info and Quick Change
+- [x] Grace notes at the end of a tuplet are outside its bracket here
+- [x] Stemlets on rests under beams: Stemlets on Rests in the Groups menu, for the beams of the selected notes. OG has a
+      setting (`config.drawStemlets`), but only for its screen. MusicXML has nothing for them
+- [x] *Subito* as part of a dynamic, before or after it (OG's unused `DYNMOD_SUBITO_PRE` and `POST`): in QuickChange
+- [x] Tremolos between two notes (`src/tremolo_pairs.rs`): Tremolo Between Notes in the Groups menu, for two notes that
+      are as long as each other. They look twice as long (`doubleDur`, which OG has and doesn't draw), play by turns,
+      and are so in MusicXML. Not yet on linked tablature
 - [ ] Triangles in chord symbols, which OG didn't always print
-- [ ] A cue command that makes heads, stems, beams and dynamics small at once
+- [x] A cue command that makes heads, stems, beams and dynamics small at once: Cue Size in the Notes/Rests menu
+      (`src/edit/cue.rs`)
+- [x] The last system only as long as its music (OG's issue 127): End Staves with the Music in the Score menu. Such
+      staves follow the music when it changes, and Justify Systems makes them fill the page again
 - [ ] Spacing by dragging on a timeline over the music
 - [ ] Fewer dialogs for changing things: Get Info, QuickChange, Change Note/Rest Appearance and the ones
       that double-clicking opens overlap. Consider one for all
@@ -269,12 +278,16 @@ New:
 - [x] Fermatas over rests in extracted parts (#153): such a measure isn't in a multibar rest
 - [x] Tempo equations, quarter = quarter (#47): "q", "q." and so on after the "=". They set no speed
       in playback, and OG shows only their words
-- [ ] Staves of two sizes (#52)
-- [ ] Hiding an accidental, for unisons of two voices (#45)
-- [ ] An end for texts, with a line that goes to it (#49)
+- [x] Staves of two sizes (#52): Staff Size in the Master Page can be for the selected staves only. Signs are drawn in
+      the size of their staff (`draw_tab::use_size_of`), spacing goes by the largest (`context::main_staff`), and
+      MusicXML has it as `staff-size`. Tablature keeps its size
+- [x] Hiding an accidental, for unisons of two voices (#45): QuickChange. It is hidden only as long as it is the same one
+      (a modifier, `src/noteheads.rs`)
+- [x] A line that goes on from a text, *rit. - - -* (#49): Line from Text to Note in the Notes/Rests menu, for a
+      text and a note that are selected. It is one of OG's lines, dashed. A gradual change of tempo ends where it does,
+      and MusicXML has it as `dashes`
 - [x] Score Info: instruments that come in after a long rest without a dynamic (#60); how many
       rests Fill Empty Measures added
-- [ ] The last system only as long as its music (#127)
 - [ ] Split Part when a staff's voice is on another one (#103)
 - [ ] MIDI Modifier Effects that change the notes, not only how they are played (#106)
 
@@ -461,35 +474,40 @@ steps are the cheapest, and the most use while composing.
 - [x] Feathered beams: Feather Beam in the Groups menu goes from accelerando to ritardando to none. It is in
       `feather` of OG's beams, which OG reads and doesn't draw. MusicXML has them as `fan`. Not in
       center beams. Notes get faster or slower as the beams show (`src/midi/feathers.rs`)
-- [ ] Nested tuplets, a tuplet inside another
+- [x] Nested tuplets, a tuplet inside another: Create Tuplet and Fancy Tuplet are offered for some of a tuplet's notes, and for notes
+      with whole tuplets among them. Two deep. The one inside comes after the other in the score and is marked in bits
+      that OG doesn't use (`Tuplet::NESTED`); OG has its notes, and those after it, at other times. MusicXML has both.
+      Notelists and Guitar Pro files have no place for them
 - [ ] Time signatures above the staff, once per bracket, and large time signatures, per layout
 - [x] Unpitched percussion notation (`src/drums.rs`)
 - [x] Additive meters, such as 3+2+2 (`src/meter.rs`): asked for by double-clicking a time signature, read
       from MusicXML and written there, and Beam by Beat follows them. The groups are in two fields of
       OG's time signatures that it doesn't use, so there it is 7/8. Up to 12 beats. Notelists have only
       the sum
-- [ ] New durations for notes in tuplets (refused today, `src/edit/mod.rs`)
-- [ ] D.C., D.S. and segno as objects of their own: OG has the types, but doesn't draw them either
-      (`DrawRptBar`). The double heavy barline (`BAR_HEAVYDBL`)
-- [ ] The enclosing circle, `ENCL_CIRCLE`, which OG has behind `NOTYET` (`DrawObject.cp:1523`)
-- [ ] Text in a circle, as well as a box (`TextDialog.cp:1630`, behind `NOTYET`)
-- [ ] Subito as a dynamic modifier (`DYNMOD_SUBITO_PRE` in `NObjTypes.h:498`, behind `NOTYET`)
+- [x] New durations for notes in tuplets: a note keeps the tuplet's proportion, and the tuplet can be incomplete, as
+      a measure can
+- [x] Repeat-measure signs (`src/repeat_measures.rs`): Repeat-Measure Sign in the Notes/Rests menu, for whole-measure
+      rests. They play the measure before again, unless playing starts at them, and are in MusicXML. OG shows the rest.
+      Signs for two or four measures aren't there. For slashes, there is the chord slash tool
+- [x] D.C., D.S. and segno: OG has types for them as objects, but doesn't draw them either (`DrawRptBar`). Here they
+      are texts and signs, which are played and are in MusicXML. Segno, Coda, D.C., D.S… in the Notes/Rests menu puts
+      them in place (`src/edit/jumps.rs`)
+- [ ] The double heavy barline (`BAR_HEAVYDBL`)
+- [x] Text in a circle, as well as a box (`ENCL_CIRCLE`, which OG has behind `NOTYET`): in the Text dialog, and for a
+      style such as that of rehearsal marks in Define Text Styles
+- [x] Dotted and dashed barlines, by QuickChange (`barlines.rs`, `kind_of`). OG shows them as single ones
+- [x] Subito as a dynamic modifier (`DYNMOD_SUBITO_PRE` in `NObjTypes.h:498`, behind `NOTYET`)
 - [ ] Grace notes: accidental position on a downstem chord, and a chord's room for grace notes
       to the right of its stem (`SpaceTime.cp:167`, `:341`, behind `NOTYET`)
 - [ ] Spacing for spacer objects (`SpaceHighLevel.cp:718`, `:825`) and for voices a user wants
       left out of spacing (`:403`, `:450`), which goes with #46
 - [ ] Combine Parts in the master page too (`Menu.cp:1278`, `:1335`, behind `NOTYET`)
 - [ ] Asking whether to fill empty measures when a MIDI file is opened (`MIDIFOpen.cp:2313`, behind `NOTYET`)
-- [ ] Spacing with nonstandard staff sizes (`SpaceTime.cp:411`, behind `NOTYET_FIXDRAWBUG`)
 
 Sources for these are OG's own unfinished code. Its history has the code removed behind `NOTYET`
 in commit `efdada2` (2012-06-25), which includes the old slur code (`NewSlur.cp` and
 `OhioSlurs.cp`), and 31 `NOTYET` blocks in 18 files are still in the tree. Read those before
 designing a feature from scratch.
-
-### Later: Swift Package Manager on the Mac
-- [ ] Flutter warns that the plugin `rust_lib_nightingale` (`nightingale/rust_builder/macos`) has only a
-      podspec, and will refuse that in a future version. It needs a `Package.swift`
 
 ### Later: other languages
 - [x] A build for browsers, to try out: `make web`. `.github/workflows/web.yml` puts it in the branch

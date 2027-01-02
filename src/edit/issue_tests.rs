@@ -490,3 +490,134 @@ fn braces_are_as_far_away_as_they_are_wide() {
     }
     assert!(heights.len() > 1, "{heights:?}");
 }
+
+/// Entering a note or rest in the first measure, in a voice
+fn enter(e: &mut Editor, sync: usize, voice: i8, half_ln: i16, rest: bool) -> NoteRef {
+    let syncs = syncs(e);
+    let note = super::NewNote {
+        staffn: 1,
+        voice,
+        half_ln,
+        accident: 0,
+        l_dur: if rest { 2 } else { 4 },
+        ndots: 0,
+        rest,
+    };
+    let op = EditOp::AddNoteToSync {
+        sync: syncs[sync],
+        note,
+    };
+    let mut score = e.score().clone();
+    let at = super::apply_to(&mut score, op).unwrap().unwrap();
+    *e = Editor::open(&NglWriter::new().write_to_bytes(&score).unwrap()).unwrap();
+    at
+}
+
+fn syncs(e: &Editor) -> Vec<crate::basic_types::Link> {
+    let all = e.score().walk();
+    let all = all.filter(|o| matches!(o.data, ObjData::Sync(_)));
+    all.map(|o| o.index).collect()
+}
+
+fn quarters(measures: i32) -> Editor {
+    let bars = (0..measures).map(|m| {
+        let notes: String = (0..4).map(|i| note(1920 * m + 480 * i, 1, 4)).collect();
+        format!("{notes}/ t={} type=1 n={}\n", 1920 * (m + 1), m + 2)
+    });
+    open(&bars.collect::<String>())
+}
+
+/// #126: a whole rest in a second voice, put at the third note, makes the measure too long in OG.
+#[test]
+fn whole_rests_are_for_the_measure() {
+    let mut e = quarters(2);
+    enter(&mut e, 2, 5, 0, true);
+    let starts = e.score().walk().filter_map(|o| match &o.data {
+        ObjData::Measure(m) => Some(m.l_time_stamp),
+        _ => None,
+    });
+    assert_eq!(starts.take(2).collect::<Vec<_>>(), [0, 1920]);
+    let at = syncs(&e)
+        .iter()
+        .position(|s| super::place::notes_of(e.score(), *s).len() == 2);
+    assert_eq!(at, Some(0));
+}
+
+/// #64: of two notes at the same height in a chord, one goes to the other side of the stem, also
+/// where the chord is pasted.
+#[test]
+fn unisons_are_beside_each_other() {
+    let mut e = quarters(1);
+    let first = super::place::notes_of(e.score(), syncs(&e)[0])[0].clone();
+    let staff = crate::context::get_context_at(e.score(), syncs(&e)[0], 1);
+    let half_ln = first.yd * 8 / staff.staff_height;
+    enter(&mut e, 0, first.voice, half_ln, false);
+    let sides = |e: &Editor, sync: usize| {
+        let notes = super::place::notes_of(e.score(), syncs(e)[sync]);
+        notes.iter().filter(|n| n.other_stem_side).count()
+    };
+    assert_eq!(sides(&e, 0), 1);
+    let sync = syncs(&e)[0];
+    let all = (0..2).map(|index| super::select::Selected::Note(NoteRef { sync, index }));
+    e.set_selected(all.collect());
+    e.copy().unwrap();
+    let n = syncs(&e).len();
+    e.put_caret(syncs(&e)[n - 1], 1);
+    e.paste(false).unwrap_or_else(|_| panic!());
+    assert_eq!(sides(&e, n - 1), 1);
+}
+
+/// #178: music merged into a new system is there, and can be seen.
+#[test]
+fn music_can_be_merged_into_a_new_system() {
+    let mut e = quarters(2);
+    let all = syncs(&e);
+    let note = |sync| super::select::Selected::Note(NoteRef { sync, index: 0 });
+    e.set_selected(all[..4].iter().map(|s| note(*s)).collect());
+    e.copy().unwrap();
+    e.command(code::ADD_SYSTEM, false).unwrap();
+    let last = e
+        .score()
+        .walk()
+        .filter(|o| matches!(o.data, ObjData::Measure(_)))
+        .last();
+    let after = last.unwrap().header.right;
+    e.put_caret(after, 1);
+    e.command(code::PASTE_MERGE, false).unwrap();
+    let new = syncs(&e);
+    assert_eq!(new.len(), all.len() + 4);
+    assert_eq!(faults(e.score()), Vec::<String>::new());
+    let drawn = |e: &Editor| {
+        let mut r = CommandRenderer::new();
+        render_score(e.score(), &mut r);
+        r.count_commands("MusicChar")
+    };
+    let heads = drawn(&e);
+    assert!(heads >= drawn(&quarters(3)), "{heads}");
+    let seen = new
+        .iter()
+        .all(|s| super::place::notes_of(e.score(), *s)[0].header.visible);
+    assert!(seen);
+}
+
+/// #164: respacing some measures leaves each its own spacing.
+#[test]
+fn measures_keep_their_spacing() {
+    let e = quarters(3);
+    let mut score = e.score().clone();
+    let all = score
+        .walk()
+        .filter(|o| matches!(o.data, ObjData::Measure(_)));
+    let measures: Vec<_> = all.map(|o| o.index).take(3).collect();
+    let percent =
+        |score: &InterpretedScore, m: crate::basic_types::Link| match score.get(m).unwrap().data {
+            ObjData::Measure(ref m) => m.space_percent,
+            _ => unreachable!(),
+        };
+    for (m, p) in measures.iter().zip([60, 90, 120]) {
+        crate::respace::respace_to(&mut score, &[*m], p);
+    }
+    crate::respace::respace_measures(&mut score, measures[0], measures[2]);
+    let all: Vec<i16> = measures.iter().map(|m| percent(&score, *m)).collect();
+    assert_eq!(all, [60, 90, 120]);
+}

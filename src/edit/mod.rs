@@ -5,8 +5,7 @@
 //! rests and time stamps, and respace the measure. OG does not limit how much a
 //! measure holds, and neither does this.
 //!
-//! Not handled yet: other durations for notes in tuplets. Those edits are refused,
-//! leaving the score as it was. Undo keeps a snapshot of the whole score before each change.
+//! Undo keeps a snapshot of the whole score before each change.
 
 pub mod attached;
 pub mod barlines;
@@ -15,6 +14,7 @@ pub mod clarify;
 pub mod clip_text;
 pub mod clipboard;
 pub mod cross_system;
+mod cue;
 pub mod drag;
 pub mod durations;
 pub mod editor;
@@ -26,6 +26,7 @@ pub mod grace;
 pub mod harmonics;
 #[cfg(test)]
 mod issue_tests;
+mod jumps;
 pub mod marks;
 pub mod master;
 pub mod merge;
@@ -51,7 +52,7 @@ pub mod tuplets;
 
 use crate::accidentals::del_note_fix_accs;
 use crate::basic_types::{Ddist, Link, NILINK};
-use crate::defs::SYNC_TYPE;
+use crate::defs::{SYNC_TYPE, WHOLE_L_DUR};
 use crate::ngl::interpret::{InterpretedObject, InterpretedScore, ObjData};
 use crate::obj_types::{ANote, ObjectHeader, Sync};
 use crate::pitch_utils::qd2half_ln;
@@ -270,8 +271,6 @@ pub enum EditError {
     CantSharpen,
     /// A MIDI note number would be out of range.
     PitchRange,
-    /// Notes of tuplets can't be set to a duration.
-    DurationInTuplet,
     /// Only all of a tuplet can be halved or doubled.
     PartOfTuplet,
     /// A duration can't be halved.
@@ -428,8 +427,36 @@ impl EditSession {
     }
 }
 
+/// A whole rest that is alone in its voice is for the whole measure, so it goes to the first sync
+/// wherever it is put. In OG it can be at another, and the measure is then too long (its issue 126).
+fn whole_rest_first(score: &InterpretedScore, op: EditOp) -> EditOp {
+    let (at, note) = match op {
+        EditOp::InsertSync { before, note } => {
+            (score.get(before).map_or(NILINK, |o| o.header.left), note)
+        }
+        EditOp::AddNoteToSync { sync, note } => (sync, note),
+        op => return op,
+    };
+    if !note.rest || note.l_dur != WHOLE_L_DUR {
+        return op;
+    }
+    let Some(measure) = crate::time_stamps::measure_of(score, at) else {
+        return op;
+    };
+    let end = end_meas_search(score, measure);
+    let all = std::iter::successors(score.get(measure), |o| score.get(o.header.right));
+    let all = all.take_while(|o| o.index != end);
+    let syncs = all.filter(|o| matches!(o.data, ObjData::Sync(_)));
+    let syncs: Vec<Link> = syncs.map(|o| o.index).collect();
+    let is_there = |s: &Link| !spans::voice_notes(score, *s, note.voice).is_empty();
+    match syncs.first() {
+        Some(&sync) if !syncs.iter().any(is_there) => EditOp::AddNoteToSync { sync, note },
+        _ => op,
+    }
+}
+
 fn apply_to(score: &mut InterpretedScore, op: EditOp) -> Result<Option<NoteRef>, EditError> {
-    match op {
+    match whole_rest_first(score, op) {
         EditOp::InsertSync { before, note } => insert_sync(score, before, &note).map(Some),
         EditOp::AddNoteToSync { sync, note } => add_note_to_sync(score, sync, note).map(Some),
         EditOp::InsertGrace { before, note } => grace::insert(score, before, &note).map(Some),
@@ -502,7 +529,16 @@ fn apply_to(score: &mut InterpretedScore, op: EditOp) -> Result<Option<NoteRef>,
                     }
                     _ => false,
                 };
-                let found: Vec<Link> = score.walk().filter(has_any).map(|o| o.index).collect();
+                let mut found: Vec<Link> = score.walk().filter(has_any).map(|o| o.index).collect();
+                // Only the one inside another if all are in that
+                let inner = found.iter().find(|t| {
+                    let inside = spans::members(score, **t);
+                    tuplets::around(score, **t).is_some()
+                        && syncs.iter().all(|s| inside.contains(s))
+                });
+                if let Some(&inner) = inner {
+                    found = vec![inner];
+                }
                 for tuplet in found {
                     tuplets::unmake(score, tuplet)?;
                 }
@@ -876,7 +912,7 @@ fn insert_sync(
     note.in_ottava = around.ottava.is_some() && !new.rest;
     score.notes.insert(key, vec![note]);
     if let Some(tuplet) = around.tuplet {
-        spans::remove_tuplet(score, tuplet, true);
+        spans::remove_tuplets(score, tuplet, true);
     }
     let removed = around.beam.and_then(|b| spans::remove_beam(score, b));
     barlines::note_entered(score, link);
@@ -927,7 +963,7 @@ fn add_note_to_sync(
         note.in_tuplet = n.in_tuplet;
         note.play_dur = n.play_dur;
     } else if let Some(tuplet) = around.tuplet {
-        spans::remove_tuplet(score, tuplet, true);
+        spans::remove_tuplets(score, tuplet, true);
     }
     let list = score.notes.entry(key).or_default();
     list.push(note);
@@ -1004,9 +1040,6 @@ fn set_note_duration(
     let note = note_at(score, at)?.clone();
     let (voice, staffn) = (note.voice, note.header.staffn);
     let only_dots = note.header.sub_type == l_dur;
-    if note.in_tuplet && !only_dots {
-        return Err(EditError::DurationInTuplet);
-    }
     // Dots don't change a beam.
     let beam = if only_dots {
         None
@@ -1053,7 +1086,7 @@ fn remove_note(score: &mut InterpretedScore, at: NoteRef) -> Result<(), EditErro
         del_note_fix_accs(score, at.sync, staffn, pos, note.accident);
     }
     if let Some(tuplet) = around.tuplet.filter(|_| note.in_tuplet && !voice_stays) {
-        spans::remove_tuplet(score, tuplet, false);
+        spans::remove_tuplets(score, tuplet, false);
     }
     if let Some(ottava) = around.ottava.filter(|_| !staff_stays) {
         spans::remove_from_ottava(score, ottava, at.sync);

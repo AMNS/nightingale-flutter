@@ -247,7 +247,7 @@ fn act(action: impl FnOnce(&mut Editor) -> Result<Option<usize>, String>) -> Edi
         has_notes: open.is_some_and(|e| e.has_notes()),
         can_beam: open.is_some_and(|e| e.can_beam()),
         has_beamed: open.is_some_and(|e| e.would_unbeam()),
-        has_tupled: open.is_some_and(|e| e.has_tupled()),
+        has_tupled: open.is_some_and(|e| e.would_untuple()),
         takes_frets: open.is_some_and(|e| e.takes_frets()),
         has_octave_signs: open.is_some_and(|e| e.has_octave_signs()),
         commands: open.map_or(Vec::new(), |e| e.commands()),
@@ -1204,9 +1204,18 @@ pub fn editor_add_bar(tool: i32, page: i32, x: f64, y: f64, barline: bool) -> Ed
     })
 }
 
-/// Attach tremolo slashes, 1 to 6, to a note.
-pub fn editor_add_tremolo(page: i32, x: f64, y: f64, slashes: i32) -> EditorStateDto {
-    act(|e| e.add_tremolo(point(page, x, y), slashes as u8))
+/// Attach tremolo slashes, 1 to 6, to a note, or put strokes between it and the next one that the mouse was
+/// dragged to.
+pub fn editor_add_tremolo(
+    page: i32,
+    x: f64,
+    y: f64,
+    to_x: f64,
+    to_y: f64,
+    slashes: i32,
+) -> EditorStateDto {
+    let (at, to) = (point(page, x, y), point(page, to_x, to_y));
+    act(|e| e.add_tremolo(at, to, slashes as u8))
 }
 
 /// A look for text. The sizes 1 to 9 are relative to the staff if `relative`, and in
@@ -1223,7 +1232,8 @@ pub struct TextStyleDto {
     pub bold: bool,
     pub italic: bool,
     pub lyric: bool,
-    pub boxed: bool,
+    /// 1 for a box, 2 for a circle
+    pub enclosure: i32,
 }
 
 /// The score's regular text styles.
@@ -1246,7 +1256,7 @@ pub fn editor_text_styles() -> Vec<TextStyleDto> {
                 bold: s.font_style & 1 != 0,
                 italic: s.font_style & 2 != 0,
                 lyric: s.lyric,
-                boxed: s.enclosure == 1,
+                enclosure: s.enclosure as i32,
             })
         });
     styles.collect()
@@ -1321,7 +1331,7 @@ pub fn editor_add_text(
         font_size: style.size.clamp(1, 127) as u8,
         font_style: style.bold as i16 + 2 * style.italic as i16,
         lyric: style.lyric,
-        enclosure: style.boxed as u8,
+        enclosure: style.enclosure.clamp(0, 2) as u8,
     };
     let text = NewText {
         kind: GraphicType::GrString,

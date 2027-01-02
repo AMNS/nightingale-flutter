@@ -729,17 +729,25 @@ pub fn remove_tuplet(score: &mut InterpretedScore, tuplet: Link, rescale: bool) 
     let ObjData::Tuplet(t) = &obj.data else {
         return;
     };
-    let (voice, key) = (t.voice, obj.header.first_sub_obj);
+    let voice = t.voice;
     let (num, denom) = (t.acc_num as i32, (t.acc_denom as i32).max(1));
-    unlink(score, tuplet);
-    score.tuplets.remove(&key);
+    let free = super::tuplets::take_out(score, tuplet);
     for sync in syncs {
         for_voice(score, sync, voice, |n| {
-            n.in_tuplet = false;
+            n.in_tuplet &= !free.contains(&sync);
             if rescale {
                 n.play_dur = (n.play_dur as i32 * num / denom) as i16;
             }
         });
+    }
+}
+
+/// The same for the one around it too, if it is inside another.
+pub fn remove_tuplets(score: &mut InterpretedScore, tuplet: Link, rescale: bool) {
+    let outer = super::tuplets::around(score, tuplet);
+    remove_tuplet(score, tuplet, rescale);
+    if let Some(outer) = outer {
+        remove_tuplet(score, outer, rescale);
     }
 }
 

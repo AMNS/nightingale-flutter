@@ -18,7 +18,7 @@ wasm-bindgen --target no-modules --no-typescript --remove-name-section --out-dir
   rust/target/wasm32-unknown-unknown/release/rust_lib_nightingale.wasm
 
 # Flutter's own files too, instead of from Google
-flutter build web --release --no-web-resources-cdn "$@"
+flutter build web --release --no-web-resources-cdn --dart-define=COMMIT="$(../scripts/commit.sh)" "$@"
 
 # So that it works in any folder
 sed -i.bak 's|<base href="[^"]*">|<base href="./">|' build/web/index.html

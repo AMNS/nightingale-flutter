@@ -570,3 +570,71 @@ fn unknown_voices_stay_apart() {
     }
     assert_eq!(staff_of.len() as i8, voice);
 }
+
+/// A staff can be smaller than the others, with all that is on it, and stays so in files.
+#[test]
+fn staves_of_two_sizes() {
+    use crate::render::{CommandRenderer, RenderCommand};
+    let heights = |score: &InterpretedScore| {
+        let mut staves = score.staffs.values().next().unwrap().clone();
+        staves.sort_by_key(|s| s.staffn);
+        staves.iter().map(|s| s.staff_height).collect::<Vec<_>>()
+    };
+    // The sizes of the font that noteheads are in
+    let sizes = |score: &InterpretedScore| {
+        let mut r = CommandRenderer::new();
+        crate::draw::render_score(score, &mut r);
+        let (mut now, mut all) = (0, std::collections::BTreeSet::new());
+        for c in r.commands() {
+            match c {
+                RenderCommand::SetMusicSize(size) => now = (size * 10.0) as i32,
+                RenderCommand::MusicChar { .. } => {
+                    all.insert(now);
+                }
+                _ => {}
+            }
+        }
+        all.len()
+    };
+    let mut tried = 0;
+    for (name, e) in some_editors() {
+        let staves = e.score().part_infos.last().unwrap().last_staff;
+        let old = heights(e.score());
+        let tabs = crate::tablature::tab_staves(e.score());
+        if staves < 2 || !tabs.is_empty() || old.iter().any(|h| *h != old[0]) {
+            continue;
+        }
+        let places = |score: &InterpretedScore| {
+            let syncs = score.walk().filter(|o| matches!(o.data, ObjData::Sync(_)));
+            syncs.map(|o| o.header.xd).collect::<Vec<_>>()
+        };
+        let (before, music) = (places(e.score()), notes(e.score()));
+        let mut m = Master::of(e.score()).unwrap();
+        let size = (m.staff_size() + 2).min(8);
+        if size - m.staff_size() < 2 {
+            continue;
+        }
+        m.selected = [1].into();
+        m.set_selected_size(size);
+        let new = m.apply();
+        check(&name, e.score(), &new);
+        let small = heights(&new);
+        assert!(
+            small[0] < old[0] && small[1..] == old[1..],
+            "{name}: {small:?}"
+        );
+        assert_eq!((places(&new), notes(&new)), (before, music), "{name}");
+        assert_eq!((sizes(e.score()), sizes(&new)), (1, 2), "{name}");
+        assert_eq!(crate::context::main_staff(&new), 2);
+        let bytes = crate::ngl::writer::NglWriter::new()
+            .write_to_bytes(&new)
+            .unwrap();
+        let again = Editor::open(&bytes).unwrap();
+        assert_eq!(heights(again.score()), small, "{name}");
+        let (again, _) = Editor::open_musicxml(again.to_musicxml("").as_bytes()).unwrap();
+        let again = heights(again.score());
+        assert!(again[0] < again[1], "{name}: {again:?}");
+        tried += 1;
+    }
+    assert!(tried > 2, "{tried}");
+}

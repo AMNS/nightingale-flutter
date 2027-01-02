@@ -22,7 +22,8 @@ use crate::duration::simple_l_dur;
 use crate::edit::marks::HairpinEnd;
 use crate::edit::master::{Master, STAFF_SIZES};
 use crate::edit::signs;
-use crate::edit::texts::{NewEnding, NewTempo, NewText, TextPlace};
+use crate::edit::texts::{style, NewEnding, NewTempo, NewText, TextPlace};
+use crate::edit::tuplets::{self, gcd, Fancy};
 use crate::edit::{
     barlines, beaming, clipboard, grace, marks, master, notes, ottavas, settings, slurs, spans,
     tab, texts, NewNote, NoteRef,
@@ -30,14 +31,17 @@ use crate::edit::{
 use crate::harp::{self, HarpPedals};
 use crate::midi::performance::set_transposed;
 use crate::midi::repeats;
-use crate::ngl::interpret::{InterpretedScore, ObjData, TextStyle};
+use crate::ngl::interpret::{InterpretedScore, ObjData};
 use crate::notelist::parser::{Notelist, NotelistRecord};
-use crate::obj_types::{ArpeggioType, ConnectType, GraphicType, HeadShape};
+use crate::obj_types::{
+    ArpeggioType, ConnectType, GraphicType, HeadShape, SUBITO_AFTER, SUBITO_BEFORE,
+};
 use crate::objects::VoiceRole;
 use crate::ornaments::*;
 use crate::pitch_utils::{clef_middle_c_half_ln, pitch_to_midi, qd2half_ln};
 use crate::render::text_width::text_width;
 use crate::tablature::{note_name, Rhythm, Tuning, TUNINGS};
+use crate::tremolo_pairs;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 /// Ticks of a quarter note in scores
@@ -79,6 +83,8 @@ struct Bar {
     repeat_left: bool,
     /// Barline type of its right end
     right: u8,
+    /// Another kind, which Notelists haven't got
+    look: Option<i8>,
     ending_starts: Option<Ending>,
     /// How often the repeat at its end is played, if that is more than twice
     plays: Option<u8>,
@@ -93,6 +99,8 @@ struct TupletStart {
     num_vis: bool,
     denom_vis: bool,
     above: Option<bool>,
+    /// How many in the time of how many, if it says so itself
+    ratio: Option<(u8, u8)>,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -134,12 +142,20 @@ struct Note {
     head: u8,
     /// A character of SMuFL for it
     character: Option<u32>,
+    /// Strokes of a tremolo to the next note, and whether it is either of the two
+    strokes: u8,
+    in_pair: bool,
     tied_l: bool,
     tied_r: bool,
     /// Actual and normal notes
     ratio: Option<(u8, u8)>,
     tuplet_starts: Option<TupletStart>,
     tuplet_stops: bool,
+    /// One inside that
+    inner_starts: Option<TupletStart>,
+    inner_stops: bool,
+    /// Which of those it is in, and its numbers
+    inner: Option<(usize, Fancy)>,
     in_tuplet: bool,
     /// By level
     beams: Vec<String>,
@@ -164,7 +180,8 @@ enum MarkKind {
     Frame(Option<ChordFrame>),
     Text(GraphicType, String, Look),
     Tempo(NewTempo),
-    Dynamic(u8),
+    /// Its type, and where *subito* is
+    Dynamic(u8, u8),
     /// A hairpin of a kind of dynamic, or its end
     Wedge(Option<u8>, String),
     /// An octave sign of a type, or its end
@@ -179,7 +196,7 @@ enum MarkKind {
     /// A dotted or double line in a measure
     Line(i8),
     /// A line above, below or through the staff, and whether OG has such a line, or its end
-    Stroke(Option<bool>, String),
+    Stroke(Option<Option<LineLook>>, String),
 }
 
 /// What a text looks like, as far as the file says
@@ -294,6 +311,8 @@ struct Page {
     distance: Option<f32>,
     /// Staves whose number of lines is given, and whether they have just one, all the time
     one_line: BTreeMap<i8, bool>,
+    /// Staves that are smaller or larger than others, in percent
+    sizes: BTreeMap<i8, f32>,
 }
 
 impl Page {
@@ -323,6 +342,7 @@ impl Music {
         new.write_plays();
         new.give_accidentals(&root);
         new.number_voices();
+        new.find_inner_tuplets();
         new.join_tuplets();
         new.fill_gaps();
         for n in new.notes.iter().filter(|n| !n.grace) {
@@ -464,6 +484,8 @@ impl Music {
         };
         let mut nominal = 4 * QUARTER as i32;
         let mut style = 0i32;
+        // Staves on which measures are like the one before
+        let mut repeating: BTreeSet<i8> = BTreeSet::new();
         for (i, measure) in xml.all("measure").enumerate() {
             if self.bars.len() <= i {
                 self.bars.push(Bar {
@@ -493,6 +515,24 @@ impl Music {
                         let multiple = e.all("measure-style");
                         let multiple = multiple.filter_map(|m| parsed(m.text_of("multiple-rest")));
                         style = multiple.last().unwrap_or(style);
+                        for m in e.all("measure-style") {
+                            let Some(repeat) = m.first("measure-repeat") else {
+                                continue;
+                            };
+                            let (first, staves) = (self.parts[part].first, self.parts[part].staves);
+                            let only = parsed::<i8>(m.get("number")).map(|n| first + n - 1);
+                            let ours =
+                                (first..first + staves).filter(|s| only.is_none_or(|o| o == *s));
+                            // Two measures again, or four, are written out.
+                            let one = repeat.text().trim() == "1";
+                            let starts = repeat.get("type") == Some("start") && one;
+                            for staffn in ours {
+                                repeating.remove(&staffn);
+                                if starts {
+                                    repeating.insert(staffn);
+                                }
+                            }
+                        }
                     }
                     "direction" => self.read_direction(&at, e),
                     "harmony" => self.read_harmony(&at, e),
@@ -530,10 +570,33 @@ impl Music {
                     _ => {}
                 }
             }
+            for &staffn in &repeating {
+                self.repeat_measure(&at, staffn);
+            }
             let bar = &mut self.bars[i];
             bar.len = bar.len.max(at.longest.round() as i32);
             bar.nominal = nominal;
         }
+    }
+
+    /// What the file has here is what is to be played again. We have a rest that says so.
+    fn repeat_measure(&mut self, at: &Reading, staffn: i8) {
+        let last = self.notes.iter().rev().find(|n| n.staffn == staffn);
+        let voice = last.map_or_else(|| staffn.to_string(), |n| n.xml_voice.clone());
+        self.notes.retain(|n| (n.bar, n.staffn) != (at.bar, staffn));
+        self.notes.push(Note {
+            bar: at.bar,
+            dur: at.longest.round() as i32,
+            staffn,
+            part: at.part,
+            xml_voice: voice,
+            rest: true,
+            whole: true,
+            l_dur: WHOLE_L_DUR,
+            head: HeadShape::NormalVis as u8,
+            character: Some(crate::repeat_measures::SIGN),
+            ..Note::default()
+        });
     }
 
     /// Returns how long measures are now, if that is new.
@@ -624,6 +687,12 @@ impl Music {
                 }
                 if of_staff.1.is_none() {
                     of_staff.1 = tab_tuning(details);
+                }
+            }
+            let size = parsed::<f32>(details.text_of("staff-size"));
+            if let Some(size) = size.filter(|s| (10.0..400.0).contains(s) && at.bar == 0) {
+                for staffn in staves_of(details) {
+                    self.page.sizes.insert(staffn, size);
                 }
             }
             if let Some(lines) = parsed::<i32>(details.text_of("staff-lines")) {
@@ -744,6 +813,21 @@ impl Music {
             None => {
                 let (actual, normal) = note.ratio.unwrap_or((1, 1));
                 (note.l_dur, note.dots) = nearest_value(dur * actual as f64 / normal as f64);
+            }
+        }
+        let ornaments = xml.all("notations").flat_map(|n| n.all("ornaments"));
+        let tremolo = ornaments.flat_map(|o| o.all("tremolo"));
+        let tremolo = { tremolo }.find(|t| matches!(t.get("type"), Some("start" | "stop")));
+        // Only the first note of a chord has the sign.
+        let goes_on = chord && self.notes.last().is_some_and(|n| n.in_pair);
+        // It is written twice as long as it is, and the file says so as if it were a tuplet.
+        let ratio = note.ratio.filter(|r| r.0 % 2 == 0 && !is_grace);
+        if let Some((actual, normal)) = ratio.filter(|_| tremolo.is_some() || goes_on) {
+            note.ratio = Some((actual / 2, normal)).filter(|(a, b)| a != b);
+            note.l_dur += 1;
+            note.in_pair = true;
+            if let Some(t) = tremolo.filter(|t| t.get("type") == Some("start")) {
+                note.strokes = parsed::<u8>(Some(t.text())).unwrap_or(3).clamp(1, 5);
             }
         }
         note.stem_up = match xml.text_of("stem").map(str::trim) {
@@ -910,7 +994,25 @@ impl Music {
             let half_ln = shown.and_then(|w| half_line(w));
             self.add_mark(&at, staff, half_ln, above, MarkKind::Tempo(tempo));
         }
+        // "sub. p" and "p sub." are one marking each.
+        let is_dynamic = |t: &&El| t.is("dynamics");
+        let is_subito = |t: &&El| {
+            t.is("words")
+                && matches!(
+                    t.text().trim(),
+                    "sub." | "sub" | "subito" | "Sub." | "Subito"
+                )
+        };
+        let place = |is: &dyn Fn(&&El) -> bool| types.iter().position(is);
+        let subito = match (place(&is_subito), place(&is_dynamic)) {
+            (Some(word), Some(sign)) if word < sign => SUBITO_BEFORE,
+            (Some(_), Some(_)) => SUBITO_AFTER,
+            _ => 0,
+        };
         for t in types {
+            if subito != 0 && is_subito(&t) {
+                continue;
+            }
             let number = t.get("number").unwrap_or("1").to_owned();
             let half_ln = half_line(t);
             let first = self.marks.len();
@@ -934,7 +1036,7 @@ impl Music {
                 "dynamics" => {
                     for d in t.inside() {
                         let kind = match dynamic_type(d) {
-                            Some(kind) => MarkKind::Dynamic(kind),
+                            Some(kind) => MarkKind::Dynamic(kind, subito),
                             None => {
                                 let name = if d.is("other-dynamics") {
                                     d.text()
@@ -1001,9 +1103,10 @@ impl Music {
                 "bracket" | "dashes" => match t.get("type") {
                     Some("start") => {
                         let hooks = t.get("line-end").is_some_and(|e| e != "none");
-                        let solid = t.get("line-type").is_none_or(|l| l == "solid");
-                        let plain = t.is("bracket") && solid && !hooks;
-                        MarkKind::Stroke(Some(plain), format!("{} {number}", t.name()))
+                        let usual = if t.is("dashes") { "dashed" } else { "solid" };
+                        let look = LineLook::by_name(t.get("line-type").unwrap_or(usual));
+                        let look = look.filter(|_| !hooks);
+                        MarkKind::Stroke(Some(look), format!("{} {number}", t.name()))
                     }
                     Some("stop") => MarkKind::Stroke(None, format!("{} {number}", t.name())),
                     _ => continue,
@@ -1084,6 +1187,8 @@ impl Music {
             _ if place == "right" && bar.right != BAR_RPT_R => match style {
                 "light-light" => bar.right = BAR_DOUBLE,
                 "light-heavy" | "heavy-heavy" => bar.right = BAR_FINALDBL,
+                "dotted" => bar.look = Some(barlines::BAR_DOTTED),
+                "dashed" => bar.look = Some(barlines::BAR_DASHED),
                 _ => {}
             },
             _ => {}
@@ -1357,6 +1462,77 @@ impl Music {
         chords
     }
 
+    /// Find tuplets that are inside another, and have their notes say only how long they are in
+    /// that.
+    fn find_inner_tuplets(&mut self) {
+        let mut number = 0;
+        for (_, chords) in self.chords() {
+            let all: Vec<&Vec<usize>> = chords.values().collect();
+            let any =
+                |ids: &[usize], is: fn(&Note) -> bool| ids.iter().any(|i| is(&self.notes[*i]));
+            // From the start of one around others to its end, and the same for those in it
+            let mut runs = Vec::new();
+            let (mut outer, mut inner) = (None, None);
+            let mut inside = Vec::new();
+            for (i, ids) in all.iter().enumerate() {
+                if any(ids, |n| n.tuplet_starts.is_some()) {
+                    (outer, inner) = (Some(i), None);
+                    inside.clear();
+                }
+                if any(ids, |n| n.inner_starts.is_some()) && outer.is_some() {
+                    inner = Some(i);
+                }
+                if any(ids, |n| n.inner_stops) {
+                    inside.extend(inner.take().filter(|a| *a < i).map(|a| (a, i)));
+                }
+                if any(ids, |n| n.tuplet_stops) {
+                    if let Some(a) = outer.take().filter(|_| !inside.is_empty()) {
+                        runs.push((a, i, std::mem::take(&mut inside)));
+                    }
+                }
+            }
+            let mut found = Vec::new();
+            for (a, b, inside) in runs {
+                let start = all[a].iter().find_map(|i| self.notes[*i].tuplet_starts);
+                let free = (a..=b).find(|i| !inside.iter().any(|(a, b)| (a..=b).contains(&i)));
+                let free = free.and_then(|i| self.notes[all[i][0]].ratio);
+                let Some(ratio) = start.and_then(|s| s.ratio).or(free) else {
+                    continue;
+                };
+                for (from, to) in inside.into_iter().filter(|i| *i != (a, b)) {
+                    let start = all[from].iter().find_map(|i| self.notes[*i].inner_starts);
+                    // What the notes are in both, without that of the one around
+                    let both = self.notes[all[from][0]].ratio.map(|(num, denom)| {
+                        let (a, b) = (num as i32 * ratio.1 as i32, denom as i32 * ratio.0 as i32);
+                        let by = gcd(a, b).max(1);
+                        ((a / by).min(255) as u8, (b / by).min(255) as u8)
+                    });
+                    let Some((start, own)) = start.and_then(|s| Some((s, s.ratio.or(both)?)))
+                    else {
+                        continue;
+                    };
+                    let ids: Vec<usize> =
+                        all[from..=to].iter().copied().flatten().copied().collect();
+                    found.push((ids, ratio, start, own));
+                }
+            }
+            for (ids, ratio, start, own) in found {
+                let how = Fancy {
+                    num: own.0,
+                    denom: own.1,
+                    num_vis: start.num_vis,
+                    denom_vis: start.denom_vis,
+                    bracket: start.bracket,
+                };
+                number += 1;
+                for i in ids {
+                    let n = &mut self.notes[i];
+                    (n.ratio, n.inner) = (Some(ratio), Some((number, how)));
+                }
+            }
+        }
+    }
+
     /// Which notes are in a tuplet together. Not all programs say where each begins and ends.
     fn join_tuplets(&mut self) {
         for (_, chords) in self.chords() {
@@ -1412,6 +1588,7 @@ impl Music {
                     num_vis: true,
                     denom_vis: false,
                     above: None,
+                    ratio: None,
                 };
                 first.tuplet_starts.get_or_insert(usual);
             }
@@ -1508,13 +1685,11 @@ impl Music {
     /// them after it.
     fn words_after_dynamics(&mut self) {
         let ends = self.marks.iter().filter_map(|m| {
-            let MarkKind::Dynamic(kind) = m.kind else {
+            let MarkKind::Dynamic(kind, _) = m.kind else {
                 return None;
             };
             let glyph = crate::draw::draw_object::dynamic_type_to_smufl(kind as i8)?;
-            // The font is as large as a staff is high.
-            let (ch, ..) = *crate::music_font::as_sonata(glyph).first()?;
-            let width = crate::music_font::char_width(ch);
+            let width = crate::draw::draw_object::dynamic_width(glyph) / 4.0;
             Some((
                 (m.bar, m.time, m.staffn),
                 m.half_ln,
@@ -2088,6 +2263,13 @@ impl Music {
                     false => n,
                 };
                 new.set_places(tops.into_iter().map(squeeze).collect(), squeeze(height));
+                for (staffn, percent) in &self.page.sizes {
+                    let own = near(*points as f32 * percent / 100.0);
+                    if own != size {
+                        new.selected = [*staffn].into();
+                        new.set_selected_size(own as i16);
+                    }
+                }
                 return Some(new.apply());
             }
         }
@@ -2286,6 +2468,15 @@ impl Music {
             master::fit_pages(score);
         }
         let places = self.places(score);
+        for (bar, placed) in self.bars.iter().zip(&places.bars) {
+            let key = score
+                .get(placed.end)
+                .map_or(NILINK, |o| o.header.first_sub_obj);
+            if let Some(look) = bar.look {
+                let subs = score.measures.get_mut(&key).into_iter().flatten();
+                subs.for_each(|m| barlines::set_kind(m, look));
+            }
+        }
         let mut lose = |what| *lost.entry(what).or_insert(0) += 1;
         let refs = self.find_notes(score, &places);
         let mut rolled = BTreeSet::new();
@@ -2294,7 +2485,16 @@ impl Music {
         self.set_roles(score, &places, &refs);
         self.add_beams(score, &places, &refs);
         self.place_tuplets(score, &refs);
+        self.add_inner_tuplets(score, &refs);
         self.add_slurs(score, &refs, &mut lose);
+        for (n, at) in self.notes.iter().zip(&refs).filter(|(n, _)| n.strokes > 0) {
+            let Some(at) = *at else { continue };
+            let voice = crate::edit::note_at(score, at).map_or(0, |n| n.voice);
+            match tremolo_pairs::pair_from(score, at.sync, voice) {
+                Some(syncs) => tremolo_pairs::set(score, syncs, voice, n.strokes),
+                None => lose("tremolos"),
+            }
+        }
         for (n, at) in self.notes.iter().zip(&refs) {
             let Some(at) = *at else { continue };
             if n.string > 0
@@ -2314,7 +2514,7 @@ impl Music {
                     lose("pedals and levers");
                 }
             }
-            if n.character.is_some() && !n.rest {
+            if n.character.is_some() && (!n.rest || n.whole) {
                 crate::noteheads::set_character(score, at, n.character);
             }
             for &(code, data) in &n.mods {
@@ -2656,6 +2856,27 @@ impl Music {
         }
     }
 
+    /// The notes are where they belong, as the file says when each is.
+    fn add_inner_tuplets(&self, score: &mut InterpretedScore, refs: &[Option<NoteRef>]) {
+        let mut all: BTreeMap<usize, (Fancy, i8, Vec<Link>)> = BTreeMap::new();
+        for (n, at) in self.notes.iter().zip(refs) {
+            let (Some((number, how)), Some(at)) = (n.inner, *at) else {
+                continue;
+            };
+            let note = crate::edit::place::notes_of(score, at.sync).get(at.index);
+            let voice = note.map_or(NOONE, |n| n.voice);
+            let (_, _, syncs) = all.entry(number).or_insert((how, voice, Vec::new()));
+            if !syncs.contains(&at.sync) {
+                syncs.push(at.sync);
+            }
+        }
+        for (how, voice, syncs) in all.into_values() {
+            if tuplets::put_inside(score, &syncs, voice, how) {
+                crate::time_stamps::fix_time_stamps(score, syncs[0]);
+            }
+        }
+    }
+
     fn add_slurs(
         &self,
         score: &mut InterpretedScore,
@@ -2743,8 +2964,15 @@ impl Music {
                 end.map(|(_, o)| (o.bar, o.time))
             };
             let done = match &m.kind {
-                MarkKind::Dynamic(kind) => {
-                    marks::insert_dynamic(score, sync, m.staffn, *kind as i8, x, place(false), None)
+                MarkKind::Dynamic(kind, subito) => {
+                    let place = place(false);
+                    marks::insert_dynamic(score, sync, m.staffn, *kind as i8, x, place, None)
+                        .map(|link| {
+                            let key = score.get(link).map_or(NILINK, |o| o.header.first_sub_obj);
+                            for d in score.dynamics.get_mut(&key).into_iter().flatten() {
+                                d.d_mod_code = *subito;
+                            }
+                        })
                         .map_err(|_| "dynamics")
                 }
                 MarkKind::Wedge(Some(kind), number) => {
@@ -2853,10 +3081,12 @@ impl Music {
                     tab::add_moves(score, sync, m.staffn, moves).map_err(|_| "pedals and levers")
                 }
                 // Slides that are shown on tablature are those of the staff that it follows.
-                MarkKind::Stroke(Some(true), _) if self.follows.contains_key(&m.staffn) => Ok(()),
-                MarkKind::Stroke(Some(false), _) => Err("dashed or hooked lines"),
-                MarkKind::Stroke(Some(true), number) => self
-                    .add_stroke(score, places, (i, m), number, place(false))
+                MarkKind::Stroke(Some(Some(_)), _) if self.follows.contains_key(&m.staffn) => {
+                    Ok(())
+                }
+                MarkKind::Stroke(Some(None), _) => Err("hooked lines"),
+                MarkKind::Stroke(Some(Some(look)), number) => self
+                    .add_stroke(score, places, (i, m), (number, *look), place(false))
                     .ok_or("lines"),
                 MarkKind::Stroke(None, _) => Ok(()),
                 MarkKind::Line(kind) => {
@@ -2924,7 +3154,7 @@ impl Music {
         score: &mut InterpretedScore,
         places: &Places,
         (i, m): (usize, &Mark),
-        number: &str,
+        (number, look): (&str, LineLook),
         half_ln: i16,
     ) -> Option<()> {
         let is_end = |o: &&Mark| {
@@ -2936,6 +3166,32 @@ impl Music {
         let to = self.sync_at(places, end.bar, end.time)?;
         if !self.same_system(places, from, to) {
             return None;
+        }
+        // After a text, it is as high as that.
+        let is_text = |(_, t): &(usize, &Mark)| {
+            let text = matches!(
+                t.kind,
+                MarkKind::Text(GraphicType::GrString, ..) | MarkKind::Tempo(_)
+            );
+            text && (t.bar, t.time, t.staffn) == (m.bar, m.time, m.staffn)
+        };
+        if look != LineLook::Solid && self.marks[..i].iter().enumerate().any(|t| is_text(&t)) {
+            let texts = score.walk().filter(|o| match &o.data {
+                ObjData::Graphic(g) => {
+                    g.graphic_type == GraphicType::GrString as i8
+                        && (g.first_obj, g.ext_header.staffn) == (from, m.staffn)
+                }
+                ObjData::Tempo(t) => (t.first_obj_l, t.ext_header.staffn) == (from, m.staffn),
+                _ => false,
+            });
+            let text = texts.last().map(|o| o.index);
+            // It ends before the note that it ends at, unless that is the first too.
+            let covered = self.syncs_between(places, (m.bar, m.time), (end.bar, end.time));
+            let last = covered.last().copied().unwrap_or(to);
+            let done = text.and_then(|t| texts::line_after(score, t, last, look));
+            if done.is_some() {
+                return done;
+            }
         }
         let ctx = crate::context::get_context_at(score, from, m.staffn);
         let d = |half_ln: i16| (half_ln as i32 * ctx.staff_height as i32 / 8) as Ddist;
@@ -2952,7 +3208,7 @@ impl Music {
         let voice = crate::edit::place::notes_of(score, from).iter();
         let voice = { voice }.find(|n| n.header.staffn == m.staffn);
         let voice = voice.map_or(NOONE, |n| n.voice);
-        texts::insert_stroke(score, (m.staffn, voice), [from, to], [start, stop]);
+        texts::insert_stroke(score, (m.staffn, voice), [from, to], [start, stop], look);
         Some(())
     }
 
@@ -3230,19 +3486,31 @@ fn read_notations(note: &mut Note, xml: &El) {
                 note.glissandi
                     .push((is_start, number, look.unwrap_or(usual)));
             }
-            // One in another is part of it here.
-            "tuplet" if e.get("number").unwrap_or("1") == "1" => match e.get("type") {
+            "tuplet" => match e.get("type") {
                 Some("start") => {
+                    let number = |name| {
+                        let own = e.first(name);
+                        parsed::<u8>(own.and_then(|o| o.text_of("tuplet-number")))
+                            .filter(|n| *n > 0)
+                    };
                     let show = e.get("show-number").unwrap_or("actual");
                     let bracket = e.get("bracket").map(|b| b == "yes");
-                    note.tuplet_starts = Some(TupletStart {
+                    let start = Some(TupletStart {
                         bracket: bracket.unwrap_or(note.beams.is_empty()),
                         num_vis: show != "none",
                         denom_vis: show == "both",
                         above: e.get("placement").map(|p| p == "above"),
+                        ratio: number("tuplet-actual").zip(number("tuplet-normal")),
                     });
+                    match e.get("number").unwrap_or("1") {
+                        "1" => note.tuplet_starts = start,
+                        _ => note.inner_starts = start,
+                    }
                 }
-                Some("stop") => note.tuplet_stops = true,
+                Some("stop") => match e.get("number").unwrap_or("1") {
+                    "1" => note.tuplet_stops = true,
+                    _ => note.inner_stops = true,
+                },
                 _ => {}
             },
             "fermata" => note.mods.push((10, 0)),
@@ -3490,11 +3758,6 @@ fn metronome_mark(xml: &El) -> NewTempo {
         metronome,
         expanded: false,
     }
-}
-
-/// A style of the score
-fn style(score: &InterpretedScore, number: u8) -> Option<TextStyle> {
-    score.text_styles.get(number as usize - 1).cloned()
 }
 
 /// OG has fonts with these names.

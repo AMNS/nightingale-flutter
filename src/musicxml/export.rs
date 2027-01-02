@@ -15,17 +15,18 @@ use crate::basic_types::{Ddist, KsInfo, Link, NILINK};
 use crate::chord_frame::ChordFrame;
 use crate::context::ContextState;
 use crate::defs::*;
-use crate::draw::draw_beam::FEATHER_LEFT;
+use crate::draw::draw_beam::{is_feathered, FEATHER_LEFT};
 use crate::draw::draw_object::{
     ending_label, is_sonata_font, normalize_chord_symbol, resolve_graphic_font, resolve_tempo_font,
 };
 use crate::draw::draw_pedal::{self, PedalLook};
 use crate::draw::line_look::LineLook;
 use crate::duration::simple_l_dur;
-use crate::edit::barlines::is_fake;
+use crate::edit::barlines::{is_fake, kind_of, BAR_DASHED, BAR_DOTTED};
 use crate::edit::notes::ottava_offset;
 use crate::edit::notes::voice_role;
 use crate::edit::texts::equated_beat;
+use crate::edit::tuplets::gcd;
 use crate::edit::{harmonics, tab, NoteRef};
 use crate::harp::{HarpPedals, PEDALS};
 use crate::midi::performance::is_transposed;
@@ -34,7 +35,7 @@ use crate::ngl::interpret::{InterpretedScore, ObjData};
 use crate::ngl::reader::mac_roman_to_string;
 use crate::obj_types::{
     ANote, ArpeggioType, ConnectType, Context, Graphic, GraphicType, HeadShape, PartInfo,
-    RptEndType, Tempo,
+    RptEndType, Tempo, SUBITO_AFTER, SUBITO_BEFORE,
 };
 use crate::objects::VoiceRole;
 use crate::ornaments::*;
@@ -42,6 +43,7 @@ use crate::pitch_utils::{clef_middle_c_half_ln, pitch_to_midi, qd2half_ln};
 use crate::render::types::TextFont;
 use crate::tablature::{note_name, tab_staves, tuning_at, Rhythm, Tuning};
 use crate::time_stamps::{object_times_with, time_sig_dur};
+use crate::tremolo_pairs;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 /// The staff is this high in MusicXML's units.
@@ -144,6 +146,8 @@ struct TupletRole {
     bracket: bool,
     num_vis: bool,
     denom_vis: bool,
+    /// Which it is of two, if one is inside another: that is 2.
+    number: Option<u8>,
 }
 
 struct Part<'a> {
@@ -162,7 +166,8 @@ struct Exporter<'a> {
     bars: Vec<Bar>,
     /// The bar and time of each object that has them
     places: HashMap<Link, (usize, i32)>,
-    tuplets: HashMap<(Link, i8), TupletRole>,
+    /// From the outside inwards
+    tuplets: HashMap<(Link, i8), Vec<TupletRole>>,
     /// `<beam>`s of a chord
     beams: HashMap<(Link, i8), Vec<El>>,
     /// `<slur>`s of a chord
@@ -231,14 +236,6 @@ fn first_staff_beside(score: &InterpretedScore, staffn: i8) -> i8 {
     part.map_or(1, |p| p.first_staff)
 }
 
-fn gcd(a: i32, b: i32) -> i32 {
-    if b == 0 {
-        a.abs()
-    } else {
-        gcd(b, a % b)
-    }
-}
-
 impl<'a> Exporter<'a> {
     fn new(score: &'a InterpretedScore) -> Self {
         let staves = score.staffs.values().flatten();
@@ -272,6 +269,12 @@ impl<'a> Exporter<'a> {
     }
 
     fn find_tuplets(&mut self) {
+        let inner = self
+            .score
+            .walk()
+            .filter(|o| matches!(&o.data, ObjData::Tuplet(t) if t.is_nested()));
+        let outer = inner.filter_map(|o| crate::edit::tuplets::around(self.score, o.index));
+        let outer: HashSet<Link> = outer.collect();
         for obj in self.score.walk() {
             let ObjData::Tuplet(t) = &obj.data else {
                 continue;
@@ -280,8 +283,14 @@ impl<'a> Exporter<'a> {
                 continue;
             }
             // The shortest note is 15 ticks.
-            let num = t.acc_num as i32;
-            let needed = num / gcd(num, 15 * t.acc_denom as i32);
+            let (num, denom) = match crate::edit::tuplets::around(self.score, obj.index) {
+                Some(outer) => {
+                    let (a, b) = crate::edit::tuplets::ratio(self.score, outer);
+                    (a * t.acc_num as i32, b * t.acc_denom as i32)
+                }
+                None => (t.acc_num as i32, t.acc_denom as i32),
+            };
+            let needed = num / gcd(num, 15 * denom);
             self.scale *= needed / gcd(needed, self.scale);
             let subs = self.score.tuplets.get(&obj.header.first_sub_obj);
             let subs = subs.map_or(&[][..], |s| s);
@@ -294,10 +303,25 @@ impl<'a> Exporter<'a> {
                     bracket: t.brack_vis != 0,
                     num_vis: t.num_vis != 0,
                     denom_vis: t.denom_vis != 0,
+                    number: match t.is_nested() {
+                        true => Some(2),
+                        false => outer.contains(&obj.index).then_some(1),
+                    },
                 };
-                self.tuplets.insert((sub.tp_sync, t.voice), role);
+                let all = self.tuplets.entry((sub.tp_sync, t.voice)).or_default();
+                all.push(role);
             }
         }
+    }
+
+    fn tuplets_of(&self, key: &(Link, i8)) -> &[TupletRole] {
+        self.tuplets.get(key).map_or(&[], |t| t)
+    }
+
+    /// That of tuplets inside each other
+    fn ratio(tuplets: &[TupletRole]) -> (i32, i32) {
+        let each = tuplets.iter().map(|t| (t.num as i32, t.denom as i32));
+        each.fold((1, 1), |(a, b), (num, denom)| (a * num, b * denom))
     }
 
     /// How long a note lasts. `None` for a whole-measure rest.
@@ -310,8 +334,8 @@ impl<'a> Exporter<'a> {
             return Some(note.play_dur.max(0) as i32 * self.scale);
         }
         let dur = simple_l_dur(l_dur, note.ndots) * self.scale;
-        let tuplet = self.tuplets.get(&(sync, note.voice));
-        Some(tuplet.map_or(dur, |t| dur * t.denom as i32 / t.num as i32))
+        let (num, denom) = Self::ratio(self.tuplets_of(&(sync, note.voice)));
+        Some(dur * denom / num)
     }
 
     fn notes_of(&self, link: Link) -> &'a [ANote] {
@@ -342,9 +366,7 @@ impl<'a> Exporter<'a> {
             }
             let link = obj.index as Link;
             let subs = score.measures.get(&obj.header.first_sub_obj);
-            let barline = subs
-                .and_then(|s| s.first())
-                .map_or(1, |s| s.header.sub_type);
+            let barline = subs.and_then(|s| s.first()).map_or(1, kind_of);
             let fake = is_fake(score, link) && !self.bars.is_empty();
             if fake && !new_system {
                 // It only ends the last one of the system.
@@ -646,7 +668,19 @@ impl<'a> Exporter<'a> {
                             add(end, staffn, true, mark(of("stop"), None));
                         } else if let Some(name) = dynamic(kind) {
                             let new = el("dynamics").attr("default-y", y).with([name]);
-                            add(start, staffn, false, mark(new, above));
+                            let mut types = vec![new];
+                            let subito = || text("words", "sub.").attr("font-style", "italic");
+                            match sub.d_mod_code {
+                                SUBITO_BEFORE => types.insert(0, subito()),
+                                SUBITO_AFTER => types.push(subito()),
+                                _ => {}
+                            }
+                            let new = Kind::Direction {
+                                types,
+                                above,
+                                sound: None,
+                            };
+                            add(start, staffn, false, new);
                         }
                     }
                 }
@@ -761,8 +795,17 @@ impl<'a> Exporter<'a> {
                     }
                     let number = number(&mut lines, staffn, from, to);
                     let line = |what: &str, x: Ddist, y: Ddist| {
-                        let new = el("bracket").attr("type", what).attr("number", number);
-                        let new = new.attr("line-end", "none").attr("line-type", "solid");
+                        let look = LineLook::of(g);
+                        // As in "rit. - - -"
+                        let dashes = look == LineLook::Dashed && g.info2 == yd;
+                        let new = match dashes {
+                            true => el("dashes"),
+                            false => el("bracket"),
+                        };
+                        let mut new = new.attr("type", what).attr("number", number);
+                        if !dashes {
+                            new = new.attr("line-end", "none").attr("line-type", look.name());
+                        }
                         let x = x as f32 * TENTHS / self.staff_height as f32;
                         let new = new.attr("default-y", tidy(self.tenths(y)));
                         mark(new.attr("relative-x", tidy(x)), None)
@@ -1124,7 +1167,7 @@ impl<'a> Exporter<'a> {
                         _ => "forward hook",
                     };
                     let mut beam = text("beam", value).attr("number", level);
-                    if value == "begin" && b.feather != 0 {
+                    if value == "begin" && is_feathered(b) {
                         let is_left = b.feather == FEATHER_LEFT;
                         beam = beam.attr("fan", if is_left { "accel" } else { "rit" });
                     }
@@ -1515,6 +1558,13 @@ impl<'a> Exporter<'a> {
         groups
     }
 
+    /// Whether a staff has the sign that says to play the measure before again
+    fn is_repeat(&self, bar: &Bar, staffn: i8) -> bool {
+        let notes = bar.objects.iter().flat_map(|o| self.notes_of(o.0));
+        let mut ours = notes.filter(|n| n.header.staffn == staffn);
+        ours.any(|n| crate::repeat_measures::is_sign(self.score, n))
+    }
+
     fn part(&self, part: &Part) -> El {
         let mut new = el("part").attr("id", &part.id);
         let voices = self.voices(part);
@@ -1534,7 +1584,20 @@ impl<'a> Exporter<'a> {
             let now: Vec<Context> = (part.first..=part.last)
                 .filter_map(|s| bar.contexts.get(s as usize - 1).cloned())
                 .collect();
-            let attributes = self.attributes(part, bar, was.as_deref(), &now);
+            let mut attributes = self.attributes(part, bar, was.as_deref(), &now);
+            for staffn in part.first..=part.last {
+                let is_on = self.is_repeat(bar, staffn);
+                let was_on = i > 0 && self.is_repeat(&self.bars[i - 1], staffn);
+                if is_on == was_on {
+                    continue;
+                }
+                let repeat = match is_on {
+                    true => text("measure-repeat", 1).attr("type", "start"),
+                    false => text("measure-repeat", "").attr("type", "stop"),
+                };
+                let style = el("measure-style").attr("number", staffn - part.first + 1);
+                attributes.push(style.with([repeat]));
+            }
             if !attributes.is_empty() {
                 measure.push(attributes);
             }
@@ -1621,6 +1684,8 @@ impl<'a> Exporter<'a> {
             (false, BAR_DOUBLE) => (Some("light-light"), None),
             (false, BAR_FINALDBL) => (Some("light-heavy"), None),
             (false, BAR_HEAVYDBL) => (Some("heavy-heavy"), None),
+            (false, kind) if kind == BAR_DOTTED as u8 => (Some("dotted"), None),
+            (false, kind) if kind == BAR_DASHED as u8 => (Some("dashed"), None),
             _ => (None, None),
         };
         if let Some(style) = style {
@@ -1779,9 +1844,13 @@ impl<'a> Exporter<'a> {
                 }
                 // 1 is for only the middle one of five.
                 let lines = if c.show_lines == 1 { 1 } else { c.staff_lines };
-                if lines != 5 && c.staff_lines > 0 {
-                    let details = el("staff-details").attr("number", i + 1);
-                    new.push(details.with([text("staff-lines", lines)]));
+                let lines = (lines != 5 && c.staff_lines > 0).then(|| text("staff-lines", lines));
+                let space = |c: &Context| c.staff_height as f32 / (c.staff_lines - 1).max(1) as f32;
+                let size = 100.0 * space(c) / (self.staff_height as f32 / 4.0);
+                let size = ((size - 100.0).abs() > 4.0).then(|| text("staff-size", tidy(size)));
+                let details = [lines, size].into_iter().flatten().collect::<Vec<_>>();
+                if !details.is_empty() {
+                    new.push(el("staff-details").attr("number", i + 1).with(details));
                 }
             }
             new = new.with(self.transpose(part));
@@ -2068,7 +2137,11 @@ impl<'a> Exporter<'a> {
         clef_at: &dyn Fn(i8, i32) -> i8,
     ) -> Vec<El> {
         let key = (chord.sync, chord.voice);
-        let tuplet = self.tuplets.get(&key).filter(|_| !chord.grace);
+        let tuplets = if chord.grace {
+            &[]
+        } else {
+            self.tuplets_of(&key)
+        };
         // All but one have stems of no length.
         let main = chord.notes.iter().find(|n| n.ystem != n.yd);
         let up = main.map(|n| n.ystem < n.yd);
@@ -2080,7 +2153,9 @@ impl<'a> Exporter<'a> {
         let mut made = Vec::new();
         for (i, note) in chord.notes.iter().enumerate() {
             let staffn = note.header.staffn;
-            let l_dur = note.header.sub_type;
+            let pair = tremolo_pairs::of_note(self.score, chord.sync, note);
+            // It is written as long as the tremolo is, and takes half of that.
+            let l_dur = note.header.sub_type - pair.is_some() as i8;
             let head = note.head_shape;
             let hidden = !note.header.visible
                 || head == HeadShape::NothingVis as u8
@@ -2127,17 +2202,21 @@ impl<'a> Exporter<'a> {
             }
             let accidentals = ["flat-flat", "flat", "natural", "sharp", "double-sharp"];
             let accidental = accidentals.get((note.accident as usize).wrapping_sub(1));
-            if let Some(name) = accidental.filter(|_| !note.rest) {
+            let hidden = crate::noteheads::hides_accidental(self.score, note);
+            if let Some(name) = accidental.filter(|_| !note.rest && !hidden) {
                 let mut accidental = text("accidental", name);
                 if note.courtesy_acc != 0 {
                     accidental = accidental.attr("parentheses", "yes");
                 }
                 new.push(accidental);
             }
-            if let Some(t) = tuplet {
+            let doubled = if pair.is_some() { 2 } else { 1 };
+            let ratio = (!tuplets.is_empty()).then(|| Self::ratio(tuplets));
+            let ratio = ratio.map(|(num, denom)| (num * doubled, denom));
+            if let Some((num, denom)) = ratio.or(pair.map(|_| (2, 1))) {
                 new.push(
                     el("time-modification")
-                        .with([text("actual-notes", t.num), text("normal-notes", t.denom)]),
+                        .with([text("actual-notes", num), text("normal-notes", denom)]),
                 );
             }
             if !note.rest && l_dur > WHOLE_L_DUR {
@@ -2170,7 +2249,7 @@ impl<'a> Exporter<'a> {
                 // MusicXML has no more levels than that.
                 new = new.with(beams.take(8).cloned());
             }
-            let notations = self.notations(chord, i, tuplet);
+            let notations = self.notations(chord, i, tuplets);
             if !notations.is_empty() {
                 new.push(notations);
             }
@@ -2265,7 +2344,7 @@ impl<'a> Exporter<'a> {
         new.with([text("octave", (4 + place.div_euclid(7)).clamp(0, 9))])
     }
 
-    fn notations(&self, chord: &Chord, i: usize, tuplet: Option<&TupletRole>) -> El {
+    fn notations(&self, chord: &Chord, i: usize, tuplets: &[TupletRole]) -> El {
         let note = chord.notes[i];
         let mut new = el("notations");
         for (tied, what) in [(note.tied_l, "stop"), (note.tied_r, "start")] {
@@ -2276,19 +2355,33 @@ impl<'a> Exporter<'a> {
         let key = (chord.sync, chord.voice);
         if i == 0 {
             new = new.with(self.slurs.get(&key).into_iter().flatten().cloned());
-            if let Some(t) = tuplet {
+            for t in tuplets {
+                let tuplet = |what| {
+                    let new = el("tuplet").attr("type", what);
+                    match t.number {
+                        Some(number) => new.attr("number", number),
+                        None => new,
+                    }
+                };
                 if t.starts {
                     let show = match (t.num_vis, t.denom_vis) {
                         (false, _) => "none",
                         (_, true) => "both",
                         _ => "actual",
                     };
-                    let start = el("tuplet").attr("type", "start");
+                    let start = tuplet("start");
                     let start = start.attr("bracket", if t.bracket { "yes" } else { "no" });
-                    new.push(start.attr("show-number", show));
+                    let start = start.attr("show-number", show);
+                    // The notes say only how long they are in both.
+                    let own = [("tuplet-actual", t.num), ("tuplet-normal", t.denom)];
+                    let own = own.map(|(name, n)| el(name).with([text("tuplet-number", n)]));
+                    new.push(match t.number {
+                        Some(_) => start.with(own),
+                        None => start,
+                    });
                 }
                 if t.ends {
-                    new.push(el("tuplet").attr("type", "stop"));
+                    new.push(tuplet("stop"));
                 }
             }
         }
@@ -2302,6 +2395,15 @@ impl<'a> Exporter<'a> {
             index,
         });
         let diamond = at.and_then(|at| harmonics::touched_note(self.score, at));
+        if let Some(pair) = tremolo_pairs::of_note(self.score, chord.sync, note).filter(|_| i == 0)
+        {
+            let which = if pair.first == chord.sync {
+                "start"
+            } else {
+                "stop"
+            };
+            groups[0].push(text("tremolo", pair.strokes).attr("type", which));
+        }
         if i == 0 {
             for letter in self.letters.get(&key).into_iter().flatten() {
                 groups[1].push(letter.clone());

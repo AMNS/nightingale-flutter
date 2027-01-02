@@ -341,3 +341,26 @@ fn ties_that_carry_accidentals_ask() {
     e.click(tool(0x60), click(first_note)).unwrap();
     assert!(e.take_next().is_none() && e.can_undo());
 }
+
+#[test]
+fn a_tremolo_is_dragged_from_note_to_note() {
+    let pairs = |e: &Editor| {
+        let syncs = e.score().walk().map(|o| o.index);
+        let notes = syncs.flat_map(|s| super::place::notes_of(e.score(), s).iter());
+        notes.filter(|n| n.double_dur != 0).count()
+    };
+    let mut e = four_notes();
+    let at = notes(&e);
+    // A click is for one note.
+    e.add_tremolo(at[0], at[0], 2).unwrap();
+    assert_eq!(pairs(&e), 0);
+    e.undo();
+    e.add_tremolo(at[0], at[1], 3).unwrap();
+    assert_eq!(pairs(&e), 2);
+    e.undo();
+    assert_eq!(pairs(&e), 0);
+    // Backward too, but not over a note
+    e.add_tremolo(at[1], at[0], 3).unwrap();
+    assert_eq!(pairs(&e), 2);
+    assert!(e.add_tremolo(at[1], at[3], 3).is_err());
+}

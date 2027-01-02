@@ -276,6 +276,11 @@ fn graphic_mut(
     }
 }
 
+/// A style of the score
+pub(crate) fn style(score: &InterpretedScore, number: u8) -> Option<TextStyle> {
+    score.text_styles.get(number as usize - 1).cloned()
+}
+
 /// Enter text, a rehearsal mark or a chord symbol.
 pub fn insert_text(
     score: &mut InterpretedScore,
@@ -534,6 +539,7 @@ pub(crate) fn insert_stroke(
     (staffn, voice): (i8, i8),
     [from, to]: [Link; 2],
     [(x1, y1), (x2, y2)]: [(Ddist, Ddist); 2],
+    look: LineLook,
 ) {
     let link = insert_graphic(score, from, GraphicType::GrDraw, (from, staffn, voice), 0);
     if let Some((g, x, y)) = graphic_mut(score, link) {
@@ -541,7 +547,56 @@ pub(crate) fn insert_stroke(
         (g.info, g.info2) = (x2, y2);
         g.gu_thickness = LINE_WIDTH;
         g.last_obj = to;
+        look.set(g);
     }
+}
+
+/// Where a line after a text can begin: a text or tempo mark's staff, height, and the first sync
+/// at it or after it
+fn start_after(score: &InterpretedScore, text: Link) -> Option<(i8, Ddist, Link)> {
+    let obj = score.get(text)?;
+    let (staffn, first) = match &obj.data {
+        ObjData::Graphic(g) if g.graphic_type == GraphicType::GrString as i8 => {
+            (g.ext_header.staffn, g.first_obj)
+        }
+        ObjData::Tempo(t) => (t.ext_header.staffn, t.first_obj_l),
+        _ => return None,
+    };
+    let after = std::iter::successors(score.get(first), |o| score.get(o.header.right));
+    let mut after = after.take_while(|o| !matches!(o.data, ObjData::System(_) | ObjData::Tail(_)));
+    let sync = after.find(|o| matches!(o.data, ObjData::Sync(_)))?;
+    Some((staffn, obj.header.yd, sync.index))
+}
+
+/// Whether a line can go from a text to a sync: that is after it, in the same system.
+pub fn can_go_on(score: &InterpretedScore, text: Link, to: Link) -> bool {
+    start_after(score, text).is_some_and(|(_, _, from)| {
+        let after = std::iter::successors(score.get(from), |o| score.get(o.header.right));
+        let mut system = after.take_while(|o| !matches!(o.data, ObjData::System(_)));
+        system.any(|o| o.index == to)
+    })
+}
+
+/// A line that goes on from a text, as in *rit. - - -*, up to a note
+/// (<https://github.com/AMNS/Nightingale/issues/49>). It is one of OG's lines, at a distance from
+/// the text, so either can be dragged or taken away alone.
+pub fn line_after(
+    score: &mut InterpretedScore,
+    text: Link,
+    to: Link,
+    look: LineLook,
+) -> Option<()> {
+    let (staffn, yd, from) = start_after(score, text).filter(|_| can_go_on(score, text, to))?;
+    let space = line_space(&context(score, from, staffn));
+    let start = (super::place::end_of_text(score, text, from)? * 16.0) as Ddist + space / 2;
+    let notes = super::place::notes_of(score, to);
+    let voice = notes.iter().find(|n| n.header.staffn == staffn);
+    let voice = voice.or(notes.first())?.voice;
+    // At half the height of small letters, to the end of the note
+    let y = yd - space / 2;
+    let ends = [(start, y), (head_width(space), y)];
+    insert_stroke(score, (staffn, voice), [from, to], ends, look);
+    Some(())
 }
 
 pub fn insert_ending(score: &mut InterpretedScore, new: NewEnding) -> Result<(), EditError> {

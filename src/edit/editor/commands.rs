@@ -9,6 +9,7 @@ use super::take::code as take;
 use super::windows::{self, Window};
 use super::{truncated_note, Caret, Done, EditError, Editor, PasteProblem};
 use crate::basic_types::Link;
+use crate::draw::line_look::LineLook;
 use crate::edit::beaming::{self, CantBeam};
 use crate::edit::durations::{self, SetDuration};
 use crate::edit::form::{Answers, Form};
@@ -16,12 +17,13 @@ use crate::edit::pitches::{self, Change};
 use crate::edit::reformat::{self, CantReformat, Way};
 use crate::edit::select::Selected;
 use crate::edit::systems::Overflow;
-use crate::edit::{marks, ottavas, place, slurs, spans, MarkRef, NoteRef};
+use crate::edit::{jumps, marks, ottavas, place, slurs, spans, texts, MarkRef, NoteRef};
 use crate::midi::performance;
 use crate::ngl::interpret::{InterpretedScore, ObjData};
 use crate::obj_types::{GraphicType, PartInfo};
 use crate::ornaments::is_ours;
 use crate::time_stamps::measure_of;
+use crate::tremolo_pairs;
 use crate::ui::move_meas_sys::{move_meas_sys_state, MoveFacts, MoveMeasSysState};
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -63,6 +65,10 @@ pub mod code {
     pub const BREAK_BEAM: i32 = 1103;
     pub const FLIP_FRACTIONAL_BEAM: i32 = 1104;
     pub const FEATHER_BEAM: i32 = 1130;
+    pub const TREMOLO_BETWEEN: i32 = 1131;
+    pub const STEMLETS: i32 = 1132;
+    pub const LINE_AFTER_TEXT: i32 = 632;
+    pub const JUMP: i32 = 633;
     pub const LOOK_AT: i32 = 708;
     pub const ALL_VOICES: i32 = 709;
     pub const DURATION_PROBLEMS: i32 = 710;
@@ -86,6 +92,9 @@ pub mod code {
     pub const CLARIFY_RHYTHM: i32 = 604;
     pub const REALIGN: i32 = 518;
     pub const MULTIBAR_RESTS: i32 = 606;
+    pub const END_WITH_MUSIC: i32 = 530;
+    pub const REPEAT_MEASURE: i32 = 630;
+    pub const CUE_SIZE: i32 = 631;
     pub const TRANSPOSE_KEY: i32 = 611;
     pub const MULTIVOICE: i32 = 620;
     pub const FANCY_TUPLET: i32 = 1107;
@@ -198,6 +207,14 @@ impl Editor {
             (code::CLARIFY_RHYTHM, notes),
             (code::REALIGN, !self.selected.is_empty()),
             (code::MULTIBAR_RESTS, self.has_long_rest()),
+            (
+                code::REPEAT_MEASURE,
+                self.has_measure_rest() || self.empty_place().is_some(),
+            ),
+            (code::CUE_SIZE, notes),
+            (code::JUMP, notes),
+            (code::LINE_AFTER_TEXT, self.text_and_note().is_some()),
+            (code::END_WITH_MUSIC, true),
             (code::TRANSPOSE_KEY, self.is_before_first()),
             (code::MULTIVOICE, notes),
             (code::FANCY_TUPLET, self.fancy_tuplet().is_some()),
@@ -218,6 +235,8 @@ impl Editor {
             (code::BREAK_BEAM, beamed),
             (code::FLIP_FRACTIONAL_BEAM, beamed),
             (code::FEATHER_BEAM, beamed),
+            (code::STEMLETS, beamed),
+            (code::TREMOLO_BETWEEN, self.two_for_tremolo().is_some()),
             (
                 code::OCTAVE_SIGN,
                 self.has_octave_signs() || notes && !self.places_for_octave_sign().is_empty(),
@@ -263,6 +282,10 @@ impl Editor {
             code::FILL_EMPTY => self.fill_form(),
             code::GO_TO => Some(self.go_to_form()),
             code::LOOK_AT => self.look_form(),
+            code::TREMOLO_BETWEEN => self.tremolo_form(),
+            code::JUMP => {
+                Some(Form::new("Segno, Coda, D.C., D.S.").menu("Insert", jumps::names(), 0))
+            }
             code::EXTRACT => Some(self.extract_form()),
             code::COMBINE => self.combine_form(),
             code::QUICK_CHANGE => self.quick_form(),
@@ -336,6 +359,8 @@ impl Editor {
             code::FILL_EMPTY => self.fill_empty(asked),
             code::GO_TO => self.go_to(asked),
             code::LOOK_AT => self.look_at(asked),
+            code::TREMOLO_BETWEEN => self.set_tremolo(asked),
+            code::JUMP => self.insert_jump(asked),
             code::EXTRACT => self.extract_parts(asked),
             code::COMBINE => self.combine_parts(asked),
             code::QUICK_CHANGE => self.choose_quick(asked),
@@ -443,6 +468,11 @@ impl Editor {
             code::BREAK_BEAM => self.break_beams(),
             code::FLIP_FRACTIONAL_BEAM => self.flip_fractional_beams(),
             code::FEATHER_BEAM => self.feather_beams(),
+            code::STEMLETS => self.toggle_stemlets(),
+            code::REPEAT_MEASURE => self.toggle_repeat_measures(),
+            code::CUE_SIZE => self.toggle_cue_size(),
+            code::LINE_AFTER_TEXT => self.add_line_after_text(),
+            code::END_WITH_MUSIC => self.toggle_short(),
             code::OCTAVE_SIGN => self.remove_octave_signs(),
             _ => Ok(Done::default()),
         }
@@ -501,6 +531,42 @@ impl Editor {
             _ => false,
         };
         texts.filter(is_chord).collect()
+    }
+
+    fn insert_jump(&mut self, mut asked: Answers) -> Result<Done, PasteProblem> {
+        let which = asked.choice();
+        let Some(note) = self.selected_notes().last().copied() else {
+            return Ok(Done::default());
+        };
+        self.change_selected(|score| {
+            jumps::insert(score, note.sync, which)?;
+            Ok(String::new())
+        })
+    }
+
+    /// The only text that is selected, and the last selected note, if a line can go from one to
+    /// the other
+    fn text_and_note(&self) -> Option<(Link, Link)> {
+        let mut texts = self.selected.iter().filter_map(|s| match s {
+            Selected::Mark(MarkRef::Text(link)) => Some(*link),
+            _ => None,
+        });
+        let text = texts.next().filter(|_| texts.next().is_none())?;
+        let score = self.score();
+        let notes = self.selected_notes();
+        let is_it = |l: &Link| notes.iter().any(|n| n.sync == *l);
+        let last = score.walk().map(|o| o.index).filter(is_it).last()?;
+        texts::can_go_on(score, text, last).then_some((text, last))
+    }
+
+    fn add_line_after_text(&mut self) -> Result<Done, PasteProblem> {
+        let Some((text, last)) = self.text_and_note() else {
+            return Ok(Done::default());
+        };
+        self.change_selected(|score| {
+            texts::line_after(score, text, last, LineLook::Dashed);
+            Ok(String::new())
+        })
     }
 
     /// `Transpose`, `DTranspose` or `Respell` for what is selected. With `slashes`, also for
@@ -918,6 +984,50 @@ impl Editor {
         })
     }
 
+    fn toggle_stemlets(&mut self) -> Result<Done, PasteProblem> {
+        let all = self.selected_syncs(false);
+        self.change_selected(|score| {
+            for (voice, syncs) in all {
+                beaming::toggle_stemlets(score, &syncs, voice);
+            }
+            Ok(String::new())
+        })
+    }
+
+    /// The two notes or chords that are selected, if they are all there is, and can have a tremolo between them
+    fn two_for_tremolo(&self) -> Option<([Link; 2], i8)> {
+        let all = self.selected_syncs(false);
+        let (voice, syncs) = all.first_key_value().filter(|_| all.len() == 1)?;
+        let can = tremolo_pairs::is_possible(self.score(), syncs, *voice);
+        can.then(|| ([syncs[0], syncs[1]], *voice))
+    }
+
+    fn tremolo_form(&self) -> Option<Form> {
+        let (syncs, voice) = self.two_for_tremolo()?;
+        let now = tremolo_pairs::pair_of(self.score(), syncs[0], voice);
+        let strokes = now
+            .filter(|p| p.first == syncs[0])
+            .map_or(3, |p| p.strokes as i32);
+        let most = tremolo_pairs::MOST_STROKES as i32;
+        Some(
+            Form::new("Tremolo Between Notes")
+                .number("Strokes", strokes, 0, most)
+                .after("0 is none")
+                .note("Each note looks twice as long, as long as the tremolo."),
+        )
+    }
+
+    fn set_tremolo(&mut self, mut asked: Answers) -> Result<Done, PasteProblem> {
+        let Some((syncs, voice)) = self.two_for_tremolo() else {
+            return Ok(Done::default());
+        };
+        let strokes = asked.number().clamp(0, tremolo_pairs::MOST_STROKES as i32) as u8;
+        self.change_selected(|score| {
+            tremolo_pairs::set(score, syncs, voice, strokes);
+            Ok(String::new())
+        })
+    }
+
     /// Do something to the beam of each selected note. Where OG asks whether to go on after
     /// each that it can't do, this goes on, and says which at the end.
     fn for_each_beamed(
@@ -1173,6 +1283,13 @@ mod tests {
             (code::BREAK_BEAM, "Break Beam Before"),
             (code::FLIP_FRACTIONAL_BEAM, "Flip Fractional Beam"),
             (code::FEATHER_BEAM, "Feather Beam"),
+            (code::STEMLETS, "Stemlets on Rests"),
+            (code::REPEAT_MEASURE, "Repeat-Measure Sign"),
+            (code::CUE_SIZE, "Cue Size"),
+            (code::JUMP, "Segno, Coda, D.C., D.S.…"),
+            (code::LINE_AFTER_TEXT, "Line from Text to Note"),
+            (code::END_WITH_MUSIC, "End Staves with the Music"),
+            (code::TREMOLO_BETWEEN, "Tremolo Between Notes…"),
             (code::OCTAVE_SIGN, "Create Octave Sign…"),
         ] {
             assert_eq!(text(code), Some(name));

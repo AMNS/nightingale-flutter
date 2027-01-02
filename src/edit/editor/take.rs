@@ -25,7 +25,6 @@ use crate::respace::respace_measures;
 use crate::time_stamps::{
     end_meas_search, measure_of, time_sig_at, time_sig_dur, MAX_SAFE_MEASDUR,
 };
-use std::sync::Mutex;
 
 pub mod code {
     pub const RECORD_INSERT: i32 = 809;
@@ -52,7 +51,7 @@ struct Choices {
     beam: bool,
 }
 
-static LAST: Mutex<Choices> = Mutex::new(Choices {
+const FIRST: Choices = Choices {
     metronome: true,
     split: false,
     split_point: 60,
@@ -61,10 +60,19 @@ static LAST: Mutex<Choices> = Mutex::new(Choices {
         triplets: false,
     },
     beam: false,
-});
+};
 
+#[cfg(not(test))]
 fn choices<T>(change: impl FnOnce(&mut Choices) -> T) -> T {
+    static LAST: std::sync::Mutex<Choices> = std::sync::Mutex::new(FIRST);
     change(&mut LAST.lock().unwrap_or_else(|e| e.into_inner()))
+}
+
+/// Tests run at the same time, so each has its own.
+#[cfg(test)]
+fn choices<T>(change: impl FnOnce(&mut Choices) -> T) -> T {
+    thread_local!(static LAST: std::cell::RefCell<Choices> = const { std::cell::RefCell::new(FIRST) });
+    LAST.with_borrow_mut(change)
 }
 
 /// What is being recorded

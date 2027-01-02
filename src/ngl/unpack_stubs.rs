@@ -204,7 +204,10 @@ pub fn unpack_adynamic_n105(data: &[u8]) -> Result<ADynamic, String> {
         yd,
         endxd,
         endyd,
-        d_mod_code: 0,  // Not in N105
+        d_mod_code: match sub_type {
+            1 | 2 => sub_type as u8,
+            _ => 0,
+        },
         cross_staff: 0, // Not in N105
     })
 }

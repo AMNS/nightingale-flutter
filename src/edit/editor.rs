@@ -64,6 +64,7 @@ use crate::obj_types::{BarlineType, DynamicType, PsMeasType};
 use crate::prefs;
 use crate::respace;
 use crate::time_stamps::{time_sig_dur, MAX_SAFE_MEASDUR};
+use crate::tremolo_pairs;
 use crate::ui::tools::{Tool, ToolKind};
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
@@ -77,6 +78,8 @@ const HAIRPINS: i8 = DynamicType::DimDynam as i8;
 const HAIRPIN_MIN_LENGTH: f32 = 5.0;
 /// `LINE_MINLEN` and `ENDING_MINLEN`.
 const LINE_MIN_LENGTH: f32 = 2.0;
+/// How far the tremolo tool has to be dragged to mean another note too
+const TREMOLO_MIN_LENGTH: f32 = 6.0;
 const DOTTED: i8 = PsMeasType::PsmDotted as i8;
 
 /// `SLOP` (NewSlur.cp): a slur shorter than this goes to the next note.
@@ -611,9 +614,9 @@ impl Editor {
     }
 
     /// `DoTuple` and `DoUntuple`. As in OG's menu, this takes tuplets apart if any of the
-    /// notes is in one.
+    /// notes is in one, unless they can be a tuplet inside that, or around it.
     pub fn tuple_selection(&mut self) -> Result<Option<usize>, String> {
-        self.doing(if self.has_tupled() {
+        self.doing(if self.would_untuple() {
             "Untuple"
         } else {
             "Tuple"
@@ -622,7 +625,7 @@ impl Editor {
         if notes.is_empty() {
             return Ok(None);
         }
-        let op = if self.has_tupled() {
+        let op = if self.would_untuple() {
             EditOp::Untuple(notes)
         } else {
             EditOp::Tuple(notes)
@@ -1187,9 +1190,40 @@ impl Editor {
         self.apply_if(op, mouse.down.page)
     }
 
-    /// Put 1 to 6 slashes on the stem of the note at a point.
-    pub fn add_tremolo(&mut self, at: PagePoint, slashes: u8) -> Result<Option<usize>, String> {
+    /// Put 1 to 6 slashes on the stem of the note at a point, or if `to` is at the next note, make the two a
+    /// tremolo with up to 5 strokes between them.
+    pub fn add_tremolo(
+        &mut self,
+        at: PagePoint,
+        to: PagePoint,
+        slashes: u8,
+    ) -> Result<Option<usize>, String> {
         self.doing("Insert");
+        let first = place::note_at_point(self.score(), at);
+        let is_drag = at.page != to.page || (to.x - at.x).abs() >= TREMOLO_MIN_LENGTH;
+        let other = is_drag.then(|| place::slur_end(self.score(), to)).flatten();
+        if let (Some(first), Some(second)) = (first, other) {
+            if first.sync != second {
+                let voice = place::notes_of(self.score(), first.sync)[first.index].voice;
+                // It can be dragged in either direction.
+                let pairs = [[first.sync, second], [second, first.sync]];
+                let pair = pairs
+                    .into_iter()
+                    .find(|p| tremolo_pairs::is_possible(self.score(), p, voice));
+                let pair = pair.ok_or(
+                    "A tremolo between two notes needs notes that are as long as each other, from eighths to \
+                     whole notes, with nothing between them.",
+                )?;
+                let strokes = slashes.clamp(1, tremolo_pairs::MOST_STROKES);
+                let put = self.session.change(|score| {
+                    tremolo_pairs::set(score, pair, voice, strokes);
+                    Ok(())
+                });
+                put.map_err(|e| self.alert(e))?;
+                self.changed(at.page);
+                return Ok(Some(at.page));
+            }
+        }
         let mouse = MouseDrag {
             down: at,
             pitch_y: at.y,
@@ -1664,6 +1698,24 @@ impl Editor {
         })
     }
 
+    /// Let the staves of the systems with anything selected end with their music, or at the
+    /// margin if they all end with it. Justify Systems fills them again.
+    fn toggle_short(&mut self) -> Result<Done, PasteProblem> {
+        let Some(systems) = self.selected_systems() else {
+            return Ok(Done::default());
+        };
+        let short = !systems.iter().all(|&s| respace::is_short(self.score(), s));
+        self.change_selected(|score| {
+            for &system in &systems {
+                if short {
+                    respace::relax(score, system);
+                }
+                respace::set_short(score, system, short);
+            }
+            Ok(String::new())
+        })
+    }
+
     /// `GetMSpaceRange`: the measures with anything selected, by system, and the narrowest
     /// and widest of their spacings, in percent of normal.
     fn selected_measures(&self) -> Option<(BySystem, (i16, i16))> {
@@ -1791,8 +1843,10 @@ impl Editor {
         self.any_note(|n| n.beamed)
     }
 
-    pub fn has_tupled(&self) -> bool {
-        self.any_note(|n| n.in_tuplet)
+    /// Some notes of a tuplet become one inside it, and notes with whole tuplets among them one around those.
+    /// Two notes don't: they are rather chosen to take the tuplet apart.
+    pub fn would_untuple(&self) -> bool {
+        self.any_note(|n| n.in_tuplet) && self.fancy_tuplet().is_none_or(|t| t.num < 3)
     }
 
     pub fn has_notes(&self) -> bool {
@@ -2208,9 +2262,6 @@ impl Editor {
             EditError::NoFret => "That can't be played on that string.".into(),
             EditError::StringTaken => {
                 "There is another note of the chord on that string already.".into()
-            }
-            EditError::DurationInTuplet => {
-                "You can't Set notated Duration of notes in tuplets.".into()
             }
             EditError::PartOfTuplet => {
                 "To halve or double durations in a tuplet, you must first select all the notes of \

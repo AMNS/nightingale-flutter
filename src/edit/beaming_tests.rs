@@ -243,3 +243,42 @@ fn feathered_beams() {
         }
     }
 }
+
+/// Rests under a beam can have stemlets, which leave the beam as it is.
+#[test]
+fn stemlets() {
+    use super::editor::Editor;
+    use crate::render::{CommandRenderer, RenderCommand};
+    let note = |inside: &str, beam: &str| {
+        format!(
+            "<note>{inside}<duration>1</duration><voice>1</voice><type>eighth</type>\
+             <beam number=\"1\">{beam}</beam></note>"
+        )
+    };
+    let pitch = "<pitch><step>E</step><octave>5</octave></pitch>";
+    let notes = note(pitch, "begin") + &note("<rest/>", "continue") + &note(pitch, "end");
+    let xml = format!(
+        "<score-partwise><part-list><score-part id=\"P1\"><part-name>A</part-name></score-part></part-list>\
+         <part id=\"P1\"><measure number=\"1\"><attributes><divisions>2</divisions><time><beats>3</beats>\
+         <beat-type>8</beat-type></time></attributes>{notes}</measure></part></score-partwise>"
+    );
+    let count = |e: &Editor| {
+        let mut r = CommandRenderer::new();
+        crate::draw::render_score(e.score(), &mut r);
+        let all = r.take_commands();
+        let beams = all
+            .iter()
+            .filter(|c| matches!(c, RenderCommand::Beam { .. }));
+        let lines = all
+            .iter()
+            .filter(|c| matches!(c, RenderCommand::Line { .. }));
+        (beams.count(), lines.count())
+    };
+    let mut e = Editor::open_musicxml(xml.as_bytes()).unwrap().0;
+    let before = count(&e);
+    e.select_all();
+    e.command(1132, false).unwrap();
+    assert_eq!(count(&e), (before.0, before.1 + 1));
+    e.command(1132, false).unwrap();
+    assert_eq!(count(&e), before);
+}

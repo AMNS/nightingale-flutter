@@ -418,7 +418,7 @@ fn multibar_rests(score: &mut InterpretedScore, staves: i8) -> Result<(), EditEr
         match &o.data {
             ObjData::Measure(_) => {
                 let kind = score.measures.get(key).and_then(|m| m.first());
-                let plain = kind.is_some_and(|m| m.header.sub_type == SINGLE_BAR);
+                let plain = kind.is_some_and(|m| super::barlines::kind_of(m) == SINGLE_BAR);
                 interrupted = !plain || previous_is_bar;
                 possible = true;
                 at_start = true;
@@ -590,7 +590,8 @@ fn set_heights(score: &mut InterpretedScore, staves: i8) {
     }
     for o in &mut score.objects {
         if let ObjData::System(s) = &mut o.data {
-            s.system_rect.bottom = s.system_rect.top + bottom as Ddist;
+            // Too high for a page, but no reason to stop
+            s.system_rect.bottom = s.system_rect.top.saturating_add(bottom as Ddist);
         }
     }
     let raw = score.score_header_raw.as_mut();

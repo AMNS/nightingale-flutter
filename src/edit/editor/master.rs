@@ -295,6 +295,7 @@ impl Editor {
                         m.staff_size().clamp(0, 8) as usize,
                     )
                     .check("Respace staves proportionally", true)
+                    .check("Only the selected staves", false)
             }
             code::STAFF_LINES => {
                 let (lines, ledgers) = m.staff_lines();
@@ -363,7 +364,13 @@ impl Editor {
             }
             code::STAFF_SIZE => {
                 let size = asked.choice() as i16;
-                if size != m.staff_size() && !m.set_staff_size(size, asked.is_on()) {
+                let respace = asked.is_on();
+                if asked.is_on() {
+                    if m.selected.is_empty() {
+                        return Err(alert("Select the staves first, by clicking on them."));
+                    }
+                    m.set_selected_size(size);
+                } else if size != m.staff_size() && !m.set_staff_size(size, respace) {
                     return Err(alert(format!(
                         "Can't change to staff size {size} because a single system won't fit on \
                          a page."

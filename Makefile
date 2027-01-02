@@ -10,21 +10,21 @@ APP := nightingale
 API := $(wildcard $(APP)/rust/src/api/*.rs) $(APP)/flutter_rust_bridge.yaml
 BINDINGS := $(APP)/lib/src/rust/frb_generated.dart
 PACKAGES := $(APP)/.dart_tool/package_config.json
-PODSPEC := $(APP)/rust_builder/macos/rust_lib_nightingale.podspec
-PODS := $(APP)/macos/Pods/Manifest.lock
+# For the About box
+COMMIT = --dart-define=COMMIT=$(shell scripts/commit.sh)
 # The version that pubspec.yaml pins.
 FRB := $(shell sed -n 's/^  flutter_rust_bridge: *//p' $(APP)/pubspec.yaml)
 
-.PHONY: licenses web test-small test-large test-huge run run-release build package fresh-pods bindings codegen-tool test ui-test coverage check clean help
+.PHONY: licenses web test-small test-large test-huge run run-release build package bindings codegen-tool test ui-test coverage check clean help
 
-run: $(BINDINGS) fresh-pods  ## Run the app, with the samples and tools for developers
-	cd $(APP) && flutter run -d $(DEVICE)
+run: $(BINDINGS)  ## Run the app, with the samples and tools for developers
+	cd $(APP) && flutter run -d $(DEVICE) $(COMMIT)
 
-run-release: $(BINDINGS) fresh-pods  ## Run it as others get it, as much like the original as it can be
-	cd $(APP) && flutter run -d $(DEVICE) --release
+run-release: $(BINDINGS)  ## Run it as others get it, as much like the original as it can be
+	cd $(APP) && flutter run -d $(DEVICE) --release $(COMMIT)
 
-build: $(BINDINGS) fresh-pods  ## Build it as others get it
-	cd $(APP) && flutter build $(DEVICE) --release
+build: $(BINDINGS)  ## Build it as others get it
+	cd $(APP) && flutter build $(DEVICE) --release $(COMMIT)
 
 package: DEVICE = macos
 package: build  ## Build it on a Mac and zip it for a release, as Nightingale-macos.zip
@@ -56,11 +56,6 @@ $(BINDINGS): $(API) $(PACKAGES) | codegen-tool
 $(PACKAGES): $(APP)/pubspec.yaml
 	cd $(APP) && flutter pub get
 	@touch $@
-
-# Flutter doesn't notice when a podspec changes, such as the frameworks it links. Without
-# this file it sets up the pods again.
-fresh-pods:
-	@test ! $(PODSPEC) -nt $(PODS) || rm -f $(PODS)
 
 codegen-tool:
 	@flutter_rust_bridge_codegen --version 2>/dev/null | grep -qF ' $(FRB)' || \

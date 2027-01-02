@@ -4,13 +4,18 @@
 use super::{Done, Editor, PasteProblem};
 use crate::basic_types::Link;
 use crate::edit::clarify::{self, Clarified};
+use crate::edit::cue;
+use crate::edit::fill;
 use crate::edit::form::{Answers, Form};
 use crate::edit::multivoice::{self, Notation};
+use crate::edit::place;
 use crate::edit::select::Selected;
 use crate::edit::transpose_key::{self, Also};
 use crate::edit::tuplets::{self, Fancy};
 use crate::edit::{barlines, note_at, MarkRef, NoteRef};
 use crate::ngl::interpret::ObjData;
+use crate::obj_types::ANote;
+use crate::repeat_measures;
 use crate::time_stamps::measure_of;
 use std::collections::BTreeSet;
 
@@ -52,6 +57,68 @@ impl Editor {
         let notes = self.selected_notes();
         let mut notes = notes.iter().filter_map(|&n| note_at(self.score(), n).ok());
         notes.any(multivoice::can_last_measures)
+    }
+
+    pub(super) fn has_measure_rest(&self) -> bool {
+        let notes = self.selected_notes();
+        let mut notes = notes.iter().filter_map(|&n| note_at(self.score(), n).ok());
+        notes.any(repeat_measures::can_be)
+    }
+
+    /// The measure and staff of the insertion point, if nothing is on that staff there
+    pub(super) fn empty_place(&self) -> Option<(Link, i8)> {
+        let caret = self.caret.filter(|_| self.selected.is_empty())?;
+        let score = self.score();
+        // Right before a barline, it is in the measure that this ends.
+        let before = score.get(caret.before)?.header.left;
+        let measure = measure_of(score, before)?;
+        let end = crate::edit::end_meas_search(score, measure);
+        let mut inside = crate::edit::reformat::range(score, measure, end).into_iter();
+        let on_staff = |n: &ANote| n.header.staffn == caret.staffn;
+        let any = inside.any(|l| place::notes_of(score, l).iter().any(on_staff));
+        (!any).then_some((measure, caret.staffn))
+    }
+
+    /// Have the whole-measure rests that are selected say to play the measure before again, or not. In an empty
+    /// measure such a sign can be put on the staff of the insertion point.
+    pub(super) fn toggle_repeat_measures(&mut self) -> Result<Done, PasteProblem> {
+        if let Some((measure, staffn)) = self.empty_place() {
+            let mut score = self.score().clone();
+            let page = place::page_of(&score, measure);
+            fill::fill_staff(&mut score, measure, staffn).map_err(|e| self.alert_of(e))?;
+            let end = crate::edit::end_meas_search(&score, measure);
+            let syncs = crate::edit::reformat::range(&score, measure, end).into_iter();
+            let rests = syncs.flat_map(|sync| {
+                let notes = place::notes_of(&score, sync).iter().enumerate();
+                let ours =
+                    notes.filter(|(_, n)| n.header.staffn == staffn && repeat_measures::can_be(n));
+                ours.map(|(index, _)| NoteRef { sync, index })
+                    .collect::<Vec<_>>()
+            });
+            let rests: Vec<NoteRef> = rests.collect();
+            repeat_measures::toggle(&mut score, &rests);
+            self.replace(score, page)?;
+            self.selected = rests.into_iter().map(Selected::Note).collect();
+            return Ok(Done {
+                page: Some(page),
+                note: String::new(),
+            });
+        }
+        let notes = self.selected_notes();
+        self.change_selected(|score| {
+            repeat_measures::toggle(score, &notes);
+            Ok(String::new())
+        })
+    }
+
+    /// Make the selected notes small with all that goes with them, or normal if they are all small.
+    pub(super) fn toggle_cue_size(&mut self) -> Result<Done, PasteProblem> {
+        let notes = self.selected_notes();
+        let small = !cue::are_small(self.score(), &notes);
+        self.change_selected(|score| {
+            cue::set_size(score, &notes, small);
+            Ok(String::new())
+        })
     }
 
     /// `SetMBRestDialog`
@@ -293,10 +360,10 @@ impl Editor {
     }
 
     /// `FTupletCheck`: what a tuplet of the notes selected would be, if it would be the same in
-    /// each voice.
+    /// each voice. Here it can also be around whole tuplets or inside one.
     pub(super) fn fancy_tuplet(&self) -> Option<Fancy> {
         let voices = self.selected_syncs(false);
-        if self.has_tupled() || voices.is_empty() {
+        if voices.is_empty() {
             return None;
         }
         let score = self.score();

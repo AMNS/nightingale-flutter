@@ -8,9 +8,10 @@ use super::helpers::{d2r_sum, lnspace_for_staff};
 use crate::basic_types::{Ddist, Link};
 use crate::context::ContextState;
 use crate::ngl::interpret::{InterpretedObject, InterpretedScore, ObjData};
-use crate::obj_types::{ANote, ANoteBeam};
+use crate::obj_types::{ANote, ANoteBeam, BeamSet};
 use crate::render::types::ddist_to_render;
 use crate::render::MusicRenderer;
+use crate::utility::nflags;
 
 /// How far a beam goes on towards the other system, in quarters of a space:
 /// `config.crossStaffBeamExt`
@@ -20,6 +21,8 @@ const CROSS_SYSTEM_EXTENSION: f32 = 5.0;
 pub(crate) const FEATHER_LEFT: u8 = 1;
 /// They go to one at the right, for a ritardando.
 pub(crate) const FEATHER_RIGHT: u8 = 2;
+/// Its rests have stemlets, for which OG has a setting of the whole program (`config.drawStemlets`).
+pub(crate) const STEMLETS: u8 = 3;
 
 /// One line of a beam set: `BEAMINFO`. Levels are from the ends of the stems.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -164,6 +167,10 @@ struct StemEnd {
 }
 
 /// `DrawBEAMSET` and `DrawGRBEAMSET`
+pub(crate) fn is_feathered(set: &BeamSet) -> bool {
+    matches!(set.feather, FEATHER_LEFT | FEATHER_RIGHT)
+}
+
 pub fn draw_beamset(
     score: &InterpretedScore,
     obj: &InterpretedObject,
@@ -247,7 +254,7 @@ pub fn draw_beamset(
     // How far apart the beams are there, as a part of the usual: those of a feathered beam come
     // from one point, or go to one. Between stems that go both ways, there is no point for that.
     let spread = |end: &StemEnd| {
-        if set.feather == 0 || !one_way || to <= from {
+        if !is_feathered(set) || !one_way || to <= from {
             return 1.0;
         }
         let mut done = (end.x - from) / (to - from);
@@ -295,6 +302,40 @@ pub fn draw_beamset(
         // `FracBeamWidth`
         let length = if s.go_left { -lnspace } else { lnspace };
         draw(end.x, y, end.x + length, y + length * slope, end.up, end.up);
+    }
+    if set.feather == STEMLETS && one_way && tab.is_none() {
+        // Rests within the beam aren't always members of it.
+        let (first, last) = (subs[0].bp_sync, subs[last].bp_sync);
+        let all = std::iter::successors(score.get(first), |o| score.get(o.header.right));
+        let inside =
+            all.take_while(|o| o.header.left != last && !matches!(o.data, ObjData::Tail(_)));
+        let inside = inside.filter(|o| matches!(o.data, ObjData::Sync(_)));
+        for sync in inside {
+            let notes = score.notes.get(&sync.header.first_sub_obj);
+            let rest = |n: &&ANote| n.voice == set.voice && n.rest;
+            let Some(rest) = notes.and_then(|n| n.iter().find(rest)) else {
+                continue;
+            };
+            let x = ddist_to_render(staff.staff_left)
+                + (score.sys_rel_xd(sync.index) + rest.xd as i32) as f32 / 16.0
+                + head_width / 2.0;
+            let y = ends[0].y + slope * (x - from);
+            // `REST_STEMLET_LEN`: it reaches past the beams, but not to the rest.
+            let length = (2 * nflags(rest.header.sub_type) + 3) as f32 * lnspace / 4.0;
+            let down = if rest.header.staffn == staffn {
+                0
+            } else {
+                down
+            };
+            let clear = if stacking.way > 0 { 0.9 } else { 1.15 } * lnspace;
+            let to_rest = (d2r_sum(staff.staff_top, rest.yd + down) - y).abs() - clear;
+            let length = length.min(to_rest);
+            let beams = thick + (nflags(rest.header.sub_type) - 1).max(0) as f32 * leading;
+            if length > beams {
+                let to = y + if stacking.way > 0 { length } else { -length };
+                renderer.line(x, y, x, to, 0.08 * lnspace);
+            }
+        }
     }
 }
 

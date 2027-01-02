@@ -11,6 +11,7 @@ use super::spans::{
 use super::EditError;
 use crate::basic_types::{Link, NILINK};
 use crate::context::get_context_at;
+use crate::draw::draw_beam::STEMLETS;
 use crate::ngl::interpret::{InterpretedScore, ObjData};
 use crate::objects::VoiceRole;
 use crate::utility::nflags;
@@ -223,6 +224,17 @@ pub fn feather(score: &mut InterpretedScore, syncs: &[Link], voice: i8) {
         _ => return,
     };
     set_feather(score, &all, next);
+}
+
+/// Give the rests in the beams of these notes stemlets, or take them away.
+pub fn toggle_stemlets(score: &mut InterpretedScore, syncs: &[Link], voice: i8) {
+    let all = beams_of(score, syncs, voice);
+    let has = |l: &Link| match score.get(*l).map(|o| &o.data) {
+        Some(ObjData::BeamSet(b)) => b.feather == STEMLETS,
+        _ => false,
+    };
+    let new = if all.iter().all(has) { 0 } else { STEMLETS };
+    set_feather(score, &all, new);
 }
 
 /// Feather beams, with their other halves on other systems

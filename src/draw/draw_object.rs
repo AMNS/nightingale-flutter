@@ -12,13 +12,13 @@ use crate::context::{get_context_at, ContextState};
 use crate::edit::cross_system::crosses_system;
 use crate::music_font::{fit, numerals};
 use crate::ngl::interpret::{InterpretedObject, InterpretedScore};
-use crate::obj_types::{Context, PartInfo};
+use crate::obj_types::{Context, PartInfo, SUBITO_AFTER, SUBITO_BEFORE};
 use crate::render::text_width::text_width;
 use crate::render::types::{ddist_to_render, BarLineType, MusicGlyph, Point, TextFont};
 use crate::render::MusicRenderer;
 
 use super::draw_chord_frame::{draw_chord_frame, draw_harp_pedals};
-use super::draw_tab::{draw_tab_clef, music_size};
+use super::draw_tab::{draw_tab_clef, music_size, music_size_on, use_size_of};
 use super::draw_utils::{clef_glyph, clef_halfline_position, get_ks_y_offset};
 use super::helpers::{d2r_sum, d2r_sum3, lnspace_for_staff, TieEndpoint};
 
@@ -411,6 +411,8 @@ fn map_barline_type(sub_type: i8) -> BarLineType {
         5 => BarLineType::RepeatLeft,
         6 => BarLineType::RepeatRight,
         7 => BarLineType::RepeatBoth,
+        8 => BarLineType::Dotted,
+        9 => BarLineType::Dashed,
         _ => BarLineType::Single, // Default to single
     }
 }
@@ -484,7 +486,7 @@ pub fn draw_measure(
                     } else {
                         d2r_sum(measure_ctx.staff_top, measure_ctx.staff_height)
                     };
-                    let bar_type = map_barline_type(ameasure.header.sub_type);
+                    let bar_type = map_barline_type(crate::edit::barlines::kind_of(ameasure));
                     // lineSpace = staffHeight / (staffLines - 1), in render coords (pt)
                     let ls_render = if measure_ctx.staff_lines > 1 {
                         ddist_to_render(
@@ -497,7 +499,7 @@ pub fn draw_measure(
                 }
                 if measure_ctx.visible && ameasure.header.visible {
                     let x = ddist_to_render(measure_ctx.measure_left);
-                    let bar_type = map_barline_type(ameasure.header.sub_type);
+                    let bar_type = map_barline_type(crate::edit::barlines::kind_of(ameasure));
                     draw_repeat_dots(ctx, ameasure.header.staffn, x, bar_type, renderer);
                 }
 
@@ -813,6 +815,7 @@ pub fn draw_clef(
             if let Some(clef_ctx) = ctx.get(aclef.header.staffn) {
                 // Check visibility
                 if clef_ctx.visible && aclef.header.visible {
+                    use_size_of(ctx, aclef.header.staffn, renderer);
                     // Clef type from header.sub_type
                     let clef_type = aclef.header.sub_type;
 
@@ -882,6 +885,7 @@ pub fn draw_keysig(
                     continue;
                 }
 
+                use_size_of(ctx, akeysig.header.staffn, renderer);
                 // X origin: staff_left + object xd + subobj xd
                 let origin_x = if ks_ctx.measure_left > 0 {
                     ks_ctx.measure_left
@@ -970,6 +974,7 @@ pub fn draw_timesig(
             if let Some(timesig_ctx) = ctx.get(atimesig.header.staffn) {
                 // Check visibility
                 if timesig_ctx.visible && atimesig.header.visible {
+                    use_size_of(ctx, atimesig.header.staffn, renderer);
                     // X position: for initial timesigs (before first Measure), use staff_left;
                     // for mid-score timesigs, use measure_left.
                     let origin_x = if timesig_ctx.measure_left > 0 {
@@ -1982,12 +1987,29 @@ pub fn draw_dynamic(
             let x = ddist_wide_to_render(xd);
             let y = ddist_wide_to_render(yd);
 
+            use_size_of(ctx, adynamic.header.staffn, renderer);
             let size_pct = if adynamic.small != 0 { 75.0 } else { 100.0 };
             let space = lnspace_ddist as f32 / 16.0 * size_pct / 100.0;
             let x = x + fit(glyph_cp).right * space;
             renderer.music_char(x, y, MusicGlyph::smufl(glyph_cp), size_pct);
+
+            let font = TextFont::new("Times", 2.5 * space).italic(true);
+            let left = match adynamic.d_mod_code {
+                SUBITO_BEFORE => x - text_width("sub. ", &font),
+                SUBITO_AFTER => x + (dynamic_width(glyph_cp) + 0.5) * space,
+                _ => continue,
+            };
+            renderer.text_string(left, y, "sub.", &font);
         }
     }
+}
+
+/// How wide the sign of a dynamic is, in line spaces
+pub(crate) fn dynamic_width(glyph: u32) -> f32 {
+    // The font is as large as a staff is high.
+    let sonata = crate::music_font::as_sonata(glyph);
+    let first = sonata.first().map(|c| crate::music_font::char_width(c.0));
+    4.0 * first.unwrap_or(0.5)
 }
 
 /// Draw an arpeggio or non-arpeggio sign.
@@ -2160,7 +2182,7 @@ fn draw_gr_draw(
     let x1 = ddist_wide_to_render(xd2);
     let y1 = ddist_wide_to_render(yd2);
 
-    let space = music_size(ctx) / 4.0;
+    let space = music_size_on(ctx, staffn) / 4.0;
     if crosses_system(score, gfx.first_obj, gfx.last_obj) {
         // As far as the barline, and half as far up or down. `draw_line_end` draws the rest.
         let x1 = ddist_to_render(staff_ctx.staff_right) - 0.3 * ddist_to_render(line_space);
@@ -2287,9 +2309,10 @@ pub fn draw_graphic(
 
     // Determine which staff context to use
     // NB: staffn can be 0 for page-relative graphics; use staff 1 as fallback
-    let Some((_, staff_ctx)) = shown_staff(ctx, gfx.ext_header.staffn) else {
+    let Some((staffn, staff_ctx)) = shown_staff(ctx, gfx.ext_header.staffn) else {
         return;
     };
+    use_size_of(ctx, staffn, renderer);
 
     // Compute X/Y position.
     // Two cases based on whether firstObj is a PAGE (page-relative) or not.
@@ -2422,7 +2445,30 @@ pub fn draw_graphic(
             let rect = crate::render::types::RenderRect::new(rect_x, rect_y, rect_w, rect_h);
             renderer.frame_rect(&rect, encl_lw);
         }
-        // ENCL_CIRCLE is #ifdef NOTYET in OG — not implemented
+        // OG has this behind `NOTYET`, and its oval goes through the corners of a text.
+        if gfx.enclosure == EnclosureType::EnclCircle as u8 {
+            let center = (rect_x + rect_w / 2.0, rect_y + rect_h / 2.0);
+            draw_circle(center, (rect_w, rect_h), encl_lw, renderer);
+        }
+    }
+}
+
+/// A circle around a rectangle of this size, or around a wide one an oval
+fn draw_circle((x, y): (f32, f32), (w, h): (f32, f32), width: f32, r: &mut dyn MusicRenderer) {
+    const STEPS: usize = 48;
+    const WIDE: f32 = 1.6;
+    let radii = match w < WIDE * h {
+        // Letters don't reach into the corners, so it can be a bit smaller than one through those.
+        true => [0.92 * w.hypot(h) / 2.0; 2],
+        false => [w, h].map(|d| d / 2.0_f32.sqrt()),
+    };
+    let at = |step: usize| {
+        let angle = step as f32 * std::f32::consts::TAU / STEPS as f32;
+        (x + radii[0] * angle.cos(), y + radii[1] * angle.sin())
+    };
+    for step in 0..STEPS {
+        let ((x0, y0), (x1, y1)) = (at(step), at(step + 1));
+        r.line(x0, y0, x1, y1, width);
     }
 }
 
@@ -2766,6 +2812,7 @@ pub fn draw_tempo(
     let Some((staffn, staff_ctx)) = shown_staff(ctx, tempo.ext_header.staffn) else {
         return;
     };
+    use_size_of(ctx, staffn, renderer);
 
     // Compute position — same two-case logic as draw_graphic.
     // Page-relative TEMPOs (firstObj is PAGE): absolute page coordinates.
@@ -3217,6 +3264,7 @@ pub fn draw_ottava(
     let Some((staffn, staff_ctx)) = shown_staff(ctx, ottava.ext_header.staffn) else {
         return;
     };
+    use_size_of(ctx, staffn, renderer);
 
     // Compute lineSpace (DDIST)
     let ln_space = space_of(staff_ctx);

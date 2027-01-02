@@ -10,7 +10,14 @@ import 'dialog_keys.dart';
 import 'file_dialogs.dart' show openInViewer;
 
 /// As in pubspec.yaml, which a test checks.
-const appVersion = '0.8.0-alpha';
+const appVersion = '0.9.0-alpha';
+
+/// The commit that this was built from, if the build said so: see `scripts/commit.sh`.
+const appCommit = String.fromEnvironment('COMMIT');
+
+/// Both, such as 0.9.0-alpha (1a2b3c4)
+String fullVersion([String commit = appCommit]) =>
+    commit.isEmpty ? appVersion : '$appVersion ($commit)';
 
 const _copyright =
     'Copyright © 1993–2027 Avian Music Notation Foundation.\n'
@@ -18,6 +25,10 @@ const _copyright =
 
 const appSource = 'https://github.com/AMNS/nightingale-flutter';
 const _original = 'https://github.com/AMNS/Nightingale';
+
+/// Where the code of a commit is. One that isn't there has only changes of one's own.
+String sourceOf(String commit) =>
+    commit.isEmpty ? appSource : '$appSource/tree/${commit.split('-').first}';
 
 /// What the app has besides Flutter's packages, whose licenses Flutter collects itself.
 const _licenses = {
@@ -116,14 +127,14 @@ class AboutBox extends StatelessWidget {
                   ),
                 ),
                 const SizedBox(height: 8),
-                Text('v. $appVersion', style: small),
+                Text('v. ${fullVersion()}', style: small),
                 Text(_copyright, style: small, textAlign: TextAlign.center),
                 const SizedBox(height: 8),
                 Credits(credits),
                 Wrap(
                   alignment: WrapAlignment.center,
                   children: [
-                    _link('This version on GitHub', appSource),
+                    _link('This version on GitHub', sourceOf(appCommit)),
                     _link('The original on GitHub', _original),
                   ],
                 ),
@@ -141,7 +152,7 @@ class AboutBox extends StatelessWidget {
             onPressed: () => showLicensePage(
               context: context,
               applicationName: 'Nightingale',
-              applicationVersion: appVersion,
+              applicationVersion: fullVersion(),
               applicationLegalese: '$_copyright\nSource code: $appSource',
             ),
             child: const Text('Licenses…'),

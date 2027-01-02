@@ -1185,7 +1185,7 @@ mod mouse {
         // Nothing there, and slashes.
         let nowhere = PagePoint { y: 5000.0, ..head };
         assert_eq!(editor.click(dot, click(nowhere)), Ok(None));
-        assert_eq!(editor.add_tremolo(head, 3), Ok(Some(0)));
+        assert_eq!(editor.add_tremolo(head, head, 3), Ok(Some(0)));
         let first = note_at(editor.score(), notes[0]).unwrap().first_mod;
         assert_eq!(editor.score().modnrs[&first][0].mod_code, 26);
     }
@@ -1654,4 +1654,54 @@ mod attached {
         let notes = score.get_notes(sync_key(score, end).unwrap());
         assert!(notes.iter().all(|n| n.voice != voice || !n.tied_l));
     }
+}
+
+/// Staves that end with their music follow it, until the system is justified.
+#[test]
+fn staves_can_end_with_the_music() {
+    let note = "<note><pitch><step>G</step><octave>4</octave></pitch><duration>1</duration><type>quarter</type></note>";
+    let measure = |n: i32| {
+        let meter = "<attributes><divisions>1</divisions><time><beats>4</beats><beat-type>4</beat-type></time></attributes>";
+        let meter = if n == 1 { meter } else { "" };
+        format!(
+            "<measure number=\"{n}\">{meter}{}</measure>",
+            note.repeat(4)
+        )
+    };
+    let xml = format!(
+        "<score-partwise><part-list><score-part id=\"P1\"><part-name>A</part-name></score-part></part-list>\
+         <part id=\"P1\">{}{}</part></score-partwise>",
+        measure(1),
+        measure(2)
+    );
+    let mut e = editor::Editor::open_musicxml(xml.as_bytes()).unwrap().0;
+    let staff = |e: &editor::Editor| {
+        let staves = e.score().walk();
+        let staff = staves
+            .filter(|o| matches!(o.data, ObjData::Staff(_)))
+            .last()
+            .unwrap();
+        e.score().staffs[&staff.header.first_sub_obj][0].staff_right as i32
+    };
+    let whole = staff(&e);
+    let command = |e: &mut editor::Editor| e.command(530, false).map(|_| ()).unwrap();
+    command(&mut e);
+    let short = staff(&e);
+    assert!(short < whole * 3 / 4, "{short} of {whole}");
+    let last = e
+        .score()
+        .walk()
+        .filter(|o| matches!(o.data, ObjData::Sync(_)))
+        .last()
+        .unwrap()
+        .index;
+    e.set_selected(vec![Selected::Note(NoteRef {
+        sync: last,
+        index: 0,
+    })]);
+    e.delete_selection().unwrap();
+    let shorter = staff(&e);
+    assert!(shorter < short, "{shorter} after {short}");
+    command(&mut e);
+    assert!((staff(&e) - whole).abs() < 2, "{} and {whole}", staff(&e));
 }

@@ -7,7 +7,7 @@
 //! squeezed, which is what OG does if the user declines.
 
 use crate::basic_types::{Ddist, Link, NILINK};
-use crate::context::get_context_at;
+use crate::context::{get_context_at, main_staff};
 use crate::defs::WHOLEMR_L_DUR;
 use crate::draw::draw_object::resolve_graphic_font;
 use crate::draw::view::GraphMode;
@@ -752,7 +752,8 @@ pub fn set_automatic(score: &mut InterpretedScore, on: bool) {
 }
 
 /// `RespaceBars`: respace the measures of one system from `first` to `last`, and fit
-/// the system around them. As in OG, all get the first one's `space_percent`.
+/// the system around them. Each keeps its own `space_percent`, and a new one gets the first's. In OG
+/// all get that, so that others suddenly are wider or narrower (its issue 164).
 pub fn respace_measures(score: &mut InterpretedScore, first: Link, last: Link) {
     if !is_automatic(score) {
         return;
@@ -760,14 +761,18 @@ pub fn respace_measures(score: &mut InterpretedScore, first: Link, last: Link) {
     let Some(ObjData::Measure(m)) = score.get(first).map(|o| &o.data) else {
         return;
     };
-    let percent = match m.space_percent {
+    let usual = match m.space_percent {
         p if p > 0 => p,
         _ => 100,
     };
-    let staff_height = get_context_at(score, first, 1).staff_height;
+    let staff_height = get_context_at(score, first, main_staff(score)).staff_height;
     let mut widths = Vec::new();
     let mut measure = first;
     loop {
+        let percent = match score.get(measure).map(|o| &o.data) {
+            Some(ObjData::Measure(m)) if m.space_percent > 0 => m.space_percent,
+            _ => usual,
+        };
         let (positions, width) = positions_at(score, measure, percent as i32);
         let width = stdist_to_ddist(width as f32, staff_height) as i32;
         for (link, at) in positions {
@@ -797,7 +802,7 @@ pub fn respace_to(score: &mut InterpretedScore, measures: &[Link], percent: i16)
     let Some(&first) = measures.first() else {
         return false;
     };
-    let staff_height = get_context_at(score, first, 1).staff_height;
+    let staff_height = get_context_at(score, first, main_staff(score)).staff_height;
     let mut widths = Vec::new();
     for &measure in measures {
         let (positions, width) = positions_at(score, measure, percent as i32);
@@ -814,6 +819,72 @@ pub fn respace_to(score: &mut InterpretedScore, measures: &[Link], percent: i16)
     fit_system(score, &widths, staff_height, false)
 }
 
+/// The width that a system has for its staves: it is wider than them by a line space, OG's
+/// `ExtraSysWidth`.
+fn whole_width(score: &InterpretedScore, system: Link) -> Option<i32> {
+    let ObjData::System(s) = &score.get(system)?.data else {
+        return None;
+    };
+    let first = *crate::edit::reformat::measures_in(score, system).first()?;
+    let line_space = get_context_at(score, first, main_staff(score)).staff_height as i32 / 4;
+    Some(s.system_rect.right as i32 - s.system_rect.left as i32 - line_space)
+}
+
+/// The Staff object of a system
+fn staff_of(score: &InterpretedScore, system: Link) -> Option<Link> {
+    let all = range(score, score.get(system)?.header.right, NILINK);
+    let is_it = |l: &Link| matches!(score.get(*l).map(|o| &o.data), Some(ObjData::Staff(_)));
+    all.into_iter().find(is_it)
+}
+
+/// Whether a system's staves end before the margin, with the music
+/// (<https://github.com/AMNS/Nightingale/issues/127>). Ones that are an interline space or two
+/// too short are in some old files.
+pub fn is_short(score: &InterpretedScore, system: Link) -> bool {
+    let staff = staff_of(score, system).and_then(|l| score.get(l));
+    let staff = staff.and_then(|o| score.staffs.get(&o.header.first_sub_obj)?.first());
+    let whole = whole_width(score, system);
+    staff.zip(whole).is_some_and(|(s, whole)| {
+        (s.staff_right - s.staff_left) as i32 + s.staff_height as i32 / 2 < whole
+    })
+}
+
+/// Undo `justify_system` for one that was stretched: give it the spacing of the system before
+/// it, or the normal one.
+pub fn relax(score: &mut InterpretedScore, system: Link) {
+    let percent_of = |m: Option<&Link>| match score.get(*m?).map(|o| &o.data) {
+        Some(ObjData::Measure(m)) if m.space_percent > 0 => Some(m.space_percent),
+        _ => None,
+    };
+    let measures = crate::edit::reformat::measures_in(score, system);
+    let all = score.walk().take_while(|o| o.index != system);
+    let before = all.filter(|o| matches!(o.data, ObjData::Measure(_))).last();
+    let percent = percent_of(before.map(|o| o.index).as_ref()).unwrap_or(100);
+    if percent_of(measures.first()).is_some_and(|now| now > percent) {
+        crate::edit::clipboard::keep_slurs_flat(score, |score| {
+            respace_to(score, &measures, percent);
+        });
+    }
+}
+
+/// Let a system's staves end with its music, or at the margin.
+pub fn set_short(score: &mut InterpretedScore, system: Link, short: bool) {
+    let measures = crate::edit::reformat::measures_in(score, system);
+    let (Some(whole), Some(&last)) = (whole_width(score, system), measures.last()) else {
+        return;
+    };
+    let staff_height = get_context_at(score, last, main_staff(score)).staff_height;
+    let music = xd_of(score, last) + meas_just_width(score, last, staff_height);
+    let width = if short { music.min(whole) } else { whole };
+    let staff = staff_of(score, system).and_then(|l| score.get(l));
+    let Some(key) = staff.map(|o| o.header.first_sub_obj) else {
+        return;
+    };
+    for s in score.staffs.get_mut(&key).into_iter().flatten() {
+        s.staff_right = s.staff_left + width as Ddist;
+    }
+}
+
 /// `SysJustFact`: how much a system's measures have to be stretched to fill it, and the
 /// width of its staves and of its last measure. `None` if it has no barline but the first.
 pub fn just_factor(score: &InterpretedScore, system: Link) -> Option<(f64, i32, i32)> {
@@ -822,7 +893,7 @@ pub fn just_factor(score: &InterpretedScore, system: Link) -> Option<(f64, i32, 
     if first == last {
         return None;
     }
-    let context = get_context_at(score, first, 1);
+    let context = get_context_at(score, first, main_staff(score));
     let staff_width = (context.staff_right - context.staff_left) as i32;
     let last_width = meas_just_width(score, last, context.staff_height);
     let start = xd_of(score, first);
@@ -838,6 +909,9 @@ pub const MAX_SPACE: i32 = 500;
 /// Returns whether it has any. The error is how many percent of normal would be needed, if
 /// that is too much.
 pub fn justify_system(score: &mut InterpretedScore, system: Link) -> Result<bool, i32> {
+    if is_short(score, system) {
+        set_short(score, system, false);
+    }
     let Some((factor, staff_width, last_width)) = just_factor(score, system) else {
         return Ok(false);
     };
@@ -918,6 +992,11 @@ fn fit_system(
         }
     }
 
+    let short = is_short(score, system);
+    if short {
+        set_short(score, system, false);
+    }
+
     // GetJustProp
     let (first, last) = (measures[0], measures[measures.len() - 1]);
     let last_width = meas_just_width(score, last, staff_height);
@@ -944,7 +1023,7 @@ fn fit_system(
         // The system's last barline, or its last few notes, go to the right edge.
         if last != first {
             let last_width = meas_just_width(score, last, staff_height);
-            let context = get_context_at(score, first, 1);
+            let context = get_context_at(score, first, main_staff(score));
             let staff_width = (context.staff_right - context.staff_left) as i32;
             set_xd(score, last, staff_width - last_width);
         }
@@ -955,6 +1034,9 @@ fn fit_system(
         let right = measures.get(i + 1).map_or(sys_width, |&n| xd_of(score, n));
         let width = right - xd_of(score, m);
         set_width(score, m, width);
+    }
+    if short {
+        set_short(score, system, true);
     }
     too_long
 }
@@ -1017,7 +1099,7 @@ pub fn move_system_start(score: &mut InterpretedScore, first: Link, shift: Ddist
         measures.push(next);
     };
     let last = measures[measures.len() - 1];
-    let context = get_context_at(score, end, 1);
+    let context = get_context_at(score, end, main_staff(score));
     let is_empty = end_meas_search(score, last) == score.get(last).map_or(end, |o| o.header.right);
     let edge = if is_empty && last != first {
         // The last barline ends the system. The only one of a new score doesn't.

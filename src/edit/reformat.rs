@@ -5,6 +5,7 @@
 //! which are then taken away. What crosses from one system to another is in
 //! `cross_system.rs`.
 
+use super::barlines::{kind_of, set_kind};
 use super::cross_system::{self, Truncated};
 use super::{insert_object, unlink};
 use crate::basic_types::{DRect, Ddist, Link, Rect, NILINK};
@@ -756,9 +757,7 @@ fn measures_to_move(score: &InterpretedScore, start: Link, end: Link) -> Vec<Mov
             content_width: width,
             last_width,
             time: measure.l_time_stamp,
-            bar_type: subs
-                .and_then(|v| v.first())
-                .map_or(1, |m| m.header.sub_type),
+            bar_type: subs.and_then(|v| v.first()).map_or(1, kind_of),
         });
     }
     found
@@ -1068,7 +1067,7 @@ fn rebuild_systems(
                 set_xd(score, bar, end_at);
                 let key = score.get(bar).map_or(NILINK, |o| o.header.first_sub_obj);
                 for s in score.measures.get_mut(&key).into_iter().flatten() {
-                    s.header.sub_type = bar_type;
+                    set_kind(s, bar_type);
                 }
                 if let Some(m) = measure_mut(score, bar) {
                     m.l_time_stamp = time;
@@ -1599,6 +1598,12 @@ pub fn reformat(
     let end = system_end(score, end);
     let first_in_score = system_number(score, start) == 1;
 
+    let last_system = |score: &InterpretedScore| {
+        let systems = score.walk().filter(|o| is_system(&o.data));
+        systems.last().map(|o| o.index)
+    };
+    let was_short = last_system(score).is_some_and(|s| crate::respace::is_short(score, s));
+
     let mut start = start;
     if how.systems {
         let truncated = &mut result.truncated;
@@ -1664,6 +1669,9 @@ pub fn reformat(
             }
         }
     });
+    if let Some(system) = last_system(score).filter(|_| was_short) {
+        crate::respace::set_short(score, system, true);
+    }
     let there: HashSet<Link> = score.walk().map(|o| o.index).collect();
     for slur in std::mem::take(&mut result.truncated.shaped) {
         if there.contains(&slur) {
