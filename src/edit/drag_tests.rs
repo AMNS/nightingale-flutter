@@ -397,6 +397,15 @@ fn a_text_with_its_own_look() {
             panic!("{form:?}")
         };
         let own = styles.iter().position(|s| s == "This Item Only").unwrap();
+        // A circle makes its style its own, and nothing else changes.
+        let mut circled = form.answers();
+        *circled.last_mut().unwrap() = "2".into();
+        e.submit(OPEN_SYMBOL, &circled).unwrap();
+        e.open_symbol(at).unwrap();
+        circled[1] = own.to_string();
+        assert_eq!(e.form(OPEN_SYMBOL).unwrap().answers(), circled, "{name}");
+        e.undo();
+        e.open_symbol(at).unwrap();
         // Its style, then Expanded, the font, an absolute size of 31 points, and bold
         answers[1] = own.to_string();
         answers[5] = "0".into();
@@ -421,4 +430,29 @@ fn a_text_with_its_own_look() {
         done += 1;
     }
     assert!(done > 5, "{done}");
+}
+
+#[test]
+fn a_rehearsal_mark_in_a_circle() {
+    let mut done = 0;
+    for (name, mut e) in editors() {
+        let texts = select::items(e.score(), None).into_iter();
+        let mut texts = texts.filter(|i| matches!(i.what, Selected::Mark(MarkRef::Text(_))));
+        let found = texts.find_map(|i| {
+            let middle = i.rect.middle();
+            let _ = e.open_symbol(middle);
+            let opened = e.take_next() == Some(OPEN_SYMBOL);
+            let form = e.form(OPEN_SYMBOL);
+            let form = form.filter(|f| opened && f.title == "Rehearsal Mark")?;
+            Some((middle, form))
+        });
+        let Some((at, form)) = found else { continue };
+        let mut answers = form.answers();
+        answers[1] = "2".into();
+        e.submit(OPEN_SYMBOL, &answers).unwrap();
+        e.open_symbol(at).unwrap();
+        assert_eq!(e.form(OPEN_SYMBOL).unwrap().answers(), answers, "{name}");
+        done += 1;
+    }
+    assert!(done > 0);
 }

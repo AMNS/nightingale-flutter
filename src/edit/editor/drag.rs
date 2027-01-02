@@ -143,6 +143,9 @@ fn modifier_kind_form(code: u8, data: i8) -> Option<Form> {
     Some(ask_reach(form.refreshes(), code, data))
 }
 
+/// What is around a text
+const ENCLOSURES: [&str; 3] = ["No box", "Box", "Circle"];
+
 /// How a text looks now
 fn look_of(score: &InterpretedScore, g: &crate::obj_types::Graphic) -> TextStyle {
     let font = score.font_names.get(g.font_ind.max(0) as usize);
@@ -418,9 +421,15 @@ impl Editor {
                         .check("Lyric", is(GraphicType::GrLyric))
                         .check("Expanded", g.info2 != 0)
                         .note("The rest is for This Item Only.");
-                    self.look_fields(form, &look_of(score, g))
+                    self.look_fields(form, &look_of(score, g)).radio(
+                        "",
+                        &ENCLOSURES,
+                        g.enclosure.min(2) as usize,
+                    )
                 } else if is(GraphicType::GrRehearsal) {
-                    Form::new("Rehearsal Mark").text("Rehearsal mark", &text)
+                    Form::new("Rehearsal Mark")
+                        .text("Rehearsal mark", &text)
+                        .radio("", &ENCLOSURES, g.enclosure.min(2) as usize)
                 } else if is(GraphicType::GrMidiPatch) {
                     let now = g.info as i32;
                     Form::new("MIDI Patch Change").number("Change to patch", now, 1, 128)
@@ -614,14 +623,23 @@ impl Editor {
                     let style = styles.get(asked.choice()).map(|s| s.0);
                     let (lyric, expanded) = (asked.is_on(), asked.is_on());
                     let old = look_of(self.score(), g);
+                    let look = self.asked_look(asked, old.clone());
+                    let enclosure = asked.choice() as u8;
                     match style {
+                        // Another box makes the style this text's own, as in the dialog for a new one.
+                        Some(style)
+                            if style as i16 == g.info && enclosure != old.enclosure.min(2) =>
+                        {
+                            let look = TextStyle { enclosure, ..old };
+                            texts::set_style(new, link, FONT_THISITEMONLY, &look);
+                        }
                         Some(style) if style as i16 == g.info => {}
                         Some(style) => match new.text_styles.get(style as usize - 1).cloned() {
                             Some(look) => texts::set_style(new, link, style, &look),
                             None => result = Err(EditError::NoSuchPlace),
                         },
                         None => {
-                            let look = self.asked_look(asked, old)?;
+                            let look = TextStyle { enclosure, ..look? };
                             texts::set_style(new, link, FONT_THISITEMONLY, &look);
                         }
                     }
@@ -632,6 +650,9 @@ impl Editor {
                     }
                 }
                 if let Some(ObjData::Graphic(g)) = new.get_mut(link).map(|o| &mut o.data) {
+                    if g.graphic_type == GraphicType::GrRehearsal as i8 {
+                        g.enclosure = asked.choice() as u8;
+                    }
                     let numbers = [GraphicType::GrMidiPatch as i8, GraphicType::GrMidiPan as i8];
                     if numbers.contains(&g.graphic_type) {
                         g.info = text.parse().unwrap_or(0);

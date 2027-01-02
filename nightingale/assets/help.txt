@@ -41,7 +41,7 @@ More notation:
 
 • QuickChange: dashed and dotted barlines, hidden accidentals, “sub.” before or after a dynamic, and any notehead of the music font.
 
-• Text and rehearsal marks can have a circle around them: see the dialogs for text and for text styles.
+• Text and rehearsal marks can have a circle around them: choose it when you enter the text, or double-click the text or mark later.
 
 • Staff Size in the Master Page can be for the selected staves only, such as a small staff for a soloist over a piano part.
 
