@@ -5,6 +5,7 @@
 //! which are then taken away. What crosses from one system to another is in
 //! `cross_system.rs`.
 
+use super::barlines::{kind_of, set_kind};
 use super::cross_system::{self, Truncated};
 use super::{insert_object, unlink};
 use crate::basic_types::{DRect, Ddist, Link, Rect, NILINK};
@@ -756,9 +757,7 @@ fn measures_to_move(score: &InterpretedScore, start: Link, end: Link) -> Vec<Mov
             content_width: width,
             last_width,
             time: measure.l_time_stamp,
-            bar_type: subs
-                .and_then(|v| v.first())
-                .map_or(1, |m| m.header.sub_type),
+            bar_type: subs.and_then(|v| v.first()).map_or(1, kind_of),
         });
     }
     found
@@ -1068,7 +1067,7 @@ fn rebuild_systems(
                 set_xd(score, bar, end_at);
                 let key = score.get(bar).map_or(NILINK, |o| o.header.first_sub_obj);
                 for s in score.measures.get_mut(&key).into_iter().flatten() {
-                    s.header.sub_type = bar_type;
+                    set_kind(s, bar_type);
                 }
                 if let Some(m) = measure_mut(score, bar) {
                     m.l_time_stamp = time;

@@ -411,6 +411,8 @@ fn map_barline_type(sub_type: i8) -> BarLineType {
         5 => BarLineType::RepeatLeft,
         6 => BarLineType::RepeatRight,
         7 => BarLineType::RepeatBoth,
+        8 => BarLineType::Dotted,
+        9 => BarLineType::Dashed,
         _ => BarLineType::Single, // Default to single
     }
 }
@@ -484,7 +486,7 @@ pub fn draw_measure(
                     } else {
                         d2r_sum(measure_ctx.staff_top, measure_ctx.staff_height)
                     };
-                    let bar_type = map_barline_type(ameasure.header.sub_type);
+                    let bar_type = map_barline_type(crate::edit::barlines::kind_of(ameasure));
                     // lineSpace = staffHeight / (staffLines - 1), in render coords (pt)
                     let ls_render = if measure_ctx.staff_lines > 1 {
                         ddist_to_render(
@@ -497,7 +499,7 @@ pub fn draw_measure(
                 }
                 if measure_ctx.visible && ameasure.header.visible {
                     let x = ddist_to_render(measure_ctx.measure_left);
-                    let bar_type = map_barline_type(ameasure.header.sub_type);
+                    let bar_type = map_barline_type(crate::edit::barlines::kind_of(ameasure));
                     draw_repeat_dots(ctx, ameasure.header.staffn, x, bar_type, renderer);
                 }
 
@@ -2422,7 +2424,30 @@ pub fn draw_graphic(
             let rect = crate::render::types::RenderRect::new(rect_x, rect_y, rect_w, rect_h);
             renderer.frame_rect(&rect, encl_lw);
         }
-        // ENCL_CIRCLE is #ifdef NOTYET in OG — not implemented
+        // OG has this behind `NOTYET`, and its oval goes through the corners of a text.
+        if gfx.enclosure == EnclosureType::EnclCircle as u8 {
+            let center = (rect_x + rect_w / 2.0, rect_y + rect_h / 2.0);
+            draw_circle(center, (rect_w, rect_h), encl_lw, renderer);
+        }
+    }
+}
+
+/// A circle around a rectangle of this size, or around a wide one an oval
+fn draw_circle((x, y): (f32, f32), (w, h): (f32, f32), width: f32, r: &mut dyn MusicRenderer) {
+    const STEPS: usize = 48;
+    const WIDE: f32 = 1.6;
+    let radii = match w < WIDE * h {
+        // Letters don't reach into the corners, so it can be a bit smaller than one through those.
+        true => [0.92 * w.hypot(h) / 2.0; 2],
+        false => [w, h].map(|d| d / 2.0_f32.sqrt()),
+    };
+    let at = |step: usize| {
+        let angle = step as f32 * std::f32::consts::TAU / STEPS as f32;
+        (x + radii[0] * angle.cos(), y + radii[1] * angle.sin())
+    };
+    for step in 0..STEPS {
+        let ((x0, y0), (x1, y1)) = (at(step), at(step + 1));
+        r.line(x0, y0, x1, y1, width);
     }
 }
 

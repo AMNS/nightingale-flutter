@@ -8,7 +8,7 @@ use crate::edit::form::{Answers, Form};
 use crate::edit::notes::part_and_voice;
 use crate::edit::place::notes_of;
 use crate::edit::select::Selected;
-use crate::edit::{note_at, MarkRef, NoteRef};
+use crate::edit::{barlines, note_at, MarkRef, NoteRef};
 use crate::ngl::interpret::{InterpretedScore, ObjData};
 use crate::noteheads;
 use crate::obj_types::{AModNr, ANote, GraphicType};
@@ -180,14 +180,14 @@ fn details(score: &mut InterpretedScore, what: &Selected, with: &mut dyn Details
             let subs = score.measures.get_mut(&key).into_iter().flatten();
             let mut subs: Vec<_> = subs.collect();
             let Some(first) = subs.first() else { return };
-            let kind = first.header.sub_type;
+            let kind = barlines::kind_of(first);
             let (x, y) = (first.x_mn_std_offset as i32, first.y_mn_std_offset as i32);
-            let new = with.number("Barline type", kind as i32, 1, 7) as i8;
+            let new = with.number("Barline type", kind as i32, 1, 9) as i8;
             // BAR_HEAVYDBL is not supported.
             let new = if new == 4 { kind } else { new };
             let x = with.number("MeasNum H", x, -128, 127);
             let y = with.number("MeasNum V", y, -128, 127);
-            subs.iter_mut().for_each(|m| m.header.sub_type = new);
+            subs.iter_mut().for_each(|m| barlines::set_kind(m, new));
             (subs[0].x_mn_std_offset, subs[0].y_mn_std_offset) = (x as _, y as _);
         }
         ObjData::Clef(_) => {
@@ -564,7 +564,7 @@ impl Editor {
                 let first = note_at(self.score(), n).ok()?.first_mod;
                 let mods = self.score().modnrs.get(&first)?;
                 // Not a head
-                let index = mods.iter().position(|m| !noteheads::is_head(m.mod_code))?;
+                let index = mods.iter().position(|m| !noteheads::is_look(m.mod_code))?;
                 Some((n, index))
             })
         })

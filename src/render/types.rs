@@ -133,6 +133,18 @@ pub enum BarLineType {
     RepeatBoth,
     /// Dotted bar line (PSM_DOTTED pseudo-measure).
     Dotted,
+    /// Longer pieces, which OG hasn't got
+    Dashed,
+}
+
+impl BarLineType {
+    /// Pieces and gaps of a broken one, in line spaces
+    pub fn dashes(self) -> [f32; 2] {
+        match self {
+            Self::Dashed => [0.9, 0.65],
+            _ => [0.4; 2],
+        }
+    }
 }
 
 /// Music glyph identifier.

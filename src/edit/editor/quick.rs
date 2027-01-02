@@ -12,7 +12,7 @@ use crate::edit::form::{Answers, Form};
 use crate::edit::notes::{fix_dots, fix_sync_voice, part_and_voice};
 use crate::edit::place::SignRef;
 use crate::edit::select::Selected;
-use crate::edit::{marks, note_at, slurs, spans, texts, MarkRef, NoteRef};
+use crate::edit::{barlines, marks, note_at, slurs, spans, texts, MarkRef, NoteRef};
 use crate::ngl::interpret::{InterpretedScore, ObjData};
 use crate::noteheads::{set_character, HEADS};
 use crate::obj_types::GraphicType;
@@ -77,13 +77,15 @@ const SHAPES: [(&str, u8); 11] = [
     ("all invisible", 10),
 ];
 /// Barlines in OG's order, and their codes
-const BARS: [(&str, i8); 6] = [
+const BARS: [(&str, i8); 8] = [
     ("Single", 1),
     ("Double", 2),
     ("Final Double", 3),
     ("Repeat ||:", 5),
     ("Repeat :||", 6),
     ("Repeat :||:", 7),
+    ("Dotted", barlines::BAR_DOTTED),
+    ("Dashed", barlines::BAR_DASHED),
 ];
 
 /// What is selected, by kind
@@ -354,7 +356,7 @@ impl Editor {
             }
             Quick::Size | Quick::DynamicSize => form.radio("to", &SIZES, 0),
             Quick::StemLength => number(form, 14, 0, 127).after("qtr-spaces"),
-            Quick::Accidental => form.radio("to", &["normal", "in ()"], 0),
+            Quick::Accidental => form.radio("to", &["normal", "in ()", "hidden"], 0),
             Quick::SlurShape => form.note("to default"),
             Quick::SlurAppearance => form.radio("to", &["solid", "dashed"], 0),
             Quick::Above(_) | Quick::Below(_) => number(form, 12, -511, 511).after("qtr-spaces"),
@@ -571,8 +573,13 @@ fn apply(
                         n.head_shape = value;
                     }
                     Quick::Size => n.small = value != 0,
-                    Quick::Accidental if n.accident != 0 => n.courtesy_acc = value,
+                    Quick::Accidental if n.accident != 0 => n.courtesy_acc = (value == 1) as u8,
                     _ => {}
+                }
+            }
+            if matches!(what, Quick::Accidental) {
+                for at in &c.notes {
+                    crate::noteheads::hide_accidental(score, *at, value == 2);
                 }
             }
             if matches!(what, Quick::Appearance) {
@@ -672,10 +679,7 @@ fn apply(
         }
         Quick::BarType => {
             let kind = BARS[asked.choice().min(BARS.len() - 1)].1;
-            signs!(&c.bars, measures, |m: &mut crate::obj_types::AMeasure| m
-                .header
-                .sub_type =
-                kind);
+            signs!(&c.bars, measures, |m| barlines::set_kind(m, kind));
         }
         Quick::ClefVisible => {
             let visible = asked.choice() == 0;

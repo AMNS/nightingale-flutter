@@ -158,7 +158,7 @@ pub fn draw_sync(
                     } else if !anote.rest {
                         // === NOTES ===
                         draw_note(
-                            (anote, character),
+                            (anote, character, noteheads::hides_accidental(score, anote)),
                             anote_list,
                             note_ctx,
                             note_x,
@@ -380,7 +380,7 @@ fn draw_notehead_graph(
 /// `xd_norm` is the "normal" X position (before offset) used for accidental anchor.
 #[allow(clippy::too_many_arguments)]
 fn draw_note(
-    (anote, character): (&crate::obj_types::ANote, Option<u32>),
+    (anote, character, hides_accidental): (&crate::obj_types::ANote, Option<u32>, bool),
     anote_list: &[crate::obj_types::ANote],
     note_ctx: &crate::obj_types::Context,
     note_x: f32,
@@ -442,7 +442,7 @@ fn draw_note(
     // Draw accidental if present.
     // Accidentals anchor from xdNorm (before otherStemSide offset).
     // Reference: DrawNRGR.cp DrawAcc() lines 314-424
-    if anote.accident != 0 {
+    if anote.accident != 0 && !hides_accidental {
         if let Some(acc_glyph) = accidental_glyph(anote.accident) {
             // If chord is downstemmed with notes to the left of the stem,
             // shift accidental left by one head width.

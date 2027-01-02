@@ -79,6 +79,8 @@ struct Bar {
     repeat_left: bool,
     /// Barline type of its right end
     right: u8,
+    /// Another kind, which Notelists haven't got
+    look: Option<i8>,
     ending_starts: Option<Ending>,
     /// How often the repeat at its end is played, if that is more than twice
     plays: Option<u8>,
@@ -1084,6 +1086,8 @@ impl Music {
             _ if place == "right" && bar.right != BAR_RPT_R => match style {
                 "light-light" => bar.right = BAR_DOUBLE,
                 "light-heavy" | "heavy-heavy" => bar.right = BAR_FINALDBL,
+                "dotted" => bar.look = Some(barlines::BAR_DOTTED),
+                "dashed" => bar.look = Some(barlines::BAR_DASHED),
                 _ => {}
             },
             _ => {}
@@ -2286,6 +2290,15 @@ impl Music {
             master::fit_pages(score);
         }
         let places = self.places(score);
+        for (bar, placed) in self.bars.iter().zip(&places.bars) {
+            let key = score
+                .get(placed.end)
+                .map_or(NILINK, |o| o.header.first_sub_obj);
+            if let Some(look) = bar.look {
+                let subs = score.measures.get_mut(&key).into_iter().flatten();
+                subs.for_each(|m| barlines::set_kind(m, look));
+            }
+        }
         let mut lose = |what| *lost.entry(what).or_insert(0) += 1;
         let refs = self.find_notes(score, &places);
         let mut rolled = BTreeSet::new();

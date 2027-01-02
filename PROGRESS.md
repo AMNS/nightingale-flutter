@@ -270,7 +270,8 @@ New:
 - [x] Tempo equations, quarter = quarter (#47): "q", "q." and so on after the "=". They set no speed
       in playback, and OG shows only their words
 - [ ] Staves of two sizes (#52)
-- [ ] Hiding an accidental, for unisons of two voices (#45)
+- [x] Hiding an accidental, for unisons of two voices (#45): QuickChange. It is hidden only as long as it is the same one
+      (a modifier, `src/noteheads.rs`)
 - [ ] An end for texts, with a line that goes to it (#49)
 - [x] Score Info: instruments that come in after a long rest without a dynamic (#60); how many
       rests Fill Empty Measures added
@@ -471,8 +472,9 @@ steps are the cheapest, and the most use while composing.
 - [ ] New durations for notes in tuplets (refused today, `src/edit/mod.rs`)
 - [ ] D.C., D.S. and segno as objects of their own: OG has the types, but doesn't draw them either
       (`DrawRptBar`). The double heavy barline (`BAR_HEAVYDBL`)
-- [ ] The enclosing circle, `ENCL_CIRCLE`, which OG has behind `NOTYET` (`DrawObject.cp:1523`)
-- [ ] Text in a circle, as well as a box (`TextDialog.cp:1630`, behind `NOTYET`)
+- [x] Text in a circle, as well as a box (`ENCL_CIRCLE`, which OG has behind `NOTYET`): in the Text dialog, and for a
+      style such as that of rehearsal marks in Define Text Styles
+- [x] Dotted and dashed barlines, by QuickChange (`barlines.rs`, `kind_of`). OG shows them as single ones
 - [ ] Subito as a dynamic modifier (`DYNMOD_SUBITO_PRE` in `NObjTypes.h:498`, behind `NOTYET`)
 - [ ] Grace notes: accidental position on a downstem chord, and a chord's room for grace notes
       to the right of its stem (`SpaceTime.cp:167`, `:341`, behind `NOTYET`)

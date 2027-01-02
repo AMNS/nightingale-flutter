@@ -9,9 +9,9 @@ use super::{attached, insert_object, spans, unlink, EditError};
 use crate::accidentals::{keep_pitches_after_barline, keep_pitches_without_barline};
 use crate::basic_types::{Link, Rect, NILINK};
 use crate::context::get_context_at;
-use crate::defs::{MEASURE_TYPE, PSMEAS_TYPE, RPTEND_TYPE};
+use crate::defs::{BAR_SINGLE, MEASURE_TYPE, PSMEAS_TYPE, RPTEND_TYPE};
 use crate::ngl::interpret::{InterpretedScore, ObjData};
-use crate::obj_types::{APsMeas, ARptEnd, Measure, PsMeas, RptEnd, SubObjHeader};
+use crate::obj_types::{AMeasure, APsMeas, ARptEnd, Measure, PsMeas, RptEnd, SubObjHeader};
 use crate::respace::respace_measures;
 use crate::time_stamps::{end_meas_search, fix_time_stamps, measure_of, object_times};
 
@@ -101,7 +101,7 @@ pub(super) fn create_measure(
     }
     for sub in &mut subs {
         let ctx = get_context_at(score, before, sub.header.staffn);
-        sub.header.sub_type = kind;
+        set_kind(sub, kind);
         sub.header.visible = true;
         sub.header.selected = false;
         sub.header.soft = false;
@@ -171,6 +171,33 @@ pub fn insert_repeat(
     score.rptend_subs.insert(key, subs);
     make_space(score, link);
     Ok(())
+}
+
+/// Kinds of barline that OG hasn't got, after its own. In files they are single ones, which is how OG shows them,
+/// with a mark in two fields that nothing uses.
+pub const BAR_DOTTED: i8 = 8;
+pub const BAR_DASHED: i8 = 9;
+/// What is in `filler1`. In old files there is now and then something in both, but not these.
+const LOOK: u8 = 5;
+
+/// The kind of a barline: one of OG's, or of those above
+pub fn kind_of(bar: &AMeasure) -> i8 {
+    let kind = bar.header.sub_type;
+    let has_look = kind == BAR_SINGLE as i8 && bar.filler1 == LOOK;
+    match bar.filler2 {
+        look @ (BAR_DOTTED | BAR_DASHED) if has_look => look,
+        _ => kind,
+    }
+}
+
+pub fn set_kind(bar: &mut AMeasure, kind: i8) {
+    let has_look = matches!(kind, BAR_DOTTED | BAR_DASHED);
+    if has_look {
+        (bar.filler1, bar.filler2) = (LOOK, kind);
+    } else if bar.filler1 == LOOK {
+        (bar.filler1, bar.filler2) = (0, 0);
+    }
+    bar.header.sub_type = if has_look { BAR_SINGLE as i8 } else { kind };
 }
 
 /// The parts of a pseudo-measure on each staff, joined as the barline with the subobject

@@ -729,11 +729,10 @@ impl MusicRenderer for BitmapRenderer {
                     self.stroke_path(&path, self.pw(tw), LineCap::Butt);
                 }
             }
-            BarLineType::Dotted => {
+            BarLineType::Dotted | BarLineType::Dashed => {
                 // Dotted barline: draw dashes along the vertical line
                 // Reference: DrawObject.cp DrawPSMEAS() — dotted barlines
-                let dash_len = line_space * 0.4;
-                let gap_len = line_space * 0.4;
+                let [dash_len, gap_len] = bar_type.dashes().map(|d| line_space * d);
                 let mut y = top_y;
                 while y < bottom_y {
                     let y_end = (y + dash_len).min(bottom_y);

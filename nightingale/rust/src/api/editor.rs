@@ -1223,7 +1223,8 @@ pub struct TextStyleDto {
     pub bold: bool,
     pub italic: bool,
     pub lyric: bool,
-    pub boxed: bool,
+    /// 1 for a box, 2 for a circle
+    pub enclosure: i32,
 }
 
 /// The score's regular text styles.
@@ -1246,7 +1247,7 @@ pub fn editor_text_styles() -> Vec<TextStyleDto> {
                 bold: s.font_style & 1 != 0,
                 italic: s.font_style & 2 != 0,
                 lyric: s.lyric,
-                boxed: s.enclosure == 1,
+                enclosure: s.enclosure as i32,
             })
         });
     styles.collect()
@@ -1321,7 +1322,7 @@ pub fn editor_add_text(
         font_size: style.size.clamp(1, 127) as u8,
         font_style: style.bold as i16 + 2 * style.italic as i16,
         lyric: style.lyric,
-        enclosure: style.boxed as u8,
+        enclosure: style.enclosure.clamp(0, 2) as u8,
     };
     let text = NewText {
         kind: GraphicType::GrString,

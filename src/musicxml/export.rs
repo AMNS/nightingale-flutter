@@ -22,7 +22,7 @@ use crate::draw::draw_object::{
 use crate::draw::draw_pedal::{self, PedalLook};
 use crate::draw::line_look::LineLook;
 use crate::duration::simple_l_dur;
-use crate::edit::barlines::is_fake;
+use crate::edit::barlines::{is_fake, kind_of, BAR_DASHED, BAR_DOTTED};
 use crate::edit::notes::ottava_offset;
 use crate::edit::notes::voice_role;
 use crate::edit::texts::equated_beat;
@@ -342,9 +342,7 @@ impl<'a> Exporter<'a> {
             }
             let link = obj.index as Link;
             let subs = score.measures.get(&obj.header.first_sub_obj);
-            let barline = subs
-                .and_then(|s| s.first())
-                .map_or(1, |s| s.header.sub_type);
+            let barline = subs.and_then(|s| s.first()).map_or(1, kind_of);
             let fake = is_fake(score, link) && !self.bars.is_empty();
             if fake && !new_system {
                 // It only ends the last one of the system.
@@ -1621,6 +1619,8 @@ impl<'a> Exporter<'a> {
             (false, BAR_DOUBLE) => (Some("light-light"), None),
             (false, BAR_FINALDBL) => (Some("light-heavy"), None),
             (false, BAR_HEAVYDBL) => (Some("heavy-heavy"), None),
+            (false, kind) if kind == BAR_DOTTED as u8 => (Some("dotted"), None),
+            (false, kind) if kind == BAR_DASHED as u8 => (Some("dashed"), None),
             _ => (None, None),
         };
         if let Some(style) = style {
@@ -2127,7 +2127,8 @@ impl<'a> Exporter<'a> {
             }
             let accidentals = ["flat-flat", "flat", "natural", "sharp", "double-sharp"];
             let accidental = accidentals.get((note.accident as usize).wrapping_sub(1));
-            if let Some(name) = accidental.filter(|_| !note.rest) {
+            let hidden = crate::noteheads::hides_accidental(self.score, note);
+            if let Some(name) = accidental.filter(|_| !note.rest && !hidden) {
                 let mut accidental = text("accidental", name);
                 if note.courtesy_acc != 0 {
                     accidental = accidental.attr("parentheses", "yes");

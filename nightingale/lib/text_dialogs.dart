@@ -176,7 +176,7 @@ class _TextDialogState extends State<_TextDialog> {
     bool? bold,
     bool? italic,
     bool? lyric,
-    bool? boxed,
+    int? enclosure,
   }) {
     setState(() {
       _style = TextStyleDto(
@@ -188,7 +188,7 @@ class _TextDialogState extends State<_TextDialog> {
         bold: bold ?? _style.bold,
         italic: italic ?? _style.italic,
         lyric: lyric ?? _style.lyric,
-        boxed: boxed ?? _style.boxed,
+        enclosure: enclosure ?? _style.enclosure,
       );
     });
   }
@@ -245,6 +245,19 @@ class _TextDialogState extends State<_TextDialog> {
           ),
         for (final p in points)
           DropdownMenuItem(value: p, child: Text('$p points')),
+      ],
+    );
+  }
+
+  Widget _enclosureMenu() {
+    return DropdownButton<int>(
+      key: const ValueKey('enclosure'),
+      value: _style.enclosure,
+      onChanged: (enclosure) => _change(enclosure: enclosure),
+      items: const [
+        DropdownMenuItem(value: 0, child: Text('No box')),
+        DropdownMenuItem(value: 1, child: Text('Box')),
+        DropdownMenuItem(value: 2, child: Text('Circle')),
       ],
     );
   }
@@ -317,7 +330,7 @@ class _TextDialogState extends State<_TextDialog> {
             Wrap(
               spacing: 16,
               crossAxisAlignment: WrapCrossAlignment.center,
-              children: [_styleMenu(), _fontMenu(), _sizeMenu()],
+              children: [_styleMenu(), _fontMenu(), _sizeMenu(), _enclosureMenu()],
             ),
             Wrap(
               spacing: 8,
@@ -325,7 +338,6 @@ class _TextDialogState extends State<_TextDialog> {
                 _Check('Bold', _style.bold, (v) => _change(bold: v)),
                 _Check('Italic', _style.italic, (v) => _change(italic: v)),
                 _Check('Lyric', _style.lyric, (v) => _change(lyric: v)),
-                _Check('Box', _style.boxed, (v) => _change(boxed: v)),
                 _Check(
                   'Expanded',
                   _expanded,

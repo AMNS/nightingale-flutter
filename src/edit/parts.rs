@@ -418,7 +418,7 @@ fn multibar_rests(score: &mut InterpretedScore, staves: i8) -> Result<(), EditEr
         match &o.data {
             ObjData::Measure(_) => {
                 let kind = score.measures.get(key).and_then(|m| m.first());
-                let plain = kind.is_some_and(|m| m.header.sub_type == SINGLE_BAR);
+                let plain = kind.is_some_and(|m| super::barlines::kind_of(m) == SINGLE_BAR);
                 interrupted = !plain || previous_is_bar;
                 possible = true;
                 at_start = true;

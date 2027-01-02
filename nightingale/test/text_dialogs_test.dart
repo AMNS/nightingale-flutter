@@ -45,7 +45,7 @@ void main() {
     bold: false,
     italic: false,
     lyric: true,
-    boxed: false,
+    enclosure: 0,
   );
 
   testWidgets('changing a text style makes it the text\'s own', (tester) async {
@@ -168,7 +168,8 @@ void main() {
       await tester.enterText(find.byType(TextField), 'a');
       await choose('font', 'Times');
       await choose('size', '6 points');
-      for (final name in ['Bold', 'Lyric', 'Box', 'Expanded']) {
+      await choose('enclosure', 'Circle');
+      for (final name in ['Bold', 'Lyric', 'Expanded']) {
         await tester.tap(find.byKey(ValueKey(name)));
         await tester.pump();
       }
@@ -186,7 +187,7 @@ void main() {
     expect(text.expanded, isTrue);
     final s = text.style;
     expect((s.style, s.font, s.relative, s.size), (0, 'Times', false, 6));
-    expect((s.bold, s.italic, s.lyric, s.boxed), (true, false, false, true));
+    expect((s.bold, s.italic, s.lyric, s.enclosure), (true, false, false, 2));
 
     // Back to a style of the score, by way of none
     final again = await answer(tester, ask, () async {
