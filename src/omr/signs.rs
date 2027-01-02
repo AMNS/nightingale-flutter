@@ -161,7 +161,7 @@ pub fn accidentals(
             };
             let with = runs.last().is_some_and(|r| {
                 let last = r[r.len() - 1].0.x;
-                a.0.x - last < 1.9 * SPACE && a.0.x - last > 0.3 * SPACE && !between(last)
+                a.0.x - last < 2.6 * SPACE && a.0.x - last > 0.3 * SPACE && !between(last)
             });
             match runs.last_mut().filter(|_| with && on_staff) {
                 Some(run) => run.push(a),
@@ -197,7 +197,10 @@ pub fn accidentals(
                     .iter()
                     .filter(|(f, s)| *s == staff && is_head(f.what) && f.x > last.0.x + 4.0);
                 let any = any.map(|(f, _)| f.x - last.0.x).fold(f32::MAX, f32::min);
+                // Naturals before notes look just like those that end a signature.
+                let naturals = run[..*n].iter().all(|a| a.0.what == Symbol::Natural);
                 fit > 0.55 * *n as f32
+                    && !(naturals && head.is_some())
                     && !(near && (*n == 1 || fit < *n as f32 - 0.1))
                     && any > 1.3 * SPACE
             });

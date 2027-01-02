@@ -20,7 +20,12 @@ fn notes(e: &Editor) -> Notes {
     let (mut moves, mut in_part) = (0, false);
     for line in xml.lines().map(str::trim) {
         let number = || value(line).parse::<i32>().unwrap_or(0);
-        match line.trim_start_matches('<').split([' ', '>', '/']).next().unwrap_or("") {
+        match line
+            .trim_start_matches('<')
+            .split([' ', '>', '/'])
+            .next()
+            .unwrap_or("")
+        {
             "part" => {
                 part += 1;
                 measure = 0;
@@ -73,9 +78,16 @@ fn again(file: &str) -> (f32, f32) {
     assert!(message.contains("Compare"), "{message}");
     let (wanted, read) = (notes(&before), notes(&after));
     let right = wanted.keys().filter(|k| read.contains_key(k)).count() as f32;
-    let long = wanted.iter().filter(|(k, l)| read.get(k) == Some(l)).count() as f32;
+    let long = wanted
+        .iter()
+        .filter(|(k, l)| read.get(k) == Some(l))
+        .count() as f32;
     let all = wanted.len().max(read.len()) as f32;
-    eprintln!("{file}: {} notes, {} read, {right} right, {long} as long", wanted.len(), read.len());
+    eprintln!(
+        "{file}: {} notes, {} read, {right} right, {long} as long",
+        wanted.len(),
+        read.len()
+    );
     (right / all, long / all)
 }
 
@@ -87,7 +99,13 @@ fn a_printed_duet_comes_back() {
 
 #[test]
 fn what_cant_be_read_is_an_error() {
-    for data in [&b""[..], b"N105", b"%PDF-1.4 damaged", b"\x89PNG damaged", b"\xff\xd8 damaged"] {
+    for data in [
+        &b""[..],
+        b"N105",
+        b"%PDF-1.4 damaged",
+        b"\x89PNG damaged",
+        b"\xff\xd8 damaged",
+    ] {
         assert!(omr::read(data).is_err());
     }
     // A page without music

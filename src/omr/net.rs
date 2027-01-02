@@ -281,6 +281,17 @@ impl Conv {
         }
     }
 
+    /// Only one of the layers that come out, where nothing but what is in the same place counts
+    fn layer(&self, input: &Layers, n: usize) -> Vec<f32> {
+        debug_assert!(self.size == 1 && self.stride == 1 && !self.apart);
+        let mut out = vec![self.bias[n]; input.width * input.height];
+        let weights = &self.weights[n * self.from..(n + 1) * self.from];
+        for (layer, w) in input.at.chunks(input.width * input.height).zip(weights) {
+            out.iter_mut().zip(layer).for_each(|(o, v)| *o += w * v);
+        }
+        out
+    }
+
     /// The same row of all layers that come out
     fn row(&self, input: &Layers, y: usize, out: &mut [&mut [f32]], relu: bool) {
         let width = out[0].len();
@@ -501,22 +512,23 @@ pub fn look(page: &Ink) -> Seen {
     let y = run(&net.again8, net.back8.run(&x16, true).twice(&x8).add(&x8));
     let y = run(&net.again4, net.back4.run(&y, true).twice(&x4).add(&x4));
     let y = run(&net.again2, net.back2.run(&y, true).twice(&x2).add(&x2));
-    let out = net.out.run(&y, false);
 
-    let (width, height) = (out.width, out.height);
-    let layer = |n: usize| &out.at[n * width * height..(n + 1) * width * height];
+    // One layer at a time, as all would need a lot of memory
+    let (width, height) = (y.width, y.height);
+    let mut most = net.out.layer(&y, SYMBOLS);
     let mut areas = vec![Area::None; width * height];
-    let mut most = layer(SYMBOLS).to_vec();
     for (k, area) in AREAS.iter().enumerate().skip(1) {
-        for ((a, m), v) in areas.iter_mut().zip(&mut most).zip(layer(SYMBOLS + k)) {
-            if v > m {
-                (*a, *m) = (*area, *v);
+        let layer = net.out.layer(&y, SYMBOLS + k);
+        for ((a, m), v) in areas.iter_mut().zip(&mut most).zip(layer) {
+            if v > *m {
+                (*a, *m) = (*area, v);
             }
         }
     }
     let mut symbols = Vec::new();
     for what in Symbol::all() {
-        peaks(layer(what as usize), (width, height), what, &mut symbols);
+        let layer = net.out.layer(&y, what as usize);
+        peaks(&layer, (width, height), what, &mut symbols);
     }
     Seen {
         symbols,

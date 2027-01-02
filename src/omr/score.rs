@@ -429,20 +429,50 @@ impl Reading {
                 keys[n].insert(staff, key.map_or(0, |k| k.is));
             }
         }
+        // Staves of an instrument have the same one. An accidental is overlooked more often than invented.
+        for keys in &mut keys {
+            let mut first = 0;
+            for n in parts {
+                let own = first..first + n;
+                let most = own
+                    .clone()
+                    .filter_map(|s| keys.get(&s).copied())
+                    .max_by_key(|k| k.abs());
+                for s in own {
+                    keys.entry(s).and_modify(|k| {
+                        if let Some(most) = most.filter(|m| m.signum() == k.signum()) {
+                            *k = most;
+                        }
+                    });
+                }
+                first += n;
+            }
+        }
         for s in 0..all {
             let with: Vec<usize> = (0..keys.len())
                 .filter(|n| keys[*n].contains_key(&s))
                 .collect();
             for k in 0..with.len() {
-                let of = |i: usize| keys[with[i]][&s];
-                let (before, after) =
-                    (k.checked_sub(1).map(of), with.get(k + 1).map(|_| of(k + 1)));
-                let lone = match (before, after) {
-                    (Some(a), Some(b)) => a == b && of(k) != a,
-                    _ => false,
+                let of = |i: usize| with.get(i).map(|n| keys[*n][&s]);
+                // A change that was seen before the end of the system above is one.
+                let seen = k.checked_sub(1).is_some_and(|i| {
+                    let line = &self.lines[with[i]];
+                    let first = line.events.first().map_or(f32::MAX, |e| e.x);
+                    line.keys.iter().any(|c| c.x > first && Some(c.is) == of(k))
+                });
+                let (now, before, after) = (of(k), k.checked_sub(1).and_then(of), of(k + 1));
+                let other = match (before, now, after) {
+                    (Some(a), _, Some(b)) if a == b && !seen => Some(a),
+                    // At the start, some of it can have been overlooked.
+                    (None, Some(now), Some(b))
+                        if of(k + 2) == after && now * b >= 0 && now.abs() < b.abs() =>
+                    {
+                        after
+                    }
+                    _ => None,
                 };
-                if let (true, Some(a)) = (lone, before) {
-                    keys[with[k]].insert(s, a);
+                if let Some(other) = other {
+                    keys[with[k]].insert(s, other);
                 }
             }
         }
